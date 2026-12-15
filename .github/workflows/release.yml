@@ -52,6 +52,7 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: write
+      actions: read # To download the checked file.
     steps:
       - uses: actions/checkout@v7
         with:
