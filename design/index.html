@@ -1,0 +1,54 @@
+<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Оверлей звонка</title>
+<meta name="claude:search" content="Интерактивный макет оверлея для Windows, который расшифровывает звонок на ходу. Показывает ленту реплик по собеседникам, открытые вопросы, решения и поручения поверх окна видеозвонка. Можно переключать полосу, панель, широкий вид и экран после звонка, щёлкать по именам и пунктам.">
+<link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="stage.css"></head><body>
+<header class="top"><div><h1>Оверлей звонка</h1><p>Щёлкните по имени, чтобы исправить собеседника, или по пункту, чтобы найти его в разговоре. Диалог выдуманный.</p></div>
+<div class="states" id="states"><button data-v="bar">Полоса</button><button data-v="panel">Панель</button><button data-v="wide">Широкая</button><button data-v="done">После звонка</button></div></header>
+<main class="desk" id="desk"><svg viewBox="0 0 1200 740" preserveAspectRatio="none" aria-hidden="true"><path fill="#e8834a" d="M0 0h1200v300C900 180 600 420 0 260z"/><path fill="#9c3518" d="M0 520c400-140 700 120 1200-60v280H0z"/><path fill="#6d2412" d="M0 640c500-120 800 60 1200-30v130H0z"/></svg>
+<div class="call" id="call" aria-hidden="true"></div>
+<section class="ov" id="ov" data-view="panel" data-tab="feed" data-state="live" aria-label="Расшифровка звонка">
+<div class="ov-head" id="drag"><i class="rec"></i><span class="clock" id="clock">14:32</span><span class="wave" id="wave"><i></i><i></i><i></i><i></i></span><span class="last" id="last"></span>
+<button class="icon" id="fold" aria-label="Свернуть в полосу"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button class="stop" id="stop">Остановить</button></div>
+<div class="tabs" role="tablist"><button role="tab" data-t="feed">Разговор</button><button role="tab" data-t="main">Главное <span class="count" id="n"></span></button></div>
+<div class="ov-body"><div class="feed" id="feed" tabindex="0" aria-label="Разговор"></div><div class="main" id="main" tabindex="0" aria-label="Главное"></div></div>
+<div class="ov-foot"><span id="status"></span><button id="undo" hidden>Отменить</button><button id="copy">Скопировать</button></div></section></main>
+<script>{
+const $=i=>document.getElementById(i),ov=$('ov'),esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+let P={0:'Я',1:'Марта',2:'Собеседник 2',3:'Собеседник 3'},past=[],sec=872,hit=0,timer;
+let M=[[1,'13:20',1,'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'],[2,'13:27',2,'В четверг утром. Я вчера звонил перевозчику, он подтвердил.'],[3,'13:35',0,'Хорошо, тогда монтаж ставим на четверг, на два часа.'],[4,'13:44',1,'А кто встречает машину? Мне в это время забирать каталоги.'],[5,'13:52','x','Угу.'],[6,'13:58',3,'Могу я, только пришлите номер водителя.'],[7,'14:06',2,'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'],[8,'14:15',0,'Не знаю, надо спросить у площадки.']];
+const next=[[9,'14:34',1,'Я напишу им сегодня. Заодно спрошу про свет.'],[10,'14:41',3,'И про интернет, пожалуйста: в прошлый раз его не было полдня.'],[11,'14:49',2,'Тогда каталоги печатаем двести штук, как в том году?']];
+let I=[['q','open','Хватит ли розеток у стены?',7],['q','done','Когда привезут стенд? В четверг утром',1,2],['q','done','Кто встречает машину?',4,6],['d','fact','Монтаж в четверг в 14:00',3],['a','task','Прислать номер водителя',7],['a','task','Встретить машину',6]];
+const col=s=>`--c:var(--s${s})`,nm=s=>s==='x'?'Собеседник ?':P[s],by=id=>M.find(m=>m[0]===id);
+const item=([k,c,t,id,ans])=>{const m=by(ans||id);return `<button class="item ${c}" data-go="${ans||id}"><span>${esc(t)}<small style="${col(m[2])}"><b>${esc(nm(m[2]))}</b>, ${m[1]}${c==='open'?', пока без ответа':''}</small></span></button>`};
+const list=k=>I.filter(i=>i[0]===k).map(item).join('');
+function draw(stick){const f=$('feed'),end=stick||f.scrollHeight-f.scrollTop-f.clientHeight<40,live=ov.dataset.state==='live';
+ f.innerHTML=M.map(([id,t,s,x])=>`<div class="msg${s===0?' me':''}${hit===id?' hit':''}" data-id="${id}"><div class="who" style="${col(s)}">${s===0?'':`<button class="name${s==='x'?' unsure':''}" data-who="${id}">${esc(nm(s))}</button>`}<span>${t}</span></div><p>${esc(x)}</p></div>`).join('')+(live&&next.length?`<div class="msg draft"><div class="who"><span>слушаю</span></div><p>${esc(next[0][3].split(' ').slice(0,3).join(' '))}…</p></div>`:'');
+ if(end)f.scrollTop=f.scrollHeight;
+ $('main').innerHTML=`<h3>${live?'Сейчас обсуждают':'О чём говорили'}</h3><p class="topic">Монтаж стенда на выставке</p><h3>Вопросы</h3>${list('q')}<h3>Решили</h3>${list('d')}<h3>Кто что делает</h3>${list('a')}`;
+ const l=M[M.length-1];$('last').innerHTML=`<b style="${col(l[2])}">${esc(nm(l[2]))}</b> ${esc(l[3])}`;$('wave').style.setProperty('--wave',`var(--s${l[2]})`);
+ $('n').textContent=I.filter(i=>i[1]==='open').length;$('undo').hidden=!past.length;$('status').textContent=live?'Всё считается на этом компьютере':'Сохранено на этом компьютере'}
+function view(v){close();const done=v==='done';ov.dataset.state=done?'done':'live';ov.dataset.view=done?'wide':v;ov.style.translate='';$('stop').hidden=done;$('fold').setAttribute('aria-label',v==='bar'?'Развернуть':'Свернуть в полосу');$('fold').style.rotate=v==='bar'?'180deg':'';
+ document.querySelectorAll('#states button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));draw(true);tab(ov.dataset.tab)}
+function tab(t){ov.dataset.tab=t;document.querySelectorAll('.tabs button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));if(t==='feed')$('feed').scrollTop=$('feed').scrollHeight}
+const save=()=>past.push(JSON.stringify([P,M.map(m=>[m[0],m[2]])]));
+function close(){document.querySelector('.ov-menu')?.remove()}
+function menu(btn){close();const id=+btn.dataset.who,m=by(id),s=m[2],d=document.createElement('div'),o=$('desk').getBoundingClientRect(),r=btn.getBoundingClientRect();d.className='ov-menu';
+ const rest=Object.keys(P).filter(k=>k!=='0'&&k!==String(s));
+ d.innerHTML=(s==='x'?'':`<input id="rename" aria-label="Имя собеседника" value="${esc(P[s])}"><p>Имя изменится во всех репликах</p>`)+`<p>Только эта реплика</p>`+rest.map(k=>`<button data-set="${k}" style="${col(k)}"><i class="dot"></i>${esc(P[k])}<kbd>${k}</kbd></button>`).join('')+(s==='x'?'':`<p>Это тот же человек, что и</p>`+rest.map(k=>`<button data-merge="${k}" style="${col(k)}"><i class="dot"></i>${esc(P[k])}</button>`).join(''));
+ $('desk').append(d);d.style.left=Math.max(8,Math.min(r.left-o.left,o.width-280))+'px';d.style.top=Math.max(8,Math.min(r.bottom-o.top+4,o.height-d.offsetHeight-8))+'px';
+ d.onclick=e=>{const b=e.target.closest('button');if(!b)return;save();if(b.dataset.set)m[2]=+b.dataset.set;else{M.concat(next).forEach(q=>{if(q[2]===s)q[2]=+b.dataset.merge});delete P[s]}close();draw()};
+ const n=d.querySelector('input');if(n){n.select();n.onkeydown=e=>{if(e.key==='Enter'&&n.value.trim()){save();P[s]=n.value.trim();close();draw()}}}else d.querySelector('button').focus()}
+document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('.ov-menu,.name'))close()});
+$('states').onclick=e=>{const v=e.target.dataset.v;if(v)view(v)};
+document.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(b)tab(b.dataset.t)};
+$('fold').onclick=()=>view(ov.dataset.view==='bar'?'panel':'bar');$('stop').onclick=()=>view('done');
+$('feed').onclick=e=>{const b=e.target.closest('[data-who]');if(b)menu(b)};
+$('main').onclick=e=>{const b=e.target.closest('[data-go]');if(!b)return;hit=+b.dataset.go;draw();tab('feed');document.querySelector(`.msg[data-id="${hit}"]`).scrollIntoView({block:'center'});clearTimeout(timer);timer=setTimeout(()=>{hit=0;draw()},2500)};
+$('undo').onclick=()=>{const [p,s]=JSON.parse(past.pop());P=p;s.forEach(([i,w])=>by(i)[2]=w);draw()};
+$('copy').onclick=async e=>{try{await navigator.clipboard.writeText(M.map(m=>`[${m[1]}] ${nm(m[2])}: ${m[3]}`).join('\n'));e.target.textContent='Скопировано'}catch{e.target.textContent='Не удалось'}setTimeout(()=>$('copy').textContent='Скопировать',1500)};
+let at=null,pos=[0,0];$('drag').onpointerdown=e=>{if(e.target.closest('button'))return;const c=(ov.style.translate||'0 0').split(' ').map(parseFloat);pos=[c[0]||0,c[1]||0];at=[e.clientX,e.clientY];$('drag').setPointerCapture(e.pointerId)};
+$('drag').onpointermove=e=>{if(at)ov.style.translate=`${pos[0]+e.clientX-at[0]}px ${pos[1]+e.clientY-at[1]}px`};$('drag').onpointerup=()=>at=null;
+setInterval(()=>{if(ov.dataset.state!=='live')return;sec++;$('clock').textContent=`${Math.floor(sec/60)}:${String(sec%60).padStart(2,'0')}`;
+ if(sec%7===0&&next.length&&!document.querySelector('.ov-menu')){const m=next.shift();if(!P[m[2]])m[2]=2;M.push(m);if(m[0]===9)I.push(['a','task','Написать площадке про розетки и свет',9]);if(m[0]===11)I.unshift(['q','open','Печатаем двести каталогов?',11]);draw()}},1000);
+$('call').innerHTML=[['Марта','#3c6e71','#f2c6a0','#4a2c20'],['Участник 2','#8a5a44','#d9a07a','#1d1a18'],['Участник 3','#55517a','#f0cdb4','#a8562a'],['Вы','#2f4a3f','#c98e68','#2b1d16']].map(([n,t,s,h])=>`<div class="tile" style="--t:${t}"><svg viewBox="0 0 200 190"><path fill="#0003" d="M20 190c0-50 30-72 80-72s80 22 80 72z"/><path fill="${h}" d="M52 78C46 24 78 8 102 8s56 14 48 72l-8 30H60z"/><path fill="${s}" d="M84 100h32v34H84z"/><ellipse cx="100" cy="72" rx="35" ry="43" fill="${s}"/><path fill="${h}" d="M64 62c2-34 22-42 38-42s34 10 35 40c-22 0-38-8-46-20-4 12-14 20-27 22z"/><path fill="#f6f3ef" d="M32 190c2-42 26-58 52-62 8 12 24 12 32 0 26 4 50 20 52 62z"/></svg><span>${n}</span></div>`).join('');
+view('panel')}</script></body></html>

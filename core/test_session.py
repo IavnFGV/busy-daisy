@@ -1,0 +1,376 @@
+from contextlib import contextmanager
+import json
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import shutil
+import sys
+import threading
+import time
+from types import SimpleNamespace
+import unittest
+from unittest.mock import Mock, patch
+from uuid import uuid4
+import wave
+
+import numpy as np
+
+from audio import BLOCK, Clock, EMPTY_PCM, capture
+from recognition import Parakeet
+from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
+from session import Jobs, Session, uncovered
+
+
+@contextmanager
+def workspace_temp():
+    workspace = Path(__file__).resolve().parent
+    folder = (workspace / 'recordings' / f'test-{uuid4().hex}').resolve()
+    if not folder.is_relative_to(workspace):
+        raise ValueError('Test output directory resolves outside the workspace')
+    folder.mkdir(parents=True)
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder)
+
+
+class TestVAD:
+    step = 0.04
+
+    def probabilities(self, samples):
+        return (samples[::640] != 0).astype(float)
+
+    def reference(self, samples):
+        return [(0, len(samples) / RATE)]
+
+
+class Signal:
+    hold = 0
+
+    def __init__(self, value=1, unplug=False):
+        self.value = value
+        self.unplug = unplug
+
+    def read(self, start, end):
+        return np.full(end - start, self.value, dtype=np.int16), end - start
+
+    def check(self):
+        if self.unplug:
+            raise OSError('отключено')
+
+    def close(self):
+        pass
+
+
+def segment(samples):
+    pieces = []
+    splitter = Segmenter(TestVAD(), pieces.append)
+    for start in range(0, len(samples), 3_200):
+        splitter.push(samples[start:start + 3_200])
+    splitter.push(EMPTY_PCM, final=True)
+    return pieces
+
+
+def wave_data(path):
+    with wave.open(str(path), 'rb') as wav:
+        return np.frombuffer(wav.readframes(wav.getnframes()), '<i2')
+
+
+class StreamTests(unittest.TestCase):
+    def test_pauses_and_live_draft(self):
+        clips = [(0.8, 0), (2, 1), (0.32, 0), (0.8, 1), (0.8, 0), (0.8, 1), (0.8, 0)]
+        signal = np.concatenate([np.full(round(duration * RATE), amplitude, dtype=np.int16)
+                                 for duration, amplitude in clips])
+        pieces = segment(signal)
+        final = [p for p in pieces if p.kind == 'final']
+        self.assertEqual(len(final), 2)
+        self.assertEqual(pieces[0].kind, 'draft')
+        self.assertFalse(hasattr(pieces[0], 'phrase'))
+        self.assertEqual(final[0].speech_start, round(0.8 * RATE))
+        self.assertEqual(final[0].speech_end, round(3.92 * RATE))
+        self.assertTrue(all(len(p.samples) <= LIMIT for p in pieces))
+
+    def test_limit_with_overlap_and_eof(self):
+        all_pieces = segment(np.ones(36 * RATE, dtype=np.int16))
+        self.assertTrue(all(len(p.samples) <= DRAFT_WINDOW for p in all_pieces if p.kind == 'draft'))
+        pieces = [p for p in all_pieces if p.kind != 'draft']
+        self.assertEqual([p.kind for p in pieces], ['split', 'split', 'final'])
+        for left, right in zip(pieces, pieces[1:]):
+            self.assertEqual(right.seam, left.speech_end)
+            self.assertGreater(left.origin + len(left.samples) - right.origin, 0)
+            overlap = left.origin + len(left.samples) - right.origin
+            np.testing.assert_array_equal(left.samples[-overlap:], right.samples[:overlap])
+        self.assertTrue(all(len(p.samples) <= LIMIT for p in pieces))
+        self.assertEqual(pieces[-1].speech_end, 36 * RATE)
+
+    def test_seam_matches_shifted_word_and_preserves_repeat(self):
+        left = [Word('а', 9000, 9000), Word('да', 10500, 11500)]
+        right = [Word('да', 9700, 10600), Word('да', 13200, 15000), Word('б', 15200, None)]
+        self.assertEqual(stitch(left, right, 10000), left + right[1:])
+        self.assertEqual(stitch(left, [], 10000), left)
+
+    def test_seam_uses_time_when_there_is_no_shared_word(self):
+        left = [Word('а', 9000, 10600), Word('лишнее', 11600, 11700)]
+        right = [Word('б', 10200, 11100)]
+        self.assertEqual(stitch(left, right, 10000), left[:1] + right)
+
+    def test_queue_keeps_all_required_jobs(self):
+        queue = Jobs()
+        for index in range(100):
+            queue.put('mic', Piece('draft', index, EMPTY_PCM, 0, 0, None))
+            queue.put('mic', Piece('final', index, EMPTY_PCM, 0, 0, None))
+        queue.finish()
+        self.assertEqual(queue.backlog()[1], 100)
+        self.assertEqual(queue.pending_peak, 100)
+        for index in range(100):
+            self.assertEqual(queue.get()[1].origin, index)
+            queue.done()
+        self.assertIsNone(queue.get())
+
+    def test_clocks_and_device_loss(self):
+        with workspace_temp() as tmp:
+            clock = Clock(round(0.63 * RATE))
+            packets, events = SimpleQueue(), SimpleQueue()
+            stats = {}
+            tracks = [threading.Thread(target=capture, args=(lane, factory, clock, tmp, packets, events, stats))
+                      for lane, factory in [('mic', lambda: Signal(1, unplug=True)), ('system', lambda: Signal(2))]]
+            for worker in tracks:
+                worker.start()
+            for worker in tracks:
+                worker.join(3)
+                self.assertFalse(worker.is_alive())
+            mic = wave_data(Path(tmp) / 'mic.wav')
+            system = wave_data(Path(tmp) / 'system.wav')
+            self.assertEqual(len(mic), len(system))
+            self.assertEqual(len(mic), round(0.63 * RATE))
+            self.assertTrue(np.all(system == 2))
+            self.assertTrue(np.all(mic[:3_200] == 1))
+            self.assertTrue(np.all(mic[3_200:] == 0))
+            self.assertEqual(stats['mic']['source_samples'], 3_200)
+            self.assertEqual(stats['mic']['first_source_sample'], 0)
+            self.assertEqual(stats['mic']['last_source_sample_exclusive'], 3_200)
+            self.assertGreaterEqual(stats['mic']['source_failed_s'], 0.2)
+            self.assertEqual(events.get_nowait(), ('device', ('mic', 'устройство звука недоступно (OSError)')))
+            self.assertTrue(events.empty())
+
+    def test_capture_survives_backlog_and_empty_response(self):
+        release = threading.Event()
+        entered = threading.Event()
+
+        class EmptyModel:
+            def decode(self, audio, origin):
+                entered.set()
+                release.wait(5)
+                return []
+
+        with workspace_temp() as tmp:
+            session = Session({'recordings': Path(tmp)}, {'mic': lambda clock: Signal(),
+                              'system': lambda clock: Signal(0)}, duration=2 * RATE,
+                              models=(TestVAD(), EmptyModel()))
+            try:
+                self.assertTrue(entered.wait(4))
+                deadline = time.perf_counter() + 3
+                while len(session.stats) != 2 and time.perf_counter() < deadline:
+                    time.sleep(.02)
+                self.assertEqual(len(session.stats), 2)
+                self.assertTrue(session.worker.is_alive())
+                self.assertTrue(np.all(wave_data(session.folder / 'mic.wav') == 1))
+                self.assertEqual(len(wave_data(session.folder / 'system.wav')), 2 * RATE)
+            finally:
+                release.set()
+                session.worker.join(5)
+            data = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))
+            rows = data['utterances']
+            self.assertEqual(len(rows), 1)
+            self.assertEqual(rows[0]['status'], 'unrecognized')
+            self.assertEqual(rows[0]['words'], [])
+            self.assertEqual(rows[0]['empty_chunks'], 1)
+            self.assertIsNone(rows[0]['end'])
+            self.assertIn('не распознано', (session.folder / 'session.txt').read_text(encoding='utf-8'))
+
+    def test_disconnect_drains_queued_tail_before_close(self):
+        packets, events = SimpleQueue(), SimpleQueue()
+        tail = 2 * BLOCK + 123
+
+        class Buffered(Signal):
+            hold = 0.3
+            closed = False
+
+            def close(self):
+                self.closed = True
+                self.delivered = sum(len(packets.get_nowait()[1]) for _ in range(packets.qsize()))
+
+        source = Buffered(unplug=True)
+        clock = SimpleNamespace(started=time.perf_counter(), stop_at=None, target=lambda hold=0: (
+            (3 * BLOCK, True) if source.closed else (BLOCK if hold else tail, False)))
+        with workspace_temp() as folder:
+            stats = {}
+            capture('mic', lambda: source, clock, folder, packets, events, stats)
+            self.assertEqual(source.delivered, tail)
+            self.assertEqual(stats['mic']['source_samples'], tail)
+            data = wave_data(folder / 'mic.wav')
+            np.testing.assert_array_equal(data[:tail], 1)
+            np.testing.assert_array_equal(data[tail:], 0)
+            self.assertEqual(len(data), 3 * BLOCK)
+
+    def test_wave_write_failure_does_not_stop_recognition(self):
+        write = wave.Wave_write.writeframes
+
+        def disk_full(wav, data):
+            if Path(wav._file.name).name == 'mic.wav' and wav.getnframes() > 0:
+                raise OSError('private')
+            return write(wav, data)
+
+        model = SimpleNamespace(decode=lambda pcm, origin: [Word(str(len(pcm)), origin, None)])
+        with workspace_temp() as folder, patch.object(wave.Wave_write, 'writeframes', new=disk_full):
+            session = Session({'recordings': folder}, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)},
+                              duration=3 * BLOCK, models=(TestVAD(), model))
+            session.worker.join(5)
+            self.assertFalse(session.worker.is_alive())
+            self.assertTrue(session.stats['mic']['write_error'])
+            self.assertEqual(session.stats['mic']['samples'], 3 * BLOCK)
+            self.assertEqual(session.written['mic'], 2 * BLOCK)
+            row, = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances']
+            self.assertEqual(row['text'], str(3 * BLOCK))
+            self.assertIn(('wave_error', ('mic', 'Я: не удалось записать WAV (OSError)')), self.events(session))
+
+    def test_vad_thread_failure_closes_decoder_queue_and_saves(self):
+        class BrokenVAD:
+            @property
+            def step(self):
+                raise ValueError('private')
+
+        with workspace_temp() as folder:
+            session = Session({'recordings': folder}, {t: lambda _: Signal(0) for t in ('mic', 'system')},
+                              duration=BLOCK, models=(BrokenVAD(), None))
+            try:
+                session.worker.join(3)
+                self.assertTrue(session.jobs.closed)
+                self.assertFalse(session.worker.is_alive())
+            finally:
+                session.jobs.finish()
+                session.worker.join(3)
+            self.assertTrue((session.folder / 'session.txt').exists())
+            self.assertIn(('error', 'Поток VAD остановился (ValueError)'), self.events(session))
+
+    def test_decoder_thread_failure_stops_capture_and_saves_ready_words(self):
+        def two_jobs(session, _vad):
+            for start in (0, BLOCK):
+                session.jobs.put('mic', Piece('final', start, np.ones(BLOCK, dtype=np.int16), start, start + BLOCK, None))
+            session.jobs.finish()
+
+        model = SimpleNamespace(decode=lambda _pcm, origin: [Word('Проверка', origin, None)] if not origin else [None])
+        with workspace_temp() as folder, patch.object(Session, 'analyze', new=two_jobs):
+            session = Session({'recordings': folder}, {t: lambda _: Signal(0) for t in ('mic', 'system')},
+                              models=(None, model))
+            try:
+                session.worker.join(3)
+                self.assertFalse(session.worker.is_alive())
+            finally:
+                session.stop()
+                session.worker.join(3)
+            self.assertIn('Проверка', (session.folder / 'session.txt').read_text(encoding='utf-8'))
+            events = self.events(session)
+            self.assertIn(('error', 'Поток распознавания остановился (AttributeError)'), events)
+            self.assertEqual(events[-1][0], 'done')
+
+    def test_edit_after_text_save_while_session_finishes(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def finish_metrics(*_):
+            entered.set()
+            release.wait(5)
+
+        model = SimpleNamespace(decode=lambda _pcm, origin: [Word('Проверка', origin, None)])
+        with workspace_temp() as folder, patch.object(Session, 'save_metrics', new=finish_metrics):
+            session = Session({'recordings': folder}, {'mic': lambda _: Signal(0), 'system': lambda _: Signal()},
+                              duration=BLOCK, models=(TestVAD(), model))
+            try:
+                self.assertTrue(entered.wait(4))
+                self.assertTrue(session.edit_speaker(anchor=(0, 0), new=True))
+                row, = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances']
+                self.assertEqual(row['speaker'], 'Новый собеседник 1')
+                self.assertFalse((session.folder / 'transcript.jsonl').exists())
+            finally:
+                release.set()
+                session.worker.join(5)
+
+    def test_stop_keeps_successful_draft_when_final_is_empty_or_fails(self):
+        for failing in (False, True):
+            with self.subTest(failing=failing), workspace_temp() as folder:
+                word = Word('черновик', 256, 777)
+                model = Mock()
+                model.decode.side_effect = [[word], ValueError('private') if failing else []]
+                session = Session({'recordings': folder}, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)},
+                                  models=(TestVAD(), model))
+                try:
+                    while session.events.get(timeout=5) != ('draft', ('mic', word.text)):
+                        pass
+                finally:
+                    session.stop()
+                    session.worker.join(5)
+                self.assertFalse(session.worker.is_alive())
+                row, = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances']
+                self.assertTrue(row['incomplete'])
+                self.assertEqual(row['words'], [dict(text=word.text, start=word.start / RATE, end=word.end / RATE)])
+                self.assertEqual((row['failed_chunks'], row['empty_chunks']), (int(failing), int(not failing)))
+
+    @staticmethod
+    def events(session):
+        events = []
+        try:
+            while True:
+                events.append(session.events.get_nowait())
+        except Empty:
+            return events
+
+    def test_uncovered_speech_counts_union(self):
+        self.assertEqual(uncovered([(1, 5), (7, 9)], [(0, 3), (2, 4), (7, 8)]), 2)
+
+
+class EncoderTests(unittest.TestCase):
+    def test_auto_uses_npu_or_dynamic_cpu_and_explicit_device_never_falls_back(self):
+        cases = [('AUTO', ['CPU'], False, 'CPU', ['CPU']),
+                 ('AUTO', ['CPU', 'NPU'], False, 'NPU', ['NPU', 'NPU']),
+                 ('AUTO', ['CPU', 'NPU'], True, 'CPU', ['NPU', 'NPU', 'CPU']),
+                 ('NPU', ['CPU', 'NPU'], True, None, ['NPU', 'NPU'])]
+        with workspace_temp() as folder:
+            (folder / 'vocab.txt').write_text('<blk> 0\n', encoding='utf-8')
+            settings = dict(parakeet_assets=folder, encoder=folder / 'encoder.onnx',
+                            encoder_buckets=[64, 128], asr_threads=2)
+            for requested, available, fail, chosen, attempts in cases:
+                with self.subTest(requested=requested, available=available, fail=fail):
+                    core, dynamic = Mock(), []
+                    core.available_devices = available
+                    core.read_model.side_effect = lambda _: Mock()
+                    devices = []
+
+                    def compile_model(model, device, _params):
+                        if model == str(folder / 'decoder_joint-model.onnx'):
+                            return Mock()
+                        devices.append(device)
+                        if device == 'CPU':
+                            dynamic.append(model)
+                        if fail and devices == ['NPU', 'NPU']:
+                            raise RuntimeError('compile failed')
+                        return Mock()
+
+                    core.compile_model.side_effect = compile_model
+                    modules = dict(openvino=SimpleNamespace(Core=lambda: core),
+                                   onnxruntime=SimpleNamespace(SessionOptions=lambda: SimpleNamespace(),
+                                                               InferenceSession=lambda *_a, **_kw: SimpleNamespace(
+                                                                   get_inputs=lambda: [])))
+                    with patch.dict(sys.modules, modules):
+                        if chosen is None:
+                            with self.assertRaises(RuntimeError):
+                                Parakeet({**settings, 'encoder_device': requested})
+                        else:
+                            model = Parakeet({**settings, 'encoder_device': requested})
+                            self.assertEqual(model.device, chosen)
+                            self.assertEqual(list(model.encoders), [0] if chosen == 'CPU' else [64, 128])
+                    self.assertEqual(devices, attempts)
+                    for model in dynamic:
+                        model.reshape.assert_not_called()
+
+
+if __name__ == '__main__':
+    unittest.main()

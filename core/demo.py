@@ -1,0 +1,105 @@
+"""An invented call for working on the interface: no microphone, models or saved recordings."""
+
+import time
+
+import numpy as np
+
+from diarization import Span, default_speaker
+from segment import RATE
+from session import Session
+
+
+DEVICES = {'mic': [dict(index=1, name='Учебный микрофон')], 'system': [dict(index=2, name='Учебный динамик')]}
+LINES = (
+    (1, 'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'),
+    (2, 'В четверг утром. Я вчера звонил перевозчику, он подтвердил.'),
+    (0, 'Хорошо, тогда монтаж ставим на четверг, на два часа.'),
+    (1, 'А кто встречает машину? Мне в это время забирать каталоги.'),
+    (None, 'Угу.'),
+    (3, 'Могу я, только пришлите номер водителя.'),
+    (2, 'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'),
+    (0, 'Не знаю, надо спросить у площадки.'),
+    (1, 'Я напишу им сегодня. Заодно спрошу про свет.'),
+    (3, 'И про интернет, пожалуйста: в прошлый раз его не было полдня.'),
+    (2, 'Тогда каталоги печатаем двести штук, как в том году?'),
+)
+
+
+class DemoSession(Session):
+    def __init__(self, folder, pace=1.0):
+        self.pace = pace
+        self.speaking = None
+        super().__init__({'recordings': folder}, {}, diar_factory=object)
+
+    def status(self):
+        return 0, 0, 0.4
+
+    def pause(self, seconds):
+        until = time.perf_counter() + seconds * self.pace
+        while time.perf_counter() < until and not self.clock.target()[1]:
+            time.sleep(0.01)
+            self.sound()
+        return self.clock.target()[1]
+
+    def sound(self):
+        """Invented loudness for the meters. Both tracks grow with time, as real files do."""
+        end = self.clock.target()[0]
+        for track in self.written:
+            size = end - self.written[track] // 2
+            if size >= RATE // 10:
+                loud = np.random.default_rng().uniform(0.05, 0.6) if track == self.speaking else 0.0008
+                self.meter(track, np.full(size, int(loud * 32767), dtype=np.int16), size * 2)
+
+    def load(self):
+        self.speaking = 'mic'  # People start talking before the models are ready.
+        for name, total in (('speech', 0), ('text', 5), ('speakers', 0)):
+            for done in range(max(1, total)):
+                self.stage(name, 'loading', done, total)
+                if self.pause(0.9):
+                    return
+            self.stage(name, 'ready')
+        self.speaking = None
+
+    def run(self):
+        self.load()
+        self.events.put(('models', True))
+        for speaker, phrase in LINES:
+            track = 'system' if speaker != 0 else 'mic'
+            self.speaking = track
+            words = phrase.split()
+            begin = self.clock.position() / RATE
+            for count in range(2, len(words), 3):
+                self.events.put(('draft', (track, ' '.join(words[:count]))))
+                if self.pause(0.5):
+                    break
+            self.speaking = None
+            self.say(speaker, phrase, track, begin)
+            if self.pause(0.8):
+                break
+        while not self.pause(1):
+            pass
+        with self.lock:
+            self.diar_state = 'refining'
+            self.events.put(('speaker_finalize', None))
+        time.sleep(1.5 * self.pace)
+        with self.lock:
+            self.diar_state = 'done'
+            self.save_text(final=True)
+
+    def say(self, speaker, phrase, track, begin):
+        end = max(begin + 0.2, self.clock.position() / RATE)
+        words = phrase.split()
+        step = (end - begin) / len(words)
+        timed = [dict(text=word, start=begin + i * step, end=begin + (i + 1) * step) for i, word in enumerate(words)]
+        with self.lock:
+            key = len(self.results)
+            row = dict(utterance_id=key, track=track, start=begin, end=end, speech_start=begin, speech_end=end,
+                       words=timed, text=phrase, failed_chunks=0, empty_chunks=0, delay_s=0.0)
+            self.results.append(row)
+            first = default_speaker(row, track == 'system')
+            if track == 'system':
+                self.labels[key] = [first]
+            self.emit_utterance('final', key, [first])
+            if track == 'system':
+                self.timeline.extend([Span(round(begin * RATE), round(end * RATE), speaker, 0.8)])
+                self.revise(row)

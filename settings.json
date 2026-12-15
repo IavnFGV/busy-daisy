@@ -1,0 +1,18 @@
+{
+  "python": "runtime/python/python.exe",
+  "encoder": "models/parakeet/encoder-int8.xml",
+  "parakeet_assets": "models/parakeet",
+  "gigaam_vad_assets": "models/gigaam",
+  "recordings": "recordings",
+  "encoder_device": "AUTO",
+  "encoder_buckets": [512, 1024, 1536],
+  "asr_threads": 4,
+  "vad_threads": 2,
+  "model_cache": "models/cache",
+  "diarization_models": "models/speakers",
+  "diarization_threads": 2,
+  "diarization_options": {
+    "cluster_similarity": 0.39,
+    "min_voice_s": 2.4
+  }
+}

@@ -1,0 +1,225 @@
+using System.Collections.ObjectModel;
+using System.ComponentModel;
+using System.Text.Json;
+
+namespace HandySteno.Client;
+
+/// <summary>
+/// The call as any design sees it: bindable state and commands. Use it from one thread,
+/// the one that called <see cref="RunAsync"/>; changes arrive there too.
+/// </summary>
+public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
+{
+    private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
+    private static readonly PropertyChangedEventArgs Everything = new(null);
+    private readonly Dictionary<int, TaskCompletionSource<bool>> waiting = [];
+    private int lastRequest;
+
+    public event PropertyChangedEventHandler? PropertyChanged;
+
+    /// <summary>Raised just before rows change, so a design can keep the reading position.</summary>
+    public event Action? FeedChanging;
+
+    /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
+    public event Action<double, double>? Metered;
+
+    public bool Connected { get; private set; }
+    public bool CoreLost { get; private set; }
+    /// <summary>Kind of the error when the core sent something that cannot be understood.</summary>
+    public string? Broken { get; private set; }
+    public bool LocalProcessing { get; private set; } = true;
+    public Phase Phase { get; private set; }
+    /// <summary>Where the recording is, when it is on this computer.</summary>
+    public string? Folder { get; private set; }
+    public TimeSpan Elapsed { get; private set; }
+    public double Lag { get; private set; }
+    public string SpeakersState { get; private set; } = "off";
+    public bool CanUndo { get; private set; }
+    public IReadOnlyList<Stage> Stages { get; private set; } = [];
+    public long WrittenBytes { get; private set; }
+    public Memory? Memory { get; private set; }
+    public string MicDraft { get; private set; } = "";
+    public string SystemDraft { get; private set; } = "";
+    public IReadOnlyList<Device> Microphones { get; private set; } = [];
+    public IReadOnlyList<Device> Outputs { get; private set; } = [];
+    public IReadOnlyList<Notice> Notices { get; private set; } = [];
+    public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
+    public ObservableCollection<FeedRow> Feed { get; } = [];
+
+    public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
+
+    /// <summary>Reads the core until it exits.</summary>
+    public async Task RunAsync()
+    {
+        try
+        {
+            await foreach (var line in channel.ReadAsync())
+            {
+                // Reading goes on after a broken message: an unread pipe would stop the core before it saves the call.
+                if (Broken != null) continue;
+                try
+                {
+                    using var message = JsonDocument.Parse(line);
+                    Apply(message.RootElement);
+                }
+                catch (Exception error) when (error is JsonException or KeyNotFoundException or InvalidOperationException
+                                                  or FormatException or ArgumentException or NullReferenceException)
+                {
+                    Broken = error.GetType().Name;
+                    Lose();
+                }
+            }
+        }
+        finally { Lose(); }
+    }
+
+    private void Lose()
+    {
+        Connected = false;
+        CoreLost = true;
+        foreach (var request in waiting.Values)
+            request.TrySetException(new CoreException("Обработка остановилась. Перезапустите программу."));
+        waiting.Clear();
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    public Task<bool> StartAsync(string? mic, string? system) => Command("start", new { mic, system });
+    public Task<bool> StopAsync() => Command("stop", new { });
+    public Task<bool> RefreshDevicesAsync() => Command("refresh_devices", new { });
+    public Task<bool> RenameAsync(int speaker, string name) => Command("rename_speaker", new { speaker, name });
+    public Task<bool> MergeAsync(int speaker, int into) => Command("merge_speakers", new { speaker, into });
+    public Task<bool> UndoAsync() => Command("undo_speaker", new { });
+
+    /// <summary>Changes who said one row. A null speaker means "unknown".</summary>
+    public Task<bool> AssignAsync(FeedRow row, int? into) =>
+        Command("assign_speaker", new { utterance = row.Utterance, offset = row.Part.Offset, into });
+
+    public Task<bool> AssignNewAsync(FeedRow row) =>
+        Command("assign_speaker", new Dictionary<string, object>
+            { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["new"] = true });
+
+    private async Task<bool> Command(string command, object args)
+    {
+        if (CoreLost)
+            throw new CoreException("Обработка остановилась. Перезапустите программу.");
+        var id = ++lastRequest;
+        var reply = waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            await channel.SendAsync(JsonSerializer.Serialize(new { id, command, args }, Json));
+        }
+        catch (Exception error) when (error is IOException or InvalidOperationException)
+        {
+            waiting.Remove(id);
+            throw new CoreException("Обработка остановилась. Перезапустите программу.");
+        }
+        return await reply.Task;
+    }
+
+    private void Apply(JsonElement message)
+    {
+        switch (message.GetProperty("type").GetString())
+        {
+            case "snapshot":
+                var state = message.GetProperty("state");
+                Connected = true;
+                LocalProcessing = state.GetProperty("processing").GetString() == "local";
+                ReadDevices(state.GetProperty("devices"));
+                Notices = Read<Notice[]>(state, "notices");
+                if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
+                    Open(current);
+                break;
+            case "session_started": Open(message.GetProperty("session")); break;
+            case "session": ReadSession(message.GetProperty("session")); break;
+            case "utterance":
+                FeedChanging?.Invoke();
+                Place(Read<Utterance>(message, "utterance"));
+                break;
+            case "draft":
+                SetDraft(message.GetProperty("track").GetString()!, message.GetProperty("text").GetString()!);
+                break;
+            case "devices": ReadDevices(message.GetProperty("devices")); break;
+            case "notices": Notices = Read<Notice[]>(message, "notices"); break;
+            case "reply": Answer(message); return;
+            case "meter":
+                var levels = message.GetProperty("levels");
+                Metered?.Invoke(levels.GetProperty(Tracks.Mic).GetDouble(), levels.GetProperty(Tracks.System).GetDouble());
+                return;
+            default: return; // A newer core may send messages this client does not know.
+        }
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    private void Answer(JsonElement message)
+    {
+        if (message.GetProperty("id") is not { ValueKind: JsonValueKind.Number } id ||
+            !waiting.Remove(id.GetInt32(), out var request))
+            return;
+        if (message.GetProperty("ok").GetBoolean())
+            request.SetResult(message.GetProperty("changed").GetBoolean());
+        else
+            request.SetException(new CoreException(message.GetProperty("error").GetProperty("message").GetString()!));
+    }
+
+    private void Open(JsonElement session)
+    {
+        FeedChanging?.Invoke();
+        Feed.Clear();
+        ReadSession(session);
+        foreach (var utterance in Read<Utterance[]>(session, "utterances"))
+            Place(utterance);
+    }
+
+    private void ReadSession(JsonElement session)
+    {
+        foreach (var field in session.EnumerateObject())
+            switch (field.Name)
+            {
+                case "folder": Folder = field.Value.GetString(); break;
+                case "phase": Phase = Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
+                case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;
+                case "lag_s": Lag = field.Value.GetDouble(); break;
+                case "speakers_state": SpeakersState = field.Value.GetString()!; break;
+                case "speakers": Speakers = field.Value.Deserialize<Speaker[]>(Json)!; break;
+                case "stages": Stages = field.Value.Deserialize<Stage[]>(Json)!; break;
+                case "written_bytes": WrittenBytes = field.Value.GetInt64(); break;
+                case "memory": Memory = field.Value.Deserialize<Memory?>(Json); break;
+                case "can_undo": CanUndo = field.Value.GetBoolean(); break;
+                case "drafts":
+                    foreach (var draft in field.Value.EnumerateObject())
+                        SetDraft(draft.Name, draft.Value.GetString()!);
+                    break;
+            }
+    }
+
+    private void SetDraft(string track, string text)
+    {
+        if (track == Tracks.Mic) MicDraft = text;
+        else SystemDraft = text;
+    }
+
+    private void ReadDevices(JsonElement devices)
+    {
+        Microphones = Read<Device[]>(devices, Tracks.Mic);
+        Outputs = Read<Device[]>(devices, Tracks.System);
+    }
+
+    /// <summary>Adds a phrase by its time, or replaces its rows where they already stand.</summary>
+    private void Place(Utterance utterance)
+    {
+        var order = utterance.Parts[0].Start;
+        var rows = utterance.Parts.Select(part => new FeedRow(utterance.Id, utterance.Track, order, part)).ToList();
+        var at = 0;
+        while (at < Feed.Count && Feed[at].Utterance != utterance.Id) at++;
+        var old = 0;
+        while (at + old < Feed.Count && Feed[at + old].Utterance == utterance.Id) old++;
+        if (old == 0)
+            while (at > 0 && Feed[at - 1].Order > order) at--;
+        for (var i = 0; i < rows.Count; i++)
+            if (i >= old) Feed.Insert(at + i, rows[i]);
+            else if (Feed[at + i] != rows[i]) Feed[at + i] = rows[i];
+        for (var i = old - 1; i >= rows.Count; i--) Feed.RemoveAt(at + i);
+    }
+
+    private static T Read<T>(JsonElement parent, string name) => parent.GetProperty(name).Deserialize<T>(Json)!;
+}

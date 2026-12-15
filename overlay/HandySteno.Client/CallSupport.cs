@@ -1,0 +1,78 @@
+using System.Reflection;
+using System.Text.RegularExpressions;
+using AppSupport;
+
+namespace HandySteno.Client;
+
+/// <summary>
+/// Updates and feedback for any design. Writes down how calls ended, without their texts, names, devices or folders.
+/// </summary>
+public sealed partial class CallSupport
+{
+    private readonly Journal journal;
+    private readonly HashSet<string> seen = [];
+    private Phase phase;
+
+    /// <param name="data">Folder for the journal, outside the folder with calls.</param>
+    public CallSupport(Assembly program, string data, string? settings)
+    {
+        App = AppInfo.From(program, "handy-steno", "IavnFGV/handy-steno", "HandySteno", data);
+        journal = new Journal(App);
+        Feedback = new Feedback(App, journal, settings);
+        Updates = new UpdateChecker(App);
+    }
+
+    public AppInfo App { get; }
+    public Feedback Feedback { get; }
+    public UpdateChecker Updates { get; }
+
+    public void Watch(CallClient client) => client.PropertyChanged += (_, _) =>
+    {
+        if (client.Phase != phase)
+        {
+            phase = client.Phase;
+            if (phase == Phase.Loading) seen.Clear();
+            if (phase == Phase.Done && !seen.Contains("processing")) Add("succeeded", "call");
+        }
+        if (client.Broken is { } broken && seen.Add("broken")) Add("failed", "channel", new EventError(broken, null, null));
+        foreach (var notice in client.Notices)
+            // An unplugged device is not a fault of the program.
+            if (notice is { Level: "error", Code: "processing" or "devices" } && seen.Add(notice.Code + notice.Message))
+            {
+                seen.Add(notice.Code);
+                Add("failed", "call", Describe(notice));
+            }
+    };
+
+    /// <summary>Called when the core has gone. A normal exit leaves nothing in the journal.</summary>
+    public async Task CoreEndedAsync(ICoreChannel channel)
+    {
+        if (await channel.FailureAsync() is { } failure) Add("failed", "core", failure);
+    }
+
+    /// <summary>Called for an error in the design itself.</summary>
+    public void DesignFailed(Exception error)
+    {
+        var place = error.StackTrace?.Split('\n').Select(line => OwnFrame().Match(line))
+            .FirstOrDefault(match => match.Success)?.Groups[1].Value;
+        Add("failed", "window", new EventError(error.GetType().Name, place, null));
+    }
+
+    /// <summary>Core notices look like "what happened (KindOfError)". Anything else in the brackets is dropped.</summary>
+    private static EventError Describe(Notice notice)
+    {
+        var bracket = notice.Message.IndexOf(" (", StringComparison.Ordinal);
+        var kind = NoticeKind().Match(notice.Message);
+        return new EventError(kind.Success ? kind.Groups[1].Value : notice.Code,
+            bracket > 0 ? notice.Message[..bracket] : notice.Message, null);
+    }
+
+    private void Add(string status, string operation, EventError? error = null) =>
+        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, error));
+
+    [GeneratedRegex(@"\(([A-Za-z_]*(?:Error|Exception|Exit|Interrupt|Timeout|Empty|Full))\)\.?$")]
+    private static partial Regex NoticeKind();
+
+    [GeneratedRegex(@"(HandySteno\.[\w.<>`]+)\(")]
+    private static partial Regex OwnFrame();
+}

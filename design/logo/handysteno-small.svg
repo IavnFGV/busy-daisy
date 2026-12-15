@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024"
+     viewBox="0 0 16 16" role="img" aria-labelledby="title">
+  <title id="title">HandySteno</title>
+  <defs>
+    <linearGradient id="wave-color" gradientUnits="userSpaceOnUse"
+                    x1="1" y1="0" x2="15" y2="0">
+      <stop offset="0" stop-color="#D63F00"/>
+      <stop offset="1" stop-color="#AD1F69"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#wave-color)" stroke-width="1.45"
+     stroke-linecap="round" stroke-linejoin="round">
+    <path d="M8 1.65v2.55"/>
+    <path d="m12 3.03-.91 1.11"/>
+    <path d="m14.17 6.91-1.42.25"/>
+    <path d="m13.41 11.13-2.06-1.19"/>
+    <path d="m10.14 13.87-.51-1.4"/>
+    <path d="m5.86 13.87.51-1.4"/>
+    <path d="M4.65 9.94 2.59 11.13 1.77 12.52"/>
+    <path d="m1.83 6.91 1.42.25"/>
+    <path d="m4 3.03.91 1.11"/>
+  </g>
+</svg>

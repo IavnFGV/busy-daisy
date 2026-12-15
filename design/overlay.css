@@ -1,0 +1,49 @@
+/* Оверлей звонка. Этот файл идёт в программу без изменений; декорации макета лежат в stage.css. */
+:root{color-scheme:light dark;
+--surface:light-dark(#fbfaf8f2,#1d1c1bf0);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);
+--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#d63f00,#ff7a3d);--on-accent:light-dark(#fff,#1d0d04);--tint:light-dark(#ff4f0017,#ff7a3d26);
+--s0:light-dark(#171513,#f6f3ef);--s1:light-dark(#1f5fd0,#8fb8ff);--s2:light-dark(#00736a,#63d6c6);--s3:light-dark(#ad1f69,#ff9ccb);--s4:light-dark(#805300,#f2c357);--sx:var(--muted);
+--r:14px;--r2:9px;--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.ov,.ov *,.ov-menu,.ov-menu *{box-sizing:border-box;min-width:0}
+.ov{container:ov/inline-size;display:flex;flex-direction:column;width:420px;height:600px;max-width:100%;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 18px 50px #0006;font:15px/1.45 var(--ui);overflow:hidden}
+@supports(backdrop-filter:blur(1px)){.ov{backdrop-filter:blur(22px) saturate(1.3)}}
+.ov button,.ov-menu button{font:inherit;color:inherit;background:none;border:0;border-radius:var(--r2);cursor:pointer;min-height:36px;padding:0 10px}
+.ov button:hover,.ov-menu button:hover{background:var(--line)}.ov :focus-visible,.ov-menu :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.ov [hidden]{display:none!important}
+.ov-head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;cursor:grab;user-select:none;touch-action:none}
+.rec{width:10px;height:10px;border-radius:50%;background:var(--accent);flex:none}.ov[data-state=done] .rec{background:var(--muted)}
+.clock{font-variant-numeric:tabular-nums;font-weight:600}
+.wave{display:flex;gap:2px;align-items:center;height:18px}.wave i{width:3px;height:100%;border-radius:2px;background:var(--wave,var(--muted));transform:scaleY(.25)}
+.ov[data-state=live] .wave i{animation:w 1s ease-in-out infinite alternate}.wave i:nth-child(2){animation-delay:-.35s!important}.wave i:nth-child(3){animation-delay:-.7s!important}.wave i:nth-child(4){animation-delay:-.15s!important}
+@keyframes w{to{transform:scaleY(1)}}
+.last{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}.last b{color:var(--c);font-weight:600}
+.ov .stop{background:var(--accent);color:var(--on-accent);font-weight:600}.ov .stop:hover{background:var(--accent);filter:brightness(1.1)}
+.icon svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.tabs{display:flex;gap:4px;padding:0 10px 8px;border-bottom:1px solid var(--line)}
+.tabs button[aria-selected=true]{background:var(--ink);color:light-dark(#fff,#171513)}.count{font-variant-numeric:tabular-nums;font-weight:600}
+.ov-body{flex:1;display:grid;grid-template-columns:minmax(0,1fr);min-height:0}
+.feed,.main{overflow-y:auto;padding:14px;scrollbar-width:thin}.ov[data-tab=feed] .main,.ov[data-tab=main] .feed{display:none}
+.msg{max-width:88%;margin-bottom:14px;border-radius:var(--r2)}.msg.me{margin-left:auto;background:var(--raised);padding:8px 12px;border:1px solid var(--line)}
+.msg p{margin:0}.msg .who{display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted)}
+.ov .name{min-height:28px;padding:0 6px;margin-left:-6px;color:var(--c);font-weight:600;font-size:14px}.ov .name.unsure{border:1px dashed var(--line);margin-left:0}
+.msg.draft p{color:var(--muted)}.msg.hit{background:var(--tint);box-shadow:0 0 0 6px var(--tint)}
+.main h3{margin:18px 0 4px;font-size:14px;font-weight:600;color:var(--muted)}.main h3:first-child{margin-top:0}
+.topic{margin:0;font-size:20px;line-height:1.2;font-weight:600}
+.ov .item{display:grid;grid-template-columns:22px minmax(0,1fr);width:calc(100% + 16px);margin:0 -8px;padding:7px 8px;text-align:left}
+.item small{display:block;color:var(--muted);font-size:13px}.item small b{color:var(--c);font-weight:600}
+.item::before{content:"";width:12px;height:12px;margin-top:5px;border-radius:50%;border:2px solid var(--muted)}
+.item.open{background:var(--tint)}.item.open::before{border-color:var(--accent)}.item.done::before{background:var(--muted)}.item.task::before{border-radius:3px}.item.fact::before{border-radius:0;height:0;border-width:2px 0 0;margin-top:10px}
+.ov-foot{display:flex;align-items:center;gap:4px;padding:6px 8px 6px 14px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}.ov-foot span{flex:1}
+.ov-menu{position:absolute;color:var(--ink);font:15px/1.45 var(--ui);z-index:3;width:270px;padding:8px;background:var(--raised);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 10px 30px #0005}
+.ov-menu button{display:flex;align-items:center;gap:8px;width:100%;text-align:left}.ov-menu kbd{margin-left:auto;font:13px var(--ui);color:var(--muted)}.ov-menu p{margin:8px 10px 2px;font-size:13px;color:var(--muted)}
+.ov-menu input{width:100%;height:38px;padding:0 10px;font:16px var(--ui);color:var(--ink);background:transparent;border:1px solid var(--muted);border-radius:var(--r2)}
+.dot{width:10px;height:10px;border-radius:50%;background:var(--c)}
+/* Полоса поверх звонка */
+.ov[data-view=bar]{height:auto;width:560px;border-radius:28px}.ov[data-view=bar] :is(.tabs,.ov-body,.ov-foot){display:none}.ov:not([data-view=bar]) .last{visibility:hidden}
+/* Широкий вид: обе части рядом, тот же HTML */
+.ov[data-view=wide]{width:860px}
+@container ov (min-width:700px){.tabs{display:none}.ov-body{grid-template-columns:minmax(0,3fr) minmax(0,2fr);border-top:1px solid var(--line)}.ov .feed,.ov .main{display:block!important}.main{border-left:1px solid var(--line)}}
+@container ov (max-width:400px){.ov-head .wave{display:none}}
+@media(prefers-reduced-motion:reduce){.ov *{animation:none!important;scroll-behavior:auto!important}}
+@media(forced-colors:active){.ov{border:2px solid}}

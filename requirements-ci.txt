@@ -1,0 +1,4 @@
+# Enough for the tests and the invented call. Models and their libraries are not needed there.
+numpy==2.5.5
+psutil==7.2.2
+scipy==1.18.1

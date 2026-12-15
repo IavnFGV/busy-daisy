@@ -1,0 +1,114 @@
+"""Entry point: the core for the overlay, and a real-time simulation from WAV files."""
+
+import argparse
+from contextlib import ExitStack
+from pathlib import Path
+from queue import Empty
+import sys
+from tempfile import TemporaryDirectory
+import time
+
+import numpy as np
+
+from audio import LABEL, TRACKS, SourceError, WasapiInput, WaveInput, wasapi_devices
+from recognition import GigaVAD, Parakeet
+from segment import RATE
+from session import Session, load_settings
+
+
+def simulate(settings, paths, reference=None):
+    with ExitStack() as stack:
+        sources = {}
+        for track, path in zip(TRACKS, paths):
+            source = WaveInput(path)
+            stack.callback(source.close)
+            sources[track] = source
+        vad = GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads'])
+        model = Parakeet(settings)
+        warm = np.zeros(RATE, dtype=np.int16)
+        vad.probabilities(warm)
+        model.decode(warm, 0)
+        length = max(source.duration for source in sources.values())
+        print(f'Симуляция: {length / RATE:.3f} с, 2 дорожки', flush=True)
+        session = Session(settings, {track: lambda clock, s=source: s for track, source in sources.items()},
+                          duration=length, models=(vad, model), reference=reference)
+        report_at = 60
+        try:
+            while session.worker.is_alive():
+                try:
+                    while True:
+                        session.events.get_nowait()
+                except Empty:
+                    pass
+                elapsed = time.perf_counter() - session.clock.started
+                if elapsed >= report_at:
+                    queue_age, pending, lag = session.status()
+                    print(f'{min(elapsed, length / RATE):.0f} c | ASR {queue_age:.2f} c | очередь {pending} | VAD {lag:.2f} c',
+                          flush=True)
+                    report_at += 60
+                session.worker.join(0.10)
+        except KeyboardInterrupt:
+            session.stop()
+            session.worker.join()
+        metrics = session.folder / 'metrics.json'
+        print(f'Сессия: {session.folder}', flush=True)
+        if not metrics.exists():
+            return 1
+        print(metrics.read_text(encoding='utf-8'), flush=True)
+        return int(session.errors > 0 or session.diar_errors > 0
+                   or any(item.get('write_error') for item in session.stats.values()))
+
+
+def run_core(settings, demo=False):
+    """Serve the overlay: audio and models stay here, the design lives in another process."""
+    from channel import Output, private_stdin, private_stdout, serve
+    from service import CallService
+
+    commands = private_stdin()
+    output = Output(private_stdout())
+    with ExitStack() as stack:
+        if demo:
+            from demo import DEVICES, DemoSession
+            folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
+            service = CallService(lambda _: DemoSession(folder), lambda: DEVICES, output)
+        else:
+            def open_session(devices):
+                def source(track, clock):
+                    if devices[track] is None:
+                        raise SourceError('устройство не выбрано')
+                    return WasapiInput(devices[track], clock)
+                return Session(settings, {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
+            service = CallService(open_session, wasapi_devices, output, recordings=settings['recordings'])
+        try:
+            serve(service, output, commands)
+        finally:
+            output.close()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('--settings', type=Path, default=Path(__file__).resolve().parent.parent / 'settings.json')
+    parser.add_argument('--no-diarization', action='store_true')
+    parser.add_argument('--diarization-reference', type=Path)
+    modes = parser.add_mutually_exclusive_group(required=True)
+    modes.add_argument('--simulate', nargs=2, metavar=('MIC_WAV', 'SYSTEM_WAV'), type=Path)
+    modes.add_argument('--list-devices', action='store_true')
+    modes.add_argument('--core', action='store_true', help='ядро для оверлея: команды и события через stdin/stdout')
+    parser.add_argument('--demo', action='store_true', help='с --core: выдуманный звонок без звука и моделей')
+    args = parser.parse_args()
+    if args.list_devices:
+        for track, devices in wasapi_devices().items():
+            for device in devices:
+                print(f"{LABEL[track]}: {device['index']} {device['name']}")
+        return 0
+    settings = load_settings(args.settings.resolve())
+    if args.no_diarization:
+        settings.pop('diarization_models', None)
+    if args.simulate:
+        return simulate(settings, args.simulate, args.diarization_reference)
+    run_core(settings, args.demo)
+    return 0
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

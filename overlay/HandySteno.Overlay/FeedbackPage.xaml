@@ -1,0 +1,45 @@
+<UserControl x:Class="HandySteno.Overlay.FeedbackPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <DockPanel Margin="14">
+        <DockPanel DockPanel.Dock="Top" Margin="-6,-4,0,10">
+            <Button Click="Back" ToolTip="Назад, Esc" AutomationProperties.Name="Назад">
+                <Path Style="{StaticResource Icon}" Data="M6,0 L0,6 6,12"/>
+            </Button>
+            <TextBlock Text="Написать разработчику" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,0,0"/>
+        </DockPanel>
+
+        <StackPanel x:Name="Finished" DockPanel.Dock="Top" Visibility="Collapsed">
+            <TextBlock x:Name="FinishedText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel Orientation="Horizontal" Margin="-10,10,0,0">
+                <Button x:Name="FileButton" Click="ShowFile" Content="Показать файл"/>
+                <Button Click="Again" x:Name="AgainButton"/>
+            </StackPanel>
+        </StackPanel>
+
+        <DockPanel x:Name="Form">
+            <Border DockPanel.Dock="Top" Background="{DynamicResource Line}" CornerRadius="9" Padding="3" Margin="0,0,0,10">
+                <UniformGrid Columns="2">
+                    <RadioButton x:Name="ProblemChoice" Content="Проблема" IsChecked="True" Style="{StaticResource Choice}" Checked="Edited"/>
+                    <RadioButton x:Name="IdeaChoice" Content="Идея" Style="{StaticResource Choice}" Checked="Edited"/>
+                </UniformGrid>
+            </Border>
+
+            <StackPanel DockPanel.Dock="Bottom">
+                <TextBlock Text="Как с вами связаться, если хотите ответ" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <TextBox x:Name="ContactBox" Style="{StaticResource Field}" MaxLength="200" TextChanged="Edited"
+                         AutomationProperties.Name="Как с вами связаться, если хотите ответ"/>
+                <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"
+                           Text="Уйдут это сообщение, версии программы и Windows и журнал сбоев. Звука, текста звонков и имён собеседников в журнале нет."/>
+                <Button x:Name="PreviewButton" Click="TogglePreview" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,4"/>
+                <Button x:Name="SendButton" Click="Send" Style="{StaticResource Primary}" MinHeight="44"/>
+            </StackPanel>
+
+            <Grid>
+                <TextBox x:Name="MessageBox" Style="{StaticResource Field}" AcceptsReturn="True" TextChanged="Edited" MinHeight="60"/>
+                <TextBox x:Name="PreviewBox" Style="{StaticResource Field}" IsReadOnly="True" FontSize="12" FontFamily="Consolas"
+                         Visibility="Collapsed" AutomationProperties.Name="Что уйдёт"/>
+            </Grid>
+        </DockPanel>
+    </DockPanel>
+</UserControl>

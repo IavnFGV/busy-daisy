@@ -1,0 +1,49 @@
+name: Release
+
+# Started by hand from the main branch: a merge by itself publishes nothing.
+# Version: overlay/Directory.Build.props. Build number: the number of this run. Notes: docs/releases/next.md.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    uses: ./.github/workflows/ci.yml
+
+  publish:
+    needs: check
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "8.0.x"
+      - name: Package
+        id: package
+        shell: pwsh
+        env:
+          REPORT_HUB_UPLOAD_TOKEN: ${{ secrets.REPORT_HUB_UPLOAD_TOKEN }}
+        run: |
+          if (-not (Get-Content docs/releases/next.md -Raw).Trim()) { throw 'docs/releases/next.md is empty' }
+          if (-not $env:REPORT_HUB_UPLOAD_TOKEN) { throw 'REPORT_HUB_UPLOAD_TOKEN is not set' }
+          $full = ./package.ps1 -Build ${{ github.run_number }} | Select-Object -Last 1
+          "full=$full" >> $env:GITHUB_OUTPUT
+      - name: Publish
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FULL: ${{ steps.package.outputs.full }}
+        run: |
+          git ls-remote --exit-code origin "refs/tags/v$env:FULL" | Out-Null
+          if ($LASTEXITCODE -ne 2) { throw "tag v$env:FULL already exists or could not be checked" }
+          gh release create "v$env:FULL" "dist/HandySteno-$env:FULL-win-x64-setup.exe" --target ${{ github.sha }} --title "Стенограф $env:FULL" --notes-file docs/releases/next.md

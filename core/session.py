@@ -1,0 +1,862 @@
+"""Run one recording and emit final utterances for the UI or a future consumer."""
+
+from collections import deque
+from contextlib import ExitStack, contextmanager, suppress
+from dataclasses import asdict
+import errno
+from heapq import merge
+import json
+import os
+from pathlib import Path
+from queue import Empty, SimpleQueue
+import shutil
+import threading
+import time
+from uuid import uuid4
+import wave
+
+import numpy as np
+import psutil
+
+from audio import Clock, EMPTY_PCM, LABEL, TRACKS, capture
+from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
+from diarization_models import DiarizationModels
+from recognition import GigaVAD, Parakeet
+from segment import OVERLAP, RATE, Segmenter, stitch
+
+
+def load_settings(path):
+    settings = json.loads(path.read_text(encoding='utf-8'))
+    for key in ('encoder', 'parakeet_assets', 'gigaam_vad_assets', 'recordings'):
+        settings[key] = (path.parent / settings[key]).resolve()
+    if settings.get('model_cache'):
+        settings['model_cache'] = (path.parent / settings['model_cache']).resolve()
+    if settings.get('diarization_models'):
+        folder = (path.parent / settings['diarization_models']).resolve()
+        # Prepared only on request: setup.cmd --speakers.
+        settings['diarization_models'] = folder if (folder / 'community1.json').exists() else None
+        options = settings.get('diarization_options', {})
+        settings['diarization_options'] = {key: value for key, value in options.items()
+                                           if key not in ('match', 'new', 'margin', 'new_s')}
+    return settings
+
+
+class Jobs:
+    def __init__(self):
+        self.ready = threading.Condition()
+        self.required = deque()
+        self.drafts = {}
+        self.closed = False
+        self.running_since = None
+        self.waits = []
+        self.pending_peak = 0
+        self.execution_max = 0
+
+    def put(self, track, piece):
+        with self.ready:
+            job = time.perf_counter(), track, piece
+            if piece.kind == 'draft':
+                self.drafts[track] = job
+            else:
+                self.drafts.pop(track, None)
+                self.required.append(job)
+                self.pending_peak = max(self.pending_peak, len(self.required))
+            self.ready.notify()
+
+    def get(self):
+        with self.ready:
+            self.ready.wait_for(lambda: self.required or self.drafts or self.closed)
+            if self.required:
+                queued, track, piece = self.required.popleft()
+                self.running_since = time.perf_counter()
+                self.waits.append(self.running_since - queued)
+            elif self.drafts:
+                track = min(self.drafts, key=lambda lane: self.drafts[lane][0])
+                _, track, piece = self.drafts.pop(track)
+            else:
+                return None
+            return track, piece
+
+    def done(self):
+        with self.ready:
+            if self.running_since is not None:
+                self.execution_max = max(self.execution_max, time.perf_counter() - self.running_since)
+            self.running_since = None
+
+    def finish(self):
+        with self.ready:
+            self.drafts.clear()
+            self.closed = True
+            self.ready.notify_all()
+
+    def backlog(self):
+        with self.ready:
+            age = time.perf_counter() - self.required[0][0] if self.required else 0
+            return age, len(self.required)
+
+
+def text(words):
+    return ' '.join(word.text for word in words)
+
+
+def seconds(word):
+    data = asdict(word)
+    data['start'] = word.start / RATE
+    data['end'] = word.end / RATE if word.end is not None else None
+    return data
+
+
+def distribution(values):
+    if not values:
+        return dict(n=0, median=None, p90=None, max=None)
+    return dict(n=len(values), median=round(float(np.median(values)), 3),
+                p90=round(float(np.percentile(values, 90)), 3), max=round(max(values), 3))
+
+
+def union(intervals):
+    result = []
+    for lo, hi in sorted(intervals):
+        if result and lo <= result[-1][1]:
+            result[-1] = (result[-1][0], max(result[-1][1], hi))
+        elif hi > lo:
+            result.append((lo, hi))
+    return result
+
+
+def uncovered(reference, covered):
+    merged = union(covered)
+    missing = 0.0
+    for a, b in reference:
+        missing += b - a - sum(max(0, min(b, d) - max(a, c)) for c, d in merged)
+    return round(max(0, missing), 3)
+
+
+def load_utterances(path):
+    rows = json.loads(path.read_text(encoding='utf-8'))['utterances']
+    return [{**default_speaker(row), **row} for row in rows]
+
+
+JOURNAL = 'transcript.jsonl'
+
+
+@contextmanager
+def recording_lock(folder):
+    # Keep the lock file in place so every process locks the same file.
+    with (folder / '.transcript.lock').open('a+b') as handle:
+        try:
+            if os.name == 'nt':
+                import msvcrt
+
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+
+                fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if error.errno not in (errno.EACCES, errno.EAGAIN, errno.EDEADLK):
+                raise
+            yield False
+        else:
+            yield True
+
+
+def append_transcript(folder, groups):
+    if not groups:
+        return
+    line = json.dumps(groups, ensure_ascii=False).encode() + b'\n'
+    with (folder / JOURNAL).open('ab', buffering=0) as file:
+        offset = file.tell()
+        try:
+            if file.write(line) != len(line):
+                raise OSError('short write')
+            file.flush()
+        except OSError:
+            with suppress(OSError):
+                file.truncate(offset)
+            raise
+
+
+def merge_lanes(rows):
+    lanes = [[row for row in rows if row['track'] == track] for track in TRACKS]
+    return list(merge(*lanes, key=lambda row: (row['start'], row['track'])))
+
+
+def recover_recordings(root):
+    try:
+        folders = list(root.iterdir())
+    except FileNotFoundError:
+        return
+    except OSError as error:
+        yield type(error).__name__
+        return
+    for folder in folders:
+        journal = folder / JOURNAL
+        try:
+            if not journal.is_file():
+                continue
+            with recording_lock(folder) as owned:
+                if not owned or not journal.is_file():
+                    continue
+                groups = {}
+                saved = folder / 'session.json'
+                if saved.is_file():
+                    for row in load_utterances(saved):
+                        groups.setdefault(row['utterance_id'], []).append(row)
+                with journal.open('rb') as file:
+                    for line in file:
+                        if line.endswith(b'\n'):
+                            for parts in json.loads(line):
+                                groups[parts[0]['utterance_id']] = parts
+                ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
+                rows = merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
+                write_transcript(folder, rows)
+                journal.unlink()
+        except Exception as error:
+            yield type(error).__name__
+
+
+def write_transcript(folder, rows):
+    # Stage both versions before replacing either destination. Retain the old
+    # JSON until the TXT replacement succeeds so a failed edit can be retried.
+    stage = folder / f'.transcript-{uuid4().hex}'
+    stage.mkdir()
+    backup = stage / 'previous.json'
+    keep_backup = False
+    try:
+        payloads = {
+            'session.json': json.dumps({'sample_rate': RATE, 'utterances': rows}, ensure_ascii=False, indent=2),
+            'session.txt': ''.join(
+                f"[{r['start']:08.2f}] {r['speaker']}{' (наложение)' if r['overlap'] else ''}: "
+                f"{r['text'] or 'не распознано'}\n" for r in rows),
+        }
+        for name, value in payloads.items():
+            with (stage / name).open('w', encoding='utf-8') as file:
+                file.write(value)
+                file.flush()
+                os.fsync(file.fileno())
+        json_path = folder / 'session.json'
+        if json_path.exists():
+            shutil.copyfile(json_path, backup)
+        (stage / 'session.json').replace(json_path)
+        try:
+            (stage / 'session.txt').replace(folder / 'session.txt')
+        except OSError:
+            try:
+                if backup.exists():
+                    backup.replace(json_path)
+                else:
+                    json_path.unlink()
+            except OSError:
+                keep_backup = True
+                raise
+            raise
+    finally:
+        if not keep_backup:
+            with suppress(OSError):
+                backup.unlink(missing_ok=True)
+                (stage / 'session.json').unlink(missing_ok=True)
+                (stage / 'session.txt').unlink(missing_ok=True)
+                stage.rmdir()
+
+
+class Session:
+    def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None):
+        self.settings = settings
+        self.sources = sources
+        self.duration = duration
+        self.models = models
+        self.events = SimpleQueue()
+        self.audio = SimpleQueue()
+        self.jobs = Jobs()
+        self.stats = {}
+        self.progress = dict.fromkeys(TRACKS, 0)
+        self.results = []
+        self.diar_factory = diar_factory
+        self.reference = reference
+        self.diar_state = 'pending' if diar_factory or settings.get('diarization_models') else 'off'
+        self.diar_audio = SimpleQueue()
+        self.diar_abort = threading.Event()
+        self.diar_feed_lock = threading.Lock()
+        self.diar_edge = 0
+        self.diar_errors = 0
+        self.stages = {name: dict(state='waiting', done=0, total=0) for name, used in (
+            ('speech', models is None), ('text', models is None), ('speakers', self.diar_state != 'off')) if used}
+        self.peaks = dict.fromkeys(TRACKS, 0.0)
+        self.written = dict.fromkeys(TRACKS, 0)
+        self.timeline = SpeakerTimeline()
+        self.labels = {}
+        self.assignments = {}
+        self.pins = {}
+        self.next_manual_id = -1
+        self.speaker_history = []
+        self.pending_labels = {}
+        self.label_delay = []
+        self.label_after_text = []
+        self.numbered_label_delay = []
+        self.numbered_rows = set()
+        self.recluster_times = []
+        self.finalize_s = None
+        self.online_spans = None
+        self.manual_revisions = 0
+        self.lock = threading.Lock()
+        self.covered = {track: [] for track in TRACKS}
+        self.max_backlog = 0
+        self.max_vad_lag = 0
+        self.errors = 0
+        self.device = None
+        self.recording = True
+        self.text_finalized = False
+        stamp = time.strftime('%Y%m%d-%H%M%S') + f'-{time.time_ns() % 1_000_000_000:09d}'
+        self.folder = settings['recordings'] / stamp
+        self.folder.mkdir(parents=True)
+        self.process = psutil.Process()
+        self.initial_available = psutil.virtual_memory().available
+        self.clock = Clock(duration)
+        self.cpu_start = self.process.cpu_times()
+        self.cpu_percent = []
+        self.worker = threading.Thread(target=self.run_recording, name='session')
+        self.worker.start()
+
+    def stop(self):
+        self.clock.stop()
+
+    def status(self):
+        age, pending = self.jobs.backlog()
+        end, _ = self.clock.target()
+        vad_lag = max(0, end - min(self.progress.values())) / RATE
+        return age, pending, vad_lag
+
+    def stage(self, name, state, done=0, total=0):
+        if name in self.stages:
+            self.stages[name] = dict(state=state, done=done, total=total)
+            self.events.put(('stage', name))
+
+    def meter(self, track, block, written):
+        """Remember the loudest sample until the next reading, and how much audio is in the file."""
+        peak = float(np.abs(block.astype(np.int32)).max()) / 32768 if len(block) else 0.0
+        self.peaks[track] = max(self.peaks[track], peak)
+        self.written[track] += written
+
+    def take_levels(self):
+        levels, self.peaks = self.peaks, dict.fromkeys(TRACKS, 0.0)
+        return {track: round(level, 4) for track, level in levels.items()}
+
+    def feed_diarization(self, samples):
+        with self.diar_feed_lock:
+            if not self.diar_abort.is_set():
+                self.diar_audio.put(samples)
+
+    def label_ready(self, row):
+        stamp = max((w['start'] for w in row['words']), default=row['speech_start'])
+        return (round(stamp * RATE) < self.diar_edge and round(row['speech_end'] * RATE) <= self.diar_edge
+                or self.diar_state == 'done')
+
+    def revise(self, row, measured=False):
+        key = row['utterance_id']
+        parts = self.timeline.partition(row, raw=True)
+        previous = self.labels[key]
+        self.labels[key] = parts
+        visible = ('start', 'end', 'speaker_id', 'speaker_level', 'speaker_reason', 'overlap', 'speaker_pending')
+        if [tuple(p[k] for k in visible) + (len(p['words']),) for p in parts] != [
+                tuple(p[k] for k in visible) + (len(p['words']),) for p in previous]:
+            self.emit_utterance('speaker_update', key, self.speaker_parts(key))
+        delay = max(0.0, time.perf_counter() - self.clock.started - row['speech_end'])
+        if measured:
+            self.label_delay.append(delay)
+            self.label_after_text.append(max(0.0, delay - row['delay_s']))
+        if key not in self.numbered_rows and any(part['speaker_id'] is not None for part in parts):
+            self.numbered_rows.add(key)
+            self.numbered_label_delay.append(delay)
+
+    def apply_revision(self, spans, final=False):
+        self.timeline.replace(spans)
+        for row in self.results:
+            if row['track'] == 'system' and row['utterance_id'] not in self.pending_labels:
+                self.revise(row)
+        self.publish_labels(final=final)
+
+    def recluster(self, engine):
+        with self.lock:
+            preferred = self.timeline.manual.copy()
+        return engine.recluster(preferred=preferred)
+
+    def fail_diarization(self):
+        self.diar_abort.set()
+        with self.lock:
+            if self.diar_state not in ('pending', 'refining'):
+                return
+            self.diar_state = 'failed'
+            self.diar_errors += 1
+            self.events.put(('speaker_failure', None))
+            for key, row in self.pending_labels.items():
+                self.labels[key] = [default_speaker(row)]
+                self.emit_utterance('speaker_update', key, self.speaker_parts(key))
+            self.pending_labels.clear()
+
+    def diarize(self):
+        self.stage('speakers', 'loading')
+        try:
+            engine = (self.diar_factory() if self.diar_factory else OnlineDiarization(
+                DiarizationModels(self.settings['diarization_models'], self.settings.get('diarization_threads', 2)),
+                **self.settings.get('diarization_options', {})))
+            self.stage('speakers', 'ready')
+            while not self.diar_abort.is_set():
+                pcm = self.diar_audio.get()
+                if pcm is None:
+                    finalized_at = time.perf_counter()
+                    with self.lock:
+                        if self.diar_abort.is_set():
+                            break
+                        if self.reference is not None:
+                            self.online_spans = list(self.timeline.spans)
+                        self.diar_state = 'refining'
+                        self.events.put(('speaker_finalize', None))
+                for edge, spans in engine.push(pcm if pcm is not None else EMPTY_PCM, final=pcm is None):
+                    replacement = None
+                    if pcm is not None and getattr(engine, 'revision_due', False):
+                        started = time.perf_counter()
+                        replacement = self.recluster(engine)
+                        self.recluster_times.append(time.perf_counter() - started)
+                    with self.lock:
+                        if self.diar_abort.is_set():
+                            break
+                        self.diar_edge = edge
+                        if replacement is None:
+                            self.timeline.extend(spans)
+                            self.publish_labels()
+                        else:
+                            self.apply_revision(replacement)
+                if pcm is None:
+                    replacement = (self.recluster(engine) if hasattr(engine, 'recluster') and
+                                   not self.diar_abort.is_set() else None)
+                    with self.lock:
+                        if not self.diar_abort.is_set():
+                            if replacement is None:
+                                self.publish_labels(final=True)
+                            else:
+                                self.apply_revision(replacement, final=True)
+                            self.finalize_s = time.perf_counter() - finalized_at
+                            self.diar_state = 'done'
+                            return
+        except Exception as error:
+            self.stage('speakers', 'failed')
+            self.events.put(('speaker_error', f'Диаризация остановилась ({type(error).__name__})'))
+            self.fail_diarization()
+        finally:
+            with self.diar_feed_lock:
+                self.diar_abort.set()
+            with suppress(Empty):
+                while True:
+                    self.diar_audio.get_nowait()
+
+    def publish_labels(self, final=False):
+        ready = [key for key, row in self.pending_labels.items() if final or self.label_ready(row)]
+        for key in ready:
+            self.revise(self.pending_labels[key], measured=True)
+            del self.pending_labels[key]
+
+    def speakers(self):
+        with self.lock:
+            ids = {self.timeline.resolve(part['speaker_id']) for parts in self.labels.values() for part in parts
+                   if part['speaker_id'] is not None}
+            ids.update(self.timeline.resolve(i) for i in range(-1, self.next_manual_id, -1))
+            ids.update(self.timeline.resolve(i) for i in self.timeline.manual)
+            ids.update(self.timeline.resolve(i) for offsets in self.assignments.values()
+                       for i in offsets.values() if i is not None)
+            counts = dict.fromkeys(sorted(ids, key=lambda i: (i < 0, abs(i))), 0)
+            for key in self.labels:
+                for part in self.speaker_parts(key):
+                    if (speaker := part['speaker_id']) is not None:
+                        counts[speaker] += 1
+            return {i: (self.timeline.label(i), count) for i, count in counts.items()}, bool(self.speaker_history)
+
+    def speaker_parts(self, key):
+        """Project manual changes onto the automatic parts by original word index."""
+        overrides = self.assignments.get(key, {})
+        pins = self.pins.get(key, {})
+        offset = 0
+        parts = []
+        for base in self.labels[key]:
+            words = base['words']
+            end = offset + max(1, len(words))
+            while offset < end:
+                start = offset
+                manual = start in overrides or start in pins
+                raw = overrides.get(start, pins.get(start, base['speaker_id']))
+                offset += 1
+                while offset < end and (offset in overrides or offset in pins,
+                                        overrides.get(offset, pins.get(offset, base['speaker_id']))) == (manual, raw):
+                    offset += 1
+                part = {**base, 'word_offset': start}
+                if words and offset - start != len(words):
+                    first = start - (end - len(words))
+                    subset = words[first:first + offset - start]
+                    part.update(words=subset, start=subset[0]['start'], end=subset[-1]['end'],
+                                text=' '.join(word['text'] for word in subset))
+                speaker = self.timeline.resolve(raw)
+                if manual or speaker is not None:
+                    suffix = '?' if not manual and part['speaker_level'] == 'weak' else ''
+                    part.update(speaker_id=speaker, speaker=self.timeline.label(speaker) + suffix,
+                                speaker_manual=manual or speaker in self.timeline.manual)
+                if manual:
+                    part.update(speaker_confidence=None, speaker_reason=None, speaker_pending=False,
+                                speaker_level='certain' if speaker is not None else 'unknown')
+                parts.append(part)
+        return parts
+
+    def speaker_state(self):
+        return (self.timeline.names.copy(), self.timeline.aliases.copy(), self.timeline.manual.copy(),
+                self.assignments.copy(), self.pins.copy(), self.next_manual_id)
+
+    def restore_speakers(self, state):
+        (self.timeline.names, self.timeline.aliases, self.timeline.manual,
+         self.assignments, self.pins, self.next_manual_id) = state
+
+    def pin_speakers(self, previous, speakers):
+        for key, parts in previous.items():
+            pinned = self.pins.get(key, {}).copy()
+            for part in parts:
+                speaker = part['speaker_id']
+                if speaker in speakers:
+                    start = part['word_offset']
+                    indices = range(start, start + max(1, len(part['words'])))
+                    for index in indices:
+                        pinned.setdefault(index, speaker)
+            if pinned:
+                self.pins[key] = pinned
+
+    def commit_speakers(self, before, previous):
+        updates = {key: parts for key, old in previous.items() if (parts := self.speaker_parts(key)) != old}
+        try:
+            with ExitStack() as locks:
+                if not self.recording and not locks.enter_context(recording_lock(self.folder)):
+                    raise BlockingIOError()
+                append_transcript(self.folder, list(updates.values()))
+                if self.text_finalized or not self.recording:
+                    self.save_text(final=True)
+        except OSError:
+            self.restore_speakers(before)
+            raise
+        for key, parts in updates.items():
+            self.events.put(('speaker_update', (key, parts)))
+        self.manual_revisions += 1
+
+    def edit_speaker(self, speaker=None, *, name=None, into=None, anchor=None, new=False):
+        with self.lock:
+            before = self.speaker_state()
+            previous = {key: self.speaker_parts(key) for key in self.labels}
+            if anchor is not None:
+                key, index = anchor
+                part = next((p for p in previous.get(key, ()) if p['word_offset'] <= index <
+                             p['word_offset'] + max(1, len(p['words']))), None)
+                if part is None:
+                    return False
+                if new:
+                    into = self.next_manual_id
+                    self.next_manual_id -= 1
+                    self.timeline.names[into] = f'Новый собеседник {abs(into)}'
+                start = part['word_offset']
+                target = self.timeline.resolve(into)
+                overrides = self.assignments.get(key, {}).copy()
+                indices = range(start, start + max(1, len(part['words'])))
+                if all(i in overrides and overrides[i] == target for i in indices):
+                    return False
+                overrides.update(dict.fromkeys(indices, target))
+                self.assignments[key] = overrides
+            elif speaker is None:
+                return False
+            elif name is not None:
+                name = ' '.join(name.split())
+                if not name or name == self.timeline.label(self.timeline.resolve(speaker)):
+                    return False
+                self.pin_speakers(previous, {self.timeline.resolve(speaker)})
+                self.timeline.rename(speaker, name)
+            else:
+                pair = {self.timeline.resolve(speaker), self.timeline.resolve(into)}
+                if into is None or not self.timeline.merge(speaker, into):
+                    return False
+                self.pin_speakers(previous, pair)
+            self.commit_speakers(before, previous)
+            self.speaker_history.append(before)
+            return True
+
+    def undo_speaker(self):
+        with self.lock:
+            if not self.speaker_history:
+                return False
+            before = self.speaker_state()
+            previous = {key: self.speaker_parts(key) for key in self.labels}
+            self.restore_speakers(self.speaker_history[-1])
+            self.commit_speakers(before, previous)
+            self.speaker_history.pop()
+            return True
+
+    def analyze(self, vad):
+        segments = {track: Segmenter(vad, lambda piece, track=track: self.jobs.put(track, piece))
+                    for track in TRACKS} if vad else {}
+        finished = set()
+        while len(finished) < len(TRACKS):
+            track, samples = self.audio.get()
+            if samples is None:
+                finished.add(track)
+            if track in segments:
+                try:
+                    segments[track].push(samples if samples is not None else EMPTY_PCM, final=samples is None)
+                    self.progress[track] = segments[track].edge
+                except Exception as error:
+                    del segments[track]
+                    self.failure(f'{LABEL[track]}: VAD остановлен', error)
+
+    def decode(self, model):
+        previous = {track: [] for track in TRACKS}
+        drafts = {track: (0, 0, []) for track in TRACKS}
+        preview = {track: [] for track in TRACKS}
+        failed = dict.fromkeys(TRACKS, 0)
+        empty = dict.fromkeys(TRACKS, 0)
+        while (job := self.jobs.get()) is not None:
+            track, piece = job
+            try:
+                if model is None:
+                    raise RuntimeError('модель не загружена')
+                current = model.decode(piece.samples, piece.origin)
+                if piece.kind != 'draft':
+                    self.covered[track].append((piece.origin / RATE, (piece.origin + len(piece.samples)) / RATE))
+                    if not current and (piece.seam is None or piece.speech_end > piece.seam):
+                        empty[track] += 1
+            except Exception as error:
+                if piece.kind != 'draft':
+                    failed[track] += 1
+                    if model is not None:
+                        self.failure(f'{LABEL[track]}: сбой распознавания', error)
+                current = []
+            recognized = bool(current)
+            if piece.kind == 'draft':
+                last_start, last_end, last_words = drafts[track]
+                if last_words and piece.origin > last_start:
+                    overlap = max(0, last_end - piece.origin)
+                    current = stitch(last_words, current, piece.origin + min(OVERLAP, overlap // 2))
+                drafts[track] = (piece.origin, piece.origin + len(piece.samples), current)
+            else:
+                drafts[track] = (0, 0, [])
+            combined = stitch(previous[track], current, piece.seam)
+            if piece.kind == 'split':
+                previous[track] = combined
+                if recognized:
+                    preview[track] = []
+            if piece.kind in ('split', 'draft'):
+                if combined:
+                    if piece.kind == 'draft' and recognized:
+                        preview[track] = combined
+                    self.events.put(('draft', (track, text(combined))))
+            else:
+                using_preview = not recognized and bool(preview[track])
+                if using_preview:
+                    combined = preview[track]
+                final = dict(track=track, start=(combined[0].start if combined else piece.speech_start) / RATE,
+                             end=(combined[-1].end / RATE if combined and combined[-1].end is not None else None),
+                             speech_start=piece.speech_start / RATE, speech_end=piece.speech_end / RATE,
+                             text=text(combined), words=[seconds(word) for word in combined],
+                             delay_s=max(0.0, time.perf_counter() - self.clock.started - piece.speech_end / RATE),
+                             status='ok' if combined else 'unrecognized', failed_chunks=failed[track],
+                             empty_chunks=empty[track], incomplete=bool(using_preview or failed[track] or empty[track]))
+                with self.lock:
+                    key = len(self.results)
+                    final['utterance_id'] = key
+                    self.results.append(final)
+                    use_diarization = track == 'system' and self.diar_state in ('pending', 'refining', 'done')
+                    initial = default_speaker(final, use_diarization)
+                    if track == 'system':
+                        self.labels[key] = [initial]
+                        initial = {**initial, 'word_offset': 0}
+                    self.emit_utterance('final', key, [initial])
+                    if use_diarization:
+                        if self.label_ready(final):
+                            self.revise(final, measured=True)
+                        else:
+                            self.pending_labels[key] = final
+                previous[track] = []
+                preview[track] = []
+                failed[track] = 0
+                empty[track] = 0
+            self.jobs.done()
+
+    def emit_utterance(self, kind, key, parts):
+        try:
+            append_transcript(self.folder, [parts])
+        except OSError as error:
+            self.failure('Не удалось дописать журнал расшифровки', error, 'journal_error')
+        self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
+
+    def failure(self, message, error, kind='error'):
+        self.errors += 1
+        self.events.put((kind, f'{message} ({type(error).__name__})'))
+
+    def get_models(self):
+        vad = model = None
+        self.stage('speech', 'loading')
+        try:
+            vad = GigaVAD(self.settings['gigaam_vad_assets'], self.settings['vad_threads'])
+            self.stage('speech', 'ready')
+        except Exception as error:
+            self.stage('speech', 'failed')
+            self.failure('Модель VAD не загрузилась', error)
+        self.stage('text', 'loading')
+        try:
+            model = Parakeet(self.settings, lambda done, total: self.stage('text', 'loading', done, total))
+            self.stage('text', 'ready')
+        except Exception as error:
+            self.stage('text', 'failed')
+            self.failure('Parakeet не загрузился', error)
+        return vad, model
+
+    def run_recording(self):
+        locks = ExitStack()
+        try:
+            if not locks.enter_context(recording_lock(self.folder)):
+                raise BlockingIOError()
+            self.run()
+        except Exception as error:
+            self.failure('Сессия остановилась', error)
+        finally:
+            with self.lock:
+                locks.close()
+                self.recording = False
+            self.events.put(('done', self.folder))
+
+    def process_audio(self, action, model, message, finish):
+        try:
+            action(model)
+        except Exception as error:
+            self.failure(message, error)
+            self.stop()
+        finally:
+            finish()
+
+    def run(self):
+        writers = [threading.Thread(target=capture, name=f'capture-{track}', args=(
+            track, lambda track=track: self.sources[track](self.clock), self.clock, self.folder,
+            self.audio, self.events, self.stats,
+            self.feed_diarization if track == 'system' and self.diar_state != 'off' else None, self.meter))
+            for track in TRACKS]
+        diar = (threading.Thread(target=self.diarize, name='diarization', daemon=True)
+                if self.diar_state != 'off' else None)
+        vad = None
+        started = []
+        try:
+            for writer in writers:
+                writer.start()
+                started.append(writer)
+            if diar is not None:
+                diar.start()
+            vad, model = self.models if self.models is not None else self.get_models()
+            self.device = getattr(model, 'device', None)
+            self.events.put(('models', vad is not None and model is not None))
+            analysis = threading.Thread(target=self.process_audio, name='vad', args=(
+                self.analyze, vad, 'Поток VAD остановился', self.jobs.finish))
+            decoder = threading.Thread(target=self.process_audio, name='asr', args=(
+                self.decode, model, 'Поток распознавания остановился', self.jobs.done))
+            for worker in (analysis, decoder):
+                worker.start()
+                started.append(worker)
+            self.process.cpu_percent()
+            poll_at = time.perf_counter() + 1
+            while decoder.is_alive():
+                age, _, lag = self.status()
+                self.max_backlog = max(self.max_backlog, age)
+                self.max_vad_lag = max(self.max_vad_lag, lag)
+                if time.perf_counter() >= poll_at:
+                    self.cpu_percent.append(self.process.cpu_percent())
+                    poll_at = time.perf_counter() + 1
+                decoder.join(0.10)
+        except Exception as error:
+            self.failure('Потоки сессии остановились', error)
+        finally:
+            self.stop()
+            for worker in started:
+                worker.join()
+            if diar is not None and diar.ident is not None:
+                if diar.is_alive():
+                    with self.lock:
+                        self.save_text()
+                diar.join()
+        if self.jobs.waits:
+            self.max_backlog = max(self.max_backlog, max(self.jobs.waits))
+        with self.lock:
+            rows = self.save_text(final=True)
+        cpu = self.process.cpu_times()
+        self.cpu_average = 100 * (cpu.user + cpu.system - self.cpu_start.user - self.cpu_start.system) / (
+            time.perf_counter() - self.clock.started)
+        try:
+            self.save_metrics(vad, rows)
+        except Exception as error:
+            self.failure('Не удалось сохранить метрики сессии', error, 'metrics_error')
+
+    def transcript_rows(self):
+        rows = [part for row in sorted(self.results, key=lambda r: (r['start'], r['track']))
+                for part in (self.speaker_parts(row['utterance_id']) if row['track'] == 'system'
+                             else [default_speaker(row)])]
+        # Merge the lanes by time while preserving each ASR phrase's word order.
+        return merge_lanes(rows)
+
+    def save_text(self, final=False):
+        rows = self.transcript_rows()
+        if final:
+            self.text_finalized = True
+        try:
+            write_transcript(self.folder, rows)
+            if final:
+                (self.folder / JOURNAL).unlink(missing_ok=True)
+            self.events.put(('save_error', None))
+        except Exception as error:
+            self.failure('Не удалось сохранить расшифровку', error, 'save_error')
+        return rows
+
+    def save_metrics(self, vad, rows):
+        mem = self.process.memory_info()
+        metrics = dict(latency_s=distribution([r['delay_s'] for r in self.results]),
+                       recognized_latency_s=distribution([r['delay_s'] for r in self.results if r['text']]),
+                       required_queue_wait_s=distribution(self.jobs.waits),
+                       backlog_max_s=round(self.max_backlog, 3), pending_max=self.jobs.pending_peak,
+                       vad_lag_max_s=round(self.max_vad_lag, 3), required_execution_max_s=round(self.jobs.execution_max, 3),
+                       cpu_percent_one_core=dict(average=round(self.cpu_average, 3), **distribution(self.cpu_percent)),
+                       errors=self.errors, tracks=self.stats,
+                       memory_bytes=dict(rss=mem.rss, private=mem.private, peak_rss=mem.peak_wset,
+                                         peak_private_commit=mem.peak_pagefile,
+                                         system_used_delta=self.initial_available - psutil.virtual_memory().available))
+        for track, info in self.stats.items():
+            utterances = [result for result in self.results if result['track'] == track]
+            info['latency_s'] = distribution([r['delay_s'] for r in utterances])
+            info['source_missing_s'] = (info['samples'] - info['source_samples']) / RATE
+            first, last = info['first_source_sample'], info['last_source_sample_exclusive']
+            info['source_missing_start_s'] = (info['samples'] if first is None else first) / RATE
+            info['source_missing_end_s'] = 0 if last is None else (info['samples'] - last) / RATE
+            info['source_missing_inside_s'] = max(0, (last or 0) - (first or 0) - info['source_samples']) / RATE
+            info['unrecognized'] = sum(not r['text'] for r in utterances)
+            info['unrecognized_vad_s'] = round(sum(r['speech_end'] - r['speech_start']
+                                                   for r in utterances if not r['text']), 3)
+            if self.duration is not None and vad is not None and not info.get('write_error'):
+                with wave.open(str(self.folder / f'{track}.wav'), 'rb') as wav:
+                    reference = vad.reference(np.frombuffer(wav.readframes(wav.getnframes()), '<i2'))
+                info['offline_vad_s'] = round(sum(b - a for a, b in reference), 3)
+                info['offline_vad_uncovered_s'] = uncovered(reference, self.covered[track])
+        if self.diar_state != 'off':
+            from diarization_metrics import evaluate
+
+            reference = self.reference if self.reference is not None and self.reference.is_file() else None
+            metrics['diarization'] = dict(evaluate(self.results, rows, self.timeline.spans, reference),
+                                          errors=self.diar_errors, label_delay_s=distribution(self.label_delay),
+                                          after_text_s=distribution(self.label_after_text),
+                                          numbered_label_delay_s=distribution(self.numbered_label_delay),
+                                          manual_revisions=self.manual_revisions, finalization_s=self.finalize_s,
+                                          recluster_s=distribution(self.recluster_times))
+            if self.online_spans is not None and reference is not None:
+                timeline = SpeakerTimeline()
+                timeline.replace(self.online_spans)
+                online_rows = [part for row in self.results for part in (
+                    timeline.partition(row) if row['track'] == 'system' else [default_speaker(row)])]
+                metrics['diarization']['online'] = evaluate(self.results, online_rows, self.online_spans, reference)
+            if self.reference is not None:
+                timing = [asdict(span) for span in self.timeline.spans]
+                (self.folder / 'diarization-timing.json').write_text(json.dumps(timing), encoding='utf-8')
+        (self.folder / 'metrics.json').write_text(json.dumps(metrics, ensure_ascii=False, indent=2), encoding='utf-8')
