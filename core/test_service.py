@@ -14,6 +14,7 @@ from demo import DEVICES, DemoSession
 from segment import RATE, Word
 from service import CallService, CommandError
 from session import Session, load_utterances
+from settings import Recordings
 from test_session import Signal, TestVAD, workspace_temp
 
 
@@ -110,6 +111,34 @@ class ServiceTests(unittest.TestCase):
         service.command('start', dict(mic='1', system='2'))
         self.assertLess(len(mirror.state['session']['utterances']), 11)
 
+    def test_chosen_folder_is_used_by_every_copy(self):
+        personal, shared = self.folder / 'personal.json', self.folder / 'Общие звонки'
+        personal.write_text('{"encoder_device": "CPU"}', encoding='utf-8')
+        copies = [Recordings(self.folder / name, personal) for name in ('installed', 'source')]
+        service = CallService(lambda _: DemoSession(copies[0].folder, pace=0.02), lambda: DEVICES, self.mirror, recordings=copies[0])
+        self.addCleanup(service.close)
+        service.snapshot()
+        service.refresh_devices()
+        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(self.folder / 'installed'), default=True, cloud=False))
+        for bad in ('calls', 5, ''):
+            with self.assertRaises(CommandError):
+                service.command('set_recordings', dict(folder=bad))
+        (self.folder / 'file').touch()
+        with self.assertRaises(CommandError) as refused:
+            service.command('set_recordings', dict(folder=str(self.folder / 'file')))
+        self.assertEqual(refused.exception.code, 'storage')
+        self.assertTrue(service.command('set_recordings', dict(folder=str(shared))))
+        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(shared), default=False, cloud=False))
+        self.assertEqual(copies[1].folder, shared)
+        self.assertEqual(list(shared.iterdir()), [])
+        service.command('start', dict(mic='1', system='2'))
+        self.assertEqual(service.session.folder.parent, shared)
+        with patch.dict('os.environ', {'OneDrive': str(self.folder)}):
+            self.assertTrue(copies[1].state()['cloud'])
+        copies[1].choose(None)
+        self.assertEqual(copies[0].folder, self.folder / 'installed')
+        self.assertEqual(json.loads(personal.read_text(encoding='utf-8')), dict(encoder_device='CPU'))
+
     def test_bad_commands_are_refused(self):
         service = self.demo()
         for name, args, code in [('delete_all', {}, 'unknown_command'), ('stop', dict(now=1), 'bad_arguments'),
@@ -185,7 +214,8 @@ finally:
                 folder = self.folder / name
                 journal = folder / 'transcript.jsonl'
                 self.assertIn('Марта', journal.read_text(encoding='utf-8'))
-                loader = dict(open_session=None, list_devices=None, publish=self.mirror, recordings=self.folder)
+                loader = dict(open_session=None, list_devices=None, publish=self.mirror,
+                              recordings=Recordings(self.folder, self.folder / 'personal.json'))
                 CallService(**loader)
                 self.assertTrue(journal.exists())
                 self.assertFalse((folder / 'session.json').exists())
@@ -219,7 +249,7 @@ finally:
         self.assertEqual(notices['processing'], 'Сбой обработки (ValueError)')
         self.assertEqual(notices['save_error'], 'Не удалось сохранить расшифровку (OSError)')
         self.assertTrue((folder / 'transcript.jsonl').is_file())
-        CallService(None, None, self.mirror, recordings=self.folder)
+        CallService(None, None, self.mirror, recordings=Recordings(self.folder, self.folder / 'personal.json'))
         self.assertTrue(load_utterances(folder / 'session.json'))
         self.assertFalse((folder / 'transcript.jsonl').exists())
 
@@ -286,7 +316,8 @@ from test_session import Signal, TestVAD
 main.wasapi_devices = lambda: {'mic': [{'index': 1, 'name': 'x' * 262144}], 'system': []}
 main.WasapiInput = lambda device, clock: Signal()
 main.Session = lambda settings, sources: Session(settings, sources, models=(TestVAD(), None))
-main.run_core({'recordings': Path(sys.argv[1])})
+main.personal_settings = lambda: Path(sys.argv[1]) / 'personal.json'
+main.run_core({'own_recordings': Path(sys.argv[1])})
 """
         with subprocess.Popen([sys.executable, '-B', '-c', child, str(self.folder)], cwd=ROOT, stdin=subprocess.PIPE,
                               stdout=subprocess.PIPE, stderr=subprocess.PIPE) as process:

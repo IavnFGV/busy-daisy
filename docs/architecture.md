@@ -52,7 +52,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | `models` | Модели и их кэш | Меняется, если изменились суммы в `core/setup.py` | Удаляется |
 | `recordings` | Записи звонков | Остаётся | Остаётся |
 | `settings.json` | Пути, устройство, потоки | Заменяется | Удаляется |
-| `%LOCALAPPDATA%\HandySteno\settings.json` | Личные отличия от `settings.json`, общие для всех копий. Файла может не быть | Остаётся | Остаётся |
+| `%LOCALAPPDATA%\HandySteno\settings.json` | Личные отличия от `settings.json`, общие для всех копий. Папку записей пишет сюда страница настроек, остальное можно вписать руками, кроме `python` | Остаётся | Остаётся |
 
 `models/ready` хранит отпечаток списка библиотек и моделей. Он не совпал — `setup.cmd` докачает нужное. Оборванное скачивание продолжается, каждый файл сверяется с контрольной суммой.
 
@@ -76,10 +76,11 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | `draft` | `track`, `text`: черновик текущей фразы, пустой после готового текста |
 | `meter` | `levels`: `{mic, system}`, пик громкости от 0 до 1 за последние 0,1 с |
 | `devices` | `devices`: `{mic: [{id, name}], system: [...]}` |
+| `recordings` | `recordings`: `{folder, default, cloud}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive |
 | `notices` | `notices`: полный список `{code, level, message}` |
 | `reply` | `id`, `ok` и `changed` либо `error: {code, message}` |
 
-`state`: `protocol`, `processing`, `devices`, `notices`, `session` (или `null`).
+`state`: `protocol`, `processing`, `devices`, `notices`, `recordings` (или `null`, если папку сменить нельзя), `session` (или `null`).
 
 `session`: `id`, `folder` (только для локального ядра), `phase` (`loading`, `live`, `saving`, `done`), `elapsed_s`, `lag_s`, `queue`, `speakers_state` (`off`, `pending`, `refining`, `done`, `failed`), `speakers` (`[{id, name, count}]`), `can_undo`, `drafts`, `utterances`, `stages`, `device` (устройство энкодера Parakeet или `null`, пока модель недоступна), `written_bytes` (звук, уже записанный в файлы), `memory` (`{core, used, total}` в байтах или `null`).
 
@@ -104,6 +105,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | --- | --- |
 | `start` | `mic`, `system`: `id` устройства или `null` |
 | `stop`, `refresh_devices`, `undo_speaker` | нет |
+| `set_recordings` | `folder`: полный путь или `null` — папка рядом с программой. Действует со следующей записи |
 | `rename_speaker` | `speaker`, `name` |
 | `merge_speakers` | `speaker`, `into` |
 | `assign_speaker` | `utterance`, `offset` и одно из: `into` (номер), `new: true`, ничего («не знаю») |

@@ -43,6 +43,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Device> Microphones { get; private set; } = [];
     public IReadOnlyList<Device> Outputs { get; private set; } = [];
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
+    /// <summary>Null when this core does not let the folder be chosen.</summary>
+    public RecordingsFolder? Recordings { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
@@ -85,6 +87,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     public Task<bool> StartAsync(string? mic, string? system) => Command("start", new { mic, system });
     public Task<bool> StopAsync() => Command("stop", new { });
+    /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
+    public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     public Task<bool> RefreshDevicesAsync() => Command("refresh_devices", new { });
     public Task<bool> RenameAsync(int speaker, string name) => Command("rename_speaker", new { speaker, name });
     public Task<bool> MergeAsync(int speaker, int into) => Command("merge_speakers", new { speaker, into });
@@ -126,6 +130,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 LocalProcessing = state.GetProperty("processing").GetString() == "local";
                 ReadDevices(state.GetProperty("devices"));
                 Notices = Read<Notice[]>(state, "notices");
+                Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
                     Open(current);
                 break;
@@ -140,6 +145,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 break;
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
+            case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "reply": Answer(message); return;
             case "meter":
                 var levels = message.GetProperty("levels");

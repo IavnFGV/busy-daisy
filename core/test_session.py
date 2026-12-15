@@ -17,7 +17,8 @@ import numpy as np
 from audio import BLOCK, Clock, EMPTY_PCM, capture
 from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
-from session import Jobs, Session, load_settings, uncovered
+from session import Jobs, Session, uncovered
+from settings import Recordings, load_settings
 
 
 @contextmanager

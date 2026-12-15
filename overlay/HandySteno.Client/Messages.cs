@@ -1,6 +1,6 @@
 namespace HandySteno.Client;
 
-// The JSON contract from ARCHITECTURE.md. Names are snake_case on the wire.
+// The JSON contract from docs/architecture.md. Names are snake_case on the wire.
 
 public sealed record Device(string Id, string Name)
 {
@@ -14,6 +14,8 @@ public sealed record Stage(string Id, string State, int Done, int Total);
 
 /// <summary>Bytes of RAM: the core, everything in use on its computer, and all there is.</summary>
 public sealed record Memory(long Core, long Used, long Total);
+/// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive.</summary>
+public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud);
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
 public sealed record Part(

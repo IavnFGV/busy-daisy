@@ -13,7 +13,7 @@ dotnet publish overlay/HandySteno.Overlay -c Release -r win-x64 --self-contained
 if ($LASTEXITCODE) { throw 'publish failed' }
 Copy-Item overlay/HandySteno.Overlay/app.ico "$folder/app"
 New-Item -ItemType Directory "$folder/core", "$folder/installer" | Out-Null
-git ls-files 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
+git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
 Copy-Item installer/fetch-python.ps1, installer/processes.ps1 "$folder/installer"
 Copy-Item settings.json, requirements.txt, setup.cmd, LICENSE, THIRD-PARTY.md $folder
 if ($env:REPORT_HUB_UPLOAD_TOKEN) {

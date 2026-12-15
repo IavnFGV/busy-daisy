@@ -86,6 +86,10 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
                         <Button x:Name="StopButton" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
+                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
+                            <Path Style="{StaticResource Icon}"
+                                  Data="M0,2.5 H7 M11,2.5 H14 M9,0.5 A2,2 0 1 1 8.99,0.5 M0,9.5 H3 M7,9.5 H14 M5,7.5 A2,2 0 1 1 4.99,7.5"/>
+                        </Button>
                         <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="Написать разработчику"
                                 AutomationProperties.Name="Написать разработчику">
                             <Path Style="{StaticResource Icon}"
@@ -224,6 +228,7 @@
                 </Border>
 
                 <local:FeedbackPage x:Name="FeedbackScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
+                <local:SettingsPage x:Name="SettingsScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
                 <local:UpdatePage x:Name="UpdateScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
 
                 <Border x:Name="Foot" Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,4,8,4">

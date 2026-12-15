@@ -40,6 +40,7 @@ public partial class OverlayWindow : Window
         InitializeComponent();
         FeedbackScreen.Use(support);
         UpdateScreen.Use(support);
+        SettingsScreen.Use(client);
         UpdateScreen.Changed += Draw;
         support.Watch(client);
         FeedList.ItemsSource = client.Feed;
@@ -102,6 +103,8 @@ public partial class OverlayWindow : Window
         Show(Problems, problems.Count > 0 && !bar);
         Show(TellButton, page != FeedbackScreen && (client.CoreLost || client.Notices.Count > 0));
         Show(WriteButton, !bar);
+        Show(SettingsButton, !bar);
+        Show(SettingsScreen, page == SettingsScreen && !bar);
         Show(FeedbackScreen, page == FeedbackScreen && !bar);
         Show(UpdateScreen, page == UpdateScreen && !bar);
         Show(Setup, idle && !bar && page == null);
@@ -482,6 +485,17 @@ public partial class OverlayWindow : Window
         if (sender == TellButton) FeedbackScreen.Problem();
         OpenPage(FeedbackScreen);
         FeedbackScreen.Begin();
+    }
+
+    private void OpenSettings(object sender, RoutedEventArgs e)
+    {
+        if (page == SettingsScreen)
+        {
+            ClosePage();
+            return;
+        }
+        OpenPage(SettingsScreen);
+        SettingsScreen.Begin();
     }
 
     private void OpenUpdates(object sender, RoutedEventArgs e)

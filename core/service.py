@@ -5,6 +5,7 @@ The contract is described in ARCHITECTURE.md. Everything published is plain JSON
 
 from contextlib import suppress
 from inspect import signature
+from pathlib import Path
 from queue import Empty
 import threading
 import time
@@ -50,6 +51,7 @@ class CallService:
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None):
         self.open_session = open_session
         self.list_devices = list_devices
+        self.recordings = recordings
         self.publish = publish
         self.lock = threading.RLock()
         self.refreshing = threading.Lock()
@@ -58,12 +60,12 @@ class CallService:
         self.session = None
         self.pump_thread = None
         self.utterances = {}
-        recovery_errors = set(recover_recordings(recordings)) if recordings is not None else set()
+        recovery_errors = set(recover_recordings(recordings.folder)) if recordings is not None else set()
         notices = [dict(code=f'recovery_{error}', level='error', message=f'Не удалось восстановить расшифровку ({error})')
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices)
-        self.commands = dict(start=self.start, stop=self.stop, refresh_devices=self.refresh_devices,
+                          session=None, notices=notices, recordings=recordings and recordings.state())
+        self.commands = dict(start=self.start, set_recordings=self.set_recordings, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker)
 
@@ -145,6 +147,23 @@ class CallService:
                                      for track, items in self.devices.items()}
             self.send(type='devices', devices=self.state['devices'])
         return True
+
+    def set_recordings(self, folder=None):
+        """Where the next calls go. None means next to the program."""
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь папку записей сменить нельзя.')
+        if folder is not None and (not isinstance(folder, str) or not Path(folder).is_absolute()):
+            raise CommandError('bad_arguments', 'Нужен полный путь к папке.')
+        try:
+            self.recordings.choose(Path(folder).resolve() if folder is not None else None)
+            state = self.recordings.state()
+        except (OSError, ValueError) as error:
+            raise CommandError('storage', f'Эта папка не подходит: записать в неё не удалось ({type(error).__name__}).') from error
+        with self.lock:
+            changed = state != self.state['recordings']
+            self.state['recordings'] = state
+            self.send(type='recordings', recordings=state)
+        return changed
 
     def start(self, mic=None, system=None):
         if self.active:

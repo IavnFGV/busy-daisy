@@ -140,7 +140,7 @@ def check():
     import numpy as np
 
     from recognition import GigaVAD, Parakeet
-    from session import load_settings, personal_settings
+    from settings import load_settings, personal_settings
 
     settings = load_settings(ROOT / 'settings.json', personal_settings())
     silence = np.zeros(16000, dtype=np.int16)

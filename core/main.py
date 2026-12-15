@@ -13,7 +13,8 @@ import numpy as np
 from audio import LABEL, TRACKS, SourceError, WasapiInput, WaveInput, wasapi_devices
 from recognition import GigaVAD, Parakeet
 from segment import RATE
-from session import Session, load_settings, personal_settings
+from session import Session
+from settings import Recordings, load_settings, personal_settings
 
 
 def simulate(settings, paths, reference=None):
@@ -70,15 +71,18 @@ def run_core(settings, demo=False):
         if demo:
             from demo import DEVICES, DemoSession
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
-            service = CallService(lambda _: DemoSession(folder), lambda: DEVICES, output)
+            recordings = Recordings(folder / 'recordings', folder / 'settings.json')
+            service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings)
         else:
+            recordings = Recordings(settings['own_recordings'], personal_settings())
+
             def open_session(devices):
                 def source(track, clock):
                     if devices[track] is None:
                         raise SourceError('устройство не выбрано')
                     return WasapiInput(devices[track], clock)
-                return Session(settings, {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
-            service = CallService(open_session, wasapi_devices, output, recordings=settings['recordings'])
+                return Session({**settings, 'recordings': recordings.folder}, {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
+            service = CallService(open_session, wasapi_devices, output, recordings=recordings)
         try:
             serve(service, output, commands)
         finally:
