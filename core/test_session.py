@@ -17,7 +17,7 @@ import numpy as np
 from audio import BLOCK, Clock, EMPTY_PCM, capture
 from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
-from session import Jobs, Session, uncovered
+from session import Jobs, Session, load_settings, uncovered
 
 
 @contextmanager
@@ -73,6 +73,23 @@ def segment(samples):
 def wave_data(path):
     with wave.open(str(path), 'rb') as wav:
         return np.frombuffer(wav.readframes(wav.getnframes()), '<i2')
+
+
+class SettingsTests(unittest.TestCase):
+    def test_copies_share_recordings_through_the_personal_file(self):
+        with workspace_temp() as tmp:
+            personal = tmp / 'personal.json'
+            personal.write_text(json.dumps(dict(recordings=str(tmp / 'calls'))), encoding='utf-8-sig')
+            base = dict(encoder='e.xml', parakeet_assets='p', gigaam_vad_assets='g', recordings='recordings')
+            copies = []
+            for name in ('installed', 'source'):
+                (tmp / name).mkdir()
+                file = tmp / name / 'settings.json'
+                file.write_text(json.dumps(base), encoding='utf-8')
+                copies.append(load_settings(file, personal))
+                self.assertEqual(load_settings(file, tmp / 'absent.json')['recordings'], tmp / name / 'recordings')
+                self.assertEqual(copies[-1]['encoder'], tmp / name / 'e.xml')
+            self.assertEqual([copy['recordings'] for copy in copies], [tmp / 'calls'] * 2)
 
 
 class StreamTests(unittest.TestCase):

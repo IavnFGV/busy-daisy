@@ -13,7 +13,7 @@ import numpy as np
 from audio import LABEL, TRACKS, SourceError, WasapiInput, WaveInput, wasapi_devices
 from recognition import GigaVAD, Parakeet
 from segment import RATE
-from session import Session, load_settings
+from session import Session, load_settings, personal_settings
 
 
 def simulate(settings, paths, reference=None):
@@ -101,7 +101,7 @@ def main():
             for device in devices:
                 print(f"{LABEL[track]}: {device['index']} {device['name']}")
         return 0
-    settings = load_settings(args.settings.resolve())
+    settings = load_settings(args.settings.resolve(), personal_settings())
     if args.no_diarization:
         settings.pop('diarization_models', None)
     if args.simulate:

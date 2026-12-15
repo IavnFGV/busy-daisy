@@ -25,8 +25,19 @@ from recognition import GigaVAD, Parakeet
 from segment import OVERLAP, RATE, Segmenter, stitch
 
 
-def load_settings(path):
+def personal_settings():
+    return Path(os.environ.get('LOCALAPPDATA', '')) / 'HandySteno' / 'settings.json'
+
+
+def load_settings(path, personal=None):
+    """Program settings. The personal file wins, survives updates and is shared by every copy of the program."""
     settings = json.loads(path.read_text(encoding='utf-8'))
+    if personal and personal.is_file():
+        changes = json.loads(personal.read_text(encoding='utf-8-sig'))  # Notepad may add a BOM.
+        for key in ('encoder', 'parakeet_assets', 'gigaam_vad_assets', 'recordings', 'model_cache', 'diarization_models'):
+            if changes.get(key):
+                changes[key] = str(personal.parent / changes[key])
+        settings.update(changes)
     for key in ('encoder', 'parakeet_assets', 'gigaam_vad_assets', 'recordings'):
         settings[key] = (path.parent / settings[key]).resolve()
     if settings.get('model_cache'):

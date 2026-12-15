@@ -140,9 +140,9 @@ def check():
     import numpy as np
 
     from recognition import GigaVAD, Parakeet
-    from session import load_settings
+    from session import load_settings, personal_settings
 
-    settings = load_settings(ROOT / 'settings.json')
+    settings = load_settings(ROOT / 'settings.json', personal_settings())
     silence = np.zeros(16000, dtype=np.int16)
     GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']).probabilities(silence)
     model = Parakeet(settings)
