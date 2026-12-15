@@ -6,6 +6,13 @@ on:
     branches: ["**"]
   pull_request:
   workflow_call:
+    inputs:
+      release:
+        type: boolean
+        default: false
+    secrets:
+      REPORT_HUB_UPLOAD_TOKEN:
+        required: true
 
 permissions:
   contents: read
@@ -31,7 +38,14 @@ jobs:
       - name: Client, updates and feedback tests
         run: dotnet test overlay/HandySteno.Tests -nologo
       - name: Package
-        run: ./package.ps1
+        shell: pwsh
+        env:
+          REPORT_HUB_UPLOAD_TOKEN: ${{ secrets.REPORT_HUB_UPLOAD_TOKEN }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          if ($env:RELEASE -ne 'true') { $env:REPORT_HUB_UPLOAD_TOKEN = $null; ./package.ps1; exit }
+          if (-not $env:REPORT_HUB_UPLOAD_TOKEN) { throw 'REPORT_HUB_UPLOAD_TOKEN is not set' }
+          ./package.ps1 -Build ([int](Get-Content BUILD))
       - name: The packaged core starts and exits
         shell: bash
         run: |
@@ -41,3 +55,10 @@ jobs:
           grep -q '"snapshot"' ../core.jsonl
       - name: Install, update while running, uninstall
         run: ./installer/test.ps1
+      - uses: actions/upload-artifact@v7
+        if: inputs.release
+        with:
+          name: setup
+          path: dist/*-setup.exe
+          if-no-files-found: error
+          retention-days: 7
