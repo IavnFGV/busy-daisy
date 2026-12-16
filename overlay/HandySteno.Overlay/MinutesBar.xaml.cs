@@ -36,8 +36,10 @@ public partial class MinutesBar : UserControl
         NameText.Text = status == null ? "Протокол" : $"Протокол: {name}";
         StateText.Text = MinutesText.State(status);
         RouteText.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
-        RouteText.Text = status == null ? "" : MinutesText.Route(status, name);
         var trouble = status?.State is "failed" or "retrying";
+        // What is wrong matters more here: nothing is being sent anyway.
+        RouteText.Text = status == null ? "" : trouble && status.Error is { } error ? error.Message : MinutesText.Route(status, name);
+        RouteText.TextWrapping = trouble ? TextWrapping.Wrap : TextWrapping.NoWrap;
         StateText.SetResourceReference(TextBlock.ForegroundProperty, trouble ? "Warning" : "Muted");
         if (trouble) Frame.SetResourceReference(Border.BackgroundProperty, "WarningTint");
         else Frame.ClearValue(Border.BackgroundProperty);

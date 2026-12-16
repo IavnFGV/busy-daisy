@@ -101,7 +101,9 @@ class ModelTests(unittest.TestCase):
         self.assertEqual((long.exception.code, long.exception.retry), ('too_long', False))
         self.assertEqual(self.trouble(model, (404, {}, {})).code, 'no_model')
         with patch.object(Ollama, 'base', 'http://127.0.0.1:1'):
-            self.assertEqual(self.trouble(model).code, 'unavailable')
+            error = self.trouble(model)
+            self.assertEqual((error.code, error.retry), ('unavailable', True))
+            self.assertIn('Ollama не отвечает', error.message)
 
     def test_waiting_can_be_broken_off(self):
         self.server.replies = ['hang']
