@@ -53,6 +53,7 @@
       <option value="listen">Я в основном слушаю</option><option value="talk">Говорим по очереди</option><option value="me">Только я</option><option value="they">Только собеседники</option>
       <option value="both">Все сразу</option><option value="none">Тишина</option><option value="nomic">Мой микрофон молчит</option></select></label>
     <label>Кольцо <select id="kind"><option value="tail">Хвостик — я, кольцо — собеседники</option><option value="halves">Пополам</option></select></label>
+    <label>Лучей <select id="rays"><option>24</option><option>36</option><option selected>48</option><option>72</option></select></label>
     <label>Цвет <select id="paint"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Сейчас, оранжевый</option></select></label>
     <label>Тема <select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
     <label class="line"><input type="checkbox" id="fresh" checked> Есть обновление</label>
@@ -125,15 +126,15 @@ const paints={old:[[214,63,0],[173,31,105],[255,122,61],[255,156,203]],ink:[[43,
 const mix=(a,b,p)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*p))})`;
 const isDark=()=>root.dataset.theme==='dark'||root.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches;
 function ring(c,full){const g=c.getContext('2d'),n=c.width,small=n<150,r=n/2/(full?1.55:1.42),dark=isDark(),p=paints[$('paint').value],A=p[dark?2:0],B=p[dark?3:1],ink=dark?[246,243,239]:[23,21,19],tail=$('kind').value==='tail';
- g.clearRect(0,0,n,n);g.lineCap='round';const bars=small?16:24,T=2*Math.PI*15/24;
+ g.clearRect(0,0,n,n);g.lineCap='round';const many=+$('rays').value,bars=small?(many>24?24:16):many,thick=small?(bars>16?.085:.13):Math.max(.036,.1*Math.pow(24/bars,.85)),T=2*Math.PI*15/24;
  const at=(side,away)=>{if(full)return .68;const q=past[side];return q[Math.max(0,q.length-1-Math.round(away*(tail?16:9)))]||0};
  const bar=(a,i,o,w,alpha,mine)=>{const col=mix(A,B,.5+.5*Math.sin(a));g.globalAlpha=alpha;g.lineWidth=w*r;g.strokeStyle=mine?mix(col.match(/\d+/g).map(Number),ink,mine):col;g.beginPath();g.moveTo(n/2+Math.sin(a)*i*r,n/2-Math.cos(a)*i*r);g.lineTo(n/2+Math.sin(a)*o*r,n/2-Math.cos(a)*o*r);g.stroke()};
  for(let k=0;k<bars;k++){const a=2*Math.PI*k/bars,s=Math.sin(a),crest=Math.pow(.5+.5*Math.cos(3*a),1.3),len=.15+.19*crest;let L,mine=0;
   if(tail){ // Others: waves run from three crests. Me: a dark ripple leaves the tail and fades on its way.
    const they=at('they',(1-crest)*.45),far=Math.abs(Math.atan2(Math.sin(a-T),Math.cos(a-T)))/Math.PI,me=full?0:at('me',far)*Math.max(0,1-1.15*far);L=Math.max(they,me*.8);mine=me>they?1:0}
   else L=Math.abs(s)<.01?Math.max(at('me',1),at('they',1)):at(s<0?'me':'they',1-Math.abs(s));
-  const half=(.01+len*1.5*L)/2;bar(a,.86-half*1.25,.86+half*.75,small?.13:.1,L>.03?1:.38,mine)}
- const me=full?.35:tail?at('me',0):past.me.at(-1);bar(T,1.1,1.16+(tail?.3*me:.06),small?.12:.1,me>.03?1:.38,tail&&!full&&me>.03?1:0);g.globalAlpha=1}
+  const half=(.01+len*1.5*L)/2;bar(a,.86-half*1.25,.86+half*.75,thick,L>.03?1:.38,mine)}
+ const me=full?.35:tail?at('me',0):past.me.at(-1);bar(T,1.1,1.16+(tail?.3*me:.06),small?.11:Math.max(.06,thick),me>.03?1:.38,tail&&!full&&me>.03?1:0);g.globalAlpha=1}
 let heard={me:0,they:0};
 function frame(ms){const t=ms/1000,l=levels(still.matches?1.7:t);for(const s of['me','they']){const q=past[s],p=q.at(-1)||0;q.push(Math.max(l[s],p*.86));if(q.length>60)q.shift();if(l[s]>.1)heard[s]=t;
   const quiet=t-heard[s]>3||$('who').value==='none';const text=s==='me'&&$('who').value==='nomic'?'не слышно, проверьте микрофон':quiet?'тихо':'слышно';if($(s+'-note').textContent!==text)$(s+'-note').textContent=text}
