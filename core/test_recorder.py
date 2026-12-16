@@ -13,7 +13,7 @@ from unittest.mock import patch
 import numpy as np
 import psutil
 
-from audio import Clock
+from audio import BLOCK, Clock, capture
 import recorder
 from recorder import Recorder
 from segment import RATE
@@ -70,6 +70,12 @@ class RecorderTests(unittest.TestCase):
         self.assertEqual(sorted(ends), ['mic', 'system'])
         return {track: np.concatenate(blocks) for track, blocks in tracks.items()}
 
+    def assertComplete(self, pcm):
+        # A busy computer passes the stop on a little late. Extra sound is fine, missing sound is not.
+        self.assertGreaterEqual(len(pcm), self.clock.stop_at)
+        self.assertLess(len(pcm), self.clock.stop_at + 5 * BLOCK)
+        np.testing.assert_array_equal(pcm, ramp(len(pcm)))
+
     def seen(self):
         return [self.events.get() for _ in range(self.events.qsize())]
 
@@ -81,11 +87,35 @@ class RecorderTests(unittest.TestCase):
             worker.join(10)
             self.assertFalse(worker.is_alive())
             for track, pcm in self.heard().items():
-                np.testing.assert_array_equal(pcm, ramp(self.clock.stop_at))
+                self.assertComplete(pcm)
                 np.testing.assert_array_equal(wave_data(Path(folder) / f'{track}.wav'), pcm)
                 self.assertEqual(self.stats[track]['source_samples'], len(pcm))
-            self.assertEqual(sum(self.written), 4 * self.clock.stop_at)
+            self.assertEqual(sum(self.written), sum(2 * item['samples'] for item in self.stats.values()))
             self.assertEqual(self.seen(), [])
+
+    def test_stop_that_arrives_late_ends_calmly(self):
+        with workspace_temp() as folder:
+            clock, audio, events, stats = Clock(), SimpleQueue(), SimpleQueue(), {}
+
+            class Ramp:
+                hold = 0
+
+                def read(self, start, end):
+                    if start >= RATE // 5:
+                        clock.stop_at = start - 100  # The next block is already being read.
+                    return ramp(end)[start:], end - start
+
+                def close(self):
+                    pass
+
+            worker = threading.Thread(target=capture, args=('mic', Ramp, clock, folder, audio, events, stats), daemon=True)
+            worker.start()
+            worker.join(5)
+            self.assertFalse(worker.is_alive())
+            self.assertTrue(events.empty())
+            pcm = wave_data(Path(folder) / 'mic.wav')
+            self.assertGreater(len(pcm), clock.stop_at)
+            np.testing.assert_array_equal(pcm, ramp(len(pcm)))
 
     @unittest.skipUnless(os.name == 'nt', 'Windows')
     def test_frozen_recognition_does_not_stop_the_recording(self):
@@ -101,7 +131,7 @@ class RecorderTests(unittest.TestCase):
             self.clock.stop()
             worker.join(10)
             for pcm in self.heard().values():
-                np.testing.assert_array_equal(pcm, ramp(self.clock.stop_at))
+                self.assertComplete(pcm)
 
     def test_crash_keeps_the_sound_and_continues(self):
         with workspace_temp() as folder, patch.object(recorder, 'COMMAND', COMMAND):
@@ -116,9 +146,8 @@ class RecorderTests(unittest.TestCase):
             worker.join(10)
             self.assertFalse(worker.is_alive())
             pcm = self.heard()['system']
-            self.assertEqual(len(pcm), self.clock.stop_at)
+            self.assertComplete(pcm)
             np.testing.assert_array_equal(wave_data(Path(folder) / 'system.wav'), pcm)
-            np.testing.assert_array_equal(pcm, ramp(len(pcm)))
             self.assertEqual(self.stats['system']['recorder_restarts'], 1)
             lost = [item for kind, item in self.seen() if kind == 'lost']
             self.assertEqual(lost, [('system', 'процесс записи остановился'), ('system', None)])

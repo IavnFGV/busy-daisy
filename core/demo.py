@@ -6,6 +6,7 @@ import time
 import numpy as np
 
 from diarization import Span, default_speaker
+from microphone import Microphone
 from minutes_keeper import STEP
 from minutes_models import Connections, Stopped
 from segment import RATE
@@ -80,6 +81,13 @@ class DemoConnections(Connections):
 
     def open(self, provider, model):
         return DemoModel(self.pace)
+
+
+def demo_microphone(folder):
+    """An invented switch: the real microphone is not touched."""
+    muted = {}
+    return Microphone(folder, find=lambda device: [device['name']], read=lambda name: muted.get(name, False),
+                      write=muted.__setitem__)
 
 
 class DemoSession(Session):

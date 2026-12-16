@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — макет: кольцо звука и окно настроек</title>
+<link rel="stylesheet" href="overlay.css">
+<link rel="stylesheet" href="stage.css">
+<style>
+.tools{display:flex;flex-wrap:wrap;gap:10px 18px;align-items:end}
+.tools label{display:grid;gap:4px;font-size:13px}
+.tools select,.tools button{min-height:40px;font:inherit}
+.tools .line{display:flex;align-items:center;gap:8px;min-height:40px}
+.desk.two{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start;height:auto;min-height:680px;padding:40px 20px}
+.desk.two{background:light-dark(#d6dadd,#303336)}
+:root[data-paint=ink]{--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433);--tint:light-dark(#2b46c414,#9db0ff24)}
+:root[data-paint=sea]{--accent:light-dark(#006d66,#5fd6c5);--on-accent:light-dark(#fff,#04211e);--tint:light-dark(#006d6614,#5fd6c524)}
+:root[data-paint=berry]{--accent:light-dark(#ad1457,#ff8fb8);--on-accent:light-dark(#fff,#33071a);--tint:light-dark(#ad145714,#ff8fb824)}
+:root[data-paint=old]{--accent:light-dark(#d63f00,#ff7a3d);--on-accent:light-dark(#fff,#1d0d04);--tint:light-dark(#ff4f0017,#ff7a3d26)}
+.two .rec{background:light-dark(#d1242f,#ff6b6b)}
+.pair{display:none}
+:root[data-kind=two] .pair{display:block}:root[data-kind=two] .one{display:none}
+:root[data-kind=two] .meter{grid-template-columns:80px minmax(0,1fr) minmax(0,1fr) 80px}
+.meter canvas.pair{width:80px;height:80px}.two .ov[data-view=bar] canvas.pair{width:32px;height:32px;margin:-6px -3px}
+.marks{display:flex;align-items:center;gap:16px;color:light-dark(#171513,#f6f3ef)}.marks canvas{border-radius:22%;background:light-dark(#fbfaf8,#1d1c1b)}
+.two .ov{position:relative;inset:auto;backdrop-filter:none;background:light-dark(#fbfaf8,#1d1c1b)}
+.two .ov[data-view=bar]{width:100%;left:auto;top:auto;right:auto;bottom:auto;transform:none;translate:none;margin:0}
+.two .stack{display:grid;gap:24px;width:420px;max-width:100%}
+.ov p{margin:0}.muted{color:var(--muted);font-size:13px}
+.acts{display:flex;gap:2px;margin-left:auto;align-items:center}
+.gear{position:relative}.gear[data-new]::after{content:"";position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.meter{display:grid;grid-template-columns:1fr 112px 1fr;align-items:center;gap:8px;padding:8px 14px;border-block:1px solid var(--line)}
+.meter>div:last-of-type{text-align:right}.meter b{display:block;font-weight:600}
+.meter canvas{width:112px;height:112px}.ov[data-view=bar] canvas{width:38px;height:38px;margin:-8px 0;flex:none}
+.ov[data-view=bar] .last{visibility:visible}
+.set{width:760px!important;height:560px!important}
+.set .cols{display:grid;grid-template-columns:200px minmax(0,1fr);flex:1;min-height:0;border-top:1px solid var(--line)}
+.set nav{display:flex;flex-direction:column;gap:2px;padding:10px 8px;border-right:1px solid var(--line)}
+.set nav button{text-align:left;line-height:1.3;padding-block:6px;display:flex;align-items:center;gap:8px}
+.set nav button[aria-current=page]{background:var(--line);font-weight:600}
+.set nav .new{margin-left:auto;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.set nav .ver{margin-top:auto;padding:8px 10px}
+.set section{padding:18px 22px;overflow-y:auto}
+.set h2{margin:0 0 4px;font-size:20px;font-weight:600}.set h3{margin:20px 0 4px;font-size:15px;font-weight:600}
+.row{display:flex;flex-wrap:wrap;align-items:center;gap:8px;min-height:44px;border-top:1px solid var(--line)}.row span:last-child{margin-left:auto}
+.list{margin-top:14px;border-bottom:1px solid var(--line)}
+.set .main-act{background:var(--accent);color:var(--on-accent);font-weight:600;min-height:44px;padding:0 20px;margin:16px 0 4px}
+.set ul{margin:6px 0 0;padding-left:20px}.set li{margin-bottom:6px}
+.set textarea{width:100%;height:130px;margin-top:14px;padding:9px 10px;font:inherit;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:var(--r2);resize:none}
+@media(max-width:800px){.set{height:auto!important}.set .cols{grid-template-columns:1fr}.set nav{border-right:0;border-bottom:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Кольцо звука и окно настроек</h1><p>Панель макета. Звонок и звук выдуманы, микрофон не включается.</p></div>
+  <div class="tools">
+    <label>Кто говорит <select id="who">
+      <option value="listen">Я в основном слушаю</option><option value="talk">Говорим по очереди</option><option value="me">Только я</option><option value="they">Только собеседники</option>
+      <option value="both">Все сразу</option><option value="none">Тишина</option><option value="nomic">Мой микрофон молчит</option></select></label>
+    <label>Кольцо <select id="kind"><option value="two">Два кольца</option><option value="tail">Хвостик — я, кольцо — собеседники</option><option value="halves">Пополам</option></select></label>
+    <label>Лучей <select id="rays"><option>24</option><option>36</option><option selected>48</option><option>72</option></select></label>
+    <label>Цвет <select id="paint"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Сейчас, оранжевый</option></select></label>
+    <label>Тема <select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+    <label class="line"><input type="checkbox" id="fresh" checked> Есть обновление</label>
+  </div>
+</header>
+<main class="desk two">
+  <div class="stack">
+    <section class="ov" aria-label="Стенограф, звонок">
+      <div class="ov-head"><span class="rec"></span><span class="clock">14:32</span>
+        <div class="acts"><button class="stop" type="button">Остановить</button>
+          <button class="icon gear" type="button" data-open aria-label="Настройки" title="Настройки"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h7m4 0h3m-3 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 12h3m4 0h7m-7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button></div></div>
+      <div class="meter">
+        <canvas class="ring pair" data-side="me" width="240" height="240" aria-hidden="true"></canvas>
+        <div><b>Я</b><span class="muted" id="me-note">слышно</span></div>
+        <canvas class="ring one" width="336" height="336" role="img" aria-label="Громкость: слева я, справа собеседники"></canvas>
+        <div><b>Собеседники</b><span class="muted" id="they-note">слышно</span></div>
+        <canvas class="ring pair" data-side="they" width="240" height="240" aria-hidden="true"></canvas>
+      </div>
+      <div class="feed" style="flex:1">
+        <div class="msg"><div class="who"><span class="name" style="--c:var(--s2)">Лев</span>14:06</div><p>Хватит ли нам розеток у стены?</p></div>
+        <div class="msg me"><div class="who">14:10</div><p>Не знаю, надо спросить у площадки.</p></div>
+        <div class="msg"><div class="who"><span class="name" style="--c:var(--s3)">Нина</span>14:21</div><p>Я напишу им сегодня. Заодно спрошу про свет.</p></div>
+      </div>
+      <div class="ov-foot"><span>Всё считается на этом компьютере</span></div>
+    </section>
+    <section class="ov" data-view="bar" aria-label="Стенограф, полоса">
+      <div class="ov-head"><canvas class="ring one" width="114" height="114" aria-hidden="true"></canvas><canvas class="ring pair" data-side="me" width="96" height="96" aria-hidden="true"></canvas><canvas class="ring pair" data-side="they" width="96" height="96" aria-hidden="true"></canvas><span class="clock">14:32</span>
+        <span class="last"><b style="--c:var(--s3)">Нина</b> Я напишу им сегодня. Заодно…</span><button class="stop" type="button">Остановить</button></div>
+    </section>
+    <div class="marks"><canvas id="icon" width="216" height="216" style="width:72px;height:72px" aria-hidden="true"></canvas><canvas id="icon2" width="96" height="96" style="width:32px;height:32px" aria-hidden="true"></canvas><span>Так выглядел бы значок</span></div>
+  </div>
+
+  <section class="ov set" id="settings" aria-label="Настройки Стенографа">
+    <div class="ov-head"><b>Настройки</b><div class="acts"><button class="icon" type="button" id="close" aria-label="Закрыть настройки" title="Закрыть, Esc"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 4 10 10M14 4 4 14"/></svg></button></div></div>
+    <div class="cols">
+      <nav aria-label="Разделы">
+        <button type="button" data-page="record">Запись</button>
+        <button type="button" data-page="people">Собеседники</button>
+        <button type="button" data-page="minutes">Протокол</button>
+        <button type="button" data-page="update">Обновление<i class="new" data-fresh title="Есть новая версия"></i></button>
+        <button type="button" data-page="write">Написать разработчику</button>
+        <p class="ver muted">Версия 0.1.0, сборка 3</p>
+      </nav>
+      <section id="page" aria-live="polite"></section>
+    </div>
+  </section>
+</main>
+<script>
+const $=id=>document.getElementById(id),root=document.documentElement;
+const fresh=()=>$('fresh').checked;
+const pages={
+record:()=>`<h2>Запись</h2><h3>Папка записей</h3><p>D:\\Записи звонков</p><button class="main-act">Выбрать папку</button> <button>Открыть папку</button><p class="muted" style="margin-top:12px">Сюда попадут следующие звонки. Прежние останутся на своём месте.</p>`,
+people:()=>`<h2>Собеседники</h2><p style="margin-top:10px">Стенограф различает голоса и подписывает: Собеседник 1, Собеседник 2.</p><div class="list"><div class="row"><span>Различать голоса</span><span class="muted">Включено</span></div></div><p class="muted" style="margin-top:12px">Голоса хранятся в памяти только до конца звонка.</p>`,
+minutes:()=>`<h2>Протокол</h2><p class="muted">Кто записывает вопросы, решения и поручения. Звук всегда остаётся на компьютере.</p><div class="list">${[['Gemini','Готово · текст в облако'],['Claude','Не готово · текст в облако'],['ChatGPT','Готово · текст в облако'],['Этот компьютер','Готово · текст остаётся'],['Домашний сервер','Не готово · текст на сервер']].map(([a,b])=>`<div class="row"><b>${a}</b><span class="muted">${b}</span></div>`).join('')}</div><p class="muted" style="margin-top:12px">Подробно этот раздел нарисован в protocol.html.</p>`,
+update:()=>fresh()?`<h2>Есть сборка 4</h2><p class="muted">У вас версия 0.1.0, сборка 3. Проверено сегодня в 14:30.</p><button class="main-act">Скачать обновление</button> <button>Страница выпуска</button><p class="muted">Откроется браузер. Запустите скачанный файл: записи и настройки останутся.</p><h3>Что нового</h3><ul><li>Звук собеседников снова записывается.</li><li>После отключения наушников запись продолжается сама.</li><li>В длинных звонках не пропадают кусочки звука.</li></ul>`:`<h2>У вас последняя версия</h2><p class="muted">Версия 0.1.0, сборка 4. Проверено сегодня в 14:30.</p><button style="margin:12px 0 0 -10px">Проверить ещё раз</button><h3>Что нового в этой версии</h3><ul><li>Звук собеседников снова записывается.</li><li>После отключения наушников запись продолжается сама.</li></ul>`,
+write:()=>`<h2>Написать разработчику</h2><p class="muted">Уйдут это сообщение, версии программы и Windows и журнал сбоев. Звука, текста звонков и имён там нет.</p><textarea aria-label="Что случилось"></textarea><button class="main-act">Отправить</button> <button>Посмотреть, что уйдёт</button>`};
+let page='update';
+function draw(){$('page').innerHTML=pages[page]();document.querySelectorAll('[data-page]').forEach(b=>b.dataset.page===page?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current'));
+ document.querySelectorAll('[data-fresh]').forEach(x=>x.hidden=!fresh());document.querySelectorAll('.gear').forEach(g=>{g.toggleAttribute('data-new',fresh());g.setAttribute('aria-label',fresh()?'Настройки, есть обновление':'Настройки');g.title=g.getAttribute('aria-label')})}
+document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.dataset.page;draw()});
+const gear=document.querySelector('[data-open]');
+gear.onclick=()=>{if(fresh()&&$('settings').hidden)page='update';$('settings').hidden=false;draw();document.querySelector('[aria-current=page]').focus()};
+const shut=()=>{$('settings').hidden=true;gear.focus()};$('close').onclick=shut;addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('settings').hidden)shut()});
+$('fresh').onchange=draw;root.dataset.kind=$('kind').value;$('kind').onchange=e=>root.dataset.kind=e.target.value;root.dataset.paint=$('paint').value;$('paint').onchange=e=>root.dataset.paint=e.target.value;$('theme').onchange=e=>e.target.value==='system'?delete root.dataset.theme:root.dataset.theme=e.target.value;
+
+// The logo: 24 bars, an even circle outside, three crests inside, one bar beyond the ring.
+const still=matchMedia('(prefers-reduced-motion:reduce)'),past={me:[],they:[]};
+const voice=(t,s)=>{const syll=Math.max(0,Math.sin(t*9+s)+.5*Math.sin(t*14.3+2*s)),phrase=Math.sin(t*1.1+s)>-.6?1:0;return Math.min(1,(.35+.5*syll)*phrase)};
+function levels(t){const w=$('who').value,turn=Math.floor(t/4)%2;return{
+ me:w==='me'||w==='both'||w==='talk'&&!turn||w==='listen'&&t%14>11.5?voice(t,0):0, they:w==='they'||w==='both'||w==='nomic'||w==='talk'&&turn||w==='listen'&&t%14<11?voice(t,2):0}}
+const paints={old:[[214,63,0],[173,31,105],[255,122,61],[255,156,203]],ink:[[43,70,196],[0,128,140],[157,176,255],[99,214,214]],sea:[[0,109,102],[70,130,30],[95,214,197],[178,220,110]],berry:[[173,20,87],[110,50,170],[255,143,184],[200,170,255]]};
+const mix=(a,b,p)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*p))})`;
+const isDark=()=>root.dataset.theme==='dark'||root.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches;
+function ring(c,full){const g=c.getContext('2d'),n=c.width,small=n<150,r=n/2/(full?1.55:1.42),dark=isDark(),p=paints[$('paint').value],A=p[dark?2:0],B=p[dark?3:1],ink=dark?[246,243,239]:[23,21,19],side=c.dataset.side,tail=$('kind').value!=='halves';if(!c.offsetWidth)return;
+ g.clearRect(0,0,n,n);g.lineCap='round';const many=+$('rays').value,bars=small?(many>24?24:16):many,thick=small?(bars>16?.085:.13):Math.max(.036,.1*Math.pow(24/bars,.85)),T=2*Math.PI*(side==='they'?9:15)/24;
+ const at=(side,away)=>{if(full)return .68;const q=past[side];return q[Math.max(0,q.length-1-Math.round(away*(tail?16:9)))]||0};
+ const bar=(a,i,o,w,alpha,mine)=>{const col=mix(A,B,side==='me'?0:side==='they'?1:.5+.5*Math.sin(a));g.globalAlpha=alpha;g.lineWidth=w*r;g.strokeStyle=mine?mix(col.match(/\d+/g).map(Number),ink,mine):col;g.beginPath();g.moveTo(n/2+Math.sin(a)*i*r,n/2-Math.cos(a)*i*r);g.lineTo(n/2+Math.sin(a)*o*r,n/2-Math.cos(a)*o*r);g.stroke()};
+ for(let k=0;k<bars;k++){const a=2*Math.PI*k/bars,s=Math.sin(a),crest=Math.pow(.5+.5*Math.cos(3*a),1.3),len=.15+.19*crest;let L,mine=0;
+  if(side)L=at(side,(1-crest)*.45); // Two rings: each one is a whole logo, the tails point apart.
+  else if(tail){ // Others: waves run from three crests. Me: a dark ripple leaves the tail and fades on its way.
+   const they=at('they',(1-crest)*.45),far=Math.abs(Math.atan2(Math.sin(a-T),Math.cos(a-T)))/Math.PI,me=full?0:at('me',far)*Math.max(0,1-1.15*far);L=Math.max(they,me*.8);mine=me>they?1:0}
+  else L=Math.abs(s)<.01?Math.max(at('me',1),at('they',1)):at(s<0?'me':'they',1-Math.abs(s));
+  const half=(.01+len*1.5*L)/2;bar(a,.86-half*1.25,.86+half*.75,thick,L>.03?1:.38,mine)}
+ const me=full?.35:side?at(side,0)*.5:tail?at('me',0):past.me.at(-1);bar(T,1.1,1.16+(tail?.3*me:.06),small?.11:Math.max(.06,thick),me>.03?1:.38,tail&&!full&&!side&&me>.03?1:0);g.globalAlpha=1}
+let heard={me:0,they:0};
+function frame(ms){const t=ms/1000,l=levels(still.matches?1.7:t);for(const s of['me','they']){const q=past[s],p=q.at(-1)||0;q.push(Math.max(l[s],p*.86));if(q.length>60)q.shift();if(l[s]>.1)heard[s]=t;
+  const quiet=t-heard[s]>3||$('who').value==='none';const text=s==='me'&&$('who').value==='nomic'?'проверьте микрофон':quiet?'тихо':'слышно';if($(s+'-note').textContent!==text)$(s+'-note').textContent=text}
+ document.querySelectorAll('canvas.ring').forEach(c=>ring(c));ring($('icon'),true);ring($('icon2'),true);if(!still.matches)requestAnimationFrame(frame);else setTimeout(()=>frame(performance.now()),500)}
+draw();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

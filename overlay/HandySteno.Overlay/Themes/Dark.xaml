@@ -5,9 +5,9 @@
     <SolidColorBrush x:Key="Ink" Color="#F6F3EF"/>
     <SolidColorBrush x:Key="Muted" Color="#B3ABA3"/>
     <SolidColorBrush x:Key="Line" Color="#24FFFFFF"/>
-    <SolidColorBrush x:Key="Accent" Color="#FF7A3D"/>
-    <SolidColorBrush x:Key="OnAccent" Color="#1D0D04"/>
-    <SolidColorBrush x:Key="Tint" Color="#26FF7A3D"/>
+    <SolidColorBrush x:Key="Record" Color="#FF6B6B"/>
+    <SolidColorBrush x:Key="Warning" Color="#FF9B9B"/>
+    <SolidColorBrush x:Key="WarningTint" Color="#24FF6B6B"/>
     <SolidColorBrush x:Key="Speaker1" Color="#8FB8FF"/>
     <SolidColorBrush x:Key="Speaker2" Color="#63D6C6"/>
     <SolidColorBrush x:Key="Speaker3" Color="#FF9CCB"/>

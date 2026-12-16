@@ -8,8 +8,10 @@ namespace HandySteno.Overlay;
 /// <summary>A steady color for each speaker number. Unknown speakers are gray.</summary>
 public sealed class SpeakerBrush : IValueConverter
 {
-    public static Brush Find(int? speaker) => (Brush)Application.Current.FindResource(
-        speaker is { } id ? $"Speaker{(Math.Abs(id) - 1 + (id < 0 ? 3 : 0)) % 6 + 1}" : "Muted");
+    public static string Key(int? speaker) =>
+        speaker is { } id ? $"Speaker{(Math.Abs(id) - 1 + (id < 0 ? 3 : 0)) % 6 + 1}" : "Muted";
+
+    public static Brush Find(int? speaker) => (Brush)Application.Current.FindResource(Key(speaker));
 
     public object Convert(object? value, Type type, object? parameter, CultureInfo culture) => Find(value as int?);
 

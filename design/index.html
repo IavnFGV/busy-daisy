@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Оверлей звонка</title>
+<!DOCTYPE html><html lang="ru" data-paint="ink"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Оверлей звонка</title>
 <meta name="claude:search" content="Интерактивный макет оверлея для Windows, который расшифровывает звонок на ходу. Показывает ленту реплик по собеседникам, открытые вопросы, решения и поручения поверх окна видеозвонка. Можно переключать полосу, панель, широкий вид и экран после звонка, щёлкать по именам и пунктам.">
 <link rel="stylesheet" href="overlay.css"><link rel="stylesheet" href="stage.css"></head><body>
 <header class="top"><div><h1>Оверлей звонка</h1><p>Щёлкните по имени, чтобы исправить собеседника, или по пункту, чтобы найти его в разговоре. Диалог выдуманный.</p></div>
@@ -24,7 +24,7 @@ function draw(stick){const f=$('feed'),end=stick||f.scrollHeight-f.scrollTop-f.c
  f.innerHTML=M.map(([id,t,s,x])=>`<div class="msg${s===0?' me':''}${hit===id?' hit':''}" data-id="${id}"><div class="who" style="${col(s)}">${s===0?'':`<button class="name${s==='x'?' unsure':''}" data-who="${id}">${esc(nm(s))}</button>`}<span>${t}</span></div><p>${esc(x)}</p></div>`).join('')+(live&&next.length?`<div class="msg draft"><div class="who"><span>слушаю</span></div><p>${esc(next[0][3].split(' ').slice(0,3).join(' '))}…</p></div>`:'');
  if(end)f.scrollTop=f.scrollHeight;
  $('main').innerHTML=`<h3>${live?'Сейчас обсуждают':'О чём говорили'}</h3><p class="topic">Монтаж стенда на выставке</p><h3>Вопросы</h3>${list('q')}<h3>Решили</h3>${list('d')}<h3>Кто что делает</h3>${list('a')}`;
- const l=M[M.length-1];$('last').innerHTML=`<b style="${col(l[2])}">${esc(nm(l[2]))}</b> ${esc(l[3])}`;$('wave').style.setProperty('--wave',`var(--s${l[2]})`);
+ const l=M[M.length-1];$('last').innerHTML=`<b style="${col(l[2])}">${esc(nm(l[2]))}</b> ${esc(l[3])}`;
  $('n').textContent=I.filter(i=>i[1]==='open').length;$('undo').hidden=!past.length;$('status').textContent=live?'Всё считается на этом компьютере':'Сохранено на этом компьютере'}
 function view(v){close();const done=v==='done';ov.dataset.state=done?'done':'live';ov.dataset.view=done?'wide':v;ov.style.translate='';$('stop').hidden=done;$('fold').setAttribute('aria-label',v==='bar'?'Развернуть':'Свернуть в полосу');$('fold').style.rotate=v==='bar'?'180deg':'';
  document.querySelectorAll('#states button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));draw(true);tab(ov.dataset.tab)}

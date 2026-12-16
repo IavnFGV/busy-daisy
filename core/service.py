@@ -75,10 +75,13 @@ class CallService:
     for the minutes. Nothing is sent to them until the interface turns the minutes on for a call.
     """
 
-    def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None):
+    def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
+                 microphone=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
+        self.microphone = microphone
+        self.switching = threading.Lock()
         self.publish = publish
         self.lock = threading.RLock()
         self.connections = connections or Connections()
@@ -97,10 +100,10 @@ class CallService:
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recordings=recordings and recordings.state(),
-                          minutes_models=self.connections.state())
+                          minutes_models=self.connections.state(), microphone=microphone and microphone.state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
-                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
+                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key)
@@ -151,6 +154,19 @@ class CallService:
             self.update(session, speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
                         can_undo=can_undo)
 
+    def look_at_microphone(self, choose=False, device=None):
+        if self.microphone is None:
+            return
+        # Read and publish together, or an older reading could be published last.
+        with self.switching:
+            if choose:
+                self.microphone.choose(device)
+            state = self.microphone.state()
+            with self.lock:
+                if state != self.state['microphone']:
+                    self.state['microphone'] = state
+                    self.send(type='microphone', microphone=state)
+
     # Commands
 
     def command(self, name, arguments):
@@ -185,6 +201,23 @@ class CallService:
                                      for track, items in self.devices.items()}
             self.send(type='devices', devices=self.state['devices'])
         return True
+
+    def mute_mic(self, muted):
+        """Switch the microphone of the call for every program, not only for this one."""
+        if not isinstance(muted, bool):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if self.microphone is None:
+            raise CommandError('unavailable', 'Здесь микрофон выключить нельзя.')
+        before = self.state['microphone']
+        try:
+            with self.switching:
+                self.microphone.mute(muted)
+        except OSError as error:
+            raise CommandError('microphone', f"Не удалось {'выключить' if muted else 'включить'} микрофон "
+                               f'({type(error).__name__}).') from error
+        finally:
+            self.look_at_microphone()
+        return before != self.state['microphone']
 
     def set_recordings(self, folder=None):
         """Where the next calls go. None means next to the program."""
@@ -234,6 +267,7 @@ class CallService:
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': []})
+            self.look_at_microphone(True, chosen['mic'])
             if model is not None:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
@@ -467,6 +501,7 @@ class CallService:
             for track in TRACKS:
                 self.draft(track, '')
         self.publish_speakers(session)
+        self.look_at_microphone(True)
         self.update(session, phase='done', speakers_state=session.diar_state, lag_s=0, queue=0, memory=None,
                     written_bytes=sum(session.written.values()))
         with self.lock:
@@ -494,6 +529,7 @@ class CallService:
             now = time.perf_counter()
             if now >= meter_at:
                 meter_at = now + METER_S
+                self.look_at_microphone()
                 with self.lock:
                     if self.active_for(session):
                         levels = session.take_levels()
@@ -514,6 +550,10 @@ class CallService:
             return
         spoke = {u['track'] for u in self.utterances.values()}
         for track, hearing in self.hearing.items():
+            if track == 'mic' and (self.state['microphone'] or {}).get('muted'):
+                hearing.started = now  # Nothing to hear while it is off.
+                self.notice('quiet_mic', None)
+                continue
             show = hearing.look(levels[track], track in spoke or bool(self.state['session']['drafts'][track]), now)
             # A track without a source already has its own message.
             broken = any(n['code'] in (f'device_{track}', f'source_{track}') for n in self.state['notices'])
@@ -524,10 +564,14 @@ class CallService:
         with self.lock:
             for keeper in self.keepers:
                 keeper.close()
-        self.stop()
-        if self.session is not None:
-            self.session.worker.join()
-            self.pump_thread.join()
+        try:
+            self.stop()
+            if self.session is not None:
+                self.session.worker.join()
+                self.pump_thread.join()
+        finally:
+            if self.microphone is not None:
+                self.microphone.release()
         for keeper in self.keepers:
             keeper.thread.join(2)  # Looking up an address cannot be broken off, and the thread is a daemon.
             keeper.save()

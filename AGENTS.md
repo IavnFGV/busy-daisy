@@ -8,7 +8,7 @@
 | `overlay/HandySteno.Client` | C# без окна: состояние звонка и команды |
 | `overlay/HandySteno.Overlay` | WPF: только внешний вид |
 | `overlay/AppSupport` | Обновления, журнал, отчёты. Не знает о звонках |
-| `design/` | Макет и логотипы |
+| `design/` | Как должно выглядеть: [guide.md](design/guide.md), снимки экранов, макет, логотипы |
 | `installer/`, `setup.cmd`, `core/setup.py` | Установщик, библиотеки и модели |
 
 ## Команды

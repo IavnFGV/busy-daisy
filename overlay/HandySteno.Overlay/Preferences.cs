@@ -28,6 +28,7 @@ public sealed record Preferences
     public double? Height { get; init; }
     public bool Bar { get; init; }
     public string Hotkey { get; init; } = "Ctrl+Shift+F9";
+    public string? Palette { get; init; }
 
     public static Preferences Load()
     {

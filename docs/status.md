@@ -9,6 +9,10 @@
 
 **Протокол встречи, ветка `live-minutes`, [#24](https://github.com/IavnFGV/handy-steno/issues/24):** логика в ядре готова и по умолчанию выключена, окно её ещё не показывает. Контракт и правила — в [architecture.md](architecture.md), замеры — в [decisions.md](decisions.md). Дальше: панель [#5](https://github.com/IavnFGV/handy-steno/issues/5) и управление [#20](https://github.com/IavnFGV/handy-steno/issues/20). Не измерено, мешает ли Qwen 9B расшифровке живого звонка.
 
+**Ждёт вливания, по порядку:** [#19](https://github.com/IavnFGV/handy-steno/pull/19) отдельный процесс записи, [#21](https://github.com/IavnFGV/handy-steno/pull/21) и [#22](https://github.com/IavnFGV/handy-steno/pull/22) примеры и макеты, [#25](https://github.com/IavnFGV/handy-steno/pull/25) кольца, палитры, окно настроек и выключатель микрофона, затем протокол. Каждая следующая ветка включает предыдущие.
+
+**Проверить автору на настоящем звонке:** выключение микрофона кольцом «Я»; наушники выдернуть и вернуть; звонок дольше часа без пропусков ([#17](https://github.com/IavnFGV/handy-steno/issues/17)).
+
 **Сначала автору:** закончить часовую запись для [#6](https://github.com/IavnFGV/handy-steno/issues/6) и назвать исходный файл для сверки. После выпуска 0004 обновиться с экрана обновлений.
 
 **Дальше: свой Google Colab, [#10](https://github.com/IavnFGV/handy-steno/issues/10).** Он даёт видеокарту для больших моделей, которые на ноутбук не помещаются.

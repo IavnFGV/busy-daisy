@@ -1,44 +1,40 @@
 <UserControl x:Class="HandySteno.Overlay.SettingsPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <DockPanel Margin="14">
-        <DockPanel DockPanel.Dock="Top" Margin="-6,-4,0,10">
-            <Button Click="Back" ToolTip="Назад, Esc" AutomationProperties.Name="Назад">
-                <Path Style="{StaticResource Icon}" Data="M6,0 L0,6 6,12"/>
-            </Button>
-            <TextBlock Text="Настройки" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4,0,0,0"/>
-        </DockPanel>
-        <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
-            <StackPanel>
-                <TextBlock Text="Папка записей" FontSize="17" FontWeight="SemiBold"/>
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" Focusable="False">
+        <Grid>
+            <StackPanel x:Name="RecordingPanel">
+                <TextBlock Text="Папка записей" FontSize="20" FontWeight="SemiBold"/>
                 <TextBlock x:Name="FolderText" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Accent}" Margin="0,8,0,0"
+                <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0"
                            AutomationProperties.LiveSetting="Assertive"/>
-                <Button x:Name="ChooseButton" Click="Choose" Content="Выбрать папку" Style="{StaticResource Primary}" MinHeight="44" Margin="0,14,0,0"/>
+                <Button x:Name="ChooseButton" Click="Choose" Content="Выбрать папку" Style="{StaticResource Primary}" MinHeight="44"
+                        HorizontalAlignment="Left" Margin="0,14,0,0"/>
                 <WrapPanel Margin="-10,4,0,0">
                     <Button x:Name="OpenButton" Click="Open" Content="Открыть папку" Style="{StaticResource Quiet}"/>
                     <Button x:Name="ResetButton" Click="Reset" Content="Вернуть обычную" Style="{StaticResource Quiet}"/>
                 </WrapPanel>
                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"
                            Text="Сюда попадут следующие звонки. Прежние записи останутся на своём месте. Папка одна на все копии Стенографа на этом компьютере, обновление её не сбросит."/>
-                <StackPanel x:Name="SpeakersPanel" Margin="0,24,0,0">
-                    <TextBlock Text="Различать собеседников" FontSize="17" FontWeight="SemiBold"/>
-                    <TextBlock x:Name="SpeakersText" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
-                    <StackPanel x:Name="KeyPanel">
-                        <WrapPanel Margin="-10,6,0,0">
-                            <Button Click="OpenTerms" Content="1. Принять условия" Style="{StaticResource Quiet}"/>
-                            <Button Click="OpenKeys" Content="2. Создать ключ" Style="{StaticResource Quiet}"/>
-                        </WrapPanel>
-                        <TextBlock Text="3. Вставить ключ. Он нужен один раз и не сохраняется" FontSize="13" TextWrapping="Wrap"
-                                   Foreground="{DynamicResource Muted}" Margin="0,6,0,4"/>
-                        <PasswordBox x:Name="KeyBox" MinHeight="40" Padding="8,0" VerticalContentAlignment="Center" PasswordChanged="KeyChanged"
-                                     Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
-                                     BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Ключ Hugging Face"/>
-                        <Button x:Name="SpeakersButton" Click="PrepareSpeakers" Content="Включить" Style="{StaticResource Primary}" MinHeight="44" Margin="0,10,0,0"/>
-                    </StackPanel>
-                    <Button x:Name="StopButton" Click="StopSpeakers" Content="Приостановить" MinHeight="44" Margin="0,10,0,0"/>
-                </StackPanel>
             </StackPanel>
-        </ScrollViewer>
-    </DockPanel>
+            <StackPanel x:Name="SpeakersPanel" Visibility="Collapsed">
+                <TextBlock Text="Различать собеседников" FontSize="20" FontWeight="SemiBold"/>
+                <TextBlock x:Name="SpeakersText" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+                <StackPanel x:Name="KeyPanel">
+                    <WrapPanel Margin="-10,6,0,0">
+                        <Button Click="OpenTerms" Content="1. Принять условия" Style="{StaticResource Quiet}"/>
+                        <Button Click="OpenKeys" Content="2. Создать ключ" Style="{StaticResource Quiet}"/>
+                    </WrapPanel>
+                    <TextBlock Text="3. Вставить ключ. Он нужен один раз и не сохраняется" FontSize="13" TextWrapping="Wrap"
+                               Foreground="{DynamicResource Muted}" Margin="0,6,0,4"/>
+                    <PasswordBox x:Name="KeyBox" MinHeight="40" Padding="8,0" VerticalContentAlignment="Center" PasswordChanged="KeyChanged"
+                                 Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
+                                 BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Ключ Hugging Face"/>
+                    <Button x:Name="SpeakersButton" Click="PrepareSpeakers" Content="Включить" Style="{StaticResource Primary}" MinHeight="44"
+                            HorizontalAlignment="Left" Margin="0,10,0,0"/>
+                </StackPanel>
+                <Button x:Name="StopButton" Click="StopSpeakers" Content="Приостановить" MinHeight="44" Margin="0,10,0,0"/>
+            </StackPanel>
+        </Grid>
+    </ScrollViewer>
 </UserControl>
