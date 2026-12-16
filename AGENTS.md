@@ -1,6 +1,6 @@
 # Правила и команды
 
-«Стенограф» (`handy-steno`) — окно для Windows, которое на ходу расшифровывает звонок. Сначала прочитай [README.md](README.md) и [docs/architecture.md](docs/architecture.md). Задачи лежат в Issues, прежние выводы — в [docs/decisions.md](docs/decisions.md).
+«Стенограф» (`handy-steno`) — окно для Windows, которое на ходу расшифровывает звонок. Сначала прочитай [README.md](README.md) и [docs/architecture.md](docs/architecture.md). На «продолжаем» открой [docs/status.md](docs/status.md): там, где остановились и что дальше. Задачи лежат в Issues, прежние выводы — в [docs/decisions.md](docs/decisions.md).
 
 | Где | Что |
 | --- | --- |
