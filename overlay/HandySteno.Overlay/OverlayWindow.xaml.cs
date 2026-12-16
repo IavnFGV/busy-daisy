@@ -151,13 +151,17 @@ public partial class OverlayWindow : Window
             Loading.BeginAnimation(OpacityProperty, null);
             Show(Loading, true);
         }
+        else if (client.Feed.Count > 0)
+        {
+            Show(Loading, false); // The text matters more than the ending.
+        }
         else if (Loading.Visibility == Visibility.Visible && !Loading.HasAnimatedProperties)
         {
-            // The ring closes before the conversation takes its place.
+            // The ring closes and gathers into the logo before the conversation takes its place.
             LoadingRing.Share = 1;
             LoadingText.Text = "100%";
             var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 350 : 0))
-                { BeginTime = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 450 : 0) };
+                { BeginTime = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 1600 : 0) };
             leave.Completed += (_, _) => { if (client.Phase != Phase.Loading) Show(Loading, false); };
             Loading.BeginAnimation(OpacityProperty, leave);
         }
@@ -230,6 +234,7 @@ public partial class OverlayWindow : Window
             StageList.Children.Add(row);
         }
         var share = total > 0 ? done / total : 0;
+        if (done > 0) share = Math.Max(share, LoadingRing.Share); // A stage may learn its size late. The ring must not go back.
         LoadingRing.Share = share;
         LoadingText.Text = $"{Math.Round(share * 100)}%";
     }
