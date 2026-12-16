@@ -1,11 +1,14 @@
 """An invented call for working on the interface: no microphone, models or saved recordings."""
 
+import re
 import time
 
 import numpy as np
 
 from diarization import Span, default_speaker
 from microphone import Microphone
+from minutes_keeper import STEP
+from minutes_models import Connections, Stopped
 from segment import RATE
 from session import Session
 
@@ -24,6 +27,60 @@ LINES = (
     (3, 'И про интернет, пожалуйста: в прошлый раз его не было полдня.'),
     (2, 'Тогда каталоги печатаем двести штук, как в том году?'),
 )
+
+# What an invented model finds in each line.
+FOUND = {
+    0: [dict(do='add', kind='topic', text='Подготовка стенда к выставке', turn=0),
+        dict(do='add', kind='question', text='В какой день привезут стенд?', turn=0)],
+    1: [dict(do='answer', id='Q1', text='В четверг утром, перевозчик подтвердил', turn=1)],
+    2: [dict(do='add', kind='decision', text='Монтаж в четверг в два часа', turn=2)],
+    5: [dict(do='add', kind='action', text='Встретить машину со стендом', turn=5, owner='S3', due='четверг')],
+    6: [dict(do='add', kind='action', text='Прислать номер водителя', turn=6, owner='S2', due='после звонка'),
+        dict(do='add', kind='question', text='Хватит ли розеток у стены?', turn=6)],
+    8: [dict(do='add', kind='action', text='Написать площадке про розетки, свет и интернет', turn=8, owner='S1', due='сегодня')],
+    10: [dict(do='add', kind='question', text='Печатаем двести каталогов, как в прошлом году?', turn=10)],
+}
+
+
+class DemoModel:
+    """Answers without any network. The final pass merges what the steps have found."""
+
+    def __init__(self, pace=1.0):
+        self.pace = pace
+
+    def cost(self, tokens_in, tokens_out):
+        return 0
+
+    def ask(self, rules, text, request):
+        until = time.monotonic() + 1.5 * self.pace
+        while time.monotonic() < until:
+            if request.stopped:
+                raise Stopped
+            time.sleep(0.01)
+        step = rules == STEP
+        turns = re.findall(r'^(\d+) ', text.split('NEW TURNS:' if step else 'THE CONVERSATION:')[1], re.MULTILINE)
+        changes = [change for turn in dict.fromkeys(map(int, turns)) for change in FOUND.get(turn, ())]
+        if step:
+            return dict(changes=changes), 0, 0
+        result = dict(topics=[], questions=[], decisions=[], actions=[])
+        for change in changes:
+            if change['do'] == 'add':
+                result[change['kind'] + 's'].append({**change, 'answer': None})
+            else:
+                result['questions'][0]['answer'] = change
+        return result, 0, 0
+
+
+class DemoConnections(Connections):
+    """Looks like the real ones, so consent, keys and pauses can be tried. Nothing leaves the program."""
+
+    def __init__(self, pace=1.0, keys=None):
+        super().__init__(keys)
+        self.pace = pace
+        self.step_s = 6 * pace
+
+    def open(self, provider, model):
+        return DemoModel(self.pace)
 
 
 def demo_microphone(folder):

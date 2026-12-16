@@ -64,18 +64,20 @@ def simulate(settings, paths, reference=None):
 def run_core(settings, demo=False, reload=None):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
+    from keys import Keys
     from microphone import Microphone
+    from minutes_models import Connections
     from service import CallService
 
     commands = private_stdin()
     output = Output(private_stdout())
     with ExitStack() as stack:
         if demo:
-            from demo import DEVICES, DemoSession, demo_microphone
+            from demo import DEVICES, DemoConnections, DemoSession, demo_microphone
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  microphone=demo_microphone(folder))
+                                  connections=DemoConnections(keys=Keys(folder / 'keys.json')), microphone=demo_microphone(folder))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
@@ -85,6 +87,7 @@ def run_core(settings, demo=False, reload=None):
                 return Session({**current, 'recordings': recordings.folder}, {},
                                recorder=lambda *args: Recorder(devices, *args).run())
             service = CallService(open_session, wasapi_devices, output, recordings=recordings,
+                                  connections=Connections(Keys(personal_settings().with_name('keys.json'))),
                                   microphone=Microphone(personal_settings().parent))
         try:
             serve(service, output, commands)
