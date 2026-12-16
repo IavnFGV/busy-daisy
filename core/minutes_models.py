@@ -214,7 +214,7 @@ class Gemini:
 class Ollama:
     address = '127.0.0.1:11434'
     base = f'http://{address}'
-    timeout = 600
+    timeout = 300
     contexts = (8192, 16384, 32768)
     answer = 4096
 
@@ -225,9 +225,9 @@ class Ollama:
     def cost(self, tokens_in, tokens_out):
         return 0
 
-    def post(self, request, path, body):
+    def post(self, request, path, body, more=0):
         try:
-            return post(request, f'{self.base}{path}', body, {}, self.timeout, local=True)
+            return post(request, f'{self.base}{path}', body, {}, self.timeout + more, local=True)
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
@@ -238,7 +238,7 @@ class Ollama:
         if not self.checked:
             # Ollama can pass requests on to its own cloud. Such a model is not "this computer".
             about = self.post(request, '/api/show', dict(model=self.model))
-            if about.get('remote_host') or about.get('remote_model'):
+            if about.get('remote_host') or about.get('remote_model') or self.model.endswith('cloud'):
                 raise ModelError('not_local', 'Эта модель Ollama работает в облаке, а не на этом компьютере.', retry=False)
             self.checked = True
         # Ollama cuts a long request silently, so ask for enough room. Russian takes at least two characters a token.
@@ -249,7 +249,8 @@ class Ollama:
         data = self.post(request, '/api/chat', dict(
             model=self.model, stream=False, think=False, format='json', keep_alive='10m',
             messages=[dict(role='system', content=rules), dict(role='user', content=text)],
-            options=dict(temperature=0, num_ctx=room, num_predict=self.answer)))
+            options=dict(temperature=0, num_ctx=room, num_predict=self.answer)),
+            more=len(text) // 15)  # An hour of talk takes a laptop many minutes.
         message = data.get('message')
         tokens = count(data.get('prompt_eval_count')), count(data.get('eval_count'))
         if data.get('done_reason') != 'stop' or not isinstance(message, dict):

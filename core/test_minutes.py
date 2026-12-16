@@ -51,7 +51,7 @@ class MinutesTests(unittest.TestCase):
             add('question', 'Кто позвонит в парк?', 0),
             dict(do='answer', id='new', question_turn=0, text='Вера', turn=1),
             add('action', 'Позвонить в парк', 0, owner='S2', due='завтра'),
-            add('decision', 'Серые стойки', '2'),
+            dict(do='decision', text='Серые стойки', turn='2'),
             add('decision', 'Чужая реплика', 77), add('decision', 'Не номер', True), add('decision', 'Не номер', None),
             add('decision', '  ', 1), add('decision', ['a'], 1), add('idea', 'Что-то', 1), add(['topic'], 'Что-то', 1),
             add('question', 'кто позвонит в парк', 0), 'add', None,

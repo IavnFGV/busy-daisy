@@ -56,6 +56,11 @@ You also get the minutes collected during the call. They may contain repeats, tr
 ''' + ABOUT
 
 
+# A small model follows what it reads last.
+STEP_END = '\n\nGo through the NEW turns one by one and return every change they cause. Texts and deadlines are in the language of the turns.'
+WHOLE_END = '\n\nReturn the final minutes of the whole conversation. Texts and deadlines are in the language of the turns.'
+
+
 class Desk:
     """What the calls share: a finished call may still be busy with its final pass when the next one starts."""
 
@@ -186,12 +191,12 @@ class Keeper:
         new = [key for key in rows if key not in known]
         text = (f'MINUTES NOW:\n{self.minutes.prompt()}\n\n'
                 f'EARLIER TURNS (already processed):\n{self.lines(self.order(known - set(fixed))[-CONTEXT:])}\n\n'
-                + (f'CORRECTED TURNS:\n{self.lines(fixed)}\n\n' if fixed else '') + f'NEW TURNS:\n{self.lines(new)}')
+                + (f'CORRECTED TURNS:\n{self.lines(fixed)}\n\n' if fixed else '') + f'NEW TURNS:\n{self.lines(new)}{STEP_END}')
         return self.prepare('step', STEP, text, rows, known | set(rows))
 
     def whole(self):
         keys = self.allowed()
-        text = f'MINUTES COLLECTED DURING THE CALL:\n{self.minutes.prompt()}\n\nTHE CONVERSATION:\n{self.lines(keys)}'
+        text = f'MINUTES COLLECTED DURING THE CALL:\n{self.minutes.prompt()}\n\nTHE CONVERSATION:\n{self.lines(keys)}{WHOLE_END}'
         return self.prepare('whole', WHOLE, text, keys, set(keys))
 
     # The thread
@@ -262,6 +267,8 @@ class Keeper:
                 self.complete = True
         except Rejected:
             return bad_answer()
+        except Exception as trouble:  # An answer we did not foresee must not end the thread.
+            return ModelError('internal', f'Сбой при разборе ответа модели ({type(trouble).__name__}).')
         self.sent.update(job.sent)
         self.sort()
         self.recover()

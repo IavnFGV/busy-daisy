@@ -4,6 +4,7 @@ A model sees turns as lines "12 S1 | text". A turn is an utterance, or a part of
 An item never stores who spoke, only a reference [utterance, word offset], so corrected names show up by themselves.
 """
 
+from contextlib import suppress
 import re
 
 
@@ -159,6 +160,8 @@ class Minutes:
 
     def change(self, change, shown, voices, asked):
         action = change.get('do')
+        if isinstance(action, str) and action in KINDS:  # Models shorten "add a question" to "question".
+            change, action = {**change, 'kind': action}, 'add'
         if action == 'add':
             item = self.draft(change.get('kind'), change, shown, voices)
             twin = next((x for x in self.items if not x['deleted'] and self.same(x, item['kind'], item['text'], item['ref'])), None)
@@ -237,8 +240,8 @@ class Minutes:
     def complete(self, item, row, shown):
         if item['kind'] == 'question' and isinstance(row.get('answer'), dict):
             text = line(row['answer'].get('text'))
-            if text:
-                item['answer'] = dict(text=text, ref=self.ref(row['answer'].get('turn'), shown))
+            with suppress(Rejected):  # A question stays open if its answer points nowhere.
+                item['answer'] = dict(text=text, ref=self.ref(row['answer'].get('turn'), shown)) if text else None
         if 'cancelled' in EDITABLE[item['kind']] and row.get('cancelled_at') is not None:
             item['cancelled'] = dict(ref=self.ref(row['cancelled_at'], shown))
 

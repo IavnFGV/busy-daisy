@@ -1,6 +1,6 @@
 """Call state, events and commands for any interface. No window, channel or design here.
 
-The contract is described in ARCHITECTURE.md. Everything published is plain JSON.
+The contract is described in docs/architecture.md. Everything published is plain JSON.
 """
 
 from contextlib import suppress

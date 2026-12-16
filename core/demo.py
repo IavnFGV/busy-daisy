@@ -73,8 +73,8 @@ class DemoModel:
 class DemoConnections(Connections):
     """Looks like the real ones, so consent, keys and pauses can be tried. Nothing leaves the program."""
 
-    def __init__(self, pace=1.0):
-        super().__init__()
+    def __init__(self, pace=1.0, keys=None):
+        super().__init__(keys)
         self.pace = pace
         self.step_s = 6 * pace
 

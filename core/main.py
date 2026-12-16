@@ -76,7 +76,7 @@ def run_core(settings, demo=False, reload=None):
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=DemoConnections())
+                                  connections=DemoConnections(keys=Keys(folder / 'keys.json')))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
