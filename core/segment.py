@@ -8,6 +8,7 @@ import numpy as np
 
 RATE = 16_000
 LIMIT = 15 * RATE
+SHIFT = 5_120
 OVERLAP = 10_240  # 640 ms on either side of a forced boundary.
 PAD = 3_200
 PAUSE = 8_960
@@ -36,6 +37,10 @@ class Piece:
     seam: int | None
 
 
+def overlapping(a, b):
+    return a.start == b.start or (a.start < (b.end or b.start) and b.start < (a.end or a.start))
+
+
 def stitch(left, right, seam):
     if not left or not right or seam is None:
         return left + right
@@ -43,19 +48,30 @@ def stitch(left, right, seam):
     def key(word):
         return re.sub(r'[^\w]+', '', word.text.casefold().replace('ё', 'е'))
 
-    # A matched word can cross the seam in either direction when the model's
-    # timing shifts. Join on that shared word before using time ownership.
-    pairs = []
-    for i, a in enumerate(left):
-        if abs(a.start - seam) > OVERLAP or not key(a):
-            continue
-        for j, b in enumerate(right):
-            if abs(b.start - seam) <= OVERLAP and key(a) == key(b) and abs(a.start - b.start) <= 5_120:
-                pairs.append((abs((a.start + b.start) / 2 - seam) + abs(a.start - b.start), i, j))
-    if pairs:
-        _, i, j = min(pairs)
-        return left[:i + 1] + right[j + 1:]
-    return [word for word in left if word.start < seam] + [word for word in right if word.start >= seam]
+    def near(words):
+        return [i for i, word in enumerate(words) if abs(word.start - seam) <= OVERLAP]
+
+    # The same word may shift a little between chunks. Pair each reading once, so a spoken repeat survives.
+    lefts, rights = near(left), near(right)
+    pairs = sorted((abs(left[i].start - right[j].start), i, j) for i in lefts for j in rights
+                   if key(left[i]) and key(left[i]) == key(right[j]) and abs(left[i].start - right[j].start) <= SHIFT)
+    for _, i, j in pairs:
+        if i in lefts and j in rights:
+            lefts.remove(i)
+            rights.remove(j)
+            right = right[:j] + [None] + right[j + 1:]
+    # Two different readings of the same moment: the chunk that holds it farther from its edge is right.
+    # A word that only one chunk heard has no rival and stays.
+    for i in lefts:
+        for j in rights:
+            a, b = left[i], right[j]
+            if a is None or b is None or not overlapping(a, b) or a.start < seam <= b.start:
+                continue
+            if a.start < seam:
+                right = right[:j] + [None] + right[j + 1:]
+            else:
+                left = left[:i] + [None] + left[i + 1:]
+    return sorted((word for word in left + right if word is not None), key=lambda word: word.start)
 
 
 class Segmenter:

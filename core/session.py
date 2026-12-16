@@ -270,6 +270,7 @@ class Session:
         self.written = dict.fromkeys(TRACKS, 0)
         self.timeline = SpeakerTimeline()
         self.labels = {}
+        self.part_ends = {}
         self.assignments = {}
         self.pins = {}
         self.next_manual_id = -1
@@ -461,6 +462,7 @@ class Session:
         pins = self.pins.get(key, {})
         offset = 0
         parts = []
+        previous_edit = None
         for base in self.labels[key]:
             words = base['words']
             end = offset + max(1, len(words))
@@ -486,7 +488,14 @@ class Session:
                 if manual:
                     part.update(speaker_confidence=None, speaker_reason=None, speaker_pending=False,
                                 speaker_level='certain' if speaker is not None else 'unknown')
-                parts.append(part)
+                if manual and previous_edit == (manual, raw) and words:
+                    prior = parts[-1]
+                    prior.update(end=part['end'], words=prior['words'] + part['words'],
+                                 text=prior['text'] + ' ' + part['text'],
+                                 overlap=prior['overlap'] or part['overlap'])
+                else:
+                    parts.append(part)
+                previous_edit = (manual, raw)
         return parts
 
     def speaker_state(self):
@@ -523,6 +532,7 @@ class Session:
             self.restore_speakers(before)
             raise
         for key, parts in updates.items():
+            self.remember_part_ends(key, parts)
             self.events.put(('speaker_update', (key, parts)))
         self.manual_revisions += 1
 
@@ -540,10 +550,11 @@ class Session:
                     into = self.next_manual_id
                     self.next_manual_id -= 1
                     self.timeline.names[into] = f'Новый собеседник {abs(into)}'
-                start = part['word_offset']
+                end = part['word_offset'] + max(1, len(part['words']))
+                end = min(end, self.part_ends.get(key, {}).get(index, end))
                 target = self.timeline.resolve(into)
                 overrides = self.assignments.get(key, {}).copy()
-                indices = range(start, start + max(1, len(part['words'])))
+                indices = range(index, end)
                 if all(i in overrides and overrides[i] == target for i in indices):
                     return False
                 overrides.update(dict.fromkeys(indices, target))
@@ -665,11 +676,21 @@ class Session:
                 empty[track] = 0
             self.jobs.done()
 
+    def remember_part_ends(self, key, parts):
+        # An offset alone cannot distinguish a displayed part from a newer, longer one.
+        ends = self.part_ends.setdefault(key, {})
+        for part in parts:
+            start = part.get('word_offset', 0)
+            end = start + max(1, len(part['words']))
+            ends[start] = min(ends.get(start, end), end)
+
     def emit_utterance(self, kind, key, parts):
         try:
             append_transcript(self.folder, [parts])
         except OSError as error:
             self.failure('Не удалось дописать журнал расшифровки', error, 'journal_error')
+        if parts[0]['track'] == 'system':
+            self.remember_part_ends(key, parts)
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
 
     def failure(self, message, error, kind='error'):

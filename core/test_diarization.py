@@ -11,7 +11,7 @@ import numpy as np
 
 from audio import EMPTY_PCM, LABEL
 from clustering import average_clusters
-from diarization import Observation, OnlineDiarization, Span, SpeakerTimeline, UNKNOWN
+from diarization import Fragment, Observation, OnlineDiarization, Span, SpeakerTimeline, UNKNOWN, default_speaker
 from segment import RATE, Word
 from session import Session, load_utterances
 from test_session import Signal, TestVAD, workspace_temp
@@ -223,6 +223,58 @@ class DiarizationTests(unittest.TestCase):
         self.assertEqual(len(parts), 1)
         self.assertEqual(parts[0]['speaker'], 'Имя')
         self.assertTrue(parts[0]['speaker_manual'])
+
+    def speaker_session(self, spans):
+        folder = self.enterContext(workspace_temp())
+        with patch.object(Session, 'run_recording'):
+            session = Session({'recordings': folder}, {}, diar_factory=SyntheticDiarization)
+            session.worker.join()
+        words = [dict(text=word, start=start, end=start + 0.1)
+                 for word, start in zip(('раз', 'два', 'три', 'четыре'), (0.1, 0.4, 1.1, 1.4))]
+        utterance = dict(row(words), utterance_id=0)
+        session.results.append(utterance)
+        session.labels[0] = [default_speaker(utterance, pending=True)]
+        session.apply_revision(spans)
+        return session
+
+    def test_assign_displayed_part_after_automatic_merge(self):
+        for selected in (0, 1):
+            with self.subTest(selected=selected):
+                session = self.speaker_session([Span(0, RATE, 1), Span(RATE, 4 * RATE, 2)])
+                kind, (_, displayed) = session.events.get_nowait()
+                self.assertEqual(kind, 'speaker_update')
+                part = displayed[selected]
+                session.apply_revision([Span(0, 4 * RATE, 1)])
+                self.assertEqual(len(session.speaker_parts(0)), 1)
+
+                self.assertTrue(session.edit_speaker(anchor=(0, part['word_offset']), new=True))
+                manual, = [p for p in session.speaker_parts(0) if p['speaker_manual']]
+                self.assertEqual(manual['words'], part['words'])
+                self.assertTrue(session.undo_speaker())
+                self.assertEqual(len(session.speaker_parts(0)), 1)
+
+    def test_named_part_stays_together_through_split_and_undo(self):
+        session = self.speaker_session([Span(0, 4 * RATE, 1)])
+        self.assertTrue(session.edit_speaker(1, name='Имя'))
+        split = [Span(0, RATE, 1), Span(RATE, 4 * RATE, 2)]
+        session.apply_revision(split)
+
+        named = session.speaker_parts(0)
+        self.assertTrue(session.undo_speaker())
+        self.assertEqual(session.speaker_parts(0), self.speaker_session(split).speaker_parts(0))
+        self.assertEqual(len(named), 1)
+        part, = named
+        self.assertEqual(part['words'], session.results[0]['words'])
+        self.assertEqual(part['speaker'], 'Имя')
+
+    def test_name_follows_the_voice_when_groups_merge(self):
+        engine = OnlineDiarization(SyntheticDiarization(), cluster_similarity=0.65)
+        engine.observations.extend(Observation(np.array(v), RATE) for v in [(1., 0.)] * 4 + [(0.5, 0.8660254)] * 3)
+        engine.fragments = [Fragment(0, RATE, 0), Fragment(RATE, 4 * RATE, 4)]
+        session = self.speaker_session(engine.recluster())
+        self.assertTrue(session.edit_speaker(2, name='Имя'))
+        engine.observations.extend(Observation(np.array([0.8660254, 0.5]), RATE) for _ in range(9))
+        self.assertEqual({span.speaker for span in session.recluster(engine)}, {2})
 
     def test_final_arrives_before_diarization_and_survives_failure(self):
         class ASR:
