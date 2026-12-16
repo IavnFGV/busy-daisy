@@ -109,7 +109,7 @@ public partial class OverlayWindow : Window
         var problems = ProblemList().ToList();
         ProblemText.Text = string.Join("\n", problems);
         Show(Problems, problems.Count > 0 && !bar);
-        Show(TellButton, page != FeedbackScreen && (client.CoreLost || client.Notices.Count > 0));
+        Show(TellButton, page != FeedbackScreen && (client.CoreLost || client.Notices.Any(notice => notice.Level == "error")));
         Show(WriteButton, !bar);
         Show(SettingsButton, !bar);
         Show(SettingsScreen, page == SettingsScreen && !bar);

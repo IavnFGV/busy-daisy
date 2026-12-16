@@ -190,7 +190,7 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(stats['mic']['first_source_sample'], 0)
             self.assertEqual(stats['mic']['last_source_sample_exclusive'], 3_200)
             self.assertGreaterEqual(stats['mic']['source_failed_s'], 0.2)
-            self.assertEqual(events.get_nowait(), ('device', ('mic', 'устройство звука недоступно (OSError)')))
+            self.assertEqual(events.get_nowait(), ('lost', ('mic', 'устройство звука недоступно (OSError)')))
             self.assertTrue(events.empty())
 
     def test_capture_survives_backlog_and_empty_response(self):
@@ -287,6 +287,26 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(len(data), 2 * RATE)
         self.assertEqual((data[0], data[-1]), (0, 2))
         self.assertEqual((stats['system']['source_refusals'], stats['system']['source_refusal']), (2, why))
+
+    def test_unplugged_device_continues_after_it_returns(self):
+        opened = []
+
+        def factory():
+            opened.append(1)
+            if len(opened) == 2:
+                raise OSError(-9996, 'x')
+            return Signal(len(opened), unplug=len(opened) == 1)
+
+        with workspace_temp() as folder, patch('audio.RETRY_S', .4):
+            packets, events, stats = SimpleQueue(), SimpleQueue(), {}
+            capture('mic', factory, Clock(2 * RATE), folder, packets, events, stats)
+            data = wave_data(folder / 'mic.wav')
+        seen = [events.get_nowait() for _ in range(events.qsize())]
+        self.assertEqual(seen, [('lost', ('mic', 'устройство звука недоступно (OSError)')), ('lost', ('mic', None))])
+        self.assertEqual(len(data), 2 * RATE)
+        values = data[np.flatnonzero(np.diff(data, prepend=-1))]
+        self.assertEqual(values.tolist(), [1, 0, 3])
+        self.assertEqual(stats['mic']['source_losses'], 1)
 
     def test_track_without_sound_says_so_and_unchosen_is_not_retried(self):
         def refuse(error, attempts):

@@ -12,7 +12,7 @@ from unittest.mock import patch
 from channel import serve
 from demo import DEVICES, DemoSession
 from segment import RATE, Word
-from service import CallService, CommandError
+from service import CallService, CommandError, Hearing
 from session import Session, load_utterances
 from settings import Recordings
 from test_session import Signal, TestVAD, workspace_temp
@@ -64,6 +64,18 @@ class Mirror:
     def labels(self):
         rows = self.state['session']['utterances']
         return [part['label'] for key in sorted(rows) for part in rows[key]['parts']]
+
+
+class HearingTests(unittest.TestCase):
+    def test_hint_comes_late_leaves_by_itself_and_never_returns(self):
+        mic, system = Hearing('mic'), Hearing('system')
+        # Knocks are not words, so a loud microphone still gets the hint.
+        self.assertEqual([mic.look(.9, False, 100 + t) for t in (0, 59, 61, 119, 121, 500)],
+                         [False, False, True, True, False, False])
+        self.assertEqual([system.look(level, False, 100 + t) for t, level in ((0, 0), (31, 0), (32, .01), (33, 0))],
+                         [False, True, False, False])
+        early = Hearing('mic')
+        self.assertFalse(early.look(.1, True, 100) or early.look(0, False, 170))
 
 
 class ServiceTests(unittest.TestCase):
