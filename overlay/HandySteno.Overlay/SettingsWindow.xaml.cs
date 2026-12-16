@@ -10,7 +10,7 @@ using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-internal enum SettingsSection { Recording, Speakers, Appearance, Update, Feedback }
+internal enum SettingsSection { Recording, Speakers, Minutes, Appearance, Update, Feedback }
 
 public partial class SettingsWindow : Window
 {
@@ -27,6 +27,7 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         minimum = new Size(MinWidth, MinHeight);
         SettingsScreen.Use(client, preparation);
+        MinutesScreen.Use(client);
         UpdateScreen.Use(support);
         FeedbackScreen.Use(support);
         var version = support.App.Version;
@@ -92,6 +93,7 @@ public partial class SettingsWindow : Window
         var section = (SettingsSection)Navigation.SelectedIndex;
         SettingsScreen.ShowSpeakers(section == SettingsSection.Speakers);
         SettingsScreen.Visibility = section is SettingsSection.Recording or SettingsSection.Speakers ? Visibility.Visible : Visibility.Collapsed;
+        MinutesScreen.Visibility = section == SettingsSection.Minutes ? Visibility.Visible : Visibility.Collapsed;
         AppearanceScreen.Visibility = section == SettingsSection.Appearance ? Visibility.Visible : Visibility.Collapsed;
         UpdateScreen.Visibility = section == SettingsSection.Update ? Visibility.Visible : Visibility.Collapsed;
         FeedbackScreen.Visibility = section == SettingsSection.Feedback ? Visibility.Visible : Visibility.Collapsed;

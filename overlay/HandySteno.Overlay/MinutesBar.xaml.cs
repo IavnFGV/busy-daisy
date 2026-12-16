@@ -1,0 +1,192 @@
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>Who keeps the minutes, where the text goes, and the menu that changes it at once.</summary>
+public partial class MinutesBar : UserControl
+{
+    private readonly App app = (App)Application.Current;
+    private CallClient client = null!;
+    private Action<Func<Task>> run = null!;
+
+    public MinutesBar() => InitializeComponent();
+
+    /// <summary>The user wants to add a key.</summary>
+    internal event Action<Button>? Connect;
+
+    internal bool MenuOpen => Choices.IsOpen;
+
+    internal void Use(CallClient value, Action<Func<Task>> command) => (client, run) = (value, command);
+
+    internal void CloseMenu() => Choices.IsOpen = false;
+
+    private MinutesStatus? Working => client.Minutes is { On: true } status ? status : null;
+
+    internal void Draw()
+    {
+        var status = Working;
+        var name = client.MinutesModels.FirstOrDefault(model => model.Id == status?.Provider)?.Name ?? status?.Provider ?? "";
+        NameText.Text = status == null ? "Протокол" : $"Протокол: {name}";
+        StateText.Text = MinutesText.State(status);
+        RouteText.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
+        RouteText.Text = status == null ? "" : MinutesText.Route(status, name);
+        var trouble = status?.State is "failed" or "retrying";
+        StateText.SetResourceReference(TextBlock.ForegroundProperty, trouble ? "Warning" : "Muted");
+        if (trouble) Frame.SetResourceReference(Border.BackgroundProperty, "WarningTint");
+        else Frame.ClearValue(Border.BackgroundProperty);
+        Toggle.ToolTip = status?.Error?.Message;
+        Toggle.IsEnabled = !client.CoreLost;
+        AutomationProperties.SetName(Toggle, $"{NameText.Text}. {StateText.Text}. {RouteText.Text}");
+    }
+
+    // The menu
+
+    private void OpenMenu(object sender, RoutedEventArgs e)
+    {
+        ShowActions();
+        Choices.IsOpen = true;
+    }
+
+    private void BeginPage(string title)
+    {
+        MenuItems.Children.Clear();
+        MenuItems.Children.Add(new TextBlock
+        {
+            Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 6, 10, 6),
+        });
+        Dispatcher.BeginInvoke(() => MenuItems.Children.OfType<Button>().FirstOrDefault(button => button.IsEnabled)?.Focus(),
+            DispatcherPriority.Input);
+    }
+
+    private void ShowActions()
+    {
+        var status = Working;
+        BeginPage("Кто ведёт протокол");
+        AddChoice("Никто", "Текст никуда не уходит", status == null, () => Do(client.StopMinutesAsync));
+        foreach (var model in client.MinutesModels)
+        {
+            var current = status?.Provider == model.Id;
+            if (model.Ready)
+                AddChoice(model.Name, MinutesText.Place(model), current, () => { if (current) CloseMenu(); else Choose(model); });
+            else
+                AddChoice(model.Name, "Сначала нужен ключ", false, () => { CloseMenu(); Connect?.Invoke(Toggle); });
+        }
+        if (status == null) return;
+        var line = new Border { Height = 1, Margin = new Thickness(10, 6, 10, 6) };
+        line.SetResourceReference(Border.BackgroundProperty, "Line");
+        MenuItems.Children.Add(line);
+        if (status.Error != null) AddNote(status.Error.Message + " Запись и расшифровка идут дальше.", "Warning");
+        if (status.State == "paused")
+            AddAction("Продолжить", () => { if (status.Held > 0) AskAboutPause(status); else Do(() => client.ResumeMinutesAsync(false)); });
+        else
+        {
+            AddAction(client.Busy ? "Обновить сейчас" : "Собрать заново", () => Do(client.UpdateMinutesAsync),
+                enabled: status.State is not ("updating" or "finishing"));
+            if (client.Busy) AddAction("Пауза", () => Do(client.PauseMinutesAsync));
+            if (status.Held > 0)
+            {
+                AddNote(MinutesText.Held(status.Held));
+                AddAction(status.Cloud ? "Отправить и это" : "Учесть и это", () => Do(() => client.ResumeMinutesAsync(true)));
+            }
+        }
+        AddNote(MinutesText.Usage(status.Usage));
+    }
+
+    private void Choose(MinutesModel model)
+    {
+        // Nothing leaves the computer, so there is nothing to ask.
+        if (!model.Cloud)
+        {
+            TurnOn(model, earlier: true);
+            return;
+        }
+        BeginPage($"Отправлять текст в {model.Name}?");
+        AddNote($"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.");
+        if (client.Feed.Count == 0) AddAction("Разрешить на этот звонок", () => TurnOn(model, earlier: true), primary: true);
+        else if (client.Busy)
+        {
+            if (client.MinuteItems.Count > 0) AddNote("Уже собранный протокол модель получит в любом случае.");
+            AddAction("Только новые реплики", () => TurnOn(model, earlier: false), primary: true);
+            AddAction("Весь звонок, с самого начала", () => TurnOn(model, earlier: true));
+        }
+        else AddAction("Отправить весь разговор", () => TurnOn(model, earlier: true), primary: true);
+        AddAction("Назад", ShowActions);
+    }
+
+    private void AskAboutPause(MinutesStatus status)
+    {
+        BeginPage(status.Cloud ? "Отправить сказанное на паузе?" : "Учесть сказанное на паузе?");
+        AddNote(MinutesText.Held(status.Held));
+        AddAction("Только новые реплики", () => Do(() => client.ResumeMinutesAsync(false)), primary: true);
+        AddAction(status.Cloud ? "Отправить и продолжить" : "Учесть и продолжить", () => Do(() => client.ResumeMinutesAsync(true)));
+        AddAction("Назад", ShowActions);
+    }
+
+    private void TurnOn(MinutesModel model, bool earlier) => Do(async () =>
+    {
+        await client.StartMinutesAsync(new MinutesRequest(model.Id, Consent: model.Cloud), earlier);
+        app.SaveOptions(app.Options with { Minutes = model.Id });
+    });
+
+    private void Do(Func<Task> command)
+    {
+        CloseMenu();
+        Toggle.Focus();
+        run(command);
+    }
+
+    private void AddChoice(string name, string hint, bool current, Action action)
+    {
+        var words = new StackPanel { Margin = new Thickness(0, 5, 0, 5) };
+        words.Children.Add(new TextBlock { Text = name, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal });
+        var small = new TextBlock { Text = hint, FontSize = 13, TextWrapping = TextWrapping.Wrap };
+        small.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        words.Children.Add(small);
+        var check = new Path
+        {
+            Style = (Style)FindResource("Icon"), Data = Geometry.Parse("M0,5 L4,9 12,0"), VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(8, 0, 0, 0), Visibility = current ? Visibility.Visible : Visibility.Hidden,
+        };
+        DockPanel.SetDock(check, Dock.Right);
+        var content = new DockPanel();
+        content.Children.Add(check);
+        content.Children.Add(words);
+        var button = new Button { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(button, $"{name}. {hint}" + (current ? ". Выбрано" : ""));
+        button.Click += (_, _) => action();
+        MenuItems.Children.Add(button);
+    }
+
+    private void AddAction(string text, Action action, bool enabled = true, bool primary = false)
+    {
+        var button = new Button { Content = text, IsEnabled = enabled };
+        if (primary) (button.Style, button.Margin) = ((Style)FindResource("Primary"), new Thickness(8, 6, 8, 4));
+        else button.HorizontalContentAlignment = HorizontalAlignment.Left;
+        button.Click += (_, _) => action();
+        MenuItems.Children.Add(button);
+    }
+
+    private void AddNote(string text, string color = "Muted")
+    {
+        var note = new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 5, 10, 5) };
+        note.SetResourceReference(TextBlock.ForegroundProperty, color);
+        MenuItems.Children.Add(note);
+    }
+
+    private void MenuKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is Key.Down or Key.Up && Keyboard.FocusedElement is UIElement element)
+            e.Handled = element.MoveFocus(new TraversalRequest(
+                e.Key == Key.Down ? FocusNavigationDirection.Next : FocusNavigationDirection.Previous));
+        if (e.Key != Key.Escape) return;
+        CloseMenu();
+        Toggle.Focus();
+    }
+}

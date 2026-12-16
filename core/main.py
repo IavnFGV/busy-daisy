@@ -76,8 +76,10 @@ def run_core(settings, demo=False, reload=None):
             from demo import DEVICES, DemoConnections, DemoSession, demo_microphone
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
+            keys = Keys(folder / 'keys.json')
+            keys.set('gemini', 'invented-key', remember=False)
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=DemoConnections(keys=Keys(folder / 'keys.json')), microphone=demo_microphone(folder))
+                                  connections=DemoConnections(keys=keys), microphone=demo_microphone(folder))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 

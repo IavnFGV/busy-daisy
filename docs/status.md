@@ -7,9 +7,7 @@
 
 **В сборке 0004:** звук собеседников снова записывается ([#16](https://github.com/IavnFGV/handy-steno/issues/16)), запись звука в отдельном процессе, кольца звука, палитры, окно настроек, выключатель микрофона. Следующий выпуск запускается по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
 
-**Протокол встречи, ветка `live-minutes`, [#24](https://github.com/IavnFGV/handy-steno/issues/24):** логика в ядре готова и по умолчанию выключена, окно её ещё не показывает. Контракт и правила — в [architecture.md](architecture.md), замеры — в [decisions.md](decisions.md). Дальше: панель [#5](https://github.com/IavnFGV/handy-steno/issues/5) и управление [#20](https://github.com/IavnFGV/handy-steno/issues/20). Не измерено, мешает ли Qwen 9B расшифровке живого звонка.
-
-**Ждёт вливания:** протокол, [#26](https://github.com/IavnFGV/handy-steno/pull/26).
+**Протокол встречи:** логика в ядре влита ([#24](https://github.com/IavnFGV/handy-steno/issues/24)), окно — в ветке `minutes-window`: вкладка «Главное», полоса с меню, согласие перед звонком, ключ в настройках. Контракт и правила — в [architecture.md](architecture.md), замеры — в [decisions.md](decisions.md). Осталось из [#20](https://github.com/IavnFGV/handy-steno/issues/20) и [#9](https://github.com/IavnFGV/handy-steno/issues/9): проверка подключения, частота, подробность, потолок расходов, Claude, ChatGPT и домашний сервер. Не проверено на настоящем звонке; не измерено, мешает ли Qwen 9B расшифровке.
 
 **Проверить автору на настоящем звонке:** выключение микрофона кольцом «Я»; наушники выдернуть и вернуть; звонок дольше часа без пропусков ([#17](https://github.com/IavnFGV/handy-steno/issues/17)).
 

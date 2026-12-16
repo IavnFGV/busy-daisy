@@ -18,6 +18,40 @@ public sealed record Memory(long Core, long Used, long Total);
 public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud);
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
 public sealed record Microphone(bool? Muted, bool LeftOff);
+
+/// <summary>A model that can keep the minutes. Place: cloud or local. Key: none, memory, saved, or null when no key is needed.</summary>
+public sealed record MinutesModel(string Id, string Name, string Place, string Address, string Model, string? Key)
+{
+    public bool Cloud => Place == "cloud";
+    public bool Ready => Key != "none";
+}
+
+/// <summary>Who keeps the minutes of this call and how it goes. Held: turns that may not be sent without asking.</summary>
+public sealed record MinutesStatus(
+    string State, string? Provider, string? Model, string? Place, int Waiting, int Held, bool Complete,
+    MinutesError? Error, double? RetryS, int? UpdatedS, MinutesUsage Usage)
+{
+    public bool On => State != "off";
+    public bool Cloud => Place == "cloud";
+}
+
+public sealed record MinutesError(string Code, string Message);
+public sealed record MinutesUsage(int Requests, double? CostUsd);
+/// <summary>Turns on the minutes. Consent: the text of this call may go to the cloud.</summary>
+public sealed record MinutesRequest(string Provider, bool Consent);
+
+/// <summary>A topic, question, decision or action. It points to the word of the turn where it was said.</summary>
+public sealed record MinuteItem(
+    string Id, string Kind, string Text, int? Utterance, int? Offset, int? Speaker, string? Label,
+    MinuteOwner? Owner, string? Due, MinuteAnswer? Answer, MinutePlace? Cancelled)
+{
+    public bool Open => Kind == "question" && Answer == null;
+}
+
+public sealed record MinuteOwner(int? Speaker, string Label);
+public sealed record MinuteAnswer(string Text);
+public sealed record MinutePlace(int? Utterance);
+
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
 public sealed record Part(

@@ -89,7 +89,7 @@ class Keeper:
         self.minutes = Minutes(utterances)
         self.items = []
         self.model = self.info = None
-        self.recipients = set()
+        self.recipient = None  # The last provider, also after the minutes are turned off.
         self.gaps = [[0, None]]  # Speech the user has not allowed to send, in seconds of the call.
         self.seen, self.ends, self.sent = {}, {}, {}
         self.todo, self.held, self.linked = set(), set(), set()
@@ -361,9 +361,10 @@ class Keeper:
             self.gaps = []
         elif self.paused:
             self.gaps[-1][1] = self.position()
-        if not earlier and info['place'] == 'cloud' and info['provider'] not in self.recipients:
+        if not earlier and info['place'] == 'cloud' and info['provider'] != self.recipient:
+            # Also when a cloud comes back: what was said meanwhile was never meant for it.
             self.gaps = [[0, self.position()]]
-        self.recipients.add(info['provider'])
+        self.recipient = info['provider']
         self.complete = False
         self.forced = earlier
         self.again()
