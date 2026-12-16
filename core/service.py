@@ -6,6 +6,7 @@ The contract is described in docs/architecture.md. Everything published is plain
 from contextlib import suppress
 from inspect import signature
 from pathlib import Path
+import json
 import re
 from queue import Empty
 import threading
@@ -13,6 +14,7 @@ import time
 
 import psutil
 
+from archive import Busy, PastSession, discard, find_call, list_calls, recycle
 from audio import LABEL, TRACKS
 from minutes import Rejected
 from minutes_keeper import Desk, Keeper
@@ -76,10 +78,11 @@ class CallService:
     """
 
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
-                 microphone=None):
+                 microphone=None, remove=recycle):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
+        self.remove = remove
         self.microphone = microphone
         self.switching = threading.Lock()
         self.publish = publish
@@ -106,6 +109,7 @@ class CallService:
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
+                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key)
 
     # Publishing: state changes and their messages share one lock, so a snapshot never misses a change.
@@ -261,7 +265,7 @@ class CallService:
                 self.keeper = None
             self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
             self.state['notices'] = []
-            self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), phase='loading', elapsed_s=0, lag_s=0, queue=0,
+            self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
@@ -272,6 +276,117 @@ class CallService:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
+        return True
+
+    # Saved calls
+
+    def call_folder(self, call):
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь прошлых звонков нет.')
+        folder = find_call(self.recordings.folder, call)
+        if folder is None:
+            raise CommandError('unknown_call', 'Этой записи уже нет в папке.')
+        return folder
+
+    def list_calls(self):
+        """The list is sent on request only and is not a part of the state."""
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь прошлых звонков нет.')
+        try:
+            calls = list_calls(self.recordings.folder)
+        except OSError as error:
+            raise CommandError('storage', f'Не удалось прочитать папку записей ({type(error).__name__}).') from error
+        with self.lock:
+            running = self.state['session']['id'] if self.active else None
+            self.send(type='calls', calls=[call for call in calls if call['id'] != running])
+        return True
+
+    def settle(self, folder, stop=False):
+        """The minutes of a call are written by one thread only: wait for the one that still has this folder."""
+        with self.lock:
+            keepers = [k for k in self.keepers if k.folder == folder]
+            for keeper in keepers:
+                if stop:
+                    keeper.close()
+                elif keeper.wanted() or keeper.job:
+                    raise CommandError('busy', 'Протокол этого звонка ещё собирается. Откройте его чуть позже.')
+                else:
+                    keeper.retire()
+        for keeper in keepers:
+            keeper.thread.join(5)
+            if keeper.thread.is_alive():
+                raise CommandError('busy', 'Протокол этого звонка ещё собирается. Попробуйте чуть позже.')
+            if not stop:
+                keeper.save()
+        with self.lock:
+            self.keepers = [k for k in self.keepers if k not in keepers]
+
+    def open_call(self, call):
+        """Show a saved call in place of the finished one."""
+        if self.active:
+            raise CommandError('busy', 'Сначала остановите запись.')
+        folder = self.call_folder(call)
+        if self.session is not None and self.session.folder == folder:
+            return False
+        self.settle(folder)
+        minutes = None
+        try:
+            session = PastSession(folder)
+            if (folder / 'minutes.json').is_file():
+                minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', f'Не удалось прочитать эту запись ({type(error).__name__}).') from error
+        with self.lock:
+            self.leave()
+            self.session = session
+            for key, rows in session.rows():
+                self.utterances[key] = dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
+            people, can_undo = session.speakers()
+            self.state['session'] = dict(
+                id=folder.name, folder=self.local_folder(session), past=True, phase='done', elapsed_s=session.clock.target()[0] // RATE,
+                lag_s=0, queue=0, speakers_state=session.diar_state, can_undo=can_undo, drafts=dict.fromkeys(TRACKS, ''), stages=[],
+                speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
+                written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
+            self.send(type='notices', notices=[])
+            self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
+            if minutes is not None:
+                self.keep(session)
+                try:
+                    self.keeper.reopen(minutes)
+                except Rejected:
+                    self.keeper.close()
+                    self.keeper = None
+                    self.notice('minutes_read', 'Не удалось прочитать протокол этого звонка. Файл minutes.json остался в папке.')
+        return True
+
+    def leave(self):
+        """The finished call is not shown any more."""
+        self.session = None
+        self.utterances = {}
+        if self.keeper is not None:
+            self.keeper.retire()
+            self.keeper = None
+        self.state['notices'] = []
+        self.state['session'] = None
+
+    def delete_call(self, call):
+        """The whole folder: sound, text and minutes."""
+        folder = self.call_folder(call)
+        with self.lock:
+            shown = self.session is not None and self.session.folder == folder
+            if shown and self.active:
+                raise CommandError('busy', 'Сначала остановите запись.')
+            if shown:
+                self.leave()
+                self.send(type='notices', notices=[])
+                self.send(type='session_closed')
+        self.settle(folder, stop=True)
+        try:
+            discard(folder, self.remove)
+        except Busy:
+            raise CommandError('busy', 'Эту запись сейчас пишет другая копия программы.') from None
+        except OSError as error:
+            raise CommandError('storage', f'Не удалось удалить запись ({type(error).__name__}). Возможно, её файлы открыты.') from error
         return True
 
     # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
@@ -292,15 +407,18 @@ class CallService:
 
     def turn_on(self, session, connection, info, earlier):
         if self.keeper is None:
-            self.keeper = keeper = Keeper(
-                self.utterances, lambda: session.clock.target()[0] / RATE,
-                lambda status, items: self.update(session, minutes=status, minutes_items=items),
-                self.notice, session.folder, self.desk, self.connections.step_s)
-            self.keepers = [k for k in self.keepers if k.thread.is_alive()] + [keeper]
-            if self.state['session']['phase'] == 'done':
-                keeper.finish()
-            keeper.start()
+            self.keep(session)
         self.keeper.turn_on(connection, info, earlier)
+
+    def keep(self, session):
+        self.keeper = keeper = Keeper(
+            self.utterances, lambda: session.clock.target()[0] / RATE,
+            lambda status, items: self.update(session, minutes=status, minutes_items=items),
+            self.notice, session.folder, self.desk, self.connections.step_s)
+        self.keepers = [k for k in self.keepers if k.thread.is_alive()] + [keeper]
+        if self.state['session']['phase'] == 'done':
+            keeper.finish()
+        keeper.start()
 
     def start_minutes(self, provider, model=None, consent=False, earlier=False):
         """Also changes the model. `earlier` allows to send what was said before this moment."""
@@ -566,8 +684,9 @@ class CallService:
                 keeper.close()
         try:
             self.stop()
-            if self.session is not None:
+            if self.session is not None and self.session.worker is not None:
                 self.session.worker.join()
+            if self.pump_thread is not None:
                 self.pump_thread.join()
         finally:
             if self.microphone is not None:

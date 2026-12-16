@@ -1,0 +1,174 @@
+from copy import deepcopy
+import json
+from pathlib import Path
+import shutil
+import time
+import unittest
+from unittest.mock import patch
+import wave
+
+import archive
+from archive import PastSession, describe, find_call, list_calls, recycle
+from demo import DEVICES, DemoConnections, DemoSession
+from segment import RATE
+from service import CallService, CommandError
+from settings import Recordings
+from test_service import Mirror
+from test_session import workspace_temp
+
+
+class ArchiveTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = self.enterContext(workspace_temp())
+        self.mirror = Mirror()
+        connections = DemoConnections(pace=0.02)
+        connections.keys.set('gemini', 'invented-key', remember=False)
+        self.recordings = Recordings(self.folder / 'calls', self.folder / 'settings.json')
+        self.service = CallService(lambda _: DemoSession(self.recordings.folder, pace=0.02), lambda: DEVICES, self.mirror,
+                                   recordings=self.recordings, connections=connections, remove=shutil.rmtree)
+        self.addCleanup(self.service.close)
+        self.service.snapshot()
+        self.service.refresh_devices()
+
+    def refuse(self, code, name, **arguments):
+        with self.assertRaises(CommandError) as refusal:
+            self.service.command(name, arguments)
+        self.assertEqual(refusal.exception.code, code)
+
+    @property
+    def session(self):
+        return self.mirror.state['session']
+
+    def call(self, minutes=True):
+        """Record one invented call to its end and return its id."""
+        self.service.command('start', dict(mic='1', system='2', minutes=dict(provider='gemini', consent=True) if minutes else None))
+        self.assertTrue(self.mirror.wait(lambda m: len(m.state['session']['utterances']) == 11))
+        self.service.command('stop', {})
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['phase'] == 'done' and
+                                         (not minutes or m.state['session']['minutes']['state'] == 'done')))
+        return self.session['id']
+
+    def saved(self, call, check):
+        """The minutes are written a moment later."""
+        path = self.recordings.folder / call / 'minutes.json'
+        until = time.monotonic() + 10
+        while not (path.is_file() and check(json.loads(path.read_text(encoding='utf-8')))):
+            self.assertLess(time.monotonic(), until)
+            time.sleep(0.05)
+
+    def test_a_saved_call_opens_as_it_was_and_can_be_corrected(self):
+        first = self.call()
+        self.service.command('rename_speaker', dict(speaker=1, name='Марта'))
+        self.service.command('assign_speaker', dict(utterance=1, offset=0, into=3))
+        self.service.command('assign_speaker', dict(utterance=5, offset=0, new=True))
+        self.service.command('edit_minutes', dict(item='A1', text='Встретить машину', owner=dict(speaker='me')))
+        self.service.command('edit_minutes', dict(item='A2', deleted=True))
+        self.assertTrue(self.mirror.wait(lambda m: any(p['label'] == 'Марта' for u in m.state['session']['utterances'].values() for p in u['parts'])))
+        self.saved(first, lambda data: len(data['items']) < len(data['source']['items']))
+        before = deepcopy(self.session)
+        second = self.call(minutes=False)
+        self.service.command('list_calls', {})
+        calls = self.mirror.state['calls']
+        self.assertEqual([(c['id'], c['minutes'], c['away']) for c in calls], [(second, False, False), (first, True, False)])
+        self.assertEqual(calls[1]['topic'], 'Подготовка стенда к выставке')
+        self.assertTrue(calls[0]['words'].startswith('Давайте начнём с выставки.'))
+
+        files = {p.name: p.read_bytes() for p in (self.recordings.folder / first).iterdir()}
+        self.assertTrue(self.service.command('open_call', dict(call=first)))
+        self.assertFalse(self.service.command('open_call', dict(call=first)))
+        self.assertTrue(self.session['past'])
+        for field in ('utterances', 'speakers', 'minutes_items', 'phase'):
+            if field == 'speakers':
+                self.assertEqual({s['name']: s['count'] for s in self.session[field] if s['count']},
+                                 {s['name']: s['count'] for s in before[field] if s['count']})
+            else:
+                self.assertEqual(self.session[field], before[field], field)
+        self.assertEqual(self.session['minutes']['state'], 'off')
+
+        # Looking changes nothing on the disk.
+        self.service.command('open_call', dict(call=second))
+        self.assertIsNone(self.session['minutes'])
+        self.service.settle(self.recordings.folder / first)
+        self.assertEqual({p.name: p.read_bytes() for p in (self.recordings.folder / first).iterdir()}, files)
+
+        self.service.command('open_call', dict(call=first))
+        self.service.command('rename_speaker', dict(speaker=3, name='Олег'))
+        self.assertIn('Олег', self.mirror.labels())
+        self.assertIn('Олег', (self.recordings.folder / first / 'session.txt').read_text(encoding='utf-8'))
+        self.assertTrue(self.service.command('undo_speaker', {}))
+        self.assertNotIn('Олег', self.mirror.labels())
+        self.service.command('assign_speaker', dict(utterance=0, offset=0, new=True))
+        numbers = [s['id'] for s in self.session['speakers']]
+        self.assertEqual(len(numbers), len(set(numbers)))
+
+        # A repeated final pass keeps what the user did.
+        self.refuse('no_consent', 'start_minutes', provider='gemini', earlier=True)
+        self.service.command('start_minutes', dict(provider='gemini', consent=True, earlier=True))
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['minutes']['state'] == 'done'))
+        items = {x['id']: x for x in self.session['minutes_items']}
+        self.assertEqual((items['A1']['text'], items['A1']['owner']['label']), ('Встретить машину', 'Я'))
+        self.assertNotIn('A2', items)
+
+    def test_a_call_is_deleted_whole_and_nothing_else_is(self):
+        first, second = self.call(), self.call()
+        beside = self.recordings.folder / 'notes'
+        beside.mkdir()
+        for name in ('notes', '..', '', None, f'../calls/{first}', '20200101-000000-000000000'):
+            self.refuse('unknown_call', 'delete_call', call=name)
+        self.service.command('delete_call', dict(call=first))
+        self.assertEqual(self.session['id'], second)
+        self.service.command('delete_call', dict(call=second))
+        self.assertIsNone(self.mirror.state['session'])
+        self.assertEqual([p.name for p in self.recordings.folder.iterdir()], ['notes'])
+        self.service.command('start', dict(mic='1'))
+        self.refuse('busy', 'delete_call', call=self.session['id'])
+        self.refuse('busy', 'open_call', call=self.session['id'])
+        self.service.command('list_calls', {})
+        self.assertEqual(self.mirror.state['calls'], [])
+
+    def test_minutes_that_cannot_be_read_do_not_hide_the_call(self):
+        first = self.call()
+        self.saved(first, lambda data: data['complete'])
+        path = self.recordings.folder / first / 'minutes.json'
+        data = json.loads(path.read_text(encoding='utf-8'))
+        shown = [(x['id'], x['text'], x['owner'] and x['owner']['label']) for x in self.session['minutes_items']]
+        self.call(minutes=False)
+        second = self.session['id']
+
+        del data['source']  # As version 0.3.0 wrote it.
+        path.write_text(json.dumps(data), encoding='utf-8')
+        self.service.command('open_call', dict(call=first))
+        self.assertEqual([(x['id'], x['text'], x['owner'] and x['owner']['label']) for x in self.session['minutes_items']], shown)
+
+        self.service.command('open_call', dict(call=second))
+        path.write_text('{"items":[{"id":"Z"}]}', encoding='utf-8')
+        self.service.command('open_call', dict(call=first))
+        self.assertEqual(len(self.session['utterances']), 11)
+        self.assertEqual([n['code'] for n in self.mirror.state['notices']], ['minutes_read'])
+        self.assertEqual(path.read_text(encoding='utf-8'), '{"items":[{"id":"Z"}]}')
+
+    def test_a_file_that_is_only_in_the_cloud_is_not_read(self):
+        call = self.recordings.folder / '20260102-030405-000000001'
+        call.mkdir(parents=True)
+        (call / 'session.txt').write_text('[00000.00] Я: Привет', encoding='utf-8')
+        with wave.open(str(call / 'mic.wav'), 'wb') as wav:
+            wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            wav.writeframes(bytes(RATE * 2 * 3))
+        here = describe(call)
+        self.assertEqual((here['started'], here['length_s'], here['words'], here['away']), ('2026-01-02T03:04:05', 3, 'Привет', False))
+        with patch.object(archive, 'is_away', return_value=True), patch.object(Path, 'open', side_effect=AssertionError):
+            away = describe(call)
+        self.assertEqual((away['words'], away['away']), (None, True))
+        self.assertEqual(PastSession(call).rows(), [])
+
+    def test_list_of_a_missing_folder_is_empty(self):
+        self.assertEqual(list_calls(self.folder / 'absent'), [])
+        self.assertIsNone(find_call(self.folder / 'absent', '20200101-000000-000000000'))
+
+    def test_recycle_reports_a_folder_that_stayed(self):
+        with self.assertRaises(OSError):
+            recycle(self.folder / 'absent')
+
+
+if __name__ == '__main__':
+    unittest.main()

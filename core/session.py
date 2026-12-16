@@ -274,7 +274,7 @@ class Session:
         self.part_ends = {}
         self.assignments = {}
         self.pins = {}
-        self.next_manual_id = -1
+        self.first_manual_id = self.next_manual_id = -1
         self.speaker_history = []
         self.pending_labels = {}
         self.label_delay = []
@@ -446,7 +446,7 @@ class Session:
         with self.lock:
             ids = {self.timeline.resolve(part['speaker_id']) for parts in self.labels.values() for part in parts
                    if part['speaker_id'] is not None}
-            ids.update(self.timeline.resolve(i) for i in range(-1, self.next_manual_id, -1))
+            ids.update(self.timeline.resolve(i) for i in range(self.first_manual_id, self.next_manual_id, -1))
             ids.update(self.timeline.resolve(i) for i in self.timeline.manual)
             ids.update(self.timeline.resolve(i) for offsets in self.assignments.values()
                        for i in offsets.values() if i is not None)

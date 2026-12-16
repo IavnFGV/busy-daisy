@@ -4,6 +4,7 @@ import argparse
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty
+import shutil
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -83,7 +84,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
                 connections = DemoConnections(keys=Keys(folder / 'keys.json'))
                 connections.keys.set('gemini', 'invented-key', remember=False)
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=connections, microphone=demo_microphone(folder))
+                                  connections=connections, microphone=demo_microphone(folder), remove=shutil.rmtree)
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 

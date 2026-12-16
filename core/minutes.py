@@ -94,6 +94,50 @@ class Minutes:
         self.items = []
         self.counts = dict.fromkeys(KINDS, 0)
 
+    # Files
+
+    def stored(self):
+        return dict(items=self.items, counts=self.counts)
+
+    def restore(self, data):
+        """Take the minutes from minutes.json. Raises Rejected if they cannot be understood."""
+        try:
+            source = data.get('source')
+            items = [self.kept(x) for x in source['items']] if source else [self.shown(x) for x in data['items']]
+            items = [x for x in items if x['ref'][0] in self.utterances]
+            for x in items:
+                kind, number = KINDS[x['kind']], int(x['id'][1:])
+                if x['id'] != f'{kind}{number}':
+                    raise ValueError
+                self.counts[x['kind']] = max(self.counts[x['kind']], number, *(source['counts'][x['kind']],) if source else ())
+            self.items = items
+            self.view()
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+            self.items = []
+            raise Rejected('file') from None
+
+    def kept(self, item):
+        """References to speech that is not there any more are dropped."""
+        item = dict(item)
+        for name in ('answer', 'cancelled', 'owner'):
+            place = item[name]
+            if place and place.get('ref') and place['ref'][0] not in self.utterances:
+                item[name] = None if name == 'owner' else {**place, 'ref': None}
+        return item
+
+    def shown(self, x):
+        """Version 0.3.0 saved only what it showed."""
+        def ref(place):
+            return None if place['utterance'] is None else [place['utterance'], place['offset']]
+
+        owner = x['owner']
+        if owner:
+            spoke = owner['speaker'] is not None and Voices(self.utterances).nearest(speaker_code(owner['speaker']), 0)
+            owner = dict(ref=spoke) if spoke else dict(name=owner['label'])
+        return self.kept(dict(id=x['id'], kind=x['kind'], text=x['text'], heard=x['text'], ref=ref(x), owner=owner, due=x['due'],
+                              answer=x['answer'] and dict(text=x['answer']['text'], ref=ref(x['answer'])),
+                              cancelled=x['cancelled'] and dict(ref=ref(x['cancelled'])), edited=list(x['edited']), deleted=False))
+
     # Changes from a model
 
     def ref(self, value, shown):

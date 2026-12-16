@@ -1,0 +1,241 @@
+using System.ComponentModel;
+using System.Diagnostics;
+using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>An ordinary window for reading: the minutes, the conversation beside them, and the calls recorded before.</summary>
+public partial class MinutesWindow : Window
+{
+    private readonly App app = (App)Application.Current;
+    private readonly CallClient client;
+    private readonly CallPlayer player;
+    private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private string failure = "";
+    private string? shown;
+    private bool calls, talk = true, ending;
+
+    internal MinutesWindow(CallClient client, CallPlayer player, Action<Button> connect)
+    {
+        (this.client, this.player) = (client, player);
+        InitializeComponent();
+        Feed.Use(client, Run, player);
+        MinutesList.Use(client, Run, player);
+        MinutesList.Chosen += ShowWords;
+        CallsPage.Use(client, Run, player);
+        CallsPage.Opened += () => ShowPage(false);
+        Strip.Use(client, Run);
+        Strip.Connect += connect;
+        player.Failed += message => { if (IsVisible) Fail(message); };
+        failureTimer.Tick += (_, _) => Fail("");
+        client.PropertyChanged += (_, _) => Draw();
+        app.ThemeChanged += Draw;
+        StateChanged += (_, _) => DrawSize();
+        if (app.Options.MinutesWindow is { } place)
+        {
+            (Width, Height, talk) = (Math.Max(MinWidth, place.Width), Math.Max(MinHeight, place.Height), place.Talk);
+            // The header must be within reach, also when a monitor has been taken away.
+            if (Native.Reachable(new Rect(place.Left, place.Top, Width, 52))) (Left, Top) = (place.Left, place.Top);
+            else WindowStartupLocation = WindowStartupLocation.CenterScreen;
+            if (place.Maximized) WindowState = WindowState.Maximized;
+        }
+        else
+        {
+            var area = SystemParameters.WorkArea;
+            (Width, Height) = (Math.Min(Width, area.Width - 40), Math.Min(Height, area.Height - 40));
+            WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        }
+        DrawSize();
+    }
+
+    internal void Open(bool calls)
+    {
+        ShowPage(calls);
+        Show();
+        DrawSize();
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Activate();
+    }
+
+    internal void CloseForGood()
+    {
+        ending = true;
+        SavePlace();
+        Close();
+    }
+
+    // Drawing
+
+    private static void Show(UIElement element, bool visible) =>
+        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void ShowPage(bool list)
+    {
+        calls = list || client.Phase == Phase.Idle;
+        if (calls) CallsPage.Begin();
+        Draw();
+    }
+
+    private void Draw()
+    {
+        if (shown != client.Id)
+        {
+            shown = client.Id;
+            MinutesList.Reset();
+            Feed.Reset(fromStart: client.Past);
+            if (client.Id == null) calls = true;
+            else if (client.Busy) calls = false; // A new recording has begun.
+        }
+        var present = client.Phase != Phase.Idle;
+        Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
+        TitleText.Text = calls ? "Звонки" : "Протокол";
+        WhenText.Text = client.Busy ? CallTime.Format(client.Elapsed.TotalSeconds)
+            : (client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
+        Show(WhenText, !calls);
+        CallsButton.Content = calls ? "Вернуться к звонку" : "Все звонки";
+        Show(CallsButton, calls ? present : client.Recordings != null);
+        TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
+        Show(TalkButton, !calls);
+        Show(CopyButton, !calls && client.MinuteItems.Count > 0);
+        CopyButton.Style = (Style)FindResource(client.Phase == Phase.Done ? "Primary" : typeof(Button));
+        Show(CallPage, !calls);
+        Show(CallsPage, calls);
+        Show(Strip, !calls && present);
+        Show(Talk, talk);
+        TalkColumn.Width = new GridLength(talk ? 1 : 0, GridUnitType.Star);
+        Show(UndoButton, client.CanUndo);
+        Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
+        Show(CopyTalkButton, client.Feed.Count > 0);
+        Feed.Draw();
+        MinutesList.Draw();
+        Strip.Draw();
+        if (calls) CallsPage.Draw();
+        var problem = failure != "" ? failure
+            : client.CoreLost && !ending ? "Обработка остановилась. Перезапустите программу."
+            : string.Join("\n", client.Past ? client.Notices.Select(notice => notice.Message) : []);
+        ProblemText.Text = problem;
+        Show(Problems, problem != "");
+    }
+
+    private void DrawSize()
+    {
+        var large = WindowState == WindowState.Maximized;
+        // Windows puts the edge of a maximized window outside the screen.
+        Frame.Margin = large ? Native.HiddenEdge(this) : default;
+        SizeIcon.Data = Geometry.Parse(large ? "M0,3 H7 V10 H0 Z M3,3 V0 H10 V7 H7" : "M0,0 H10 V10 H0 Z");
+        SizeButton.ToolTip = large ? "Вернуть размер" : "Развернуть";
+        AutomationProperties.SetName(SizeButton, (string)SizeButton.ToolTip);
+    }
+
+    private async void Run(Func<Task> command)
+    {
+        try
+        {
+            await command();
+            if (failure != "") Fail("");
+        }
+        catch (CoreException error) { Fail(error.Message); }
+    }
+
+    private void Fail(string message)
+    {
+        failure = message;
+        failureTimer.Stop();
+        if (message != "") failureTimer.Start();
+        Draw();
+    }
+
+    // Actions
+
+    private void ShowWords(MinuteItem item)
+    {
+        if (!talk) SetTalk(true);
+        Feed.ShowWords(item);
+    }
+
+    private void SwitchPage(object sender, RoutedEventArgs e) => ShowPage(!calls);
+
+    private void SwitchTalk(object sender, RoutedEventArgs e) => SetTalk(!talk);
+
+    private void SetTalk(bool value)
+    {
+        talk = value;
+        Feed.CloseMenu();
+        Draw();
+        SavePlace();
+    }
+
+    private void Undo(object sender, RoutedEventArgs e) => Run(client.UndoAsync);
+
+    private void Shortcut(object sender, KeyEventArgs e)
+    {
+        if (!Strip.MenuOpen && !MinutesList.Editing && !calls && client.Phase != Phase.Idle) Feed.Shortcut(e);
+    }
+
+    private void OpenFolder(object sender, RoutedEventArgs e)
+    {
+        if (Directory.Exists(client.Folder))
+            Process.Start(new ProcessStartInfo(client.Folder) { UseShellExecute = true })?.Dispose();
+        else Fail("Папка записи не найдена.");
+    }
+
+    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems), CopyButton, "Скопировать протокол");
+
+    private void CopyTalk(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.Feed), CopyTalkButton, "Скопировать");
+
+    internal static async void Copy(string text, Button button, string name)
+    {
+        try
+        {
+            Clipboard.SetText(text);
+            button.Content = "Скопировано";
+        }
+        catch (ExternalException) { button.Content = "Не удалось"; }
+        await Task.Delay(1500);
+        button.Content = name;
+    }
+
+    // Window
+
+    private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);
+
+    private void SwitchSize(object sender, RoutedEventArgs e)
+    {
+        if (WindowState == WindowState.Maximized) SystemCommands.RestoreWindow(this);
+        else SystemCommands.MaximizeWindow(this);
+    }
+
+    private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    private void SavePlace()
+    {
+        var place = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (place.IsEmpty || !double.IsFinite(place.Left) || !double.IsFinite(place.Top)) return; // It was never shown.
+        app.SaveOptions(app.Options with
+        {
+            MinutesWindow = new(place.Left, place.Top, place.Width, place.Height, WindowState == WindowState.Maximized, talk),
+        });
+    }
+
+    /// <summary>Closing only hides the window: the recording and the minutes go on.</summary>
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (ending) return;
+        e.Cancel = true;
+        player.Stop();
+        MinutesList.CloseEditor();
+        Feed.CloseMenu();
+        Strip.CloseMenu();
+        SavePlace();
+        Dispatcher.BeginInvoke(Hide);
+    }
+}

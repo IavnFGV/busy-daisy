@@ -325,7 +325,8 @@ class Keeper:
                 self.dirty, self.saved_at = False, self.clock()
                 status = self.status()
                 names = ('provider', 'model', 'complete', 'waiting', 'held', 'usage')
-                data = dict(version=1, **{name: status[name] for name in names}, items=self.items)
+                data = dict(version=1, updated_s=self.updated_s, **{name: status[name] for name in names}, items=self.items,
+                            source=self.minutes.stored())
                 text = as_text(self.items, lambda key, offset: part_at(self.utterances, [key, offset])['start'])
             try:
                 for name, value in (('minutes.json', json.dumps(data, ensure_ascii=False, indent=2)), ('minutes.txt', text)):
@@ -441,7 +442,22 @@ class Keeper:
     def retire(self):
         """Another call has started. Finish the work already allowed and leave."""
         self.retired = True
+        if self.ended:
+            self.desk.ready.notify_all()  # Nothing has changed, so the files stay as they are.
+        else:
+            self.finish()
+
+    def reopen(self, data):
+        """Continue the minutes of a saved call. Raises Rejected if they cannot be understood."""
+        self.minutes.restore(data)
         self.finish()
+        self.complete = data.get('complete') is True
+        self.updated_s = data.get('updated_s')
+        usage = data.get('usage')
+        if isinstance(usage, dict) and set(usage) == set(self.usage):
+            self.usage = usage
+        self.refresh()
+        self.dirty, self.saved_at = False, self.clock()
 
     def close(self):
         self.closed = True

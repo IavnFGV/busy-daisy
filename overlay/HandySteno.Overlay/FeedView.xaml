@@ -1,0 +1,112 @@
+<UserControl x:Class="HandySteno.Overlay.FeedView"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:HandySteno.Overlay">
+    <UserControl.Resources>
+        <local:SpeakerBrush x:Key="SpeakerBrush"/>
+        <local:CallTime x:Key="CallTime"/>
+        <BooleanToVisibilityConverter x:Key="Visible"/>
+
+        <DataTemplate x:Key="FeedRow">
+            <Border x:Name="Bubble" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
+                <StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <Grid x:Name="Name" Margin="0,0,6,0">
+                            <Rectangle x:Name="Unsure" Stroke="{DynamicResource Muted}" StrokeDashArray="3,3" Opacity="0.6"
+                                       RadiusX="9" RadiusY="9"/>
+                            <Button Click="OpenMenu" MinHeight="28" Padding="6,0" FontSize="14" FontWeight="SemiBold"
+                                    Content="{Binding Part.Label}" ToolTip="{Binding Part.Reason}"
+                                    Foreground="{Binding Part.Speaker, Converter={StaticResource SpeakerBrush}}"/>
+                        </Grid>
+                        <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" FontSize="13"
+                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                        <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                                   Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
+                        <Button Click="PlayRow" MinHeight="28" Padding="8,0" ToolTip="Послушать с этого места"
+                                AutomationProperties.Name="Послушать с этого места"
+                                Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
+                                    Converter={StaticResource Visible}}">
+                            <Path x:Name="PlayIcon" Style="{StaticResource Icon}" Stroke="{DynamicResource Muted}" Data="M0,0 L8,5 0,10 Z"/>
+                        </Button>
+                    </StackPanel>
+                    <TextBlock x:Name="Words" Text="{Binding Part.Text}" TextWrapping="Wrap" LineHeight="22"/>
+                    <TextBlock x:Name="Gap" Text="часть реплики не распознана" FontSize="13" FontStyle="Italic"
+                               Foreground="{DynamicResource Muted}"
+                               Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>
+                </StackPanel>
+            </Border>
+            <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Part.Text}" Value="">
+                    <Setter TargetName="Words" Property="FontStyle" Value="Italic"/>
+                    <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Muted}"/>
+                    <Setter TargetName="Words" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Gap" Property="Text" Value="не распознано"/>
+                    <Setter TargetName="Gap" Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Part.Certainty}" Value="certain">
+                    <Setter TargetName="Unsure" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Name" Property="Margin" Value="-6,0,0,0"/>
+                </DataTrigger>
+                <DataTrigger Binding="{Binding Mine}" Value="True">
+                    <Setter TargetName="Name" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right"/>
+                    <Setter TargetName="Bubble" Property="Margin" Value="44,4,0,10"/>
+                    <Setter TargetName="Bubble" Property="Padding" Value="12,8"/>
+                    <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource Raised}"/>
+                    <Setter TargetName="Bubble" Property="BorderBrush" Value="{DynamicResource Line}"/>
+                    <Setter TargetName="Bubble" Property="BorderThickness" Value="1"/>
+                </DataTrigger>
+            </DataTemplate.Triggers>
+        </DataTemplate>
+    </UserControl.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <ItemsControl x:Name="FeedList" Focusable="False" ItemTemplate="{StaticResource FeedRow}"
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+            <!-- The virtualizing panel remembers its widest layout, so rows take the visible width instead. -->
+            <ItemsControl.ItemContainerStyle>
+                <Style TargetType="ContentPresenter">
+                    <Setter Property="HorizontalAlignment" Value="Left"/>
+                    <Setter Property="Width" Value="{Binding ActualWidth,
+                        RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}"/>
+                </Style>
+            </ItemsControl.ItemContainerStyle>
+            <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
+            </ItemsControl.ItemsPanel>
+            <ItemsControl.Template>
+                <ControlTemplate TargetType="ItemsControl">
+                    <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="True"
+                                  Padding="6,6,6,0" ScrollChanged="FeedScrolled"
+                                  FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Разговор">
+                        <ItemsPresenter/>
+                    </ScrollViewer>
+                </ControlTemplate>
+            </ItemsControl.Template>
+        </ItemsControl>
+        <TextBlock x:Name="EmptyText" Margin="14" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+        <Button x:Name="LatestButton" Click="GoToLatest" Content="К последней реплике" VerticalAlignment="Bottom"
+                HorizontalAlignment="Center" Margin="0,0,0,10" Background="{DynamicResource Ink}"
+                Foreground="{DynamicResource Raised}" FontSize="13"
+                Visibility="Collapsed"/>
+        <Button x:Name="StopButton" Click="StopSound" VerticalAlignment="Bottom" HorizontalAlignment="Center"
+                Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" Visibility="Collapsed"/>
+        <StackPanel Grid.Row="1" Margin="14,4,14,10">
+            <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
+                       Margin="0,0,44,0"/>
+            <TextBlock x:Name="MicDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
+                       Margin="44,4,0,0" TextAlignment="Right"/>
+        </StackPanel>
+        <Popup x:Name="SpeakerPopup" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" KeyDown="PopupKey">
+            <Border Width="270" Padding="8" CornerRadius="14" Background="{DynamicResource Raised}"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">
+                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="460">
+                    <StackPanel x:Name="MenuItems"/>
+                </ScrollViewer>
+            </Border>
+        </Popup>
+    </Grid>
+</UserControl>

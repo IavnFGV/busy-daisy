@@ -1,0 +1,329 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using HandySteno.Client;
+using Path = System.Windows.Shapes.Path;
+
+namespace HandySteno.Overlay;
+
+/// <summary>The conversation: who said what, corrections of speakers and listening. Both windows show it.</summary>
+public partial class FeedView : UserControl
+{
+    internal static readonly Geometry Play = Geometry.Parse("M0,0 L8,5 0,10 Z"), Halt = Geometry.Parse("M0,1 H8 V9 H0 Z");
+    public static readonly DependencyProperty PlayableProperty =
+        DependencyProperty.Register(nameof(Playable), typeof(bool), typeof(FeedView));
+
+    private ContentPresenter? marked;
+    private CallClient client = null!;
+    private CallPlayer player = null!;
+    private Action<Func<Task>> run = null!;
+    private bool follow = true, resizing;
+    private int heard = -1;
+    private ScrollViewer? scroll;
+    private (int Utterance, int Offset, double Top)? reading;
+
+    public FeedView() => InitializeComponent();
+
+    /// <summary>The sound of this call can be heard now.</summary>
+    public bool Playable
+    {
+        get => (bool)GetValue(PlayableProperty);
+        private set => SetValue(PlayableProperty, value);
+    }
+
+    internal bool MenuOpen => SpeakerPopup.IsOpen;
+
+    internal void Use(CallClient value, Action<Func<Task>> command, CallPlayer sound)
+    {
+        (client, run, player) = (value, command, sound);
+        FeedList.ItemsSource = client.Feed;
+        client.FeedChanging += RememberPosition;
+        player.Changed += () => { Mark(); DrawButtons(); };
+        player.Moved += () => { Mark(); DrawButtons(); };
+        ((App)Application.Current).ThemeChanged += FeedList.Items.Refresh;
+    }
+
+    internal void CloseMenu() => SpeakerPopup.IsOpen = false;
+
+    /// <summary>Another call is shown. A saved one is read from its beginning.</summary>
+    internal void Reset(bool fromStart)
+    {
+        (follow, reading) = (!fromStart, null);
+        CloseMenu();
+        if (fromStart) scroll?.ScrollToTop();
+        DrawButtons();
+    }
+
+    /// <param name="loading">Something else is shown in place of the empty conversation.</param>
+    internal void Draw(bool loading = false)
+    {
+        SystemDraft.Text = client.SystemDraft;
+        MicDraft.Text = client.MicDraft;
+        Show(SystemDraft, client.SystemDraft != "");
+        Show(MicDraft, client.MicDraft != "");
+        Show(EmptyText, client.Feed.Count == 0 && !loading);
+        EmptyText.Text = client.Phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
+        Playable = CanPlay(client);
+        DrawButtons();
+    }
+
+    /// <summary>The list measures its rows again after a change of size. That is not the reader scrolling.</summary>
+    internal void Resized(bool still)
+    {
+        resizing = true;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (follow) scroll?.ScrollToEnd();
+            resizing = still;
+        }, DispatcherPriority.ContextIdle);
+    }
+
+    private static void Show(UIElement element, bool visible) =>
+        element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+
+    private void DrawButtons()
+    {
+        Show(StopButton, player.Playing);
+        StopButton.Content = $"Остановить, {CallTime.Format(player.Position)}";
+        Show(LatestButton, !follow && client.Busy);
+    }
+
+    // Listening
+
+    /// <summary>Only after the call: the sound of the computer is being recorded until then.</summary>
+    internal static bool CanPlay(CallClient client) =>
+        client is { Phase: Phase.Done, Folder: { } folder } && Soundtrack.Files(folder).Any();
+
+    private void PlayRow(object sender, RoutedEventArgs e)
+    {
+        var row = (FeedRow)((Button)sender).DataContext;
+        if (heard >= 0 && heard < client.Feed.Count && client.Feed[heard] == row) player.Stop();
+        else if (client.Folder is { } folder) player.Toggle(folder, row.Part.Start, $"row {row.Utterance} {row.Part.Offset}");
+    }
+
+    private void StopSound(object sender, RoutedEventArgs e) => player.Stop();
+
+    /// <summary>Follows the sound: the row heard now is tinted and has a button to stop.</summary>
+    private void Mark()
+    {
+        if (!IsVisible) return;
+        var before = heard;
+        heard = -1;
+        if (player.Playing)
+            for (var i = 0; i < client.Feed.Count && client.Feed[i].Part.Start <= player.Position + 0.05; i++) heard = i;
+        if (heard >= 0 && heard != before) GoToHidden(heard);
+        var now = heard < 0 ? null : FeedList.ItemContainerGenerator.ContainerFromIndex(heard) as ContentPresenter;
+        if (marked != null && marked != now) Paint(marked, false);
+        if (now != null) Paint(now, true);
+        marked = now;
+
+        void Paint(ContentPresenter place, bool on)
+        {
+            if (Bubble(place) is not { } bubble) return;
+            if (on) bubble.SetResourceReference(Border.BackgroundProperty, "Tint");
+            else bubble.ClearValue(Border.BackgroundProperty);
+            if (FeedList.ItemTemplate.FindName("PlayIcon", place) is Path icon) icon.Data = on ? Halt : Play;
+        }
+    }
+
+    private void GoToHidden(int index)
+    {
+        if (scroll != null && FeedList.ItemContainerGenerator.ContainerFromIndex(index) is ContentPresenter place &&
+            place.TranslatePoint(default, scroll).Y is var top && top >= 0 && top + place.ActualHeight <= scroll.ViewportHeight) return;
+        follow = false;
+        GoTo(index);
+    }
+
+    /// <summary>Scrolls the conversation to the words of an item and marks them for a moment.</summary>
+    internal void ShowWords(MinuteItem item)
+    {
+        if (client.FindRow(item.Utterance, item.Offset) is not { } row) return;
+        (follow, reading) = (false, null);
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (GoTo(client.Feed.IndexOf(row)) is not { } place || Bubble(place) is not { } bubble) return;
+            var light = new SolidColorBrush(((SolidColorBrush)FindResource("Accent")).Color) { Opacity = 0.25 };
+            var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(1.6) };
+            fade.Completed += (_, _) =>
+            {
+                if (ReferenceEquals(bubble.Background, light)) bubble.ClearValue(Border.BackgroundProperty);
+            };
+            bubble.Background = light;
+            light.BeginAnimation(Brush.OpacityProperty, fade);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private ContentPresenter? GoTo(int index)
+    {
+        if (index < 0 || Find<VirtualizingStackPanel>(FeedList) is not { } list) return null;
+        list.BringIndexIntoViewPublic(index);
+        FeedList.UpdateLayout();
+        if (FeedList.ItemContainerGenerator.ContainerFromIndex(index) is not ContentPresenter place || scroll == null) return null;
+        // A row at the very edge is easy to miss.
+        var top = place.TranslatePoint(default, scroll).Y;
+        scroll.ScrollToVerticalOffset(scroll.VerticalOffset + top - Math.Max(0, (scroll.ViewportHeight - place.ActualHeight) / 3));
+        return place;
+    }
+
+    private Border? Bubble(ContentPresenter place) => FeedList.ItemTemplate.FindName("Bubble", place) as Border;
+
+    private static T? Find<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child as T is { } found || (found = Find<T>(child)) != null) return found;
+        }
+        return null;
+    }
+
+    // Reading position: new text scrolls only when the end is already in view.
+
+    private void RememberPosition()
+    {
+        if (reading != null || follow || scroll == null) return;
+        for (var i = 0; i < client.Feed.Count; i++)
+            if (FeedList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement row &&
+                row.TranslatePoint(default, scroll).Y is var top && top + row.ActualHeight > 0)
+            {
+                reading = (client.Feed[i].Utterance, client.Feed[i].Part.Offset, top);
+                Dispatcher.BeginInvoke(RestorePosition, DispatcherPriority.Loaded);
+                return;
+            }
+    }
+
+    private void RestorePosition()
+    {
+        if (reading is not { } was || scroll == null) return;
+        reading = null;
+        for (var i = client.Feed.Count - 1; i >= 0; i--)
+        {
+            if (client.Feed[i].Utterance != was.Utterance || client.Feed[i].Part.Offset > was.Offset) continue;
+            if (FeedList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement now)
+                scroll.ScrollToVerticalOffset(scroll.VerticalOffset + now.TranslatePoint(default, scroll).Y - was.Top);
+            return;
+        }
+    }
+
+    private void FeedScrolled(object sender, ScrollChangedEventArgs e)
+    {
+        scroll = (ScrollViewer)sender;
+        if (e is { ExtentHeightChange: 0, ViewportHeightChange: 0, ViewportWidthChange: 0 } && !resizing)
+            follow = scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
+        else if (follow)
+            scroll.ScrollToEnd();
+        DrawButtons();
+        if (player.Playing) Mark();
+    }
+
+    private void GoToLatest(object sender, RoutedEventArgs e)
+    {
+        follow = true;
+        scroll?.ScrollToEnd();
+        DrawButtons();
+    }
+
+    // Speaker menu
+
+    private void OpenMenu(object sender, RoutedEventArgs e)
+    {
+        var button = (Button)sender;
+        var row = (FeedRow)button.DataContext;
+        var current = client.Speakers.FirstOrDefault(speaker => speaker.Id == row.Part.Speaker);
+        var others = client.Speakers.Select((speaker, i) => (speaker, key: i < 9 ? $"{i + 1}" : ""))
+            .Where(item => item.speaker != current).ToList();
+        MenuItems.Children.Clear();
+        Control? first = null;
+        if (current != null)
+        {
+            var name = new TextBox
+            {
+                Text = current.Name, MaxLength = 100, Height = 38, FontSize = 16,
+            };
+            AutomationProperties.SetName(name, "Имя собеседника");
+            name.KeyDown += (_, key) =>
+            {
+                if (key.Key == Key.Enter && !string.IsNullOrWhiteSpace(name.Text))
+                    Choose(() => client.RenameAsync(current.Id, name.Text));
+            };
+            MenuItems.Children.Add(name);
+            AddTitle("Enter изменит имя во всех репликах");
+            first = name;
+        }
+        AddTitle("Только эта реплика");
+        foreach (var (speaker, key) in others)
+            AddChoice(speaker.Name, speaker.Id, () => client.AssignAsync(row, speaker.Id), key);
+        AddChoice("Новый собеседник", null, () => client.AssignNewAsync(row));
+        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => client.AssignAsync(row, null));
+        if (current != null && others.Count > 0)
+        {
+            AddTitle("Это тот же человек, что и");
+            foreach (var (speaker, _) in others)
+                AddChoice(speaker.Name, speaker.Id, () => client.MergeAsync(current.Id, speaker.Id));
+        }
+        // Rows are redrawn during the call, so the menu is tied to a place and not to the button.
+        SpeakerPopup.PlacementTarget = this;
+        SpeakerPopup.PlacementRectangle = new Rect(button.TranslatePoint(default, this), button.RenderSize);
+        SpeakerPopup.IsOpen = true;
+        first ??= MenuItems.Children.OfType<Button>().First();
+        Dispatcher.BeginInvoke(() => { first.Focus(); (first as TextBox)?.SelectAll(); }, DispatcherPriority.Input);
+    }
+
+    private void Choose(Func<Task> command)
+    {
+        SpeakerPopup.IsOpen = false;
+        run(command);
+    }
+
+    private void AddTitle(string text)
+    {
+        var title = new TextBlock { Text = text, FontSize = 13, Margin = new Thickness(10, 8, 10, 2), TextWrapping = TextWrapping.Wrap };
+        title.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        MenuItems.Children.Add(title);
+    }
+
+    private void AddChoice(string label, int? speaker, Func<Task> command, string key = "")
+    {
+        var content = new DockPanel();
+        var shortcut = new TextBlock { Text = key, FontSize = 13 };
+        shortcut.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        DockPanel.SetDock(shortcut, Dock.Right);
+        content.Children.Add(shortcut);
+        var mark = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 8, 0) };
+        mark.SetResourceReference(Shape.FillProperty, SpeakerBrush.Key(speaker));
+        content.Children.Add(mark);
+        content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
+        var button = new Button { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
+        AutomationProperties.SetName(button, label);
+        button.Click += (_, _) => Choose(command);
+        MenuItems.Children.Add(button);
+    }
+
+    private void PopupKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Escape) SpeakerPopup.IsOpen = false;
+    }
+
+    /// <summary>Ctrl+Z takes back a correction, a digit names the speaker of the row under the mouse.</summary>
+    internal void Shortcut(KeyEventArgs e)
+    {
+        if (SpeakerPopup.IsOpen) return;
+        if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
+        {
+            run(client.UndoAsync);
+            e.Handled = true;
+            return;
+        }
+        var number = e.Key is >= Key.D1 and <= Key.D9 ? e.Key - Key.D1
+            : e.Key is >= Key.NumPad1 and <= Key.NumPad9 ? e.Key - Key.NumPad1 : -1;
+        if (number < 0 || number >= client.Speakers.Count || Keyboard.Modifiers != ModifierKeys.None) return;
+        if (IsMouseOver && Mouse.DirectlyOver is FrameworkElement { DataContext: FeedRow { Mine: false } row })
+            run(() => client.AssignAsync(row, client.Speakers[number].Id));
+    }
+}

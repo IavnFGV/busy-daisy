@@ -3,6 +3,9 @@ using System.Text.Json;
 
 namespace HandySteno.Overlay;
 
+/// <summary>Where the window with the minutes was. Talk: the conversation is shown beside them.</summary>
+public sealed record MinutesPlace(double Left, double Top, double Width, double Height, bool Maximized, bool Talk);
+
 /// <summary>What this design remembers between runs. Nothing about calls is stored here.</summary>
 public sealed record Preferences
 {
@@ -32,6 +35,9 @@ public sealed record Preferences
 
     /// <summary>Who kept the minutes last time. The consent to send text is asked for every call again.</summary>
     public string? Minutes { get; init; }
+
+    /// <summary>The window with the minutes.</summary>
+    public MinutesPlace? MinutesWindow { get; init; }
 
     public static Preferences Load()
     {

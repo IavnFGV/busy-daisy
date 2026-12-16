@@ -36,6 +36,21 @@ internal static class Native
     /// <summary>False when the point is on a monitor that is no longer connected.</summary>
     public static bool OnScreen(Point pixel) => MonitorFromPoint(new NativePoint((int)pixel.X, (int)pixel.Y), 0) != IntPtr.Zero;
 
+    /// <summary>Whether the middle of this header, in units of WPF, is on some monitor.</summary>
+    public static bool Reachable(Rect header)
+    {
+        var scale = GetDpiForSystem() / 96.0;
+        return OnScreen(new Point((header.Left + header.Width / 2) * scale, (header.Top + header.Height / 2) * scale));
+    }
+
+    /// <summary>How much of a maximized window is beyond the screen.</summary>
+    public static Thickness HiddenEdge(Window window)
+    {
+        const int sizeFrame = 32, paddedBorder = 92;
+        var dpi = GetDpiForWindow(new WindowInteropHelper(window).Handle) is var own && own > 0 ? own : 96;
+        return new Thickness((GetSystemMetricsForDpi(sizeFrame, dpi) + GetSystemMetricsForDpi(paddedBorder, dpi)) * 96.0 / dpi);
+    }
+
     public static void PlaceSettings(Window window, Window owner, Size minimum)
     {
         const uint noSize = 0x0001, noZOrder = 0x0004, noActivate = 0x0010;
@@ -80,6 +95,8 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
     [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+    [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
+    [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
     [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 }

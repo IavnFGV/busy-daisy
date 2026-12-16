@@ -9,7 +9,7 @@ namespace HandySteno.Tests;
 
 public sealed class MinutesTests
 {
-    private sealed class Core : ICoreChannel
+    internal sealed class Core : ICoreChannel
     {
         private readonly Channel<string> lines = Channel.CreateUnbounded<string>();
         public List<JsonElement> Sent { get; } = [];
@@ -118,8 +118,8 @@ public sealed class MinutesTests
         MinuteItem[] items = [Item("T1", "topic", "Стенд"), Item("Q1", "question", "Когда?", "В четверг"), Item("Q2", "question", "Кто?"), Item("T2", "topic", "Каталоги")];
         var live = MinutesText.Sections(items, live: true).ToList();
         Assert.Equal(["T2"], live[0].Items.Select(item => item.Id));
-        Assert.Equal(["Q2", "Q1"], live[1].Items.Select(item => item.Id));
-        Assert.Equal(2, live.Count);
+        Assert.Equal(["Сейчас обсуждают", "Ждут ответа", "Вопросы с ответом"], live.Select(section => section.Title));
+        Assert.Equal(["Q2", "Q1"], live.Skip(1).SelectMany(section => section.Items).Select(item => item.Id));
         Assert.Equal(["T1", "T2"], MinutesText.Sections(items, live: false).First().Items.Select(item => item.Id));
         Assert.Contains("- Когда? — В четверг", MinutesText.Copy(items));
         Assert.Contains("- Кто? — ответа нет", MinutesText.Copy(items));
