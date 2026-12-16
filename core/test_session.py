@@ -1,5 +1,7 @@
 from contextlib import contextmanager
+import ctypes
 import json
+import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import shutil
@@ -14,7 +16,7 @@ import wave
 
 import numpy as np
 
-from audio import BLOCK, Clock, EMPTY_PCM, capture
+from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, capture, prepare_com
 from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
 from session import Jobs, Session, uncovered
@@ -229,6 +231,58 @@ class StreamTests(unittest.TestCase):
             np.testing.assert_array_equal(data[:tail], 1)
             np.testing.assert_array_equal(data[tail:], 0)
             self.assertEqual(len(data), 3 * BLOCK)
+
+    @unittest.skipUnless(os.name == 'nt', 'COM')
+    def test_every_thread_can_use_windows_sound(self):
+        found = []
+
+        def look():
+            kind, qualifier = ctypes.c_int(), ctypes.c_int()
+            found.append(ctypes.windll.ole32.CoGetApartmentType(ctypes.byref(kind), ctypes.byref(qualifier)))
+
+        prepare_com()
+        worker = threading.Thread(target=look)
+        worker.start()
+        worker.join()
+        self.assertEqual(found, [0])
+
+    def test_refused_device_is_opened_again(self):
+        attempts = []
+
+        def factory():
+            attempts.append(1)
+            if len(attempts) < 3:
+                raise OSError(-9999, 'Secret headset')
+            return Signal(2)
+
+        with workspace_temp() as folder, patch('audio.RETRY_S', .1):
+            packets, events, stats = SimpleQueue(), SimpleQueue(), {}
+            capture('system', factory, Clock(RATE), folder, packets, events, stats)
+            data = wave_data(folder / 'system.wav')
+        why = 'устройство звука недоступно, код -9999 (OSError)'
+        self.assertEqual(events.get_nowait(), ('source', ('system', why, True)))
+        self.assertEqual(events.get_nowait(), ('source', ('system', None, True)))
+        self.assertTrue(events.empty())
+        self.assertEqual(len(data), RATE)
+        self.assertEqual((data[0], data[-1]), (0, 2))
+        self.assertEqual((stats['system']['source_refusals'], stats['system']['source_refusal']), (2, why))
+
+    def test_track_without_sound_says_so_and_unchosen_is_not_retried(self):
+        def refuse(error, attempts):
+            attempts.append(1)
+            raise error
+
+        with workspace_temp() as folder, patch('audio.RETRY_S', .05):
+            for error, expected in ((OSError(-9985, 'x'), 'source'), (NotChosen('устройство не выбрано'), 'device')):
+                attempts, events = [], SimpleQueue()
+                capture('mic', lambda: refuse(error, attempts), Clock(RATE // 4), folder, SimpleQueue(), events, {})
+                seen = [events.get_nowait() for _ in range(events.qsize())]
+                self.assertEqual({kind for kind, _ in seen}, {expected})
+                if expected == 'source':
+                    self.assertGreater(len(attempts), 1)
+                    self.assertEqual([item[2] for _, item in seen], [True, False])
+                else:
+                    self.assertEqual((len(attempts), len(seen)), (1, 1))
 
     def test_wave_write_failure_does_not_stop_recognition(self):
         write = wave.Wave_write.writeframes

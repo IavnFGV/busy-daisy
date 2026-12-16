@@ -2,6 +2,8 @@
 
 import audioop
 from contextlib import ExitStack, suppress
+import ctypes
+from functools import cache
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -17,6 +19,7 @@ from segment import RATE
 
 BLOCK = RATE // 5
 NATIVE_LAG = 0.30
+RETRY_S = 2
 PORTAUDIO_LOCK = threading.Lock()
 TRACKS = ('mic', 'system')
 LABEL = dict(zip(TRACKS, ('Я', 'Собеседники')))
@@ -97,9 +100,16 @@ class WaveInput:
         self.wav.close()
 
 
+@cache
+def prepare_com():
+    """PortAudio prepares COM only on the first thread that uses it. Without this the second track fails with -9999."""
+    ctypes.windll.ole32.CoIncrementMTAUsage(ctypes.byref(ctypes.c_void_p()))
+
+
 def wasapi_devices():
     import pyaudiowpatch as pa
 
+    prepare_com()
     with PORTAUDIO_LOCK, pa.PyAudio() as audio:
         host = audio.get_host_api_info_by_type(pa.paWASAPI)
         devices = list(audio.get_device_info_generator_by_host_api(host_api_index=host['index']))
@@ -155,6 +165,7 @@ class WasapiInput:
     def __init__(self, device, clock):
         import pyaudiowpatch as pa
 
+        prepare_com()
         self.clock = clock
         self.incoming = SimpleQueue()
         self.chunks = []
@@ -251,6 +262,18 @@ class SourceError(OSError):
     """Its text is ours, so it can be shown to the user."""
 
 
+class NotChosen(SourceError):
+    """The user left this track without a device, so there is nothing to retry."""
+
+
+def cause(error):
+    if isinstance(error, SourceError):
+        return str(error)
+    # PortAudio puts its code into errno. Its text is in English and may hold a device name.
+    code = getattr(error, 'errno', None)
+    return f"устройство звука недоступно{f', код {code}' if isinstance(code, int) else ''} ({type(error).__name__})"
+
+
 def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None):
     path = Path(folder) / f'{track}.wav'
     position = present = 0
@@ -258,13 +281,36 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     loss = {}
     first = last = None
     drain_to = None
+    retry_at = refusal = None
     storage = ExitStack()
     wav = None
 
     def disconnected(error):
         loss['source_failed_s'] = round(time.perf_counter() - clock.started, 3)
-        why = str(error) if isinstance(error, SourceError) else f'устройство звука недоступно ({type(error).__name__})'
-        events.put(('device', (track, why)))
+        events.put(('device', (track, cause(error))))
+
+    def connect():
+        """A busy or waking device often opens a little later, so a failed start is not final."""
+        nonlocal source, retry_at, refusal
+        try:
+            source = factory()
+        except NotChosen as error:
+            retry_at = None
+            disconnected(error)
+        except Exception as error:
+            now = time.perf_counter()
+            retry_at = now + RETRY_S
+            loss.setdefault('source_failed_s', round(now - clock.started, 3))
+            loss['source_refusals'] = loss.get('source_refusals', 0) + 1
+            if refusal != cause(error):
+                refusal = loss['source_refusal'] = cause(error)
+                events.put(('source', (track, refusal, True)))
+        else:
+            retry_at = None
+            loss['source_open_s'] = round(time.perf_counter() - clock.started, 3)
+            if refusal is not None:
+                refusal = None
+                events.put(('source', (track, None, True)))
 
     def close_source():
         nonlocal source
@@ -283,11 +329,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             storage.close()
 
     try:
-        try:
-            source = factory()
-            loss['source_open_s'] = round(time.perf_counter() - clock.started, 3)
-        except Exception as error:
-            disconnected(error)
+        connect()
         try:
             handle = storage.enter_context(path.open('w+b'))
             wav = storage.enter_context(wave.open(handle, 'wb'))
@@ -296,6 +338,8 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             write_failed(error)
         last_sync = time.perf_counter()
         while True:
+            if retry_at is not None and time.perf_counter() >= retry_at and not clock.target()[1]:
+                connect()
             target, finished = clock.target(source.hold if source else 0)
             if drain_to is not None:
                 target = min(drain_to, clock.target()[0])
@@ -367,6 +411,8 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         except Exception as error:
             write_failed(error)
         close_source()
+        if refusal is not None:
+            events.put(('source', (track, refusal, False)))
         stats[track] = dict(samples=position, source_samples=present, first_source_sample=first,
                             last_source_sample_exclusive=last, **loss)
         audio.put((track, None))

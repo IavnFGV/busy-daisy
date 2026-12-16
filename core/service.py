@@ -271,6 +271,10 @@ class CallService:
         elif kind == 'device':
             track, why = item
             self.notice(f'device_{track}', f'{LABEL[track]}: {why}. Эта дорожка сейчас пишет тишину.')
+        elif kind == 'source':
+            track, why, retrying = item
+            state = 'пока пишется тишина, подключаюсь снова' if retrying else 'звук так и не подключился, дорожка пустая'
+            self.notice(f'source_{track}', why and f'{LABEL[track]}: {state}. Причина: {why}')
         elif kind == 'wave_error':
             track, message = item
             self.notice(f'wave_{track}', message)

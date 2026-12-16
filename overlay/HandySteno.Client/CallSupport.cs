@@ -32,9 +32,12 @@ public sealed partial class CallSupport
         {
             phase = client.Phase;
             if (phase == Phase.Loading) seen.Clear();
-            if (phase == Phase.Done && !seen.Contains("processing")) Add("succeeded", "call");
+            // A call whose track stayed silent is already in the journal as a sound failure.
+            if (phase == Phase.Done && !seen.Contains("processing") && !client.Notices.Any(IsSilentTrack)) Add("succeeded", "call");
         }
         if (client.Broken is { } broken && seen.Add("broken")) Add("failed", "channel", new EventError(broken, null, null));
+        foreach (var notice in client.Notices.Where(IsSilentTrack))
+            if (seen.Add(notice.Code)) Add("failed", "sound", Describe(notice));
         foreach (var notice in client.Notices)
             // An unplugged device is not a fault of the program.
             if (notice is { Level: "error", Code: "processing" or "devices" } && seen.Add(notice.Code + notice.Message))
@@ -43,6 +46,8 @@ public sealed partial class CallSupport
                 Add("failed", "call", Describe(notice));
             }
     };
+
+    private static bool IsSilentTrack(Notice notice) => notice.Code.StartsWith("source_", StringComparison.Ordinal);
 
     /// <summary>Called when the core has gone. A normal exit leaves nothing in the journal.</summary>
     public async Task CoreEndedAsync(ICoreChannel channel)

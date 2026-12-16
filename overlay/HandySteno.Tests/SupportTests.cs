@@ -198,6 +198,28 @@ public sealed class CallSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task CallWithASilentTrackIsNotASuccess()
+    {
+        const string done = """{"type":"session","session":{"phase":"done"}}""";
+        const string live = """{"type":"session","session":{"phase":"live"}}""";
+        const string why = "Причина: устройство звука недоступно, код -9999 (OSError)";
+        var only = Assert.Single(await Events(null, live, Notices("source_system", $"Собеседники: подключаюсь снова. {why}"),
+            Notices("source_system", $"Собеседники: дорожка пустая. {why}"), done));
+        Assert.Equal("sound", only.GetProperty("operation").GetString());
+        Assert.Equal("OSError", only.GetProperty("error").GetProperty("type").GetString());
+        Assert.Contains("-9999", only.GetProperty("error").GetProperty("message").GetString());
+    }
+
+    [Fact]
+    public async Task SoundThatCameBackLeavesAReasonAndASuccess()
+    {
+        var events = await Events(null, """{"type":"session","session":{"phase":"live"}}""",
+            Notices("source_mic", "Я: подключаюсь снова. Причина: устройство звука недоступно (OSError)"),
+            """{"type":"notices","notices":[]}""", """{"type":"session","session":{"phase":"done"}}""");
+        Assert.Equal(["sound", "call"], events.Select(item => item.GetProperty("operation").GetString()));
+    }
+
+    [Fact]
     public async Task FaultsAreWrittenOnceWithoutFreeText()
     {
         var notice = Notices("processing", "Я: сбой распознавания (ValueError)");

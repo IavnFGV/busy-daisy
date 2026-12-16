@@ -10,7 +10,7 @@ import time
 
 import numpy as np
 
-from audio import LABEL, TRACKS, SourceError, WasapiInput, WaveInput, wasapi_devices
+from audio import LABEL, TRACKS, NotChosen, WasapiInput, WaveInput, wasapi_devices
 from recognition import GigaVAD, Parakeet
 from segment import RATE
 from session import Session
@@ -79,7 +79,7 @@ def run_core(settings, demo=False, reload=None):
             def open_session(devices):
                 def source(track, clock):
                     if devices[track] is None:
-                        raise SourceError('устройство не выбрано')
+                        raise NotChosen('устройство не выбрано')
                     return WasapiInput(devices[track], clock)
                 # Read again: the models may have been prepared since the start.
                 current = reload() if reload else settings
