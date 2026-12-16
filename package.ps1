@@ -24,6 +24,7 @@ runtime/python/python.exe -B core/setup.py --libraries | Out-Host
 if ($LASTEXITCODE) { throw 'libraries failed' }
 robocopy runtime/python "$folder/runtime/python" /E /XD __pycache__ include Scripts pip /XF *.lib *.pdb /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Host
 if ($LASTEXITCODE -ge 8) { throw 'copying Python failed' }
+Write-Host 'Compiling Python files, about a minute...'
 # Ready bytecode makes the start faster. It must not depend on file times: the installer rounds them.
 & "$folder/runtime/python/python.exe" -m compileall -q -j 0 --invalidation-mode unchecked-hash -s $folder "$folder/runtime/python/Lib" | Out-Host
 if ($env:REPORT_HUB_UPLOAD_TOKEN) {
@@ -32,6 +33,7 @@ if ($env:REPORT_HUB_UPLOAD_TOKEN) {
 }
 $trial = if ($Build) { @() } else { @('/DTrial') } # Strong compression takes minutes, only a release needs it.
 $compiler = & ./installer/fetch-inno.ps1 | Select-Object -Last 1
+Write-Host $(if ($Build) { 'Compressing the installer, silent for 6-8 minutes...' } else { 'Compressing the installer, silent for a minute or two...' })
 & $compiler /Qp @trial "/DVersion=$full" "/DPayload=$PSScriptRoot\dist\HandySteno" "/O$PSScriptRoot\dist" installer/handy-steno.iss | Out-Host
 if ($LASTEXITCODE) { throw 'installer failed' }
 Write-Output $full
