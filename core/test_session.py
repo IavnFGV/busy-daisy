@@ -255,15 +255,15 @@ class StreamTests(unittest.TestCase):
                 raise OSError(-9999, 'Secret headset')
             return Signal(2)
 
-        with workspace_temp() as folder, patch('audio.RETRY_S', .1):
+        with workspace_temp() as folder, patch('audio.RETRY_S', .4):
             packets, events, stats = SimpleQueue(), SimpleQueue(), {}
-            capture('system', factory, Clock(RATE), folder, packets, events, stats)
+            capture('system', factory, Clock(2 * RATE), folder, packets, events, stats)
             data = wave_data(folder / 'system.wav')
         why = 'устройство звука недоступно, код -9999 (OSError)'
         self.assertEqual(events.get_nowait(), ('source', ('system', why, True)))
         self.assertEqual(events.get_nowait(), ('source', ('system', None, True)))
         self.assertTrue(events.empty())
-        self.assertEqual(len(data), RATE)
+        self.assertEqual(len(data), 2 * RATE)
         self.assertEqual((data[0], data[-1]), (0, 2))
         self.assertEqual((stats['system']['source_refusals'], stats['system']['source_refusal']), (2, why))
 
