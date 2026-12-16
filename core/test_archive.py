@@ -1,14 +1,13 @@
 from copy import deepcopy
 import json
 from pathlib import Path
-import shutil
 import time
 import unittest
 from unittest.mock import patch
 import wave
 
 import archive
-from archive import PastSession, describe, find_call, list_calls, recycle
+from archive import PastSession, describe, erase, find_call, list_calls, recycle
 from demo import DEVICES, DemoConnections, DemoSession
 from segment import RATE
 from service import CallService, CommandError
@@ -25,7 +24,7 @@ class ArchiveTests(unittest.TestCase):
         connections.keys.set('gemini', 'invented-key', remember=False)
         self.recordings = Recordings(self.folder / 'calls', self.folder / 'settings.json')
         self.service = CallService(lambda _: DemoSession(self.recordings.folder, pace=0.02), lambda: DEVICES, self.mirror,
-                                   recordings=self.recordings, connections=connections, remove=shutil.rmtree)
+                                   recordings=self.recordings, connections=connections, remove=erase)
         self.addCleanup(self.service.close)
         self.service.snapshot()
         self.service.refresh_devices()
@@ -160,6 +159,64 @@ class ArchiveTests(unittest.TestCase):
             away = describe(call)
         self.assertEqual((away['words'], away['away']), (None, True))
         self.assertEqual(PastSession(call).rows(), [])
+
+    def test_old_sound_goes_and_the_words_stay(self):
+        root = self.recordings.folder
+        names = [f'20200101-00000{n}-000000000' for n in range(5)]
+        for n, name in enumerate(names):
+            (root / name).mkdir(parents=True)
+            for track in ('mic', 'system'):
+                (root / name / f'{track}.wav').write_bytes(bytes(44 + RATE * 2 * 3))
+            if n != 1:
+                (root / name / 'session.json').write_text('{"utterances": []}', encoding='utf-8')
+            (root / name / 'session.txt').write_text('[00000.00] Я: Привет', encoding='utf-8')
+        (root / names[2] / archive.JOURNAL).write_bytes(b'')
+        (root / 'notes').mkdir()
+        (root / 'notes' / 'mic.wav').write_bytes(b'mine')
+        fresh = self.call(minutes=False)
+        self.service.command('open_call', dict(call=names[3]))
+
+        def with_sound():
+            return {p.parent.name for p in root.glob('*/mic.wav')}
+
+        everything = with_sound()
+        self.assertTrue(self.service.tidy())
+        self.assertEqual(with_sound(), everything)  # Forever, until the user decides otherwise.
+        for bad in (0, -1, True, 1.5, '30', 4000):
+            self.refuse('bad_arguments', 'keep_sound', days=bad)
+        self.assertEqual(with_sound(), everything)
+        self.assertTrue(self.service.command('keep_sound', dict(days=30)))
+        self.assertEqual(self.mirror.state['recordings']['sound_days'], 30)
+        self.assertTrue(self.service.tidy())
+        # No finished text, an unfinished journal, the call shown now, a new call, somebody's own folder.
+        self.assertEqual(with_sound(), {names[1], names[2], names[3], fresh, 'notes'})
+        call = describe(root / names[0])
+        self.assertEqual((call['length_s'], call['sound'], call['words']), (3, 0, 'Привет'))
+        self.assertEqual(PastSession(root / names[0]).clock.target()[0], RATE * 3)
+        self.assertEqual(json.loads((self.folder / 'settings.json').read_text(encoding='utf-8')), {'keep_sound_days': 30})
+        self.service.command('keep_sound', {})
+        self.assertIsNone(self.mirror.state['recordings']['sound_days'])
+
+    def test_old_sound_waits_for_the_end_of_a_call_and_says_when_it_stays(self):
+        old = self.recordings.folder / '20200101-000000-000000000'
+        old.mkdir(parents=True)
+        (old / 'mic.wav').write_bytes(bytes(100))
+        (old / 'session.json').write_text('{"utterances": []}', encoding='utf-8')
+        self.service.command('start', dict(mic='1'))
+        self.service.command('keep_sound', dict(days=1))
+        self.assertFalse(self.service.tidy())
+        self.assertTrue((old / 'mic.wav').is_file())
+        self.service.command('stop', {})
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['phase'] == 'done'))
+        with patch.object(self.service, 'remove', side_effect=PermissionError):
+            self.service.tidy()
+        self.assertIn('old_sound', [n['code'] for n in self.mirror.state['notices']])
+        self.assertTrue((old / 'mic.wav').is_file())
+
+    def test_unclear_days_keep_the_sound(self):
+        for text in ('"30"', '0', '-5', 'true', 'null', '1.5', '[]'):
+            (self.folder / 'settings.json').write_text(f'{{"keep_sound_days": {text}}}', encoding='utf-8')
+            self.assertIsNone(self.recordings.sound_days, text)
 
     def test_list_of_a_missing_folder_is_empty(self):
         self.assertEqual(list_calls(self.folder / 'absent'), [])

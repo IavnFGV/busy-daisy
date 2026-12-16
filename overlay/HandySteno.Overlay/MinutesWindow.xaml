@@ -51,7 +51,30 @@
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                                     <Button x:Name="UndoButton" Click="Undo" Content="Отменить" ToolTip="Ctrl+Z" Style="{StaticResource Quiet}"/>
                                     <Button x:Name="FolderButton" Click="OpenFolder" Content="Папка" Style="{StaticResource Quiet}"/>
-                                    <Button x:Name="CopyTalkButton" Click="CopyTalk" Content="Скопировать" Style="{StaticResource Quiet}"/>
+                                    <Button x:Name="CopyTalkButton" Click="OpenCopyMenu" Content="Скопировать" Style="{StaticResource Quiet}"/>
+                                    <Popup x:Name="CopyChoices" StaysOpen="False" AllowsTransparency="True" Placement="Bottom"
+                                           PlacementTarget="{Binding ElementName=CopyTalkButton}" KeyDown="CopyMenuKey">
+                                        <Border Width="300" Padding="8" CornerRadius="14" Background="{DynamicResource Raised}"
+                                                BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">
+                                            <StackPanel>
+                                                <Button x:Name="CopyForAiButton" Click="CopyForAi" HorizontalContentAlignment="Left" Padding="10,8"
+                                                        AutomationProperties.Name="Скопировать для Claude или ChatGPT">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Для Claude или ChatGPT"/>
+                                                        <TextBlock Text="Разговор, протокол и пояснения к ним. Программа ничего не отправляет, вставите сами"
+                                                                   FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                                    </StackPanel>
+                                                </Button>
+                                                <Button Click="CopyTalk" HorizontalContentAlignment="Left" Padding="10,8"
+                                                        AutomationProperties.Name="Скопировать только разговор">
+                                                    <StackPanel>
+                                                        <TextBlock Text="Только разговор"/>
+                                                        <TextBlock Text="Время, имя и слова" FontSize="13" Foreground="{DynamicResource Muted}"/>
+                                                    </StackPanel>
+                                                </Button>
+                                            </StackPanel>
+                                        </Border>
+                                    </Popup>
                                 </StackPanel>
                                 <TextBlock Text="Разговор" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"/>

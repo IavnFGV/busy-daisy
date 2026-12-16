@@ -133,7 +133,7 @@ class ServiceTests(unittest.TestCase):
         self.addCleanup(service.close)
         service.snapshot()
         service.refresh_devices()
-        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(self.folder / 'installed'), default=True, cloud=False))
+        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(self.folder / 'installed'), default=True, cloud=False, sound_days=None))
         for bad in ('calls', 5, ''):
             with self.assertRaises(CommandError):
                 service.command('set_recordings', dict(folder=bad))
@@ -142,7 +142,7 @@ class ServiceTests(unittest.TestCase):
             service.command('set_recordings', dict(folder=str(self.folder / 'file')))
         self.assertEqual(refused.exception.code, 'storage')
         self.assertTrue(service.command('set_recordings', dict(folder=str(shared))))
-        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(shared), default=False, cloud=False))
+        self.assertEqual(self.mirror.state['recordings'], dict(folder=str(shared), default=False, cloud=False, sound_days=None))
         self.assertEqual(copies[1].folder, shared)
         self.assertEqual(list(shared.iterdir()), [])
         service.command('start', dict(mic='1', system='2'))

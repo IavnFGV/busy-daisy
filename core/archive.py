@@ -1,4 +1,4 @@
-"""Calls already saved: the list, opening one again and throwing one away."""
+"""Calls already saved: the list, opening one again, throwing one away, and old sound."""
 
 from contextlib import suppress
 import ctypes
@@ -7,6 +7,7 @@ import json
 import os
 from queue import SimpleQueue
 import re
+import shutil
 import stat
 import threading
 import time
@@ -14,7 +15,7 @@ import time
 from audio import TRACKS
 from diarization import SpeakerTimeline
 from segment import RATE
-from session import Session, load_utterances, recording_lock
+from session import JOURNAL, Session, load_utterances, recording_lock
 
 
 NAME = re.compile(r'\d{8}-\d{6}-\d{9}')
@@ -22,6 +23,9 @@ HEADER = 44  # Of our own WAV files.
 AWAY = 0x1000 | 0x40000 | 0x400000  # The file is only in the cloud: offline, recall on open, recall on data access.
 PREVIEW = 600
 MINUTES_MAX = 4 << 20
+SOUND = [f'{track}.wav' for track in TRACKS]
+GONE = 'sound.json'  # Left in place of the sound: how long the call was.
+DAY = 24 * 3600
 
 
 class Busy(Exception):
@@ -32,9 +36,13 @@ def started(name):
     return time.strftime('%Y-%m-%dT%H:%M:%S', time.strptime(name[:15], '%Y%m%d-%H%M%S'))
 
 
-def length(sizes):
+def length(folder, info):
     """Seconds of sound. Both tracks have the same beginning."""
-    return max([0] + [sizes.get(f'{track}.wav', 0) - HEADER for track in TRACKS]) / 2 / RATE
+    seconds = max([0] + [info[name].st_size - HEADER for name in SOUND if name in info]) / 2 / RATE
+    if GONE in info and not is_away(info[GONE]):
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            seconds = max(seconds, float(json.loads((folder / GONE).read_text(encoding='utf-8'))['length_s']))
+    return seconds
 
 
 def files(folder):
@@ -63,9 +71,10 @@ def describe(folder):
     with suppress(OSError, ValueError):
         info = files(folder)
         sizes = {name: item.st_size for name, item in info.items()}
-        if not {'session.json', 'mic.wav', 'system.wav'} & set(info):
+        if not {'session.json', *SOUND} & set(info):
             return None
-        call = dict(id=folder.name, started=started(folder.name), length_s=int(length(sizes)), bytes=sum(sizes.values()),
+        call = dict(id=folder.name, started=started(folder.name), length_s=int(length(folder, info)), bytes=sum(sizes.values()),
+                    sound=sum(sizes.get(name, 0) for name in SOUND),
                     minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None)
         for field, name, read in (('topic', 'minutes.json', topic), ('words', 'session.txt', first_words)):
             if name in info and not is_away(info[name]) and (name != 'minutes.json' or sizes[name] < MINUTES_MAX):
@@ -110,11 +119,46 @@ def recycle(folder):
         raise OSError(code, 'SHFileOperation')
 
 
+def erase(path):
+    """For good, without the recycle bin. Only for invented calls."""
+    if path.is_dir():
+        shutil.rmtree(path)
+    else:
+        path.unlink()
+
+
 def discard(folder, remove=recycle):
     with recording_lock(folder) as free:
         if not free:
             raise Busy
     remove(folder)
+
+
+def old_calls(root, days, now=None):
+    """Calls that began more than this many days ago and still have sound, judged by their names only."""
+    limit = (time.time() if now is None else now) - days * DAY
+    with suppress(FileNotFoundError), os.scandir(root) as entries:
+        for name in sorted(entry.name for entry in entries if NAME.fullmatch(entry.name)):
+            with suppress(ValueError, OverflowError):
+                if time.mktime(time.strptime(name[:15], '%Y%m%d-%H%M%S')) < limit and (folder := find_call(root, name)):
+                    yield folder
+
+
+def drop_sound(folder, remove=recycle):
+    """Leaves the text and the minutes. Sound without a finished transcript is the only copy of the words, so it stays."""
+    info = files(folder)
+    sound = [name for name in SOUND if name in info]
+    if not sound or 'session.json' not in info or JOURNAL in info or any(is_away(info[name]) for name in sound):
+        return False
+    with recording_lock(folder) as free:
+        if not free:
+            return False
+        part = folder / f'{GONE}.part'
+        part.write_text(json.dumps(dict(length_s=round(length(folder, info), 2))), encoding='utf-8')
+        part.replace(folder / GONE)
+        for name in sound:
+            remove(folder / name)
+    return True
 
 
 class End:
@@ -144,7 +188,7 @@ class PastSession(Session):
         self.stages = {}
         self.device = None
         self.written = {track: sizes.get(f'{track}.wav', 0) for track in TRACKS}
-        self.clock = End(max([length(sizes)] + [row['end'] or row['start'] for row in rows]))
+        self.clock = End(max([length(folder, info)] + [row['end'] or row['start'] for row in rows]))
         self.timeline = SpeakerTimeline()
         self.labels, self.part_ends, self.assignments, self.pins = {}, {}, {}, {}
         self.speaker_history = []

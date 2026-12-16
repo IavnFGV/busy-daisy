@@ -6,7 +6,7 @@ namespace HandySteno.Overlay;
 /// <summary>Words about saved calls.</summary>
 internal static class CallsText
 {
-    private static readonly CultureInfo Russian = new("ru-RU");
+    internal static readonly CultureInfo Russian = new("ru-RU");
 
     public static string Title(DateTime started, DateTime now) => (now.Date - started.Date).Days switch
     {
@@ -24,12 +24,24 @@ internal static class CallsText
 
     public static string Facts(SavedCall call, bool shown)
     {
-        var facts = new List<string> { Length(call.LengthS), Size(call.Bytes) };
+        var facts = new List<string> { Length(call.LengthS) };
+        if (call.Sound > 0) facts.Add(Size(call.Bytes));
         if (call.Minutes) facts.Add("есть протокол");
+        if (call.Sound == 0) facts.Add("звука уже нет");
         if (call.Away) facts.Add("файлы в OneDrive, сначала скачаются");
         if (shown) facts.Add("открыт сейчас");
         return string.Join(", ", facts);
     }
+
+    public static string Days(int? days) => days switch
+    {
+        null => "Всегда", 7 => "Неделю", 30 => "Месяц", 90 => "Три месяца", 365 => "Год",
+        { } other => $"{other} {MinutesText.Plural(other, "день", "дня", "дней")}",
+    };
+
+    /// <summary>Calls whose sound goes at once when this choice is made.</summary>
+    public static IReadOnlyList<SavedCall> Old(IEnumerable<SavedCall> calls, int days, DateTime now) =>
+        calls.Where(call => call is { Sound: > 0, Away: false } && call.Started < now.AddDays(-days)).ToList();
 
     public static string Size(long bytes) => bytes switch
     {

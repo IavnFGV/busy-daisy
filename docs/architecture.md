@@ -60,6 +60,11 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 
 **Проверка качества** на выдуманных разговорах из `scripts/minutes_talks`, в CI не входит: `python -B scripts/minutes_check.py ollama` или `gemini --limit 0.12` с ключом в `GEMINI_API_KEY`. Пункт засчитывается по виду и номеру реплики, смысл текста не проверяется. Найденное не в той реплике, а рядом, печатается отдельно: его надо прочитать самому. Лишние пункты тоже стоит читать: часть из них разумна.
 
+## Срок хранения звука
+По умолчанию звук хранится всегда. Если пользователь выбрал срок, ядро при запуске, при смене срока и раз в сутки отправляет старые `mic.wav` и `system.wav` в корзину Windows. Текст и протокол остаются, а длительность звонка записывается в `sound.json`. Срок лежит в личном `settings.json`, ключ `keep_sound_days`; непонятное значение считается «всегда».
+
+Звук не трогается, если нет готового `session.json` или остался журнал: тогда он может быть единственной копией слов. Не трогаются также звонок, открытый в окне, папка, занятая другой копией, и файлы, которые лежат только в OneDrive. Во время записи уборка откладывается.
+
 ## Другой дизайн
 Новый проект рядом с `HandySteno.Overlay`, ссылка на `HandySteno.Client`, окно поверх `CallClient`. Основные цвета лежат в `Themes/Light.xaml` и `Themes/Dark.xaml`, четыре палитры — в `Palettes.cs`. Выбор палитры хранится в `overlay.json` и действует в обеих темах.
 
@@ -135,7 +140,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | `draft` | `track`, `text`: черновик текущей фразы, пустой после готового текста |
 | `meter` | `levels`: `{mic, system}`, пик громкости от 0 до 1 за последние 0,1 с |
 | `devices` | `devices`: `{mic: [{id, name}], system: [...]}` |
-| `recordings` | `recordings`: `{folder, default, cloud}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive |
+| `recordings` | `recordings`: `{folder, default, cloud, sound_days}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive. `sound_days` — сколько дней хранить звук, `null` — всегда |
 | `microphone` | `microphone`: `{muted, left_off}`. `muted` — выключен ли в Windows микрофон звонка, `null` — выключать нечего. `left_off` — программа выключила микрофон, который в звонке сейчас не участвует |
 | `notices` | `notices`: полный список `{code, level, message}` |
 | `minutes_models` | `minutes_models`: подключения для протокола, см. ниже |
@@ -145,7 +150,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 
 `session`: `id`, `folder` (только для локального ядра), `past` (открыт прошлый звонок), `phase` (`loading`, `live`, `saving`, `done`), `elapsed_s`, `lag_s`, `queue`, `speakers_state` (`off`, `pending`, `refining`, `done`, `failed`), `speakers` (`[{id, name, count}]`), `can_undo`, `drafts`, `utterances`, `stages`, `device` (устройство энкодера Parakeet или `null`, пока модель недоступна), `written_bytes` (звук, уже записанный в файлы), `memory` (`{core, used, total}` в байтах или `null`), `minutes` (или `null`, если в этом звонке протокол не включали), `minutes_items`.
 
-`calls`: `[{id, started, length_s, bytes, minutes, away, topic, words}]`. `id` — имя папки; `started` — местное время; `minutes` — есть ли протокол; `topic` — тема из протокола, `words` — начало разговора, оба могут быть `null`. `away`: файлы только в OneDrive. Для списка такие файлы не открываются, иначе Windows начнёт их скачивать.
+`calls`: `[{id, started, length_s, bytes, sound, minutes, away, topic, words}]`. `sound` — сколько байт занимает звук, 0 — его уже нет. `id` — имя папки; `started` — местное время; `minutes` — есть ли протокол; `topic` — тема из протокола, `words` — начало разговора, оба могут быть `null`. `away`: файлы только в OneDrive. Для списка такие файлы не открываются, иначе Windows начнёт их скачивать.
 
 `minutes_models`: `[{id, name, place, address, model, key}]`. `id`: `gemini`, `ollama`; `place`: `cloud` или `local`; `address` — куда уходит текст; `model` — модель по умолчанию; `key`: `none`, `memory` (до закрытия программы), `saved` или `null`, если ключ не нужен.
 
@@ -191,6 +196,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | `list_calls` | нет |
 | `open_call` | `call`: `id` из списка. Показывает прошлый звонок вместо законченного. Собеседников и протокол можно править, модели голоса не нужны |
 | `delete_call` | `call`. Вся папка звонка уходит в корзину Windows |
+| `keep_sound` | `days`: от 1 до 3650 или `null` — всегда. Лишнее убирается сразу |
 | `rename_speaker` | `speaker`, `name` |
 | `merge_speakers` | `speaker`, `into` |
 | `assign_speaker` | `utterance`, `offset` и одно из: `into` (номер), `new: true`, ничего («не знаю») |

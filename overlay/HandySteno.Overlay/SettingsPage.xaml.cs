@@ -13,6 +13,8 @@ public partial class SettingsPage : UserControl
     private CallClient? client;
     private Preparation? preparation;
     private string failure = "";
+    private bool drawing;
+    private int? asked;
 
     public SettingsPage() => InitializeComponent();
 
@@ -43,7 +45,78 @@ public partial class SettingsPage : UserControl
         ProblemText.Visibility = ProblemText.Text != "" ? Visibility.Visible : Visibility.Collapsed;
         ChooseButton.IsEnabled = OpenButton.IsEnabled = folder != null && !client.CoreLost;
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
+        DrawSound(folder);
         DrawSpeakers();
+    }
+
+    private void DrawSound(RecordingsFolder? folder)
+    {
+        SoundPanel.Visibility = folder != null ? Visibility.Visible : Visibility.Collapsed;
+        if (folder == null) return;
+        DaysBox.IsEnabled = !client!.CoreLost;
+        ChooseButton.Style = (Style)FindResource(asked == null ? "Primary" : typeof(Button)); // One main button at a time.
+        DaysQuestion.Visibility = asked != null ? Visibility.Visible : Visibility.Collapsed;
+        if (DaysBox.IsDropDownOpen) return;
+        drawing = true;
+        // A number written into the file by hand is shown too.
+        var days = new int?[] { null, 365, 90, 30, 7 }.Append(folder.SoundDays).Distinct().OrderByDescending(value => value ?? int.MaxValue).ToList();
+        if (!DaysBox.Items.OfType<ComboBoxItem>().Select(item => (int?)item.Tag).SequenceEqual(days))
+        {
+            DaysBox.Items.Clear();
+            foreach (var value in days) DaysBox.Items.Add(new ComboBoxItem { Content = CallsText.Days(value), Tag = value });
+        }
+        DaysBox.SelectedIndex = days.IndexOf(asked ?? folder.SoundDays);
+        drawing = false;
+    }
+
+    private async void ChooseDays(object sender, SelectionChangedEventArgs e)
+    {
+        if (drawing || DaysBox.SelectedItem is not ComboBoxItem { Tag: var tag }) return;
+        var days = (int?)tag;
+        asked = null;
+        if (days == client!.Recordings?.SoundDays)
+        {
+            Draw();
+            return;
+        }
+        if (days is { } limit)
+        {
+            // Say what goes at once, before it goes.
+            try { await client.ListCallsAsync(); }
+            catch (CoreException error)
+            {
+                failure = error.Message;
+                Draw();
+                return;
+            }
+            var old = CallsText.Old(client.Calls ?? [], limit, DateTime.Now);
+            if (old.Count > 0)
+            {
+                asked = days;
+                DaysText.Text = $"Сразу уйдёт в корзину звук {old.Count} {MinutesText.Plural(old.Count, "звонка", "звонков", "звонков")}, " +
+                                $"{CallsText.Size(old.Sum(call => call.Sound))}. Послушать его потом не получится.";
+                Draw();
+                DaysNo.Focus();
+                return;
+            }
+        }
+        await SaveDays(days);
+    }
+
+    private async void ConfirmDays(object sender, RoutedEventArgs e) => await SaveDays(asked);
+
+    private void ForgetDays(object sender, RoutedEventArgs e)
+    {
+        asked = null;
+        Draw();
+    }
+
+    private async Task SaveDays(int? days)
+    {
+        (failure, asked) = ("", null);
+        try { await client!.KeepSoundAsync(days); }
+        catch (CoreException error) { failure = error.Message; }
+        Draw();
     }
 
     private void DrawSpeakers()

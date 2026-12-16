@@ -73,7 +73,8 @@ internal static class MinutesText
 
     public static string Count(int items) => $"{items} {Plural(items, "пункт", "пункта", "пунктов")}";
 
-    public static string Words(FeedRow row) => row.Part.Text == "" ? "не распознано" : row.Part.Text;
+    public static string Words(FeedRow row) =>
+        row.Part.Text == "" ? "[не распознано]" : row.Part.Text + (row.Part.Incomplete ? " [часть не распознана]" : "");
 
     /// <summary>The conversation for another program.</summary>
     public static string Copy(IEnumerable<FeedRow> feed) => string.Join(Environment.NewLine,
@@ -83,6 +84,35 @@ internal static class MinutesText
     public static string Copy(IReadOnlyList<MinuteItem> items) => string.Join(Environment.NewLine + Environment.NewLine,
         Sections(items, live: false).Select(section => section.Title + Environment.NewLine + string.Join(Environment.NewLine,
             section.Items.Select(item => $"- {item.Text}{Tail(item)}"))));
+
+    /// <summary>The whole call for Claude, ChatGPT and the like: they must know what they read and how far to trust it.</summary>
+    public static string ForAi(DateTime? started, double length, IReadOnlyList<Speaker> speakers, IReadOnlyList<MinuteItem> items,
+        IReadOnlyCollection<FeedRow> feed)
+    {
+        var others = speakers.Where(speaker => speaker.Count > 0).Select(speaker => speaker.Name).ToList();
+        if (others.Count == 0) others = feed.Where(row => !row.Mine).Select(row => row.Part.Label).Distinct().ToList();
+        var people = feed.Where(row => row.Mine).Select(row => $"{row.Part.Label} (веду запись)").Take(1).Concat(others);
+        var text = new List<string> { "# Расшифровка звонка", "" };
+        if (started is { } at) text.Add($"- Начало: {at.ToString("d MMMM yyyy, H:mm", CallsText.Russian)}");
+        text.Add($"- Длительность: {CallsText.Length((int)length)}");
+        text.Add($"- Участники: {string.Join(", ", people)}");
+        text.AddRange(["", "Текст распознан автоматически: в словах и именах бывают ошибки. Знак «?» у имени значит, что говорящий определён неуверенно. " +
+            "В скобках — время от начала записи."]);
+        if (items.Count > 0)
+        {
+            text.AddRange(["", "## Протокол", "", "Его составила модель, часть пунктов мог исправить человек. Если он расходится с разговором, верен разговор."]);
+            foreach (var (title, section) in Sections(items, live: false))
+            {
+                text.AddRange(["", $"### {title}", ""]);
+                text.AddRange(section.Select(item => $"- {item.Text}{Tail(item)}"));
+            }
+        }
+        text.AddRange(["", "## Разговор", ""]);
+        // An empty line between the phrases, or Markdown would join them.
+        text.Add(string.Join(Environment.NewLine + Environment.NewLine, feed.Select(row =>
+            $"[{Time(row.Part.Start)}] **{row.Part.Label}:** {Words(row)}{(row.Part.Overlap ? " [говорят одновременно]" : "")}")));
+        return string.Join(Environment.NewLine, text);
+    }
 
     private static string Tail(MinuteItem item) =>
         (item.Kind == "question" ? item.Answer == null ? " — ответа нет" : $" — {item.Answer.Text}" : "") +

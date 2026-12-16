@@ -53,16 +53,29 @@ class Recordings:
         chosen = self.changes().get('recordings')
         return (self.personal.parent / chosen).resolve() if chosen else self.default
 
+    @property
+    def sound_days(self):
+        """None keeps the sound forever. So does anything unclear in the file: nothing is deleted by mistake."""
+        days = self.changes().get('keep_sound_days')
+        return days if type(days) is int and days > 0 else None
+
     def choose(self, folder):
         """None returns to the folder next to the program. Recordings made before stay where they are."""
-        changes = self.changes()
-        changes.pop('recordings', None)
         if folder is not None:
             folder.mkdir(parents=True, exist_ok=True)
             probe = folder / f'.handy-steno-{uuid4().hex}'
             probe.touch()
             probe.unlink()
-            changes['recordings'] = str(folder)
+        self.save('recordings', None if folder is None else str(folder))
+
+    def keep_sound(self, days):
+        self.save('keep_sound_days', days)
+
+    def save(self, key, value):
+        changes = self.changes()
+        changes.pop(key, None)
+        if value is not None:
+            changes[key] = value
         self.personal.parent.mkdir(parents=True, exist_ok=True)
         part = self.personal.with_name(f'{self.personal.name}.{uuid4().hex}.part')
         try:
@@ -74,5 +87,5 @@ class Recordings:
     def state(self):
         folder = self.folder
         clouds = [Path(os.environ[name]) for name in ('OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') if os.environ.get(name)]
-        return dict(folder=str(folder), default=folder == self.default,
+        return dict(folder=str(folder), default=folder == self.default, sound_days=self.sound_days,
                     cloud=any(folder.is_relative_to(cloud) for cloud in clouds))

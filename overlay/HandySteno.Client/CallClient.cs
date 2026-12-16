@@ -106,6 +106,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> StopAsync() => Command("stop", new { });
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
+    /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
+    public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
     /// <summary>Switches the microphone of the call in Windows, so for every program.</summary>
     public Task<bool> MuteAsync(bool muted) => Command("mute_mic", new { muted });
     public Task<bool> RefreshDevicesAsync() => Command("refresh_devices", new { });

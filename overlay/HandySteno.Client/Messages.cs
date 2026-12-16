@@ -14,8 +14,8 @@ public sealed record Stage(string Id, string State, int Done, int Total);
 
 /// <summary>Bytes of RAM: the core, everything in use on its computer, and all there is.</summary>
 public sealed record Memory(long Core, long Used, long Total);
-/// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive.</summary>
-public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud);
+/// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive. SoundDays: older sound is thrown away, null is never.</summary>
+public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null);
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
 public sealed record Microphone(bool? Muted, bool LeftOff);
 
@@ -54,7 +54,7 @@ public sealed record MinutePlace(int? Utterance);
 
 /// <summary>A call in the folder. Topic and Words help to recognise it. Away: its files are only in the cloud.</summary>
 public sealed record SavedCall(
-    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words);
+    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0);
 
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 

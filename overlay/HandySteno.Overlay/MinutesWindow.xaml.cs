@@ -189,7 +189,30 @@ public partial class MinutesWindow : Window
 
     private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems), CopyButton, "Скопировать протокол");
 
-    private void CopyTalk(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.Feed), CopyTalkButton, "Скопировать");
+    private void OpenCopyMenu(object sender, RoutedEventArgs e)
+    {
+        CopyChoices.IsOpen = true;
+        Dispatcher.BeginInvoke(() => CopyForAiButton.Focus(), DispatcherPriority.Input);
+    }
+
+    private void CopyMenuKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        CopyChoices.IsOpen = false;
+        CopyTalkButton.Focus();
+    }
+
+    private void CopyTalk(object sender, RoutedEventArgs e) => CopyFromMenu(MinutesText.Copy(client.Feed));
+
+    private void CopyForAi(object sender, RoutedEventArgs e) => CopyFromMenu(
+        MinutesText.ForAi(client.Started, client.Elapsed.TotalSeconds, client.Speakers, client.MinuteItems, client.Feed));
+
+    private void CopyFromMenu(string text)
+    {
+        CopyChoices.IsOpen = false;
+        Copy(text, CopyTalkButton, "Скопировать");
+    }
 
     internal static async void Copy(string text, Button button, string name)
     {
@@ -235,6 +258,7 @@ public partial class MinutesWindow : Window
         MinutesList.CloseEditor();
         Feed.CloseMenu();
         Strip.CloseMenu();
+        CopyChoices.IsOpen = false;
         SavePlace();
         Dispatcher.BeginInvoke(Hide);
     }
