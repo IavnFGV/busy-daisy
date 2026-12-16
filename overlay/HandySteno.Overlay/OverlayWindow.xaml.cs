@@ -40,7 +40,7 @@ public partial class OverlayWindow : Window
     private string failure = "";
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
-    private readonly CallPlayer player = new();
+    private readonly CallPlayer player;
     private MinutesWindow? minutes;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
@@ -56,6 +56,7 @@ public partial class OverlayWindow : Window
             preparation.Changed += Draw;
         }
         support.Watch(client);
+        player = new CallPlayer { Allowed = () => !starting && FeedView.CanPlay(client) };
         Feed.Use(client, Run, player);
         player.Failed += Fail;
         MinutesStrip.Use(client, Run);

@@ -28,6 +28,9 @@ internal sealed class CallPlayer
     public event Action? Moved;
     public event Action<string>? Failed;
 
+    /// <summary>Asked before every sound, whichever button was pressed.</summary>
+    public required Func<bool> Allowed { get; init; }
+
     public bool Playing => thread != null;
     public string? Folder { get; private set; }
     /// <summary>What the user has pressed to hear this.</summary>
@@ -39,7 +42,7 @@ internal sealed class CallPlayer
     {
         var again = Playing && Key == key;
         Stop();
-        if (again) return;
+        if (again || !Allowed()) return;
         Soundtrack sound;
         try
         {
