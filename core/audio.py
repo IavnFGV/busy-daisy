@@ -172,6 +172,8 @@ class WasapiInput:
         self.cursor = None
         self.overflows = 0
         self.late = 0
+        self.gaps = 0
+        self.gap_samples = 0
         self.coverage = None
         self.keys = endpoint_keys(device)
         self.checked = clock.started
@@ -194,16 +196,23 @@ class WasapiInput:
         with PORTAUDIO_LOCK:
             self.audio = pa.PyAudio()
             try:
-                current = self.audio.get_device_info_by_index(device['index'])
-                if (current['name'], current['isLoopbackDevice'], current['hostApi']) != (
-                        device['name'], device['isLoopbackDevice'], device['hostApi']):
-                    raise SourceError('список устройств изменился, обновите его перед следующей записью')
+                device = self.find(device)
                 self.stream = self.audio.open(format=pa.paInt16, channels=channels, rate=rate,
                                               input=True, input_device_index=device['index'],
                                               frames_per_buffer=max(1, rate // 50), stream_callback=callback)
             except BaseException:
                 self.audio.terminate()
                 raise
+
+    def find(self, device):
+        """The same device may get another number after it was unplugged."""
+        def same(other):
+            return all(other[key] == device[key] for key in ('name', 'isLoopbackDevice', 'hostApi'))
+
+        found = [d for d in self.audio.get_device_info_generator() if same(d)]
+        if not found:
+            raise SourceError('устройство не найдено')
+        return min(found, key=lambda d: d['index'] != device['index'])
 
     def read(self, start, end):
         while True:
@@ -216,6 +225,9 @@ class WasapiInput:
             if self.cursor is not None and abs(begin - self.cursor) <= 0.06 * RATE and not status:
                 begin = self.cursor
             else:
+                if self.cursor is not None and begin > self.cursor:
+                    self.gaps += 1
+                    self.gap_samples += begin - self.cursor
                 self.pcm.state = None
             block = self.pcm.convert(raw)
             self.cursor = begin + len(block)
@@ -274,7 +286,7 @@ def cause(error):
     return f"устройство звука недоступно{f', код {code}' if isinstance(code, int) else ''} ({type(error).__name__})"
 
 
-def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None):
+def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None, resume=None):
     path = Path(folder) / f'{track}.wav'
     position = present = 0
     source = None
@@ -282,6 +294,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     first = last = None
     drain_to = None
     retry_at = refusal = None
+    lost = False
     storage = ExitStack()
     wav = None
 
@@ -289,9 +302,16 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         loss['source_failed_s'] = round(time.perf_counter() - clock.started, 3)
         events.put(('device', (track, cause(error))))
 
+    def lose(error):
+        nonlocal lost
+        lost = True
+        loss['source_failed_s'] = round(time.perf_counter() - clock.started, 3)
+        loss['source_losses'] = loss.get('source_losses', 0) + 1
+        events.put(('lost', (track, cause(error))))
+
     def connect():
         """A busy or waking device often opens a little later, so a failed start is not final."""
-        nonlocal source, retry_at, refusal
+        nonlocal source, retry_at, refusal, lost
         try:
             source = factory()
         except NotChosen as error:
@@ -302,12 +322,15 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             retry_at = now + RETRY_S
             loss.setdefault('source_failed_s', round(now - clock.started, 3))
             loss['source_refusals'] = loss.get('source_refusals', 0) + 1
-            if refusal != cause(error):
+            if not lost and refusal != cause(error):
                 refusal = loss['source_refusal'] = cause(error)
                 events.put(('source', (track, refusal, True)))
         else:
             retry_at = None
             loss['source_open_s'] = round(time.perf_counter() - clock.started, 3)
+            if lost:
+                lost = False
+                events.put(('lost', (track, None)))
             if refusal is not None:
                 refusal = None
                 events.put(('source', (track, None, True)))
@@ -315,7 +338,8 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     def close_source():
         nonlocal source
         if source is not None:
-            loss.update({key: getattr(source, key, 0) for key in ('overflows', 'late')})
+            for key in ('overflows', 'late', 'gaps', 'gap_samples'):
+                loss[key] = loss.get(key, 0) + getattr(source, key, 0)
             with suppress(Exception):
                 source.close()
             source = None
@@ -328,12 +352,36 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         with suppress(Exception):
             storage.close()
 
+    def replay(samples):
+        """Pass on what the previous process saved but had no time to send."""
+        nonlocal position
+        for at in range(0, len(samples), BLOCK):
+            block = samples[at:at + BLOCK]
+            deliver(block, block.nbytes)
+            position += len(block)
+
+    def deliver(block, written):
+        if meter is not None:
+            meter(track, block, written)
+        audio.put((track, block))
+        if diar_feed is not None:
+            diar_feed(block)
+
     try:
+        position = resume or 0
         connect()
         try:
-            handle = storage.enter_context(path.open('w+b'))
+            earlier = b''
+            if resume is not None and path.exists():
+                with suppress(EOFError, wave.Error), wave.open(str(path), 'rb') as old:
+                    earlier = old.readframes(old.getnframes())
+            handle = storage.enter_context(path.open('r+b' if earlier else 'w+b'))
             wav = storage.enter_context(wave.open(handle, 'wb'))
             wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            if resume is not None:
+                # Same bytes in the same place, then whatever the listener had but the file did not.
+                wav.writeframes(earlier.ljust(resume * 2, b'\0'))
+                replay(np.frombuffer(earlier, '<i2')[resume:])
         except Exception as error:
             write_failed(error)
         last_sync = time.perf_counter()
@@ -344,7 +392,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             if drain_to is not None:
                 target = min(drain_to, clock.target()[0])
             elif finished:
-                if target == position:
+                if target <= position:  # The stop may arrive late, when a little more is already saved.
                     break
                 if source is not None and clock.stop_at is not None:
                     remaining = clock.started + target / RATE + source.hold - time.perf_counter()
@@ -360,7 +408,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                 try:
                     block, seen = source.read(position, end)
                 except Exception as error:
-                    disconnected(error)
+                    lose(error)
                     drain_to = end
                 else:
                     present += seen
@@ -373,7 +421,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                         try:
                             source.check()
                         except Exception as error:
-                            disconnected(error)
+                            lose(error)
                             # The normal capture clock trails queued WASAPI samples.
                             drain_to = clock.target()[0] if source.hold else end
             written = 0
@@ -387,15 +435,12 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                         last_sync = time.perf_counter()
                 except Exception as error:
                     write_failed(error)
-            if meter is not None:
-                meter(track, block, written)
-            audio.put((track, block))
-            if diar_feed is not None:
-                diar_feed(block)
+            deliver(block, written)
             position = end
             if drain_to is not None and position >= min(drain_to, clock.target()[0]):
                 close_source()
                 drain_to = None
+                retry_at = time.perf_counter() + RETRY_S
         if wav is not None:
             try:
                 wav.writeframes(b'')

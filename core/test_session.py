@@ -128,10 +128,31 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(stitch(left, right, 10000), left + right[1:])
         self.assertEqual(stitch(left, [], 10000), left)
 
-    def test_seam_uses_time_when_there_is_no_shared_word(self):
-        left = [Word('а', 9000, 10600), Word('лишнее', 11600, 11700)]
-        right = [Word('б', 10200, 11100)]
-        self.assertEqual(stitch(left, right, 10000), left[:1] + right)
+    def test_seam_keeps_words_recognized_by_only_one_chunk(self):
+        seam = 100_000
+        right_only, left_only = Word('слева', 93_000, 96_000), Word('справа', 105_000, 108_000)
+        common = Word('вместе', 98_000, 102_000)
+        for shared in (False, True):
+            with self.subTest(shared=shared):
+                left = ([common] if shared else []) + [left_only]
+                right = [right_only] + ([Word('Вместе,', 99_300, 103_000)] if shared else [])
+                self.assertEqual(stitch(left, right, seam), [right_only] + ([common] if shared else []) + [left_only])
+
+    def test_seam_keeps_one_reading_of_the_same_moment(self):
+        before, after = Word('лишнее', 95_000, 99_000), Word('рас', 104_000, 108_000)
+        left = [before, after]
+        right = [Word('лишние', 95_500, 99_200), Word('рассказ', 104_200, 110_000)]
+        self.assertEqual(stitch(left, right, 100_000), [before, right[1]])
+        # Each chunk puts the word on the other side of the seam: one of them still has to stay.
+        self.assertEqual(len(stitch([Word('лишнее', 100_500, 104_000)], [Word('лишние', 99_500, 103_000)], 100_000)), 1)
+
+    def test_seam_keeps_spoken_repeat_and_drops_shifted_copy(self):
+        first, second = Word('да', 93_000, 95_000), Word('да', 101_000, 103_000)
+        self.assertEqual(stitch([first, second], [first], 100_000), [first, second])
+        self.assertEqual(stitch([first], [second], 100_000), [first, second])
+        # 0.1 s is a shift of the model, not a repeat.
+        self.assertEqual(stitch([first], [Word('да', 94_600, 96_600)], 100_000), [first])
+        self.assertEqual(stitch([first, second], [Word('да', 93_800, 95_800), Word('да', 101_800, 103_800)], 100_000), [first, second])
 
     def test_queue_keeps_all_required_jobs(self):
         queue = Jobs()
@@ -169,7 +190,7 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(stats['mic']['first_source_sample'], 0)
             self.assertEqual(stats['mic']['last_source_sample_exclusive'], 3_200)
             self.assertGreaterEqual(stats['mic']['source_failed_s'], 0.2)
-            self.assertEqual(events.get_nowait(), ('device', ('mic', 'устройство звука недоступно (OSError)')))
+            self.assertEqual(events.get_nowait(), ('lost', ('mic', 'устройство звука недоступно (OSError)')))
             self.assertTrue(events.empty())
 
     def test_capture_survives_backlog_and_empty_response(self):
@@ -266,6 +287,26 @@ class StreamTests(unittest.TestCase):
         self.assertEqual(len(data), 2 * RATE)
         self.assertEqual((data[0], data[-1]), (0, 2))
         self.assertEqual((stats['system']['source_refusals'], stats['system']['source_refusal']), (2, why))
+
+    def test_unplugged_device_continues_after_it_returns(self):
+        opened = []
+
+        def factory():
+            opened.append(1)
+            if len(opened) == 2:
+                raise OSError(-9996, 'x')
+            return Signal(len(opened), unplug=len(opened) == 1)
+
+        with workspace_temp() as folder, patch('audio.RETRY_S', .4):
+            packets, events, stats = SimpleQueue(), SimpleQueue(), {}
+            capture('mic', factory, Clock(2 * RATE), folder, packets, events, stats)
+            data = wave_data(folder / 'mic.wav')
+        seen = [events.get_nowait() for _ in range(events.qsize())]
+        self.assertEqual(seen, [('lost', ('mic', 'устройство звука недоступно (OSError)')), ('lost', ('mic', None))])
+        self.assertEqual(len(data), 2 * RATE)
+        values = data[np.flatnonzero(np.diff(data, prepend=-1))]
+        self.assertEqual(values.tolist(), [1, 0, 3])
+        self.assertEqual(stats['mic']['source_losses'], 1)
 
     def test_track_without_sound_says_so_and_unchosen_is_not_retried(self):
         def refuse(error, attempts):

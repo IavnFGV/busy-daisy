@@ -40,6 +40,28 @@ def whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
+HINT = dict(mic='Я: речи пока не слышно. Если вы уже говорили, наденьте гарнитуру и проверьте, тот ли микрофон выбран и не выключен ли он.',
+            system='Собеседники: на выбранном устройстве ничего не играет. Если вы слышите звук, выберите то, где он слышен.')
+HINT_AFTER = dict(mic=60, system=30)
+HINT_FOR = 60
+
+
+class Hearing:
+    """Decides when to hint that a connected track carries nothing. Only until the first sound or word of a call."""
+
+    def __init__(self, track):
+        self.track = track
+        self.started = None
+        self.settled = False
+
+    def look(self, level, spoke, now):
+        self.started = self.started or now
+        self.settled |= spoke or (self.track == 'system' and level > 0)
+        waited = now - self.started - HINT_AFTER[self.track]
+        self.settled |= waited >= HINT_FOR
+        return not self.settled and waited >= 0
+
+
 class CallService:
     """Owns one call at a time.
 
@@ -60,6 +82,7 @@ class CallService:
         self.session = None
         self.pump_thread = None
         self.utterances = {}
+        self.hearing = {}
         recovery_errors = set(recover_recordings(recordings.folder)) if recordings is not None else set()
         notices = [dict(code=f'recovery_{error}', level='error', message=f'Не удалось восстановить расшифровку ({error})')
                    for error in sorted(recovery_errors)]
@@ -182,6 +205,7 @@ class CallService:
         with self.lock:
             self.session = session
             self.utterances = {}
+            self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
@@ -271,6 +295,10 @@ class CallService:
         elif kind == 'device':
             track, why = item
             self.notice(f'device_{track}', f'{LABEL[track]}: {why}. Эта дорожка сейчас пишет тишину.')
+        elif kind == 'lost':
+            track, why = item
+            self.notice(f'device_{track}', why and f'{LABEL[track]}: {why}. Пока пишется тишина, запись продолжится, '
+                        'когда устройство вернётся.')
         elif kind == 'source':
             track, why, retrying = item
             state = 'пока пишется тишина, подключаюсь снова' if retrying else 'звук так и не подключился, дорожка пустая'
@@ -343,7 +371,9 @@ class CallService:
                 meter_at = now + METER_S
                 with self.lock:
                     if self.active_for(session):
-                        self.send(type='meter', levels=session.take_levels())
+                        levels = session.take_levels()
+                        self.send(type='meter', levels=levels)
+                        self.hint(levels, now)
             if self.active_for(session) and now >= slow_at:
                 slow_at = now + 0.5
                 age, pending, lag = session.status()
@@ -353,6 +383,16 @@ class CallService:
                 with self.lock:
                     if self.active_for(session):
                         self.update(session, **meters)
+
+    def hint(self, levels, now):
+        if self.state['session']['phase'] != 'live':
+            return
+        spoke = {u['track'] for u in self.utterances.values()}
+        for track, hearing in self.hearing.items():
+            show = hearing.look(levels[track], track in spoke or bool(self.state['session']['drafts'][track]), now)
+            # A track without a source already has its own message.
+            broken = any(n['code'] in (f'device_{track}', f'source_{track}') for n in self.state['notices'])
+            self.notice(f'quiet_{track}', HINT[track] if show and not broken else None, level='info')
 
     def close(self):
         """Stop recording and wait until it is saved."""

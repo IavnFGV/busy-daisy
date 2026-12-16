@@ -12,7 +12,7 @@ from unittest.mock import patch
 from channel import serve
 from demo import DEVICES, DemoSession
 from segment import RATE, Word
-from service import CallService, CommandError
+from service import CallService, CommandError, Hearing
 from session import Session, load_utterances
 from settings import Recordings
 from test_session import Signal, TestVAD, workspace_temp
@@ -64,6 +64,18 @@ class Mirror:
     def labels(self):
         rows = self.state['session']['utterances']
         return [part['label'] for key in sorted(rows) for part in rows[key]['parts']]
+
+
+class HearingTests(unittest.TestCase):
+    def test_hint_comes_late_leaves_by_itself_and_never_returns(self):
+        mic, system = Hearing('mic'), Hearing('system')
+        # Knocks are not words, so a loud microphone still gets the hint.
+        self.assertEqual([mic.look(.9, False, 100 + t) for t in (0, 59, 61, 119, 121, 500)],
+                         [False, False, True, True, False, False])
+        self.assertEqual([system.look(level, False, 100 + t) for t, level in ((0, 0), (31, 0), (32, .01), (33, 0))],
+                         [False, True, False, False])
+        early = Hearing('mic')
+        self.assertFalse(early.look(.1, True, 100) or early.look(0, False, 170))
 
 
 class ServiceTests(unittest.TestCase):
@@ -310,12 +322,14 @@ finally:
 import sys
 from pathlib import Path
 import main
+import recorder
 from session import Session
-from test_session import Signal, TestVAD
+from test_recorder import FAKE_RECORDER
+from test_session import TestVAD
 
 main.wasapi_devices = lambda: {'mic': [{'index': 1, 'name': 'x' * 262144}], 'system': []}
-main.WasapiInput = lambda device, clock: Signal()
-main.Session = lambda settings, sources: Session(settings, sources, models=(TestVAD(), None))
+recorder.COMMAND = [sys.executable, '-B', '-c', FAKE_RECORDER]
+main.Session = lambda settings, sources, recorder: Session(settings, sources, recorder=recorder, models=(TestVAD(), None))
 main.personal_settings = lambda: Path(sys.argv[1]) / 'personal.json'
 main.run_core({'own_recordings': Path(sys.argv[1])})
 """
@@ -377,7 +391,7 @@ os._exit(0)
 
 class Boundaries(unittest.TestCase):
     def test_engine_and_service_do_not_know_the_interface(self):
-        engine = ('audio', 'segment', 'recognition', 'diarization', 'diarization_models', 'session')
+        engine = ('audio', 'clustering', 'pipes', 'recorder', 'segment', 'recognition', 'diarization', 'diarization_models', 'session')
         for name in (*engine, 'service'):
             tree = ast.parse((ROOT / f'{name}.py').read_text(encoding='utf-8-sig'))
             used = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
