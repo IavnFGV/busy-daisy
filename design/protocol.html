@@ -1,0 +1,871 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Стенограф — макет протокола</title>
+  <link rel="stylesheet" href="overlay.css">
+  <link rel="stylesheet" href="stage.css">
+  <link rel="stylesheet" href="protocol.css">
+</head>
+<body>
+  <header class="top">
+    <div><h1>Управление протоколом</h1><p>Панель макета. Звонок, подключения и расход выдуманы.</p></div>
+    <div class="demo-controls">
+      <label>Экран <select id="demo-screen">
+        <option value="live">Во время звонка</option>
+        <option value="setup">Перед звонком</option>
+        <option value="settings">Настройки</option>
+      </select></label>
+      <label>Состояние <select id="demo-state">
+        <option value="off">Не ведётся</option>
+        <option value="waiting">Ждёт текста</option>
+        <option value="updating">Обновляет</option>
+        <option value="updated">Обновлено 2 минуты назад</option>
+        <option value="paused">Пауза</option>
+        <option value="error">Модель не отвечает</option>
+        <option value="limit">Лимит исчерпан</option>
+        <option value="switched">Сменили модель</option>
+        <option value="resume">Возобновление после паузы</option>
+      </select></label>
+      <label>Тема <select id="demo-theme">
+        <option value="system">Как в системе</option>
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select></label>
+      <label>Ширина <select id="demo-width">
+        <option value="360">360 пикселей</option>
+        <option value="420" selected>420 пикселей</option>
+        <option value="860">860 пикселей</option>
+      </select></label>
+    </div>
+  </header>
+
+  <main class="desk">
+    <svg viewBox="0 0 1200 740" preserveAspectRatio="none" aria-hidden="true"><path fill="#e8834a" d="M0 0h1200v300C900 180 600 420 0 260z"/><path fill="#9c3518" d="M0 520c400-140 700 120 1200-60v280H0z"/><path fill="#6d2412" d="M0 640c500-120 800 60 1200-30v130H0z"/></svg>
+    <div class="call" id="call-backdrop" aria-hidden="true"></div>
+
+    <section class="ov protocol-window" id="window" data-tab="feed" data-state="live" aria-label="Стенограф">
+      <div class="ov-head">
+        <span class="rec" aria-hidden="true"></span><span class="clock" id="clock">14:32</span>
+        <span class="wave" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <div class="window-actions">
+          <button class="stop" id="stop" type="button">Остановить</button>
+          <button class="icon" id="open-settings" type="button" title="Настройки" aria-label="Настройки"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h7m4 0h3m-3 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 12h3m4 0h7m-7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>
+        </div>
+      </div>
+
+      <section id="live-screen" class="live-screen" aria-label="Звонок">
+        <div class="tabs" role="tablist" aria-label="Содержание звонка">
+          <button type="button" role="tab" id="feed-tab" aria-controls="feed" aria-selected="true">Разговор</button>
+          <button type="button" role="tab" id="main-tab" aria-controls="summary" aria-selected="false" tabindex="-1">Главное <span class="count" id="question-count" hidden></span></button>
+        </div>
+        <div class="ov-body">
+          <div class="feed" id="feed" tabindex="0" role="tabpanel" aria-labelledby="feed-tab"></div>
+          <div class="main" id="summary" tabindex="0" role="tabpanel" aria-labelledby="main-tab"></div>
+        </div>
+      </section>
+
+      <section class="page setup-screen" id="setup-screen" aria-labelledby="setup-title" hidden>
+        <h2 id="setup-title" tabindex="-1">Новая запись</h2>
+        <label class="field">Я, микрофон <select><option>Устройство по умолчанию</option><option>Микрофон гарнитуры</option></select></label>
+        <label class="field">Собеседники, звук компьютера <select><option>Устройство по умолчанию</option><option>Наушники</option></select></label>
+        <div class="setup-protocol">
+          <div class="setup-row"><label for="setup-choice">Протокол</label><select id="setup-choice" aria-describedby="setup-route"></select></div>
+          <p class="muted" id="setup-route"></p>
+          <div id="setup-permission" hidden>
+            <label class="check"><input type="checkbox" id="call-consent" aria-describedby="setup-note"><span id="setup-permission-label"></span></label>
+            <p class="muted" id="setup-note">Без согласия запись начнётся, а протокол вестись не будет.</p>
+          </div>
+        </div>
+        <div class="start-actions">
+          <p class="muted">Перед записью предупредите всех участников звонка.</p>
+          <button class="stop" id="start" type="button">Начать запись</button>
+        </div>
+      </section>
+
+      <section class="page settings-screen" id="settings-screen" aria-labelledby="settings-title" hidden>
+        <div class="page-title">
+          <button type="button" class="icon" id="back-settings" aria-label="Назад" title="Назад, Esc"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M11 3 5 9l6 6"/></svg></button>
+          <h2 id="settings-title" tabindex="-1">Настройки</h2>
+        </div>
+        <div class="settings-scroll">
+          <h3>Кто ведёт протокол</h3>
+          <p class="muted">Звук всегда остаётся на компьютере. Подключения проверяются без текста звонка.</p>
+          <div id="connections"></div>
+        </div>
+      </section>
+
+      <div class="live-footer" id="live-footer">
+        <div class="protocol-control">
+          <button type="button" class="protocol-toggle" id="protocol-toggle" aria-expanded="false" aria-haspopup="dialog" aria-controls="protocol-menu">
+            <span class="protocol-label" id="protocol-label">Главное</span>
+            <span class="protocol-status" id="protocol-status">Не ведётся</span>
+            <span class="protocol-route muted" id="protocol-route">Текст остаётся на этом компьютере.</span>
+            <svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 11 5-5 5 5"/></svg>
+          </button>
+          <div class="ov-menu protocol-menu" id="protocol-menu" role="dialog" aria-labelledby="menu-title" hidden></div>
+        </div>
+        <div class="ov-foot"><span>Запись и расшифровка идут на этом компьютере</span></div>
+      </div>
+      <div class="sr-only" role="status" id="announcement"></div>
+    </section>
+  </main>
+
+  <script>
+    const $ = id => document.getElementById(id);
+    const providers = {
+      gemini: {name: 'Gemini', models: ['Flash', 'Pro'], ready: true, external: true,
+        help: 'Нужен ключ из проекта, для которого включена оплата.'},
+      claude: {name: 'Claude', models: ['Sonnet', 'Haiku'], ready: false, external: true,
+        help: 'Через установленный Claude Code. Расходуются лимиты подписки.'},
+      chatgpt: {name: 'ChatGPT', models: ['GPT-5', 'GPT-5 mini'], ready: true, external: true,
+        help: 'Через установленный Codex. Расходуются лимиты подписки.'},
+      local: {name: 'Этот компьютер', models: ['Qwen 2.5 7B', 'Llama 3.2 3B'], ready: true, engine: 'Ollama'},
+      home: {name: 'Домашний сервер', models: ['Qwen 2.5 14B', 'Llama 3.2 3B'], ready: false, external: true, address: ''}
+    };
+    for (const provider of Object.values(providers)) provider.model = provider.models[0];
+
+    const people = [
+      ['Я', '#2f4a3f', '#c98e68', '#2b1d16'],
+      ['Марта', '#3c6e71', '#f2c6a0', '#4a2c20'],
+      ['Лев', '#8a5a44', '#d9a07a', '#1d1a18'],
+      ['Нина', '#55517a', '#f0cdb4', '#a8562a']
+    ];
+    const lines = [
+      [1, '13:20', 'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'],
+      [2, '13:27', 'В четверг утром. Перевозчик подтвердил.'],
+      [0, '13:35', 'Хорошо, тогда монтаж ставим на четверг, на два часа.'],
+      [1, '13:44', 'А кто встречает машину? Мне в это время забирать каталоги.'],
+      [3, '13:58', 'Могу я, только пришлите номер водителя.'],
+      [2, '14:06', 'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'],
+      [0, '14:15', 'Не знаю, надо спросить у площадки.'],
+      [1, '14:34', 'Я напишу им сегодня. Заодно спрошу про свет.'],
+      [3, '14:41', 'И про интернет, пожалуйста: в прошлый раз его не было полдня.'],
+      [2, '14:49', 'Тогда каталоги печатаем двести штук?'],
+      [0, '15:02', 'Да, давайте двести.'],
+      [2, '15:20', 'Передам тираж в типографию сегодня.']
+    ];
+    const changes = {
+      0: [['topic', 'topic', 'Монтаж стенда на выставке'], ['delivery', 'open', 'Когда привезут стенд?']],
+      1: [['delivery', 'done', 'Стенд привезут в четверг утром']],
+      2: [['assembly', 'fact', 'Монтаж в четверг в 14:00']],
+      3: [['driver', 'open', 'Кто встречает машину?']],
+      4: [['driver', 'done', 'Машину встречает Нина'], ['meet', 'task', 'Встретить машину']],
+      5: [['number', 'task', 'Прислать номер водителя'], ['power', 'open', 'Хватит ли розеток у стены?']],
+      7: [['ask', 'task', 'Спросить у площадки про розетки и свет']],
+      8: [['internet', 'open', 'Будет ли интернет у стенда?']],
+      9: [['copies', 'open', 'Печатаем двести каталогов?']],
+      10: [['copies', 'done', 'Печатаем двести каталогов']],
+      11: [['print', 'task', 'Передать тираж в типографию']]
+    };
+
+    function newCall(count = 0, seconds = 0) {
+      return {choice: 'off', model: '', address: '', engine: '', phase: 'off', count, seconds, sample: seconds > 0, cursor: 0, pausedAt: null,
+        skipped: new Set(), protocol: new Map(), usage: {}, updatedAt: 0, nextUpdate: 0, job: null};
+    }
+
+    let call = newCall(7, 872);
+    let screen = 'live';
+    let settingsFrom = 'live';
+    let settingsReturn = 'open-settings';
+    let previous = 'off';
+    let previousModel = '';
+    let setupModel = '';
+    let interval = 2;
+    let detail = 'Кратко';
+    let currentMenu = '';
+    let highlighted = -1;
+
+    const nameOf = (id, model = providers[id]?.model, engine = providers.local.engine) => {
+      if (id === 'off') return 'Не вести';
+      const provider = providers[id];
+      const name = id === 'local' ? engine : provider.name;
+      return `${name} · ${model}`;
+    };
+    const destination = (id, address = providers.home.address) => id === 'home'
+      ? `на домашний сервер (${address})` : `в ${providers[id].name}`;
+    const route = (id, address) => providers[id]?.external
+      ? `Текст уходит с компьютера ${destination(id, address)}.`
+      : 'Текст остаётся на этом компьютере.';
+    const soundRule = 'Звук остаётся на компьютере.';
+
+    function create(tag, className, value) {
+      const element = document.createElement(tag);
+      if (className) element.className = className;
+      if (value) element.textContent = value;
+      return element;
+    }
+
+    function button(text, action, className = '') {
+      const element = create('button', className, text);
+      element.type = 'button';
+      element.addEventListener('click', action);
+      return element;
+    }
+
+    function options(select, choices, chosen) {
+      select.replaceChildren(...choices.map(([value, name]) => new Option(name, value)));
+      select.value = choices.some(([value]) => value === chosen) ? chosen : choices[0][0];
+    }
+
+    function field(name, control) {
+      const label = create('label', 'field', name);
+      label.append(control);
+      return label;
+    }
+
+    function available() {
+      return [['off', 'Не вести'], ...Object.entries(providers).filter(([, p]) => p.ready)
+        .map(([id, p]) => [id, id === 'local' ? `Этот компьютер (${p.engine})` : p.name])];
+    }
+
+    function formatMinutes(minutes) {
+      const last = minutes % 10;
+      if (minutes % 100 >= 11 && minutes % 100 <= 14) return `${minutes} минут`;
+      if (last === 1) return `${minutes} минуту`;
+      return `${minutes} ${last >= 2 && last <= 4 ? 'минуты' : 'минут'}`;
+    }
+
+    function phaseText() {
+      const phases = {off: 'Не ведётся', waiting: 'Ждёт текста', updating: 'Обновляет',
+        paused: 'Пауза', error: 'Модель не отвечает', limit: 'Лимит исчерпан',
+        switched: 'Модель сменили. Продолжает с того же места'};
+      if (call.phase !== 'updated') return phases[call.phase];
+      const minutes = Math.floor((Date.now() - call.updatedAt) / 60000);
+      return minutes ? `Обновлено ${formatMinutes(minutes)} назад` : 'Обновлено только что';
+    }
+
+    function currentRoute() {
+      if (!providers[call.choice]?.external) return route(call.choice);
+      const target = destination(call.choice, call.address);
+      if (call.phase === 'paused') return `На паузе текст с компьютера ${target} не уходит.`;
+      if (call.phase === 'error' || call.phase === 'limit') {
+        return `Отправка текста с компьютера ${target} остановлена.`;
+      }
+      return route(call.choice, call.address);
+    }
+
+    function announce(message) {
+      if ($('announcement').textContent !== message) $('announcement').textContent = message;
+    }
+
+    function drawStatus() {
+      $('protocol-label').textContent = call.choice === 'off' ? 'Главное' : `Главное · ${nameOf(call.choice, call.model, call.engine)}`;
+      const status = phaseText();
+      if ($('protocol-status').textContent !== status) $('protocol-status').textContent = status;
+      $('protocol-route').textContent = currentRoute();
+      $('protocol-toggle').classList.toggle('has-problem', ['error', 'limit'].includes(call.phase));
+      $('demo-state').value = currentMenu === 'resume' ? 'resume' : call.phase;
+    }
+
+    function setPhase(phase, message) {
+      call.phase = phase;
+      drawStatus();
+      announce(message || phaseText());
+    }
+
+    function showTab(tab, focus = false) {
+      $('window').dataset.tab = tab;
+      for (const id of ['feed', 'main']) {
+        const selected = id === tab;
+        $(`${id}-tab`).setAttribute('aria-selected', selected);
+        $(`${id}-tab`).tabIndex = selected ? 0 : -1;
+      }
+      if (focus) $(`${tab}-tab`).focus();
+    }
+
+    function syncWide() {
+      const sideBySide = $('window').clientWidth >= 700;
+      for (const [id, label, tab] of [['feed', 'Разговор', 'feed-tab'], ['summary', 'Главное', 'main-tab']]) {
+        const pane = $(id);
+        pane.setAttribute('role', sideBySide ? 'region' : 'tabpanel');
+        if (sideBySide) {
+          pane.removeAttribute('aria-labelledby');
+          pane.setAttribute('aria-label', label);
+        } else {
+          pane.setAttribute('aria-labelledby', tab);
+          pane.removeAttribute('aria-label');
+        }
+      }
+    }
+
+    function clockText(seconds) {
+      return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+    }
+
+    function lineTime(index) {
+      return call.sample ? lines[index][1] : clockText((index + 1) * 12);
+    }
+
+    function feedLine(index) {
+      const [speaker, , words] = lines[index];
+      const line = create('div', `msg${speaker ? '' : ' me'}`);
+      line.id = `line-${index}`;
+      line.tabIndex = -1;
+      line.classList.toggle('hit', index === highlighted);
+      const who = create('div', 'who');
+      const name = create('span', 'speaker', people[speaker][0]);
+      name.style.setProperty('--c', `var(--s${speaker})`);
+      who.append(name, create('span', '', lineTime(index)));
+      line.append(who, create('p', '', words));
+      return line;
+    }
+
+    function drawFeed() {
+      const feed = $('feed');
+      feed.replaceChildren(...lines.slice(0, call.count).map((_, index) => feedLine(index)));
+      if (!call.count) feed.append(create('p', 'muted empty', 'Ждём первых реплик.'));
+      feed.scrollTop = feed.scrollHeight;
+    }
+
+    function appendFeedLine() {
+      const feed = $('feed');
+      const atEnd = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 40;
+      feed.querySelector('.empty')?.remove();
+      feed.append(feedLine(call.count - 1));
+      if (atEnd) feed.scrollTop = feed.scrollHeight;
+    }
+
+    function jumpTo(index) {
+      highlighted = index;
+      showTab('feed');
+      $('feed').querySelector('.hit')?.classList.remove('hit');
+      const line = $(`line-${index}`);
+      line.classList.add('hit');
+      line.focus({preventScroll: true});
+      line.scrollIntoView({block: 'nearest'});
+    }
+
+    function drawSummary() {
+      const summary = $('summary');
+      const focusedItem = document.activeElement.dataset.item;
+      if (!call.protocol.size) {
+        summary.replaceChildren(create('h3', '', 'Главное'), create('p', 'empty', call.choice === 'off'
+          ? 'Протокол не ведётся. Выбрать модель можно внизу окна.'
+          : 'Здесь появятся темы, вопросы, решения и поручения.'));
+        $('question-count').hidden = true;
+        return;
+      }
+      const entries = [...call.protocol];
+      const topic = entries.find(([, [kind]]) => kind === 'topic');
+      const openCount = entries.filter(([, [kind]]) => kind === 'open').length;
+      $('question-count').textContent = openCount;
+      $('question-count').hidden = !openCount;
+      summary.replaceChildren();
+      if (topic) summary.append(create('h3', '', 'Сейчас обсуждают'), create('p', 'topic', topic[1][1]));
+      for (const [title, kinds] of [['Вопросы', ['open', 'done']], ['Решили', ['fact']], ['Кто что делает', ['task']]]) {
+        const group = entries.filter(([, [kind]]) => kinds.includes(kind));
+        if (!group.length) continue;
+        summary.append(create('h3', '', title));
+        for (const [key, [kind, words, index]] of group) {
+          const item = button('', () => jumpTo(index), `item ${kind}`);
+          item.dataset.item = key;
+          const [speaker, , quote] = lines[index];
+          const label = create('span', '', words);
+          const reference = create('small');
+          reference.style.setProperty('--c', `var(--s${speaker})`);
+          reference.append(create('b', '', people[speaker][0]), `, ${lineTime(index)}${kind === 'open' ? ', пока без ответа' : ''}`);
+          label.append(reference);
+          if (detail === 'Подробно') label.append(create('small', '', `«${quote}»`));
+          item.append(label);
+          summary.append(item);
+          if (key === focusedItem) item.focus({preventScroll: true});
+        }
+      }
+    }
+
+    function applyChanges(end) {
+      for (let index = call.cursor; index < end; index++) {
+        if (call.skipped.has(index)) continue;
+        for (const [key, kind, words] of changes[index] || []) call.protocol.set(key, [kind, words, index]);
+      }
+      call.cursor = end;
+    }
+
+    function cancelUpdate() {
+      clearTimeout(call.job);
+      call.job = null;
+    }
+
+    function scheduleUpdate() {
+      call.nextUpdate = Date.now() + interval * 60000;
+    }
+
+    function updateNow(delay = 1200) {
+      if (call.choice === 'off' || call.pausedAt !== null || call.job !== null || call.phase === 'limit') return;
+      scheduleUpdate();
+      let end = call.count;
+      while (end > call.cursor && call.skipped.has(end - 1)) end--;
+      if (end <= call.cursor) {
+        setPhase(call.protocol.size ? 'updated' : 'waiting', 'Нового текста пока нет.');
+        return;
+      }
+      setPhase('updating');
+      call.job = setTimeout(() => {
+        call.job = null;
+        applyChanges(end);
+        call.usage[call.choice] = (call.usage[call.choice] || 0) + 1;
+        call.updatedAt = Date.now();
+        setPhase('updated');
+        drawSummary();
+        if (currentMenu === 'more') drawUsage();
+        if (currentMenu === 'actions') $('update-action').disabled = false;
+      }, delay);
+    }
+
+    function chooseModel(id, model) {
+      const wasActive = call.choice !== 'off';
+      const paused = call.pausedAt !== null;
+      cancelUpdate();
+      call.choice = id;
+      call.model = model;
+      call.address = id === 'home' ? providers.home.address : '';
+      call.engine = id === 'local' ? providers.local.engine : '';
+      previous = id;
+      previousModel = model;
+      if (id === 'off') {
+        if (paused) skipPausedText();
+        call.pausedAt = null;
+        setPhase('off');
+      } else {
+        scheduleUpdate();
+        const continuing = wasActive || call.protocol.size;
+        setPhase(paused ? 'paused' : continuing ? 'switched' : 'waiting',
+          paused ? 'Модель сменили. Протокол остаётся на паузе.' : undefined);
+      }
+      drawSummary();
+    }
+
+    function skipPausedText() {
+      for (let index = call.pausedAt; index < call.count; index++) call.skipped.add(index);
+    }
+
+    function resume(include) {
+      if (!include) skipPausedText();
+      call.pausedAt = null;
+      scheduleUpdate();
+      setPhase('waiting');
+      closeMenu(true);
+      updateNow();
+    }
+
+    function closeMenu(restore = false) {
+      if (!currentMenu) return;
+      currentMenu = '';
+      $('protocol-menu').hidden = true;
+      $('protocol-toggle').setAttribute('aria-expanded', 'false');
+      $('demo-state').value = call.phase;
+      if (restore) $('protocol-toggle').focus();
+    }
+
+    function menuHeading(title, back) {
+      const row = create('div', 'menu-heading');
+      if (back) {
+        const control = button('‹', back, 'menu-back');
+        control.setAttribute('aria-label', 'Назад');
+        row.append(control);
+      }
+      const heading = create('h2', '', title);
+      heading.id = 'menu-title';
+      heading.tabIndex = -1;
+      row.append(heading);
+      $('protocol-menu').append(row);
+      return heading;
+    }
+
+    function openMenu(page, focus = true, candidate) {
+      currentMenu = page;
+      const menu = $('protocol-menu');
+      menu.hidden = false;
+      menu.replaceChildren();
+      menu.scrollTop = 0;
+      $('protocol-toggle').setAttribute('aria-expanded', 'true');
+      const back = () => openMenu('actions');
+      let first;
+      if (page === 'actions') {
+        menuHeading('Главное');
+        first = button('Кто ведёт', () => openMenu('choice'));
+        const pause = button(call.phase === 'paused' ? 'Продолжить' : 'Пауза', () => {
+          if (call.phase === 'paused') openMenu('resume');
+          else {
+            cancelUpdate();
+            call.pausedAt = call.count;
+            setPhase('paused');
+            closeMenu(true);
+          }
+        });
+        pause.disabled = call.choice === 'off';
+        const update = button('Обновить сейчас', () => {
+          closeMenu(true);
+          updateNow();
+        });
+        update.id = 'update-action';
+        update.disabled = ['off', 'paused', 'updating', 'limit'].includes(call.phase);
+        menu.append(first, pause, update, button('Ещё', () => openMenu('more')));
+        if (['error', 'limit'].includes(call.phase)) {
+          menu.append(create('p', '', 'Запись и расшифровка продолжаются. Можно выбрать другую модель.'));
+        }
+      } else if (page === 'choice') {
+        menuHeading('Кто ведёт', back);
+        const connection = create('select');
+        const model = create('select');
+        const modelField = field('Модель', model);
+        const note = create('p', 'menu-note');
+        note.id = 'candidate-route';
+        first = connection;
+        const picked = candidate || {id: call.choice, model: call.model};
+        options(connection, available(), picked.id);
+        function showCandidate(preferred) {
+          const id = connection.value;
+          const provider = providers[id];
+          modelField.hidden = !provider;
+          if (provider) options(model, provider.models.map(value => [value, value]), preferred || provider.model);
+          note.textContent = provider?.external
+            ? `При выборе текст будет уходить с компьютера ${destination(id)}. ${soundRule}`
+            : route(id);
+        }
+        const apply = button('Выбрать', () => {
+          const id = connection.value;
+          const chosenModel = id === 'off' ? '' : model.value;
+          if (sameDestination(id) && chosenModel === call.model) return closeMenu(true);
+          if (providers[id]?.external && !sameDestination(id)) {
+            openMenu('consent', true, {id, model: chosenModel});
+          } else {
+            chooseModel(id, chosenModel);
+            closeMenu(true);
+          }
+        }, 'stop');
+        connection.addEventListener('change', () => showCandidate());
+        connection.setAttribute('aria-describedby', note.id);
+        showCandidate(picked.model);
+        menu.append(field('Подключение', connection), modelField, note, apply,
+          button('Настройки подключений', openSettings));
+      } else if (page === 'consent') {
+        first = menuHeading('Разрешить отправку текста?', () => openMenu('choice', true, candidate));
+        menu.append(create('p', 'menu-note', `Текст этого звонка будет уходить с компьютера ${destination(candidate.id)}. ${soundRule}`),
+          create('p', 'menu-note', `Модель — ${nameOf(candidate.id, candidate.model)}.`),
+          button('Разрешить на этот звонок', () => {
+            chooseModel(candidate.id, candidate.model);
+            closeMenu(true);
+          }, 'stop'), button('Отмена', () => closeMenu(true)));
+      } else if (page === 'resume') {
+        const external = providers[call.choice].external;
+        first = menuHeading(external ? 'Отправить текст с паузы?' : 'Учесть текст с паузы?', back);
+        menu.append(create('p', 'menu-note', external
+          ? `${route(call.choice, call.address)} ${soundRule} Можно продолжить только с новых реплик.`
+          : 'Текст останется на этом компьютере. Можно продолжить только с новых реплик.'),
+        button('Только новые реплики', () => resume(false), 'stop'),
+        button(external ? 'Отправить и продолжить' : 'Учесть и продолжить', () => resume(true)));
+      } else if (page === 'more') {
+        menuHeading('Ещё', back);
+        const frequency = create('select');
+        options(frequency, [[1, 'Каждую минуту'], [2, 'Раз в 2 минуты'], [5, 'Раз в 5 минут']], interval);
+        frequency.addEventListener('change', () => {
+          interval = Number(frequency.value);
+          scheduleUpdate();
+        });
+        const amount = create('select');
+        options(amount, [['Кратко', 'Кратко'], ['Подробно', 'Подробно']], detail);
+        amount.addEventListener('change', () => {
+          detail = amount.value;
+          drawSummary();
+        });
+        first = frequency;
+        const usage = create('div', 'usage');
+        usage.id = 'usage';
+        menu.append(field('Как часто обновлять', frequency), field('Подробность', amount), usage);
+        drawUsage();
+      }
+      if (focus) first.focus();
+    }
+
+    function sameDestination(id) {
+      return call.choice === id && (id !== 'home' || call.address === providers.home.address)
+        && (id !== 'local' || call.engine === providers.local.engine);
+    }
+
+    function drawUsage() {
+      const usage = $('usage');
+      usage.replaceChildren(create('h3', '', 'Расход за звонок'));
+      const byConnection = Object.entries(call.usage);
+      if (!byConnection.length) usage.append(create('p', '', 'Пока без расхода.'));
+      for (const [id, count] of byConnection) {
+        let cost = 'без оплаты за обновления';
+        if (id === 'gemini') cost = `около ${(count * 0.02).toFixed(2).replace('.', ',')} $`;
+        if (id === 'claude' || id === 'chatgpt') cost = 'в счёт подписки';
+        const form = new Intl.PluralRules('ru').select(count);
+        const updates = {one: 'обновление', few: 'обновления', many: 'обновлений'};
+        usage.append(create('p', '', `${providers[id].name} — ${count} ${updates[form]}, ${cost}.`));
+      }
+    }
+
+    function drawSetup(reset = false) {
+      if (reset) {
+        const ready = available();
+        options($('setup-choice'), ready.map(([id]) => [id, nameOf(id, id === previous && previousModel ? previousModel : undefined)]),
+          ready.some(([id]) => id === previous) ? previous : 'off');
+      }
+      const choice = $('setup-choice').value;
+      setupModel = choice === previous && previousModel ? previousModel : providers[choice]?.model || '';
+      $('call-consent').checked = false;
+      $('setup-permission').hidden = !providers[choice]?.external;
+      $('setup-route').textContent = providers[choice]?.external ? soundRule : route(choice);
+      if (providers[choice]?.external) {
+        $('setup-permission-label').textContent = `Разрешаю отправлять текст с компьютера ${destination(choice)} на этот звонок.`;
+      }
+    }
+
+    function showScreen(target, focus = true) {
+      closeMenu();
+      screen = target;
+      $('demo-screen').value = target;
+      for (const id of ['live', 'setup', 'settings']) $(`${id}-screen`).hidden = id !== target;
+      $('stop').hidden = !call;
+      $('clock').hidden = !call;
+      $('open-settings').hidden = target === 'settings';
+      $('window').dataset.state = call ? 'live' : 'done';
+      $('live-footer').hidden = !call;
+      if (target === 'live') {
+        drawFeed();
+        drawSummary();
+        drawStatus();
+        drawClock();
+        if (focus) ($('window').clientWidth >= 700 ? $('feed') : $(`${$('window').dataset.tab}-tab`)).focus();
+      } else if (target === 'setup') {
+        drawSetup(true);
+        if (focus) $('setup-title').focus();
+      } else if (focus) $('settings-title').focus();
+    }
+
+    function openSettings() {
+      if (screen !== 'settings') {
+        settingsFrom = screen;
+        settingsReturn = currentMenu ? 'protocol-toggle' : 'open-settings';
+      }
+      showScreen('settings');
+    }
+
+    function finishCall(focus = true) {
+      if (call) cancelUpdate();
+      call = null;
+      highlighted = -1;
+      showScreen('setup', focus);
+    }
+
+    function drawClock() {
+      $('clock').textContent = clockText(call.seconds);
+    }
+
+    function connectionSettings(id, provider) {
+      const section = create('section', 'connection');
+      const title = create('h4', '', provider.name);
+      title.id = `connection-${id}`;
+      section.setAttribute('aria-labelledby', title.id);
+      const info = create('p', 'muted');
+      const status = create('p', 'connection-status');
+      status.setAttribute('role', 'status');
+      const model = create('select');
+      model.setAttribute('aria-label', `Модель — ${provider.name}`);
+      options(model, provider.models.map(value => [value, value]), provider.model);
+      model.addEventListener('change', () => {
+        provider.model = model.value;
+        if (previous === id && (!call || call.choice !== id)) previousModel = model.value;
+      });
+
+      function showStatus(message) {
+        status.textContent = message || (provider.ready ? 'Подключено' : 'Не проверено');
+        if (id === 'home' && !provider.address) info.textContent = 'Текст уходит с компьютера на указанный сервер.';
+        else info.textContent = route(id);
+      }
+
+      section.append(title, info, status);
+      if (provider.help) section.append(create('p', 'muted', provider.help));
+
+      if (id === 'gemini') {
+        const key = create('input');
+        key.type = 'password';
+        key.autocomplete = 'off';
+        const keyLabel = field('Новый ключ Gemini', key);
+        const save = button('Сохранить ключ', () => {
+          if (!key.value.trim()) {
+            showStatus('Вставьте ключ Gemini.');
+            key.focus();
+            return;
+          }
+          key.value = '';
+          provider.ready = false;
+          showStatus('Проверьте новый ключ.');
+        });
+        section.append(create('p', 'muted', 'Ключ сохранён.'), keyLabel, save);
+      }
+
+      if (id === 'local') {
+        const engine = create('select');
+        options(engine, [['Ollama', 'Ollama'], ['LM Studio', 'LM Studio']], provider.engine);
+        engine.addEventListener('change', () => {
+          provider.engine = engine.value;
+          provider.ready = false;
+          showStatus();
+        });
+        section.append(field('Программа', engine));
+      }
+
+      if (id === 'home') {
+        const address = create('input');
+        address.type = 'url';
+        address.placeholder = 'http://steno.home:11434';
+        address.autocomplete = 'off';
+        address.addEventListener('change', () => {
+          provider.ready = false;
+          showStatus('Адрес изменён. Проверьте подключение.');
+        });
+        section.append(field('Адрес сервера', address));
+      }
+
+      const check = button('Проверить', () => {
+        if (id === 'home') {
+          const address = section.querySelector('input');
+          try {
+            const url = new URL(address.value.trim());
+            if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
+            provider.address = url.href === `${url.origin}/` ? url.origin : url.href;
+            address.value = provider.address;
+            address.removeAttribute('aria-invalid');
+          } catch {
+            address.setAttribute('aria-invalid', 'true');
+            showStatus('Введите адрес с http:// или https://.');
+            address.focus();
+            return;
+          }
+        }
+        provider.ready = true;
+        showStatus('Подключено. Проверка прошла.');
+      });
+      check.setAttribute('aria-label', `Проверить подключение — ${provider.name}`);
+      section.append(check, field('Модель', model));
+      showStatus();
+      return section;
+    }
+
+    function preset(phase) {
+      if (call) cancelUpdate();
+      highlighted = -1;
+      call = newCall(9, 901);
+      if (phase !== 'off') {
+        call.choice = ['limit', 'paused', 'resume'].includes(phase) ? 'gemini' : 'local';
+        call.model = phase === 'switched' ? providers.local.models[1] : providers[call.choice].model;
+        if (phase === 'waiting') call.count = 0;
+        else if (phase !== 'updating') {
+          applyChanges(7);
+          call.updatedAt = Date.now() - 120000;
+          call.usage[phase === 'switched' ? 'gemini' : call.choice] = 2;
+        }
+        if (phase === 'paused' || phase === 'resume') call.pausedAt = 7;
+        call.phase = phase === 'resume' ? 'paused' : phase;
+        scheduleUpdate();
+      }
+      previous = call.choice;
+      previousModel = call.model;
+      showTab('main');
+      showScreen('live', false);
+      if (phase === 'updating') updateNow(6000);
+      if (phase === 'resume') {
+        openMenu('resume');
+        $('demo-state').value = 'resume';
+      }
+    }
+
+    $('protocol-toggle').addEventListener('click', () => currentMenu ? closeMenu(true) : openMenu('actions'));
+    $('protocol-menu').addEventListener('keydown', event => {
+      if (currentMenu !== 'actions' || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const choices = [...$('protocol-menu').querySelectorAll('button:not(:disabled)')];
+      const index = choices.indexOf(document.activeElement);
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : (index + step + choices.length) % choices.length;
+      choices[next].focus();
+      event.preventDefault();
+    });
+    document.addEventListener('pointerdown', event => {
+      if (currentMenu && !event.target.closest('.protocol-control')) closeMenu();
+    });
+    document.addEventListener('focusin', event => {
+      if (currentMenu && !event.target.closest('.protocol-control') && event.target !== $('demo-state')) closeMenu();
+    });
+    document.addEventListener('keydown', event => {
+      if (event.key !== 'Escape') return;
+      if (currentMenu) {
+        event.preventDefault();
+        closeMenu(true);
+      } else if (screen === 'settings') {
+        event.preventDefault();
+        $('back-settings').click();
+      }
+    });
+    for (const tab of ['feed', 'main']) {
+      const control = $(`${tab}-tab`);
+      control.addEventListener('click', () => showTab(tab));
+      control.addEventListener('keydown', event => {
+        if (!['ArrowLeft', 'ArrowRight', 'Home', 'End'].includes(event.key)) return;
+        const target = event.key === 'Home' ? 'feed' : event.key === 'End' ? 'main' : tab === 'feed' ? 'main' : 'feed';
+        showTab(target, true);
+        event.preventDefault();
+      });
+    }
+    $('setup-choice').addEventListener('change', () => drawSetup());
+    $('start').addEventListener('click', () => {
+      const id = $('setup-choice').value;
+      const allow = $('call-consent').checked;
+      call = newCall();
+      previous = id;
+      previousModel = setupModel;
+      if (!providers[id]?.external || allow) chooseModel(id, setupModel);
+      showTab('feed');
+      showScreen('live');
+    });
+    $('stop').addEventListener('click', () => finishCall());
+    $('open-settings').addEventListener('click', () => {
+      if (screen !== 'settings') openSettings();
+    });
+    $('back-settings').addEventListener('click', () => {
+      showScreen(settingsFrom, false);
+      $(settingsReturn).focus();
+    });
+    $('demo-screen').addEventListener('change', event => {
+      if (event.target.value === 'setup') finishCall(false);
+      else if (event.target.value === 'settings') {
+        if (screen !== 'settings') {
+          settingsFrom = screen;
+          settingsReturn = 'open-settings';
+        }
+        showScreen('settings', false);
+      } else if (call) showScreen('live', false);
+      else {
+        call = newCall(7, 872);
+        showScreen('live', false);
+      }
+    });
+    $('demo-state').addEventListener('change', event => preset(event.target.value));
+    $('demo-theme').addEventListener('change', event => document.documentElement.dataset.theme = event.target.value);
+    $('demo-width').addEventListener('change', event => $('window').style.setProperty('--window-width', `${event.target.value}px`));
+    new ResizeObserver(syncWide).observe($('window'));
+
+    for (const [id, provider] of Object.entries(providers)) $('connections').append(connectionSettings(id, provider));
+    $('call-backdrop').innerHTML = [people[1], people[2], people[3], ['Вы', ...people[0].slice(1)]].map(([name, tile, skin, hair]) =>
+      `<div class="tile" style="--t:${tile}"><svg viewBox="0 0 200 190"><path fill="#0003" d="M20 190c0-50 30-72 80-72s80 22 80 72z"/><path fill="${hair}" d="M52 78C46 24 78 8 102 8s56 14 48 72l-8 30H60z"/><path fill="${skin}" d="M84 100h32v34H84z"/><ellipse cx="100" cy="72" rx="35" ry="43" fill="${skin}"/><path fill="${hair}" d="M64 62c2-34 22-42 38-42s34 10 35 40c-22 0-38-8-46-20-4 12-14 20-27 22z"/><path fill="#f6f3ef" d="M32 190c2-42 26-58 52-62 8 12 24 12 32 0 26 4 50 20 52 62z"/></svg><span>${name}</span></div>`).join('');
+
+    showScreen('live', false);
+    setInterval(() => {
+      if (!call) return;
+      call.seconds++;
+      drawClock();
+      if (call.seconds % 12 === 0 && call.count < lines.length) {
+        call.count++;
+        if (screen === 'live') appendFeedLine();
+      }
+      if (call.phase === 'updated' && $('protocol-status').textContent !== phaseText()) drawStatus();
+      if (['waiting', 'updated', 'switched'].includes(call.phase) && Date.now() >= call.nextUpdate) updateNow();
+    }, 1000);
+  </script>
+</body>
+</html>
