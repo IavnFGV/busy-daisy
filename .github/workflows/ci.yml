@@ -31,6 +31,13 @@ jobs:
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: "8.0.x"
+      # Python with the libraries, Inno Setup and NuGet packages: everything is pinned, so the files name the content.
+      - uses: actions/cache@v6
+        with:
+          path: |
+            runtime
+            ~/.nuget/packages
+          key: packaging-${{ hashFiles('requirements.txt', 'installer/fetch-*.ps1', 'overlay/**/*.csproj') }}
       - run: python -m pip install -r requirements-ci.txt
       - name: Core tests
         working-directory: core

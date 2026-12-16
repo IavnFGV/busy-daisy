@@ -15,7 +15,11 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputBaseFilename=HandySteno-{#Version}-win-x64-setup
+#ifdef Trial
+Compression=lzma2/fast
+#else
 Compression=lzma2/max
+#endif
 LZMAUseSeparateProcess=yes
 SolidCompression=yes
 WizardStyle=modern
