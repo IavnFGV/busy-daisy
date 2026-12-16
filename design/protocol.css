@@ -18,7 +18,7 @@
   max-width: 100%;
   min-height: 36px;
   padding: 4px 8px;
-  border: 1px solid var(--muted);
+  border: 1px solid var(--line);
   border-radius: var(--r2);
   background: var(--raised);
   color: var(--ink);
@@ -27,6 +27,11 @@
 
 .demo-controls select { min-height: 44px; font-size: 15px; }
 .demo-controls :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.protocol-window :is(select, input:not([type=checkbox])):focus {
+  border-color: var(--accent);
+  outline: none;
+}
+.protocol-window :is(h2, h3)[tabindex="-1"]:focus { outline: none; }
 .protocol-window input::placeholder { color: var(--muted); opacity: 1; }
 
 .desk:has(.protocol-window) {
@@ -73,7 +78,6 @@
 .page { flex: 1; min-height: 0; padding: 0 14px 14px; }
 .page h2 { margin: 0; font-size: 20px; font-weight: 600; }
 .page h3 { margin: 0 0 6px; font-size: 17px; font-weight: 600; }
-.page h4 { margin: 0; font-size: 15px; font-weight: 600; }
 .setup-screen { display: flex; flex-direction: column; overflow-y: auto; }
 .field { display: grid; gap: 4px; margin-top: 14px; color: var(--muted); font-size: 13px; }
 .protocol-window .field :is(select, input) { font-size: 15px; width: 100%; }
@@ -81,7 +85,7 @@
 .setup-protocol { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--line); }
 .setup-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 8px; }
 .setup-row label { font-weight: 600; }
-.setup-row select { flex: 1 1 210px; }
+.setup-row select { flex: 1 1 258px; }
 .setup-protocol p { margin-top: 6px; }
 .check { display: flex; align-items: baseline; gap: 8px; margin-top: 8px; }
 .check input { flex: none; margin: 0; accent-color: var(--accent); }
@@ -90,40 +94,97 @@
 
 .settings-screen { display: flex; flex-direction: column; }
 .page-title { display: flex; align-items: center; gap: 4px; margin: -4px 0 10px -6px; }
-.settings-scroll { overflow-y: auto; padding-right: 4px; scrollbar-width: thin; }
-.connection { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
-.connection p { margin-top: 4px; }
-.connection button { margin: 4px 0 0 -8px; }
-.connection .field { margin-top: 6px; }
+.settings-scroll { min-height: 0; overflow-y: auto; scrollbar-width: thin; }
+#connections { margin-top: 14px; }
+.connection { border-top: 1px solid var(--line); }
+.protocol-window .connection-row {
+  display: grid;
+  grid-template-columns: minmax(max-content, 1fr) max-content max-content 8px;
+  align-items: center;
+  gap: 4px;
+  width: 100%;
+  min-height: 44px;
+  padding: 0;
+  text-align: left;
+}
+.connection-name { font-weight: 600; }
+.connection-row::after {
+  content: "";
+  width: 6px;
+  height: 6px;
+  border: solid var(--muted);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-2px) rotate(45deg);
+}
+.connection-row[aria-expanded=true]::after { transform: translateY(2px) rotate(225deg); }
+.connection-fields { padding: 4px 4px 10px; }
+.connection-fields .field { margin-top: 8px; }
+.connection-fields button { margin: 4px 0 0 -4px; }
+.saved-key { display: flex; align-items: center; gap: 8px; }
+.saved-key button { margin-top: 0; }
+.connection-feedback:empty { display: none; }
 
 .live-footer { flex: none; }
-.protocol-control { position: relative; padding: 4px 8px; border-top: 1px solid var(--line); }
+.protocol-control { position: relative; border-top: 1px solid var(--line); }
 .protocol-window .protocol-toggle {
   display: grid;
   grid-template-columns: minmax(0, 1fr) 18px;
-  align-items: center;
+  align-content: center;
+  align-items: start;
+  gap: 1px 8px;
   width: 100%;
-  padding: 6px;
+  min-height: 54px;
+  padding: 4px 14px;
   text-align: left;
-  background: var(--raised);
-  border: 1px solid var(--line);
+  border-radius: 0;
+  line-height: 17px;
 }
-.protocol-window .protocol-toggle[aria-expanded=true],
-.protocol-window .protocol-toggle.has-problem,
-.protocol-window .protocol-toggle:hover { background: var(--tint); }
-.protocol-toggle span { grid-column: 1; }
-.protocol-toggle svg { grid-area: 1 / 2 / span 3; width: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
-.protocol-label { font-weight: 600; }
-.protocol-status { font-size: 13px; }
+.protocol-window .protocol-toggle.needs-attention { background: var(--tint); }
+.protocol-line { grid-column: 1 / -1; display: flex; align-items: baseline; gap: 6px; font-size: 13px; }
+.protocol-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
+.protocol-status { flex: none; color: var(--muted); }
+.protocol-route { grid-column: 1; line-height: 14px; }
+.protocol-toggle svg { grid-area: 2 / 2; align-self: center; width: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.protocol-toggle[aria-expanded=true] svg { transform: rotate(180deg); }
 
 .protocol-window .protocol-menu {
   right: 8px;
   bottom: calc(100% + 4px);
-  width: min(320px, calc(100% - 16px));
-  max-height: 390px;
+  width: min(352px, calc(100% - 16px));
+  max-height: 450px;
   overflow-y: auto;
   scrollbar-width: thin;
 }
+.protocol-menu .protocol-choice {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-content: center;
+  gap: 0 6px;
+  min-height: 42px;
+  padding: 3px 8px;
+  line-height: 18px;
+}
+.protocol-choice .muted { grid-column: 1 / -1; }
+.choice-mark { grid-area: 1 / 2; color: var(--muted); font-size: 13px; }
+.protocol-choice[aria-pressed=true] .choice-name { font-weight: 600; }
+.protocol-choice[aria-pressed=true]::after {
+  content: "";
+  grid-area: 1 / 2;
+  place-self: center;
+  width: 6px;
+  height: 11px;
+  margin-right: 4px;
+  border: solid currentColor;
+  border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg);
+}
+.protocol-actions {
+  display: flex;
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.protocol-actions button { flex: 1; }
 .menu-heading { display: flex; align-items: center; gap: 4px; margin: 0 4px 4px; min-height: 32px; }
 .menu-heading h2 { margin: 0; font-size: 17px; font-weight: 600; }
 .menu-heading .menu-back { flex: none; width: 28px; min-height: 32px; justify-content: center; padding: 0; font-size: 22px; }

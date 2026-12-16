@@ -91,22 +91,25 @@
         </div>
         <div class="settings-scroll">
           <h3>Кто ведёт протокол</h3>
-          <p class="muted">Звук всегда остаётся на компьютере. Подключения проверяются без текста звонка.</p>
+          <p class="muted">Звук остаётся на компьютере. В списке указано, куда уходит текст. Подключения проверяются без текста звонка.</p>
           <div id="connections"></div>
         </div>
       </section>
 
       <div class="live-footer" id="live-footer">
         <div class="protocol-control">
-          <button type="button" class="protocol-toggle" id="protocol-toggle" aria-expanded="false" aria-haspopup="dialog" aria-controls="protocol-menu">
-            <span class="protocol-label" id="protocol-label">Главное</span>
-            <span class="protocol-status" id="protocol-status">Не ведётся</span>
+          <button type="button" class="protocol-toggle" id="protocol-toggle" aria-expanded="false" aria-haspopup="dialog" aria-controls="protocol-menu"
+            aria-labelledby="protocol-label protocol-status" aria-describedby="protocol-route">
+            <span id="protocol-name" hidden>Протокол</span>
+            <span class="protocol-line">
+              <span class="protocol-label" id="protocol-label">Протокол</span>
+              <span class="protocol-status" id="protocol-status">Не ведётся</span>
+            </span>
             <span class="protocol-route muted" id="protocol-route">Текст остаётся на этом компьютере.</span>
             <svg viewBox="0 0 18 18" aria-hidden="true"><path d="m4 11 5-5 5 5"/></svg>
           </button>
           <div class="ov-menu protocol-menu" id="protocol-menu" role="dialog" aria-labelledby="menu-title" hidden></div>
         </div>
-        <div class="ov-foot"><span>Запись и расшифровка идут на этом компьютере</span></div>
       </div>
       <div class="sr-only" role="status" id="announcement"></div>
     </section>
@@ -115,15 +118,16 @@
   <script>
     const $ = id => document.getElementById(id);
     const providers = {
-      gemini: {name: 'Gemini', models: ['Flash', 'Pro'], ready: true, external: true,
+      gemini: {name: 'Gemini', models: ['Gemini 3.8 Flash', 'Gemini 3.5 Flash-Lite'], ready: true, external: true,
         help: 'Нужен ключ из проекта, для которого включена оплата.'},
       claude: {name: 'Claude', models: ['Sonnet', 'Haiku'], ready: false, external: true,
         help: 'Через установленный Claude Code. Расходуются лимиты подписки.'},
-      chatgpt: {name: 'ChatGPT', models: ['GPT-5', 'GPT-5 mini'], ready: true, external: true,
+      chatgpt: {name: 'ChatGPT', models: ['обычная', 'быстрая'], ready: true, external: true,
         help: 'Через установленный Codex. Расходуются лимиты подписки.'},
-      local: {name: 'Этот компьютер', models: ['Qwen 2.5 7B', 'Llama 3.2 3B'], ready: true, engine: 'Ollama'},
-      home: {name: 'Домашний сервер', models: ['Qwen 2.5 14B', 'Llama 3.2 3B'], ready: false, external: true, address: ''}
+      local: {name: 'Этот компьютер', models: ['Qwen 3.5 9B', 'gpt-oss 20B'], ready: true, engine: 'Ollama'},
+      home: {name: 'Домашний сервер', models: ['Qwen 3.5 9B', 'gpt-oss 20B'], ready: false, external: true, address: ''}
     };
+    const destinations = ['off', ...Object.keys(providers)];
     for (const provider of Object.values(providers)) provider.model = provider.models[0];
 
     const people = [
@@ -177,16 +181,12 @@
     let currentMenu = '';
     let highlighted = -1;
 
-    const nameOf = (id, model = providers[id]?.model, engine = providers.local.engine) => {
-      if (id === 'off') return 'Не вести';
-      const provider = providers[id];
-      const name = id === 'local' ? engine : provider.name;
-      return `${name} · ${model}`;
-    };
-    const destination = (id, address = providers.home.address) => id === 'home'
-      ? `на домашний сервер (${address})` : `в ${providers[id].name}`;
-    const route = (id, address) => providers[id]?.external
-      ? `Текст уходит с компьютера ${destination(id, address)}.`
+    const nameOf = (id, model = providers[id]?.model) =>
+      id === 'off' ? 'Не вести' : model.startsWith(providers[id].name) ? model : `${providers[id].name} · ${model}`;
+    const destination = (id, address = '') => id === 'home'
+      ? `на домашний сервер${address ? ` (${address})` : ''}` : `в ${providers[id].name}`;
+    const route = id => providers[id]?.external
+      ? `Текст уходит с компьютера ${destination(id)}.`
       : 'Текст остаётся на этом компьютере.';
     const soundRule = 'Звук остаётся на компьютере.';
 
@@ -216,8 +216,7 @@
     }
 
     function available() {
-      return [['off', 'Не вести'], ...Object.entries(providers).filter(([, p]) => p.ready)
-        .map(([id, p]) => [id, id === 'local' ? `Этот компьютер (${p.engine})` : p.name])];
+      return destinations.filter(id => id === 'off' || providers[id].ready);
     }
 
     function formatMinutes(minutes) {
@@ -227,23 +226,25 @@
       return `${minutes} ${last >= 2 && last <= 4 ? 'минуты' : 'минут'}`;
     }
 
-    function phaseText() {
+    function phaseText(compact = false) {
       const phases = {off: 'Не ведётся', waiting: 'Ждёт текста', updating: 'Обновляет',
         paused: 'Пауза', error: 'Модель не отвечает', limit: 'Лимит исчерпан',
         switched: 'Модель сменили. Продолжает с того же места'};
+      if (compact && call.phase === 'error') return 'Сбой модели';
+      if (compact && call.phase === 'switched') return 'Модель сменили';
       if (call.phase !== 'updated') return phases[call.phase];
       const minutes = Math.floor((Date.now() - call.updatedAt) / 60000);
+      if (compact) return minutes ? `${minutes} мин назад` : 'Только что';
       return minutes ? `Обновлено ${formatMinutes(minutes)} назад` : 'Обновлено только что';
     }
 
     function currentRoute() {
       if (!providers[call.choice]?.external) return route(call.choice);
-      const target = destination(call.choice, call.address);
-      if (call.phase === 'paused') return `На паузе текст с компьютера ${target} не уходит.`;
+      if (call.phase === 'paused') return 'Текст с компьютера не уходит.';
       if (call.phase === 'error' || call.phase === 'limit') {
-        return `Отправка текста с компьютера ${target} остановлена.`;
+        return 'Отправка текста с компьютера остановлена.';
       }
-      return route(call.choice, call.address);
+      return call.choice === 'home' ? 'Текст уходит с компьютера на сервер.' : route(call.choice);
     }
 
     function announce(message) {
@@ -251,11 +252,21 @@
     }
 
     function drawStatus() {
-      $('protocol-label').textContent = call.choice === 'off' ? 'Главное' : `Главное · ${nameOf(call.choice, call.model, call.engine)}`;
+      const active = call.choice !== 'off';
+      $('protocol-label').textContent = active ? nameOf(call.choice, call.model) : 'Протокол';
       const status = phaseText();
-      if ($('protocol-status').textContent !== status) $('protocol-status').textContent = status;
+      if ($('protocol-status').title !== status) {
+        $('protocol-status').textContent = phaseText(true);
+        $('protocol-status').title = status;
+      }
+      $('protocol-toggle').setAttribute('aria-labelledby', active
+        ? 'protocol-name protocol-label protocol-status' : 'protocol-label protocol-status');
       $('protocol-route').textContent = currentRoute();
-      $('protocol-toggle').classList.toggle('has-problem', ['error', 'limit'].includes(call.phase));
+      $('protocol-toggle').classList.toggle('needs-attention',
+        currentMenu === 'resume' || ['error', 'limit'].includes(call.phase));
+      if (currentMenu === 'actions' && $('update-action')) {
+        $('update-action').disabled = ['off', 'paused', 'updating', 'limit'].includes(call.phase);
+      }
       $('demo-state').value = currentMenu === 'resume' ? 'resume' : call.phase;
     }
 
@@ -341,7 +352,7 @@
       const summary = $('summary');
       const focusedItem = document.activeElement.dataset.item;
       if (!call.protocol.size) {
-        summary.replaceChildren(create('h3', '', 'Главное'), create('p', 'empty', call.choice === 'off'
+        summary.replaceChildren(create('p', 'empty', call.choice === 'off'
           ? 'Протокол не ведётся. Выбрать модель можно внизу окна.'
           : 'Здесь появятся темы, вопросы, решения и поручения.'));
         $('question-count').hidden = true;
@@ -410,7 +421,6 @@
         setPhase('updated');
         drawSummary();
         if (currentMenu === 'more') drawUsage();
-        if (currentMenu === 'actions') $('update-action').disabled = false;
       }, delay);
     }
 
@@ -431,8 +441,8 @@
       } else {
         scheduleUpdate();
         const continuing = wasActive || call.protocol.size;
-        setPhase(paused ? 'paused' : continuing ? 'switched' : 'waiting',
-          paused ? 'Модель сменили. Протокол остаётся на паузе.' : undefined);
+        const phase = paused ? 'paused' : continuing ? 'switched' : 'waiting';
+        setPhase(phase, paused ? 'Модель сменили. Протокол остаётся на паузе.' : undefined);
       }
       drawSummary();
     }
@@ -455,7 +465,7 @@
       currentMenu = '';
       $('protocol-menu').hidden = true;
       $('protocol-toggle').setAttribute('aria-expanded', 'false');
-      $('demo-state').value = call.phase;
+      drawStatus();
       if (restore) $('protocol-toggle').focus();
     }
 
@@ -474,18 +484,49 @@
       return heading;
     }
 
-    function openMenu(page, focus = true, candidate) {
+    function selectDestination(id) {
+      const provider = providers[id];
+      if (provider && !provider.ready) return openSettings(id);
+      const model = provider?.model || '';
+      if (sameDestination(id) && model === call.model) return closeMenu(true);
+      if (provider?.external && !sameDestination(id)) return openMenu('consent', {id, model});
+      chooseModel(id, model);
+      closeMenu(true);
+    }
+
+    function drawChoices(focused) {
+      const group = create('div', 'protocol-choices');
+      group.setAttribute('role', 'group');
+      group.setAttribute('aria-label', 'Кто ведёт протокол');
+      for (const id of destinations) {
+        const provider = providers[id];
+        const choice = button('', () => selectDestination(id), 'protocol-choice');
+        choice.id = `protocol-choice-${id}`;
+        choice.tabIndex = id === focused ? 0 : -1;
+        const selected = sameDestination(id) && (!provider || (provider.ready && provider.model === call.model));
+        choice.setAttribute('aria-pressed', selected);
+        const label = provider?.ready ? nameOf(id) : provider?.name || 'Не вести';
+        const hint = provider?.external ? `Текст уйдёт ${destination(id)}` : 'Текст останется на компьютере';
+        choice.append(create('span', 'choice-name', label), create('span', 'muted', hint));
+        if (provider && !provider.ready) choice.append(create('span', 'choice-mark', 'Настроить'));
+        group.append(choice);
+      }
+      return group;
+    }
+
+    function openMenu(page, candidate) {
       currentMenu = page;
       const menu = $('protocol-menu');
       menu.hidden = false;
       menu.replaceChildren();
       menu.scrollTop = 0;
       $('protocol-toggle').setAttribute('aria-expanded', 'true');
-      const back = () => openMenu('actions');
+      const back = () => returnToActions();
       let first;
       if (page === 'actions') {
-        menuHeading('Главное');
-        first = button('Кто ведёт', () => openMenu('choice'));
+        menuHeading('Протокол');
+        menu.append(drawChoices(candidate || call.choice));
+        first = $(`protocol-choice-${candidate || call.choice}`);
         const pause = button(call.phase === 'paused' ? 'Продолжить' : 'Пауза', () => {
           if (call.phase === 'paused') openMenu('resume');
           else {
@@ -495,70 +536,40 @@
             closeMenu(true);
           }
         });
+        pause.id = 'pause-action';
         pause.disabled = call.choice === 'off';
         const update = button('Обновить сейчас', () => {
           closeMenu(true);
           updateNow();
         });
         update.id = 'update-action';
-        update.disabled = ['off', 'paused', 'updating', 'limit'].includes(call.phase);
-        menu.append(first, pause, update, button('Ещё', () => openMenu('more')));
+        const actions = create('div', 'protocol-actions');
+        actions.append(pause, update);
+        const more = button('Ещё', () => openMenu('more'));
+        more.id = 'more-action';
+        menu.append(actions, more);
         if (['error', 'limit'].includes(call.phase)) {
           menu.append(create('p', '', 'Запись и расшифровка продолжаются. Можно выбрать другую модель.'));
         }
-      } else if (page === 'choice') {
-        menuHeading('Кто ведёт', back);
-        const connection = create('select');
-        const model = create('select');
-        const modelField = field('Модель', model);
-        const note = create('p', 'menu-note');
-        note.id = 'candidate-route';
-        first = connection;
-        const picked = candidate || {id: call.choice, model: call.model};
-        options(connection, available(), picked.id);
-        function showCandidate(preferred) {
-          const id = connection.value;
-          const provider = providers[id];
-          modelField.hidden = !provider;
-          if (provider) options(model, provider.models.map(value => [value, value]), preferred || provider.model);
-          note.textContent = provider?.external
-            ? `При выборе текст будет уходить с компьютера ${destination(id)}. ${soundRule}`
-            : route(id);
-        }
-        const apply = button('Выбрать', () => {
-          const id = connection.value;
-          const chosenModel = id === 'off' ? '' : model.value;
-          if (sameDestination(id) && chosenModel === call.model) return closeMenu(true);
-          if (providers[id]?.external && !sameDestination(id)) {
-            openMenu('consent', true, {id, model: chosenModel});
-          } else {
-            chooseModel(id, chosenModel);
-            closeMenu(true);
-          }
-        }, 'stop');
-        connection.addEventListener('change', () => showCandidate());
-        connection.setAttribute('aria-describedby', note.id);
-        showCandidate(picked.model);
-        menu.append(field('Подключение', connection), modelField, note, apply,
-          button('Настройки подключений', openSettings));
       } else if (page === 'consent') {
-        first = menuHeading('Разрешить отправку текста?', () => openMenu('choice', true, candidate));
-        menu.append(create('p', 'menu-note', `Текст этого звонка будет уходить с компьютера ${destination(candidate.id)}. ${soundRule}`),
+        menu.dataset.candidate = candidate.id;
+        first = menuHeading('Разрешить отправку текста?', back);
+        menu.append(create('p', 'menu-note', `Текст этого звонка будет уходить с компьютера ${destination(candidate.id, providers.home.address)}. ${soundRule}`),
           create('p', 'menu-note', `Модель — ${nameOf(candidate.id, candidate.model)}.`),
           button('Разрешить на этот звонок', () => {
             chooseModel(candidate.id, candidate.model);
             closeMenu(true);
-          }, 'stop'), button('Отмена', () => closeMenu(true)));
+          }, 'stop'), button('Отмена', back));
       } else if (page === 'resume') {
         const external = providers[call.choice].external;
         first = menuHeading(external ? 'Отправить текст с паузы?' : 'Учесть текст с паузы?', back);
         menu.append(create('p', 'menu-note', external
-          ? `${route(call.choice, call.address)} ${soundRule} Можно продолжить только с новых реплик.`
+          ? `Текст уходит с компьютера ${destination(call.choice, call.address)}. ${soundRule} Можно продолжить только с новых реплик.`
           : 'Текст останется на этом компьютере. Можно продолжить только с новых реплик.'),
         button('Только новые реплики', () => resume(false), 'stop'),
         button(external ? 'Отправить и продолжить' : 'Учесть и продолжить', () => resume(true)));
       } else if (page === 'more') {
-        menuHeading('Ещё', back);
+        first = menuHeading('Ещё', back);
         const frequency = create('select');
         options(frequency, [[1, 'Каждую минуту'], [2, 'Раз в 2 минуты'], [5, 'Раз в 5 минут']], interval);
         frequency.addEventListener('change', () => {
@@ -571,13 +582,21 @@
           detail = amount.value;
           drawSummary();
         });
-        first = frequency;
         const usage = create('div', 'usage');
         usage.id = 'usage';
         menu.append(field('Как часто обновлять', frequency), field('Подробность', amount), usage);
         drawUsage();
       }
-      if (focus) first.focus();
+      drawStatus();
+      first.focus();
+    }
+
+    function returnToActions() {
+      const from = currentMenu;
+      const candidate = from === 'consent' ? $('protocol-menu').dataset.candidate : undefined;
+      openMenu('actions', candidate);
+      if (from === 'resume') $('pause-action').focus();
+      if (from === 'more') $('more-action').focus();
     }
 
     function sameDestination(id) {
@@ -603,8 +622,8 @@
     function drawSetup(reset = false) {
       if (reset) {
         const ready = available();
-        options($('setup-choice'), ready.map(([id]) => [id, nameOf(id, id === previous && previousModel ? previousModel : undefined)]),
-          ready.some(([id]) => id === previous) ? previous : 'off');
+        options($('setup-choice'), ready.map(id => [id, nameOf(id, id === previous && previousModel ? previousModel : undefined)]),
+          ready.includes(previous) ? previous : 'off');
       }
       const choice = $('setup-choice').value;
       setupModel = choice === previous && previousModel ? previousModel : providers[choice]?.model || '';
@@ -612,7 +631,7 @@
       $('setup-permission').hidden = !providers[choice]?.external;
       $('setup-route').textContent = providers[choice]?.external ? soundRule : route(choice);
       if (providers[choice]?.external) {
-        $('setup-permission-label').textContent = `Разрешаю отправлять текст с компьютера ${destination(choice)} на этот звонок.`;
+        $('setup-permission-label').textContent = `Разрешаю отправлять текст с компьютера ${destination(choice, providers.home.address)} на этот звонок.`;
       }
     }
 
@@ -638,15 +657,20 @@
       } else if (focus) $('settings-title').focus();
     }
 
-    function openSettings() {
+    function openSettings(connection) {
       if (screen !== 'settings') {
         settingsFrom = screen;
         settingsReturn = currentMenu ? 'protocol-toggle' : 'open-settings';
       }
-      showScreen('settings');
+      showScreen('settings', !connection);
+      if (connection) {
+        expandConnection(connection);
+        $(`connection-${connection}`).focus();
+      }
     }
 
     function finishCall(focus = true) {
+      closeMenu();
       if (call) cancelUpdate();
       call = null;
       highlighted = -1;
@@ -657,14 +681,35 @@
       $('clock').textContent = clockText(call.seconds);
     }
 
+    function expandConnection(id) {
+      for (const key of Object.keys(providers)) {
+        const expanded = key === id;
+        $(`connection-${key}`).setAttribute('aria-expanded', expanded);
+        $(`connection-fields-${key}`).hidden = !expanded;
+      }
+    }
+
     function connectionSettings(id, provider) {
       const section = create('section', 'connection');
-      const title = create('h4', '', provider.name);
-      title.id = `connection-${id}`;
-      section.setAttribute('aria-labelledby', title.id);
-      const info = create('p', 'muted');
-      const status = create('p', 'connection-status');
-      status.setAttribute('role', 'status');
+      const row = button('', () => expandConnection(row.getAttribute('aria-expanded') === 'true' ? null : id), 'connection-row');
+      row.id = `connection-${id}`;
+      row.setAttribute('aria-expanded', 'false');
+      const details = create('div', 'connection-fields');
+      details.id = `connection-fields-${id}`;
+      details.hidden = true;
+      row.setAttribute('aria-controls', details.id);
+      const status = create('span', 'muted');
+      const target = id === 'home' ? '· текст на сервер' : id === 'local' ? '· текст остаётся' : '· текст в облако';
+      row.append(create('span', 'connection-name', provider.name), status, create('span', 'muted', target));
+      section.append(row, details);
+
+      const feedback = create('p', 'muted connection-feedback');
+      feedback.setAttribute('role', 'status');
+      const showStatus = (message = '') => {
+        status.textContent = provider.ready ? 'Готово' : 'Не готово';
+        feedback.textContent = message;
+      };
+
       const model = create('select');
       model.setAttribute('aria-label', `Модель — ${provider.name}`);
       options(model, provider.models.map(value => [value, value]), provider.model);
@@ -673,20 +718,18 @@
         if (previous === id && (!call || call.choice !== id)) previousModel = model.value;
       });
 
-      function showStatus(message) {
-        status.textContent = message || (provider.ready ? 'Подключено' : 'Не проверено');
-        if (id === 'home' && !provider.address) info.textContent = 'Текст уходит с компьютера на указанный сервер.';
-        else info.textContent = route(id);
-      }
-
-      section.append(title, info, status);
-      if (provider.help) section.append(create('p', 'muted', provider.help));
-
       if (id === 'gemini') {
         const key = create('input');
         key.type = 'password';
         key.autocomplete = 'off';
-        const keyLabel = field('Новый ключ Gemini', key);
+        const saved = create('div', 'saved-key');
+        const edit = create('div', 'key-edit');
+        edit.hidden = true;
+        const replace = button('Заменить', () => {
+          saved.hidden = true;
+          edit.hidden = false;
+          key.focus();
+        });
         const save = button('Сохранить ключ', () => {
           if (!key.value.trim()) {
             showStatus('Вставьте ключ Gemini.');
@@ -696,8 +739,20 @@
           key.value = '';
           provider.ready = false;
           showStatus('Проверьте новый ключ.');
+          edit.hidden = true;
+          saved.hidden = false;
+          check.focus();
         });
-        section.append(create('p', 'muted', 'Ключ сохранён.'), keyLabel, save);
+        const cancel = button('Отмена', () => {
+          key.value = '';
+          edit.hidden = true;
+          saved.hidden = false;
+          showStatus();
+          replace.focus();
+        });
+        saved.append(create('span', 'muted', 'Ключ сохранён'), replace);
+        edit.append(create('p', 'muted', provider.help), field('Новый ключ Gemini', key), save, cancel);
+        details.append(saved, edit);
       }
 
       if (id === 'local') {
@@ -708,11 +763,12 @@
           provider.ready = false;
           showStatus();
         });
-        section.append(field('Программа', engine));
+        details.append(field('Программа', engine));
       }
 
+      let address;
       if (id === 'home') {
-        const address = create('input');
+        address = create('input');
         address.type = 'url';
         address.placeholder = 'http://steno.home:11434';
         address.autocomplete = 'off';
@@ -720,12 +776,11 @@
           provider.ready = false;
           showStatus('Адрес изменён. Проверьте подключение.');
         });
-        section.append(field('Адрес сервера', address));
+        details.append(field('Адрес сервера', address));
       }
 
       const check = button('Проверить', () => {
-        if (id === 'home') {
-          const address = section.querySelector('input');
+        if (address) {
           try {
             const url = new URL(address.value.trim());
             if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password) throw new Error();
@@ -743,7 +798,8 @@
         showStatus('Подключено. Проверка прошла.');
       });
       check.setAttribute('aria-label', `Проверить подключение — ${provider.name}`);
-      section.append(check, field('Модель', model));
+      if (id === 'claude' || id === 'chatgpt') details.append(create('p', 'muted', provider.help));
+      details.append(field('Модель', model), check, feedback);
       showStatus();
       return section;
     }
@@ -755,6 +811,7 @@
       if (phase !== 'off') {
         call.choice = ['limit', 'paused', 'resume'].includes(phase) ? 'gemini' : 'local';
         call.model = phase === 'switched' ? providers.local.models[1] : providers[call.choice].model;
+        call.engine = call.choice === 'local' ? providers.local.engine : '';
         if (phase === 'waiting') call.count = 0;
         else if (phase !== 'updating') {
           applyChanges(7);
@@ -778,11 +835,13 @@
 
     $('protocol-toggle').addEventListener('click', () => currentMenu ? closeMenu(true) : openMenu('actions'));
     $('protocol-menu').addEventListener('keydown', event => {
-      if (currentMenu !== 'actions' || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
-      const choices = [...$('protocol-menu').querySelectorAll('button:not(:disabled)')];
+      if (!event.target.closest('.protocol-choices') || !['ArrowUp', 'ArrowDown', 'Home', 'End'].includes(event.key)) return;
+      const choices = [...$('protocol-menu').querySelectorAll('.protocol-choice')];
       const index = choices.indexOf(document.activeElement);
       const step = event.key === 'ArrowDown' ? 1 : -1;
       const next = event.key === 'Home' ? 0 : event.key === 'End' ? choices.length - 1 : (index + step + choices.length) % choices.length;
+      choices[index].tabIndex = -1;
+      choices[next].tabIndex = 0;
       choices[next].focus();
       event.preventDefault();
     });
@@ -796,7 +855,8 @@
       if (event.key !== 'Escape') return;
       if (currentMenu) {
         event.preventDefault();
-        closeMenu(true);
+        if (currentMenu === 'actions') closeMenu(true);
+        else returnToActions();
       } else if (screen === 'settings') {
         event.preventDefault();
         $('back-settings').click();
@@ -863,7 +923,7 @@
         call.count++;
         if (screen === 'live') appendFeedLine();
       }
-      if (call.phase === 'updated' && $('protocol-status').textContent !== phaseText()) drawStatus();
+      if (call.phase === 'updated' && $('protocol-status').title !== phaseText()) drawStatus();
       if (['waiting', 'updated', 'switched'].includes(call.phase) && Date.now() >= call.nextUpdate) updateNow();
     }, 1000);
   </script>
