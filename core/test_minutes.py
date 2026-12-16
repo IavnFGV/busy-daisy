@@ -46,6 +46,13 @@ class MinutesTests(unittest.TestCase):
     def item(self, key):
         return next((x for x in self.minutes.view() if x['id'] == key), None)
 
+    def test_codes_left_by_a_model_become_present_names(self):
+        self.apply(add('question', 'Кто позвонит?', 0), dict(do='answer', id='Q1', text='S2', turn=1),
+                   add('action', 'Передать S2 и S9 стойки', 2, owner='S1', due=None))
+        self.assertEqual((self.item('Q1')['answer']['text'], self.item('A1')['text']), ('Вера', 'Передать Вера и S9 стойки'))
+        self.turns[2]['parts'][0]['text'] = 'Файлы лежат в S2'
+        self.assertEqual(self.item('A1')['text'], 'Передать S2 и S9 стойки')
+
     def test_valid_changes_apply_and_the_rest_are_dropped(self):
         rejected = self.apply(
             add('question', 'Кто позвонит в парк?', 0),

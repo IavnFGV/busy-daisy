@@ -9,57 +9,6 @@
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
-    <Window.Resources>
-        <local:SpeakerBrush x:Key="SpeakerBrush"/>
-        <local:CallTime x:Key="CallTime"/>
-        <BooleanToVisibilityConverter x:Key="Visible"/>
-
-        <DataTemplate x:Key="FeedRow">
-            <Border x:Name="Bubble" HorizontalAlignment="Left" Margin="0,0,44,14" Background="Transparent" CornerRadius="9">
-                <StackPanel>
-                    <StackPanel Orientation="Horizontal">
-                        <Grid x:Name="Name" Margin="0,0,6,0">
-                            <Rectangle x:Name="Unsure" Stroke="{DynamicResource Muted}" StrokeDashArray="3,3" Opacity="0.6"
-                                       RadiusX="9" RadiusY="9"/>
-                            <Button Click="OpenMenu" MinHeight="28" Padding="6,0" FontSize="14" FontWeight="SemiBold"
-                                    Content="{Binding Part.Label}" ToolTip="{Binding Part.Reason}"
-                                    Foreground="{Binding Part.Speaker, Converter={StaticResource SpeakerBrush}}"/>
-                        </Grid>
-                        <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" FontSize="13"
-                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
-                                   Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
-                    </StackPanel>
-                    <TextBlock x:Name="Words" Text="{Binding Part.Text}" TextWrapping="Wrap" LineHeight="22"/>
-                    <TextBlock x:Name="Gap" Text="часть реплики не распознана" FontSize="13" FontStyle="Italic"
-                               Foreground="{DynamicResource Muted}"
-                               Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>
-                </StackPanel>
-            </Border>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding Part.Text}" Value="">
-                    <Setter TargetName="Words" Property="FontStyle" Value="Italic"/>
-                    <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Muted}"/>
-                    <Setter TargetName="Words" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Gap" Property="Text" Value="не распознано"/>
-                    <Setter TargetName="Gap" Property="Visibility" Value="Visible"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Part.Certainty}" Value="certain">
-                    <Setter TargetName="Unsure" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Name" Property="Margin" Value="-6,0,0,0"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding Mine}" Value="True">
-                    <Setter TargetName="Name" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Bubble" Property="HorizontalAlignment" Value="Right"/>
-                    <Setter TargetName="Bubble" Property="Margin" Value="44,0,0,14"/>
-                    <Setter TargetName="Bubble" Property="Padding" Value="12,8"/>
-                    <Setter TargetName="Bubble" Property="Background" Value="{DynamicResource Raised}"/>
-                    <Setter TargetName="Bubble" Property="BorderBrush" Value="{DynamicResource Line}"/>
-                    <Setter TargetName="Bubble" Property="BorderThickness" Value="1"/>
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
-    </Window.Resources>
 
     <Grid>
         <!-- The shadow has its own element: an effect on the text itself would blur it. -->
@@ -141,7 +90,11 @@
                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                     <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-10,0" Padding="0,0,10,0">
                         <StackPanel>
-                            <TextBlock Text="Новая запись" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,14"/>
+                            <DockPanel Margin="0,0,0,14">
+                                <Button x:Name="CallsButton" DockPanel.Dock="Right" Click="OpenCalls" Content="Прошлые звонки"
+                                        Style="{StaticResource Quiet}" Margin="0,-5"/>
+                                <TextBlock Text="Новая запись" FontSize="20" FontWeight="SemiBold"/>
+                            </DockPanel>
                             <TextBlock Text="Я, микрофон" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,0,0,4"/>
                             <ComboBox x:Name="MicBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Я, микрофон"/>
                             <TextBlock Text="Собеседники, звук компьютера" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,14,0,4"/>
@@ -169,14 +122,9 @@
                     <Grid>
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition/>
-                            <ColumnDefinition x:Name="MinutesColumn" Width="0"/>
-                        </Grid.ColumnDefinitions>
-                        <Border Grid.ColumnSpan="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,10,14,9">
+                        <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,10,14,9">
                             <StackPanel>
                                 <Grid x:Name="Meters" Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
@@ -219,28 +167,8 @@
                                 </DockPanel>
                             </StackPanel>
                         </Border>
-                        <Border x:Name="Tabs" Grid.Row="1" Grid.ColumnSpan="2" Background="{DynamicResource Line}" CornerRadius="9" Padding="3"
-                                Margin="14,10,14,0">
-                            <UniformGrid Columns="2">
-                                <RadioButton x:Name="FeedTab" Content="Разговор" IsChecked="True" Style="{StaticResource Choice}"
-                                             Checked="TabChosen"/>
-                                <RadioButton x:Name="MinutesTab" Style="{StaticResource Choice}" Checked="TabChosen">
-                                    <StackPanel Orientation="Horizontal">
-                                        <TextBlock Text="Главное"/>
-                                        <Border x:Name="OpenBadge" Background="{DynamicResource Accent}" CornerRadius="9" MinWidth="18" Height="18"
-                                                Padding="5,0" Margin="8,1,0,0">
-                                            <TextBlock x:Name="OpenCount" FontSize="12" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                                       VerticalAlignment="Center" Foreground="{DynamicResource OnAccent}"/>
-                                        </Border>
-                                    </StackPanel>
-                                </RadioButton>
-                            </UniformGrid>
-                        </Border>
-                        <Grid x:Name="FeedPane" Grid.Row="2">
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="*"/>
-                                <RowDefinition Height="Auto"/>
-                            </Grid.RowDefinitions>
+                        <Grid Grid.Row="1">
+                            <local:FeedView x:Name="Feed"/>
                             <StackPanel x:Name="Loading" Margin="14,16,14,0">
                                 <Grid Height="220" Margin="0,0,0,14">
                                     <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
@@ -252,44 +180,7 @@
                                 <TextBlock Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
                                            Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
                             </StackPanel>
-                            <ItemsControl x:Name="FeedList" Focusable="False" ItemTemplate="{StaticResource FeedRow}"
-                                          VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
-                                <!-- The virtualizing panel remembers its widest layout, so rows take the visible width instead. -->
-                                <ItemsControl.ItemContainerStyle>
-                                    <Style TargetType="ContentPresenter">
-                                        <Setter Property="HorizontalAlignment" Value="Left"/>
-                                        <Setter Property="Width" Value="{Binding ActualWidth,
-                                            RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}"/>
-                                    </Style>
-                                </ItemsControl.ItemContainerStyle>
-                                <ItemsControl.ItemsPanel>
-                                    <ItemsPanelTemplate><VirtualizingStackPanel/></ItemsPanelTemplate>
-                                </ItemsControl.ItemsPanel>
-                                <ItemsControl.Template>
-                                    <ControlTemplate TargetType="ItemsControl">
-                                        <ScrollViewer VerticalScrollBarVisibility="Auto" CanContentScroll="True" Focusable="True"
-                                                      Padding="14,10,6,0" ScrollChanged="FeedScrolled"
-                                                      FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Разговор">
-                                            <ItemsPresenter/>
-                                        </ScrollViewer>
-                                    </ControlTemplate>
-                                </ItemsControl.Template>
-                            </ItemsControl>
-                            <TextBlock x:Name="EmptyText" Margin="14" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-                            <Button x:Name="LatestButton" Click="GoToLatest" Content="К последней реплике" VerticalAlignment="Bottom"
-                                    HorizontalAlignment="Center" Margin="0,0,0,10" Background="{DynamicResource Ink}"
-                                    Foreground="{DynamicResource Raised}" FontSize="13"
-                                    Visibility="Collapsed"/>
-                            <StackPanel Grid.Row="1" Margin="14,4,14,10">
-                                <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
-                                           Margin="0,0,44,0"/>
-                                <TextBlock x:Name="MicDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
-                                           Margin="44,4,0,0" TextAlignment="Right"/>
-                            </StackPanel>
                         </Grid>
-                        <Border x:Name="MinutesPane" Grid.Row="2" BorderBrush="{DynamicResource Line}">
-                            <local:MinutesView x:Name="MinutesList"/>
-                        </Border>
                     </Grid>
                 </Border>
 
@@ -313,13 +204,5 @@
             </Grid>
         </Border>
 
-        <Popup x:Name="SpeakerPopup" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" KeyDown="PopupKey">
-            <Border Width="270" Padding="8" CornerRadius="14" Background="{DynamicResource Raised}"
-                    BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">
-                <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="460">
-                    <StackPanel x:Name="MenuItems"/>
-                </ScrollViewer>
-            </Border>
-        </Popup>
     </Grid>
 </Window>

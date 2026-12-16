@@ -4,18 +4,27 @@
     <Grid>
         <DockPanel>
             <Border x:Name="Deleted" DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" CornerRadius="9" Padding="10,0,0,0"
-                    Margin="14,4,14,4" Visibility="Collapsed">
+                    Margin="20,4,20,10" Visibility="Collapsed">
                 <DockPanel>
                     <Button DockPanel.Dock="Right" Click="Restore" Content="Вернуть" FontSize="13"/>
                     <TextBlock Text="Пункт удалён" FontSize="13" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
             </Border>
-            <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="True" Padding="14,10,6,10"
-                          FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Главное">
-                <StackPanel>
-                    <TextBlock x:Name="EmptyText" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
-                    <StackPanel x:Name="Items"/>
-                </StackPanel>
+            <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="True" Padding="18,20,14,24"
+                          FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Протокол">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <!-- Who and when must not be far from what. -->
+                        <ColumnDefinition MaxWidth="780"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <StackPanel x:Name="Empty" MaxWidth="440" HorizontalAlignment="Left" Margin="10,0,0,0">
+                            <TextBlock x:Name="EmptyTitle" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap" Margin="0,0,0,6"/>
+                            <TextBlock x:Name="EmptyText" TextWrapping="Wrap" LineHeight="21" Foreground="{DynamicResource Muted}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="Items"/>
+                    </StackPanel>
+                </Grid>
             </ScrollViewer>
         </DockPanel>
         <Popup x:Name="Editor" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" KeyDown="EditorKey">

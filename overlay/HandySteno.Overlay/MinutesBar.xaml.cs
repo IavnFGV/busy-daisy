@@ -21,6 +21,21 @@ public partial class MinutesBar : UserControl
     /// <summary>The user wants to add a key.</summary>
     internal event Action<Button>? Connect;
 
+    private Action? opening;
+
+    /// <summary>The user wants to see the minutes themselves. Without a listener there is no such button.</summary>
+    internal event Action? Opening
+    {
+        add
+        {
+            opening += value;
+            OpenButton.Visibility = Visibility.Visible;
+        }
+        remove => opening -= value;
+    }
+
+    private void OpenWindow(object sender, RoutedEventArgs e) => opening?.Invoke();
+
     internal bool MenuOpen => Choices.IsOpen;
 
     internal void Use(CallClient value, Action<Func<Task>> command) => (client, run) = (value, command);
@@ -34,10 +49,16 @@ public partial class MinutesBar : UserControl
         var status = Working;
         var name = client.MinutesModels.FirstOrDefault(model => model.Id == status?.Provider)?.Name ?? status?.Provider ?? "";
         NameText.Text = status == null ? "Протокол" : $"Протокол: {name}";
-        StateText.Text = MinutesText.State(status);
+        // Where the minutes are not in view, their number tells more than the time of the last change.
+        StateText.Text = opening != null && client.MinuteItems.Count > 0 && status?.State is null or "waiting" or "done"
+            ? MinutesText.Count(client.MinuteItems.Count) : MinutesText.State(status);
+        // A saved call opens with nobody working on it. Its minutes are there all the same.
+        if (status == null && !client.Busy && opening == null) StateText.Text = client.MinuteItems.Count > 0 ? "Собран раньше" : "Не собран";
         RouteText.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
-        RouteText.Text = status == null ? "" : MinutesText.Route(status, name);
         var trouble = status?.State is "failed" or "retrying";
+        // What is wrong matters more here: nothing is being sent anyway.
+        RouteText.Text = status == null ? "" : trouble && status.Error is { } error ? error.Message : MinutesText.Route(status, name);
+        RouteText.TextWrapping = trouble ? TextWrapping.Wrap : TextWrapping.NoWrap;
         StateText.SetResourceReference(TextBlock.ForegroundProperty, trouble ? "Warning" : "Muted");
         if (trouble) Frame.SetResourceReference(Border.BackgroundProperty, "WarningTint");
         else Frame.ClearValue(Border.BackgroundProperty);

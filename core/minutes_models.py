@@ -233,6 +233,10 @@ class Ollama:
             if error.code == 404:
                 raise ModelError('no_model', 'В Ollama нет такой модели.', retry=False) from None
             raise ModelError('unavailable', f'Ollama не справилась ({error.code}).') from None
+        except ModelError as error:
+            if error.code == 'unavailable':
+                error.message = 'Ollama не отвечает. Запустите её заново, протокол продолжится сам.'
+            raise
 
     def ask(self, rules, text, request):
         if not self.checked:

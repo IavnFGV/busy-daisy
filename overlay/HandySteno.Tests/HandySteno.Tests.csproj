@@ -15,5 +15,7 @@
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
     <Compile Include="..\HandySteno.Overlay\MinutesText.cs" Link="MinutesText.cs" />
+    <Compile Include="..\HandySteno.Overlay\CallsText.cs" Link="CallsText.cs" />
+    <Compile Include="..\HandySteno.Overlay\Soundtrack.cs" Link="Soundtrack.cs" />
   </ItemGroup>
 </Project>

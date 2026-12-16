@@ -48,6 +48,8 @@ class Mirror:
                 self.state['session']['drafts'][message['track']] = message['text']
             elif kind == 'meter':
                 self.meters.append(message['levels'])
+            elif kind == 'session_closed':
+                self.state['session'] = None
             elif kind == 'reply':
                 self.replies[message['id']] = message
             else:

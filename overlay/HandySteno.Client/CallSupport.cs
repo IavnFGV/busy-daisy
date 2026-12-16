@@ -33,7 +33,7 @@ public sealed partial class CallSupport
             phase = client.Phase;
             if (phase == Phase.Loading) seen.Clear();
             // A call whose track stayed silent is already in the journal as a sound failure.
-            if (phase == Phase.Done && !seen.Contains("processing") && !client.Notices.Any(IsSilentTrack)) Add("succeeded", "call");
+            if (phase == Phase.Done && !client.Past && !seen.Contains("processing") && !client.Notices.Any(IsSilentTrack)) Add("succeeded", "call");
         }
         if (client.Broken is { } broken && seen.Add("broken")) Add("failed", "channel", new EventError(broken, null, null));
         foreach (var notice in client.Notices.Where(IsSilentTrack))

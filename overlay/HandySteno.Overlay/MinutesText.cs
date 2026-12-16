@@ -62,13 +62,22 @@ internal static class MinutesText
         var topics = Of("topic");
         var sections = new (string, IReadOnlyList<MinuteItem>)[]
         {
-            live ? ("Сейчас обсуждают", topics.TakeLast(1).ToList()) : ("Темы", topics),
-            ("Вопросы", Of("question").OrderBy(item => !item.Open).ToList()),
-            ("Решения", Of("decision")),
+            live ? ("Сейчас обсуждают", topics.TakeLast(1).ToList()) : ("О чём говорили", topics),
+            ("Ждут ответа", items.Where(item => item.Open).ToList()),
             ("Кто что делает", Of("action")),
+            ("Решения", Of("decision")),
+            ("Вопросы с ответом", items.Where(item => item.Kind == "question" && !item.Open).ToList()),
         };
         return sections.Where(section => section.Item2.Count > 0);
     }
+
+    public static string Count(int items) => $"{items} {Plural(items, "пункт", "пункта", "пунктов")}";
+
+    public static string Words(FeedRow row) => row.Part.Text == "" ? "не распознано" : row.Part.Text;
+
+    /// <summary>The conversation for another program.</summary>
+    public static string Copy(IEnumerable<FeedRow> feed) => string.Join(Environment.NewLine,
+        feed.Select(row => $"[{Time(row.Part.Start)}] {row.Part.Label}: {Words(row)}"));
 
     /// <summary>The minutes for another program.</summary>
     public static string Copy(IReadOnlyList<MinuteItem> items) => string.Join(Environment.NewLine + Environment.NewLine,

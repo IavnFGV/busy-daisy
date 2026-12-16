@@ -2,6 +2,7 @@
 
 import re
 import time
+import wave
 
 import numpy as np
 
@@ -147,9 +148,25 @@ class DemoSession(Session):
             self.diar_state = 'refining'
             self.events.put(('speaker_finalize', None))
         time.sleep(1.5 * self.pace)
+        self.save_sound()
         with self.lock:
             self.diar_state = 'done'
             self.save_text(final=True)
+
+    def save_sound(self):
+        """A quiet hum in place of each phrase, so listening can be tried."""
+        end = self.clock.target()[0]
+        for track in self.written:
+            sound = np.zeros(end, dtype=np.int16)
+            for row in self.results:
+                if row['track'] == track:
+                    first, last = (min(end, round(row[edge] * RATE)) for edge in ('start', 'end'))
+                    moments = np.arange(last - first) / RATE
+                    pitch = 180 + 35 * (row['utterance_id'] % 5)
+                    sound[first:last] = 2500 * np.sin(2 * np.pi * pitch * moments) * np.abs(np.sin(2 * np.pi * 2 * moments))
+            with wave.open(str(self.folder / f'{track}.wav'), 'wb') as wav:
+                wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+                wav.writeframes(sound.tobytes())
 
     def say(self, speaker, phrase, track, begin):
         end = max(begin + 0.2, self.clock.position() / RATE)

@@ -18,27 +18,37 @@ public partial class MinutesView : UserControl
         public override string ToString() => Name;
     }
 
+    private const double Columns = 520;
     private CallClient client = null!;
+    private CallPlayer player = null!;
     private Action<Func<Task>> run = null!;
-    private IReadOnlyList<MinuteItem>? drawn;
-    private bool drawnLive;
-    private string? deleted;
+    private (IReadOnlyList<MinuteItem> Items, bool Live, bool Roomy, bool Playable, string? Playing, string? State)? drawn;
+    private string? deleted, chosen;
 
-    public MinutesView() => InitializeComponent();
+    public MinutesView()
+    {
+        InitializeComponent();
+        SizeChanged += (_, change) => { if (change.WidthChanged && client != null) Draw(); };
+    }
 
     /// <summary>Raised with the item whose words the user wants to see.</summary>
     internal event Action<MinuteItem>? Chosen;
 
     internal bool Editing => Editor.IsOpen;
 
-    internal void Use(CallClient value, Action<Func<Task>> command) => (client, run) = (value, command);
+    internal void Use(CallClient value, Action<Func<Task>> command, CallPlayer sound)
+    {
+        (client, run, player) = (value, command, sound);
+        player.Changed += Draw;
+    }
 
     internal void CloseEditor() => Editor.IsOpen = false;
 
-    /// <summary>Another call begins.</summary>
+    /// <summary>Another call is shown.</summary>
     internal void Reset()
     {
-        (drawn, deleted) = (null, null);
+        (drawn, deleted, chosen) = (null, null, null);
+        CloseEditor();
         Deleted.Visibility = Visibility.Collapsed;
         Scroll.ScrollToTop();
     }
@@ -46,59 +56,137 @@ public partial class MinutesView : UserControl
     internal void Draw()
     {
         var live = client.Busy;
-        if (ReferenceEquals(drawn, client.MinuteItems) && drawnLive == live) return;
-        (drawn, drawnLive) = (client.MinuteItems, live);
+        var state = (client.MinuteItems, live, ActualWidth >= Columns, FeedView.CanPlay(client), player.Key, client.Minutes?.State);
+        if (drawn == state) return;
+        drawn = state;
         // The list is small, so it is made again. The keyboard must stay where it was.
         var focused = IsKeyboardFocusWithin ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
         Items.Children.Clear();
-        EmptyText.Visibility = drawn.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
-        EmptyText.Text = live ? "Здесь появятся темы, вопросы, решения и поручения." : "Пунктов нет.";
-        foreach (var (title, items) in MinutesText.Sections(drawn, live))
+        Empty.Visibility = client.MinuteItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
+        (EmptyTitle.Text, EmptyText.Text) = client.Minutes switch
         {
-            Items.Children.Add(new TextBlock
+            { On: true } when live => ("Пунктов пока нет", "Первые появятся через пару минут разговора: вопросы, поручения и решения."),
+            { State: "finishing" or "updating" or "waiting" } => ("Собираем протокол", "Модель читает разговор."),
+            { State: "done" } => ("Пунктов нет", "Вопросов, поручений и решений в разговоре не нашлось."),
+            { On: true } => ("Пунктов пока нет", "Протокол остановился. Почему, написано внизу окна."),
+            _ when live => ("Протокол не ведётся", "Его можно включить в любой момент, внизу окна."),
+            _ => ("Протокола нет", "Его можно собрать и сейчас: нажмите внизу на «Протокол» и выберите, кто его составит."),
+        };
+        foreach (var (title, items) in MinutesText.Sections(client.MinuteItems, live))
+        {
+            var head = new TextBlock { Text = title, Margin = new Thickness(10, Items.Children.Count == 0 ? 0 : 22, 0, 4) };
+            if (items[0].Kind != "topic") (head.FontSize, head.FontWeight) = (17, FontWeights.SemiBold);
+            else
             {
-                Text = title, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, Items.Children.Count == 0 ? 0 : 14, 0, 4),
-            });
-            foreach (var item in items) Items.Children.Add(Row(item));
+                // Here the topic itself is the heading.
+                (head.FontSize, head.Margin) = (13, new Thickness(10, 0, 0, 0));
+                head.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            }
+            Items.Children.Add(head);
+            foreach (var item in items) Items.Children.Add(Row(item, alone: items.Count == 1));
         }
         if (focused != null)
             Items.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<Button>())
                 .FirstOrDefault(button => button.Tag as string == focused)?.Focus();
     }
 
-    private DockPanel Row(MinuteItem item)
+    private DockPanel Row(MinuteItem item, bool alone)
     {
-        var dots = new Path { Data = Geometry.Parse("M0,0 h0.01 M6,0 h0.01 M12,0 h0.01"), Style = (Style)FindResource("Icon"), StrokeThickness = 3 };
-        dots.SetResourceReference(Shape.StrokeProperty, "Muted");
-        var more = new Button
-        {
-            Content = dots, Tag = item.Id + " edit", VerticalAlignment = VerticalAlignment.Top, Padding = new Thickness(8, 0, 8, 0),
-            ToolTip = "Изменить или удалить",
-        };
-        AutomationProperties.SetName(more, $"Изменить: {item.Text}");
+        var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
+        var dots = new Path { Data = Geometry.Parse("M0,0 h0.01 M6,0 h0.01 M12,0 h0.01"), StrokeThickness = 3 };
+        var more = Small(dots, item.Id + " edit", "Изменить или удалить", $"Изменить: {item.Text}");
         more.Click += (_, _) => Edit(item, more);
-        DockPanel.SetDock(more, Dock.Right);
+        row.Children.Add(more);
+        if (drawn!.Value.Playable && client.FindRow(item.Utterance, item.Offset) is { } said)
+        {
+            var key = "item " + item.Id;
+            var playing = player.Key == key;
+            var hint = playing ? "Остановить" : "Послушать";
+            var listen = Small(new Path { Data = playing ? FeedView.Halt : FeedView.Play }, item.Id + " play", hint, $"{hint}: {item.Text}");
+            listen.Click += (_, _) =>
+            {
+                if (!playing) Choose(item);
+                player.Toggle(client.Folder!, said.Part.Start, key);
+            };
+            row.Children.Add(listen);
+        }
 
         var text = new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
-        if (item.Open) text.FontWeight = FontWeights.SemiBold;
+        if (item.Open || item.Kind == "topic") text.FontWeight = FontWeights.SemiBold;
+        if (item.Kind == "topic" && alone) (text.FontSize, text.LineHeight) = (20, 27);
         if (item.Cancelled != null)
         {
             text.TextDecorations = TextDecorations.Strikethrough;
             text.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         }
+        var jump = new Button
+        {
+            Content = item.Kind == "action" && drawn.Value.Roomy ? Line(item, text) : Block(item, text),
+            Tag = item.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7),
+            ToolTip = "Показать в разговоре",
+        };
+        if (item.Id == chosen) jump.SetResourceReference(BackgroundProperty, "Tint");
+        AutomationProperties.SetName(jump, item.Text + (item.Open ? ", ответа пока нет" : ""));
+        jump.Click += (_, _) => Choose(item);
+        row.Children.Add(jump);
+        return row;
+    }
+
+    private void Choose(MinuteItem item)
+    {
+        (chosen, drawn) = (item.Id, null);
+        Draw();
+        Chosen?.Invoke(item);
+    }
+
+    private Button Small(Path icon, string tag, string hint, string name)
+    {
+        icon.Style = (Style)FindResource("Icon");
+        icon.SetResourceReference(Shape.StrokeProperty, "Muted");
+        var button = new Button
+        {
+            Content = icon, Tag = tag, ToolTip = hint, VerticalAlignment = VerticalAlignment.Top, Padding = new Thickness(9, 0, 9, 0),
+        };
+        AutomationProperties.SetName(button, name);
+        DockPanel.SetDock(button, Dock.Right);
+        return button;
+    }
+
+    /// <summary>What, who and when in three columns.</summary>
+    private static Grid Line(MinuteItem item, TextBlock text)
+    {
+        var line = new Grid();
+        foreach (var width in new[] { new GridLength(1, GridUnitType.Star), new GridLength(134), new GridLength(112) })
+            line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
+        var who = new TextBlock { Text = item.Owner?.Label ?? "Не назначен" };
+        if (item.Owner != null) who.FontWeight = FontWeights.SemiBold;
+        who.SetResourceReference(TextBlock.ForegroundProperty, SpeakerBrush.Key(item.Owner?.Speaker));
+        var due = new TextBlock { Text = item.Cancelled != null ? "отменено" : item.Due ?? "без срока" };
+        due.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        line.Children.Add(text);
+        foreach (var (cell, column) in new[] { (who, 1), (due, 2) })
+        {
+            (cell.FontSize, cell.TextWrapping, cell.Margin) = (13, TextWrapping.Wrap, new Thickness(14, 2, 0, 0));
+            Grid.SetColumn(cell, column);
+            line.Children.Add(cell);
+        }
+        return line;
+    }
+
+    private DockPanel Block(MinuteItem item, TextBlock text)
+    {
         var words = new StackPanel();
         words.Children.Add(text);
         if (item.Answer != null)
             words.Children.Add(new TextBlock { Text = "— " + item.Answer.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 21 });
         words.Children.Add(Note(item));
-
         var content = new DockPanel();
-        if (item.Kind != "topic")
+        if (item.Kind is "question" or "decision")
         {
             // An empty circle is a question still waiting for its answer.
             var mark = new Ellipse
             {
-                Width = 10, Height = 10, StrokeThickness = 2, Margin = new Thickness(0, 6, 10, 0), VerticalAlignment = VerticalAlignment.Top,
+                Width = 10, Height = 10, StrokeThickness = 2, Margin = new Thickness(0, 6, 12, 0), VerticalAlignment = VerticalAlignment.Top,
             };
             var color = item.Open ? "Accent" : "Muted";
             mark.SetResourceReference(Shape.StrokeProperty, color);
@@ -106,17 +194,7 @@ public partial class MinutesView : UserControl
             content.Children.Add(mark);
         }
         content.Children.Add(words);
-        var jump = new Button
-        {
-            Content = content, Tag = item.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 6, 8, 6),
-            ToolTip = "Показать в разговоре",
-        };
-        AutomationProperties.SetName(jump, item.Text + (item.Open ? ", ответа пока нет" : ""));
-        jump.Click += (_, _) => Chosen?.Invoke(item);
-        var row = new DockPanel { Margin = new Thickness(-8, 0, 0, 2) };
-        row.Children.Add(more);
-        row.Children.Add(jump);
-        return row;
+        return content;
     }
 
     /// <summary>Who and when, in small letters.</summary>
@@ -137,7 +215,6 @@ public partial class MinutesView : UserControl
         var rest = new List<string>();
         if (item.Due != null) rest.Add($"срок: {item.Due}");
         if (client.FindRow(item.Utterance, item.Offset) is { } row) rest.Add(CallTime.Format(row.Part.Start));
-        if (item.Open) rest.Add("ответа пока нет");
         if (item.Cancelled != null) rest.Add("отменено");
         foreach (var part in rest) note.Inlines.Add(new Run((note.Inlines.Count > 0 ? ", " : "") + part));
         return note;

@@ -13,6 +13,7 @@ PLURALS = dict(topic='topics', question='questions', decision='decisions', actio
 EDITABLE = dict(topic=('text',), question=('text', 'answer'), decision=('text', 'cancelled'),
                 action=('text', 'owner', 'due', 'cancelled'))
 TEXT_MAX, NAME_MAX = 500, 100
+CODE = re.compile(r'\b[SN]\d{1,4}\b')
 TURN = re.compile(r'(\d{1,9})(?::(\d{1,9}))?')
 
 
@@ -92,6 +93,50 @@ class Minutes:
         self.utterances = utterances
         self.items = []
         self.counts = dict.fromkeys(KINDS, 0)
+
+    # Files
+
+    def stored(self):
+        return dict(items=self.items, counts=self.counts)
+
+    def restore(self, data):
+        """Take the minutes from minutes.json. Raises Rejected if they cannot be understood."""
+        try:
+            source = data.get('source')
+            items = [self.kept(x) for x in source['items']] if source else [self.shown(x) for x in data['items']]
+            items = [x for x in items if x['ref'][0] in self.utterances]
+            for x in items:
+                kind, number = KINDS[x['kind']], int(x['id'][1:])
+                if x['id'] != f'{kind}{number}':
+                    raise ValueError
+                self.counts[x['kind']] = max(self.counts[x['kind']], number, *(source['counts'][x['kind']],) if source else ())
+            self.items = items
+            self.view()
+        except (KeyError, TypeError, ValueError, AttributeError, IndexError):
+            self.items = []
+            raise Rejected('file') from None
+
+    def kept(self, item):
+        """References to speech that is not there any more are dropped."""
+        item = dict(item)
+        for name in ('answer', 'cancelled', 'owner'):
+            place = item[name]
+            if place and place.get('ref') and place['ref'][0] not in self.utterances:
+                item[name] = None if name == 'owner' else {**place, 'ref': None}
+        return item
+
+    def shown(self, x):
+        """Version 0.3.0 saved only what it showed."""
+        def ref(place):
+            return None if place['utterance'] is None else [place['utterance'], place['offset']]
+
+        owner = x['owner']
+        if owner:
+            spoke = owner['speaker'] is not None and Voices(self.utterances).nearest(speaker_code(owner['speaker']), 0)
+            owner = dict(ref=spoke) if spoke else dict(name=owner['label'])
+        return self.kept(dict(id=x['id'], kind=x['kind'], text=x['text'], heard=x['text'], ref=ref(x), owner=owner, due=x['due'],
+                              answer=x['answer'] and dict(text=x['answer']['text'], ref=ref(x['answer'])),
+                              cancelled=x['cancelled'] and dict(ref=ref(x['cancelled'])), edited=list(x['edited']), deleted=False))
 
     # Changes from a model
 
@@ -327,9 +372,26 @@ class Minutes:
         part = part_at(self.utterances, ref)
         return dict(utterance=ref[0], offset=ref[1], speaker=part['speaker'], label=part['label'])
 
+    def names(self):
+        """Present names for the speaker codes that a model has left in its texts, though it is told not to."""
+        used = {code for x in self.items for text in (x['text'], x['due'], x['answer'] and x['answer']['text']) if text
+                for code in CODE.findall(text)}
+        names = {}
+        if used:
+            for utterance in self.utterances.values():
+                for part in utterance['parts']:
+                    names[voice(utterance, part)] = part['label']
+            # The same letters may really have been said: then they are not a code.
+            used -= {code for utterance in self.utterances.values() for code in CODE.findall(spoken(utterance))}
+        return {code: names[code] for code in used if code in names}
+
     def view(self):
         """What the interface shows, with the present names."""
-        result = []
+        result, names = [], self.names()
+
+        def clear(text):
+            return CODE.sub(lambda match: names.get(match[0], match[0]), text) if text and names else text
+
         for x in self.ordered():
             if x['deleted']:
                 continue
@@ -337,8 +399,8 @@ class Minutes:
             if owner:
                 place = self.place(owner.get('ref'))
                 owner = dict(speaker=place['speaker'], label=owner.get('name') or place['label'])
-            result.append(dict(id=x['id'], kind=x['kind'], text=x['text'], **self.place(x['ref']), owner=owner, due=x['due'],
-                               answer=x['answer'] and dict(text=x['answer']['text'], **self.place(x['answer']['ref'])),
+            result.append(dict(id=x['id'], kind=x['kind'], text=clear(x['text']), **self.place(x['ref']), owner=owner, due=clear(x['due']),
+                               answer=x['answer'] and dict(text=clear(x['answer']['text']), **self.place(x['answer']['ref'])),
                                cancelled=x['cancelled'] and self.place(x['cancelled']['ref']), edited=list(x['edited'])))
         return result
 

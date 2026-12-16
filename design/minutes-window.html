@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — макет: протокол в отдельном окне</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light dark;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433);--tint:light-dark(#2b46c414,#9db0ff24);--record:light-dark(#d1242f,#ff6b6b);--warning:light-dark(#a22830,#ff9b9b);--warning-tint:light-dark(#d1242f14,#ff6b6b24);--they:light-dark(#00808c,#5fd0da);--s1:light-dark(#1f5fd0,#8fb8ff);--s2:light-dark(#00736a,#63d6c6);--s3:light-dark(#ad1f69,#ff9ccb);--s0:var(--muted)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.stage{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;justify-content:center;padding:8px 20px 48px}
+.win{display:flex;flex-direction:column;overflow:hidden;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px #0003;font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.big{width:1080px;height:720px;min-width:640px;min-height:460px;max-width:100%;resize:both}.small{width:420px;height:600px;max-width:100%}
+.win button{font:inherit;color:inherit;background:none;border:0;border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer}
+.win button:hover{background:var(--line)}.win button:focus-visible,.scroll:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.win button.primary{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 14px}.win button.quiet{color:var(--muted);font-size:13px}
+.win svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.head{flex:none;display:flex;align-items:center;gap:4px;height:52px;padding:0 8px 0 18px;border-bottom:1px solid var(--line)}
+.head b{font-weight:600}.rec{width:10px;height:10px;margin-right:6px;border-radius:50%;background:var(--record)}.head time{color:var(--muted);margin-left:10px}.gap{flex:1}
+.body{flex:1;min-height:0;display:flex}.scroll{overflow:auto;scrollbar-width:thin}
+.minutes{container-type:inline-size;flex:1.55;min-width:0;padding:22px 24px 28px 28px}.talk{flex:1;min-width:0;padding:18px 20px;border-left:1px solid var(--line)}.big[data-talk=off] .talk{display:none}
+.minutes h1{margin:0;font-size:20px;line-height:27px;font-weight:600;max-width:34ch;text-wrap:balance}.now{margin:0 0 2px;font-size:13px;color:var(--muted)}
+.minutes h2{margin:26px 0 4px;font-size:17px;line-height:24px;font-weight:600}
+.line{display:flex;align-items:flex-start;margin-left:-10px}.line .go{flex:1;min-width:0;display:flex;gap:12px;padding:7px 10px;text-align:left;line-height:21px}
+.line .more{color:var(--muted);padding:0 9px}.line .more svg{stroke-width:3}.line.on .go{background:var(--tint)}
+.mark{flex:none;width:10px;height:10px;margin-top:6px;border:2px solid var(--muted);border-radius:50%;background:var(--muted)}.mark.open{border-color:var(--accent);background:none}
+.words{flex:1;min-width:0}.open-q{font-weight:600}.words small,.who,.due{font-size:13px}.words small{display:block;color:var(--muted)}
+.name{font-weight:600}.who{flex:none;width:118px}.due{flex:none;width:100px;color:var(--muted)}.none{color:var(--muted)}
+/* Not enough room for columns: who and when go under the text. */
+@container (max-width:520px){.line .todo{flex-wrap:wrap;gap:0 10px}.todo .words{flex-basis:100%}.who,.due{width:auto}}
+.minutes>*{max-width:780px}
+.msg{margin:0 0 14px;padding:4px 8px;border-radius:9px}.msg p{margin:0}.msg time{font-size:13px;color:var(--muted);margin-left:6px}.msg .name{font-size:13px}.msg.on{background:var(--tint)}
+.msg.me{margin-left:44px;border:1px solid var(--line);background:var(--raised);padding:8px 12px}.msg.me time{margin:0}.msg.me.on{background:var(--tint)}
+.foot{flex:none;display:flex;align-items:center;gap:6px;min-height:52px;padding:4px 10px 4px 18px;border-top:1px solid var(--line)}.foot>div{flex:1;min-width:0}.foot b{font-weight:600}.foot span{color:var(--muted);margin-left:8px}.foot small{display:block;font-size:13px;line-height:17px;color:var(--muted)}
+.foot.bad{background:var(--warning-tint)}.foot.bad small{color:var(--warning)}
+.empty{max-width:44ch;color:var(--muted)}.empty h1{color:var(--ink);margin-bottom:6px}
+.rings{flex:none;display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid var(--line)}.rings svg.ring{width:66px;height:66px}.rings b{display:block;font-weight:600}.rings small{font-size:13px;color:var(--muted)}.rings .r{margin-left:auto;text-align:right}
+.small .feed{flex:1;min-height:0;padding:14px 10px 0 6px}
+figure{margin:0;max-width:100%}figcaption{margin:0 0 10px 4px;font-size:14px;color:light-dark(#55504b,#b3aba3)}
+.top label{display:flex;align-items:center;gap:8px;margin:0}.top select{min-height:44px;font:inherit}
+@media(prefers-reduced-motion:no-preference){.line .go,.msg{transition:background .2s}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Протокол в отдельном окне</h1><p>Щёлкните по пункту: справа покажется, где это сказали. Угол окна тянется. Разговор выдуманный.</p></div>
+  <div class="states" id="states"><button data-v="live">Звонок идёт</button><button data-v="empty">Начало</button><button data-v="bad">Сбой</button><button data-v="done">После звонка</button></div>
+  <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+</header>
+<main class="stage">
+  <figure><figcaption>Окно протокола, открывается кнопкой</figcaption>
+    <section class="win big" id="big" aria-label="Протокол">
+      <div class="head"><i class="rec"></i><b>Протокол</b><time></time><i class="gap"></i>
+        <button id="talk"></button><button id="copy">Скопировать протокол</button>
+        <button aria-label="Свернуть"><svg viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button aria-label="Развернуть"><svg viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+      <div class="body"><div class="minutes scroll" id="minutes" tabindex="0" aria-label="Пункты протокола"></div><div class="talk scroll" id="feed" tabindex="0" aria-label="Разговор"></div></div>
+      <div class="foot"></div>
+    </section></figure>
+  <figure><figcaption>Окно звонка: вкладок больше нет</figcaption>
+    <section class="win small" aria-label="Окно звонка">
+      <div class="head"><i class="rec"></i><time style="margin:0;color:inherit"></time><i class="gap"></i><button class="primary" id="main"></button><button aria-label="Свернуть в полосу"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button aria-label="Закрыть"><svg viewBox="0 0 24 24"><path d="M5 5l14 14M19 5L5 19"/></svg></button></div>
+      <div class="rings" id="rings"></div>
+      <div class="feed scroll" id="mini" tabindex="0" aria-label="Разговор"></div>
+      <div class="foot"></div>
+    </section></figure>
+</main>
+<script>
+const $=id=>document.getElementById(id),root=document.documentElement,ask=new URLSearchParams(location.search);
+const people=['Я','Марта','Собеседник 2','Собеседник 3'];
+const talk=[['13:20',1,'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'],['13:27',2,'В четверг утром. Я вчера звонил перевозчику, он подтвердил.'],['13:35',0,'Хорошо, тогда монтаж ставим на четверг, на два часа.'],['13:44',1,'А кто встречает машину? Мне в это время забирать каталоги.'],['13:58',3,'Могу я, только пришлите номер водителя.'],['14:06',2,'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'],['14:15',0,'Не знаю, надо спросить у площадки.'],['14:24',1,'Я напишу им сегодня. Заодно спрошу про свет.'],['14:31',3,'И про интернет, пожалуйста: в прошлый раз его не было полдня.'],['14:40',2,'Тогда каталоги печатаем двести штук, как в том году?']];
+// What was found: kind, text, the line it comes from, then the answer or who and when.
+const items=[['ask','Хватит ли розеток у стены?',5],['ask','Печатаем двести каталогов, как в прошлом году?',9],['todo','Встретить машину со стендом',4,3,'четверг'],['todo','Прислать номер водителя',5,2,'после звонка'],['todo','Написать площадке про розетки, свет и интернет',7,1,'сегодня'],['todo','Забрать каталоги',3,1,''],['fact','Монтаж в четверг в два часа',2],['told','В какой день привезут стенд?',1,'В четверг утром, перевозчик подтвердил'],['told','Кто встречает машину?',4,'Собеседник 3']];
+const sections=[['ask','Ждут ответа'],['todo','Кто что делает'],['fact','Решения'],['told','Вопросы с ответом']];
+const dots='<svg viewBox="0 0 24 24"><path d="M5 12h.01M12 12h.01M19 12h.01"/></svg>',up='<svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg>';
+let state=ask.get('state')||'live',chosen=ask.has('item')?+ask.get('item'):-1,side=ask.get('talk')!=='off';
+const name=n=>`<span class="name" style="color:var(--s${n})">${people[n]}</span>`;
+function row([kind,text,at,x,due],i){
+ const said=`${name(talk[at][1])}, ${talk[at][0]}`;
+ const middle=kind==='todo'?`<span class="words">${text}</span><span class="who">${x===''?'<span class="none">Не назначен</span>':name(x)}</span><span class="due">${due||'без срока'}</span>`
+  :`<i class="mark ${kind==='ask'?'open':''}"></i><span class="words"><span class="${kind==='ask'?'open-q':''}">${text}</span>${kind==='told'?`<br>— ${x}`:''}<small>${said}</small></span>`;
+ return `<div class="line${i===chosen?' on':''}"><button class="go ${kind}" data-i="${i}" title="Показать в разговоре">${middle}</button><button class="more" aria-label="Изменить: ${text}">${dots}</button></div>`}
+function lines(count){const at=chosen<0?-1:items[chosen][2];return talk.slice(0,count).map(([time,n,text],i)=>`<div class="msg${n?'':' me'}${i===at?' on':''}">${n?name(n):''}<time>${time}</time><p>${text}</p></div>`).join('')}
+function ring(color,loud){let d='';for(let i=0;i<48;i++){const a=i/48*2*Math.PI-Math.PI/2,w=loud?3+9*Math.pow(Math.cos(1.5*a+.8),2):.1,c=Math.cos(a),s=Math.sin(a);d+=`M${40+c*26} ${40+s*26}L${40+c*(26+w)} ${40+s*(26+w)}`}return `<svg class="ring" viewBox="0 0 80 80" style="stroke:${color};stroke-width:2" aria-hidden="true"><path d="${d}"/></svg>`}
+function draw(){
+ const done=state==='done',empty=state==='empty',bad=state==='bad',count=empty?2:talk.length,time=done?'42 минуты':empty?'0:24':'14:52';
+ document.querySelectorAll('#states button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===state));
+ document.querySelectorAll('.rec').forEach(r=>r.hidden=done);document.querySelectorAll('.rec').forEach(r=>r.style.display=done?'none':'');
+ document.querySelectorAll('time').forEach(t=>{if(t.closest('.head'))t.textContent=time});
+ $('big').dataset.talk=side?'on':'off';$('talk').textContent=side?'Скрыть разговор':'Показать разговор';$('copy').style.display=empty?'none':'';$('copy').classList.toggle('primary',done);
+ $('minutes').innerHTML=empty?'<div class="empty"><h1>Пунктов пока нет</h1>Первые появятся примерно через две минуты разговора: вопросы, поручения и решения.</div>'
+  :`<p class="now">${done?'О чём говорили':'Сейчас обсуждают'}</p><h1>Подготовка стенда к выставке</h1>`+sections.map(([kind,title])=>`<h2>${title}</h2>`+items.map((x,i)=>x[0]===kind?row(x,i):'').join('')).join('');
+ $('feed').innerHTML=lines(count);$('mini').innerHTML=lines(count).replace(' on"','"');
+ const [note,route]=empty?['Ждёт текста','Текст уходит в Gemini']:bad?['Обновлён на 13:58','Gemini не отвечает. Повторим сами, запись идёт.']:done?['Готов','Текст звонка отправлен в Gemini']:['Обновлён на 14:40','Текст уходит в Gemini'];
+ document.querySelectorAll('.foot').forEach(f=>{const small=f.closest('.small');f.classList.toggle('bad',bad);
+  f.innerHTML=`<div><b>Протокол: Gemini</b><span>${small&&!empty?items.length+' пунктов':note}</span><small>${route}</small></div>${small?'<button class="open">Открыть</button>':''}<button aria-label="Пауза, обновить, сменить модель">${up}</button>`});
+ $('main').textContent=done?'Новая запись':'Остановить';
+ $('rings').style.display=done?'none':'';$('rings').innerHTML=ring('var(--accent)',false)+'<div><b>Я</b><small>тихо</small></div><div class="r"><b>Собеседники</b><small>слышно</small></div>'+ring('var(--they)',true);
+ const hit=$('feed').querySelector('.on');if(hit)$('feed').scrollTop=hit.offsetTop-$('feed').offsetTop-$('feed').clientHeight/3;else $('feed').scrollTop=1e6;$('mini').scrollTop=1e6}
+$('states').onclick=e=>{if(e.target.dataset.v){state=e.target.dataset.v;chosen=-1;draw()}};
+$('minutes').onclick=e=>{const b=e.target.closest('.go');if(!b)return;chosen=+b.dataset.i;side=true;const y=$('minutes').scrollTop;draw();$('minutes').scrollTop=y;$('minutes').querySelector(`[data-i="${chosen}"]`).focus()};
+$('talk').onclick=()=>{side=!side;draw()};
+$('theme').onchange=e=>root.dataset.theme=e.target.value;
+if(ask.get('theme'))root.dataset.theme=$('theme').value=ask.get('theme');
+draw();
+</script>
+</body>
+</html>

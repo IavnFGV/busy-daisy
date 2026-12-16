@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.Globalization;
 using System.Text.Json;
 
 namespace HandySteno.Client;
@@ -29,6 +30,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public string? Broken { get; private set; }
     public bool LocalProcessing { get; private set; } = true;
     public Phase Phase { get; private set; }
+    /// <summary>The call shown now. The core names calls by their beginning.</summary>
+    public string? Id { get; private set; }
+    public DateTime? Started => DateTime.TryParseExact(Id?.Split('-') is [var day, var time, ..] ? day + time : null, "yyyyMMddHHmmss",
+        CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) ? started : null;
+    /// <summary>A saved call was opened, nothing has been recorded just now.</summary>
+    public bool Past { get; private set; }
     /// <summary>Where the recording is, when it is on this computer.</summary>
     public string? Folder { get; private set; }
     public TimeSpan Elapsed { get; private set; }
@@ -53,6 +60,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public MinutesStatus? Minutes { get; private set; }
     /// <summary>In the order of the conversation. A new list each time something changes.</summary>
     public IReadOnlyList<MinuteItem> MinuteItems { get; private set; } = [];
+    /// <summary>Null until <see cref="ListCallsAsync"/>.</summary>
+    public IReadOnlyList<SavedCall>? Calls { get; private set; }
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
     public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
@@ -121,6 +130,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> SetModelKeyAsync(string provider, string? key, bool paid, bool remember) =>
         Command("set_model_key", new { provider, key, paid, remember });
 
+    public Task<bool> ListCallsAsync() => Command("list_calls", new { });
+    /// <summary>Shows a saved call in place of the finished one.</summary>
+    public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
+    /// <summary>Throws away the whole folder of a call.</summary>
+    public Task<bool> DeleteCallAsync(string call) => Command("delete_call", new { call });
+
     /// <summary>The row an item of the minutes points to.</summary>
     public FeedRow? FindRow(int? utterance, int? offset) =>
         Feed.LastOrDefault(row => row.Utterance == utterance && row.Part.Offset <= (offset ?? 0))
@@ -169,6 +184,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                     Open(current);
                 break;
             case "session_started": Open(message.GetProperty("session")); break;
+            case "session_closed": Leave(); break;
+            case "calls": Calls = Read<SavedCall[]>(message, "calls"); break;
             case "session": ReadSession(message.GetProperty("session")); break;
             case "utterance":
                 FeedChanging?.Invoke();
@@ -212,11 +229,21 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             Place(utterance);
     }
 
+    private void Leave()
+    {
+        FeedChanging?.Invoke();
+        Feed.Clear();
+        (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
+        (Speakers, Minutes, MinuteItems) = ([], null, []);
+    }
+
     private void ReadSession(JsonElement session)
     {
         foreach (var field in session.EnumerateObject())
             switch (field.Name)
             {
+                case "id": Id = field.Value.GetString(); break;
+                case "past": Past = field.Value.GetBoolean(); break;
                 case "folder": Folder = field.Value.GetString(); break;
                 case "phase": Phase = Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
                 case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;

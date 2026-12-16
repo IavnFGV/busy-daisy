@@ -52,6 +52,10 @@ public sealed record MinuteOwner(int? Speaker, string Label);
 public sealed record MinuteAnswer(string Text);
 public sealed record MinutePlace(int? Utterance);
 
+/// <summary>A call in the folder. Topic and Words help to recognise it. Away: its files are only in the cloud.</summary>
+public sealed record SavedCall(
+    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words);
+
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
 public sealed record Part(
