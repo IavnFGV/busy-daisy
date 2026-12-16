@@ -392,7 +392,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             if drain_to is not None:
                 target = min(drain_to, clock.target()[0])
             elif finished:
-                if target == position:
+                if target <= position:  # The stop may arrive late, when a little more is already saved.
                     break
                 if source is not None and clock.stop_at is not None:
                     remaining = clock.started + target / RATE + source.hold - time.perf_counter()
