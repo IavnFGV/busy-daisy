@@ -3,6 +3,7 @@ from pathlib import Path
 from queue import Empty
 import threading
 import time
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 import weakref
@@ -255,17 +256,70 @@ class DiarizationTests(unittest.TestCase):
 
     def test_named_part_stays_together_through_split_and_undo(self):
         session = self.speaker_session([Span(0, 4 * RATE, 1)])
+        automatic = session.speaker_parts(0)
         self.assertTrue(session.edit_speaker(1, name='Имя'))
         split = [Span(0, RATE, 1), Span(RATE, 4 * RATE, 2)]
         session.apply_revision(split)
 
         named = session.speaker_parts(0)
+        self.assertEqual(list(session.speakers()[0]), [1])
         self.assertTrue(session.undo_speaker())
-        self.assertEqual(session.speaker_parts(0), self.speaker_session(split).speaker_parts(0))
+        self.assertEqual(session.speaker_parts(0), automatic)
         self.assertEqual(len(named), 1)
         part, = named
         self.assertEqual(part['words'], session.results[0]['words'])
         self.assertEqual(part['speaker'], 'Имя')
+
+    def test_rename_protects_already_labeled_sound_when_asr_finishes_late(self):
+        session = self.speaker_session([Span(0, 4 * RATE, 1)])
+        row = dict(session.results.pop(), utterance_id=1)
+        session.labels.clear()
+        self.assertTrue(session.edit_speaker(1, name='Имя'))
+        session.apply_revision([Span(0, RATE, 1), Span(RATE, 4 * RATE, 2)])
+        session.results.append(row)
+        session.labels[1] = [default_speaker(row, pending=True)]
+        session.revise(row)
+        part, = session.speaker_parts(1)
+        self.assertEqual(part['speaker'], 'Имя')
+        self.assertEqual(part['words'], row['words'])
+        self.assertTrue(session.undo_speaker())
+        self.assertEqual([part['speaker_id'] for part in session.speaker_parts(1)], [1, 2])
+
+    def test_undo_while_diarization_was_pending_keeps_the_automatic_result(self):
+        session = self.speaker_session([])
+        row = session.results[0]
+        row['delay_s'] = 0
+        session.labels[0] = [default_speaker(row, pending=True)]
+        session.pending_labels[0] = row
+        self.assertTrue(session.edit_speaker(anchor=(0, 0), new=True))
+        session.apply_revision([Span(0, 4 * RATE, 1)], final=True)
+        self.assertTrue(session.undo_speaker())
+        part, = session.speaker_parts(0)
+        self.assertEqual(part['speaker_id'], 1)
+        self.assertFalse(part['speaker_pending'])
+
+    def test_hung_diarization_does_not_hold_saved_text(self):
+        entered, release = threading.Event(), threading.Event()
+
+        def engine():
+            entered.set()
+            release.wait(5)
+            return OnlineDiarization(SyntheticDiarization())
+
+        with workspace_temp() as folder, patch('session.MODEL_LOAD_S', .15):
+            model = SimpleNamespace(decode=lambda pcm, origin: [Word('текст', origin, None)])
+            session = Session({'recordings': folder}, {'mic': lambda _: Signal(0), 'system': lambda _: Signal()},
+                              duration=RATE // 4, models=(TestVAD(), model), diar_factory=engine)
+            try:
+                self.assertTrue(entered.wait(2))
+                session.worker.join(3)
+                self.assertFalse(session.worker.is_alive())
+                self.assertEqual(session.diar_state, 'failed')
+                self.assertIn('текст', (session.folder / 'session.txt').read_text(encoding='utf-8'))
+                self.assertTrue(session.diar_audio.empty())
+            finally:
+                release.set()
+                session.worker.join(6)
 
     def test_name_follows_the_voice_when_groups_merge(self):
         engine = OnlineDiarization(SyntheticDiarization(), cluster_similarity=0.65)

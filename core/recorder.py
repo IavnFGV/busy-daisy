@@ -24,7 +24,7 @@ from pipes import private_stdin, private_stdout, write_all
 
 COMMAND = [sys.executable, '-B', str(Path(__file__).resolve())]
 HEADER = struct.Struct('<BBI')
-WRITTEN = struct.Struct('<I')
+AUDIO_INFO = struct.Struct('<II')
 AUDIO, EVENT, END = range(3)
 POLL_S = 0.05
 SILENT_S = 10
@@ -40,13 +40,15 @@ class Outbox:
     def __init__(self):
         self.frames = SimpleQueue()
         self.stats = {}
+        self.checkpoints = {}
 
     def send(self, kind, track, *parts):
         data = b''.join(parts)
         self.frames.put(HEADER.pack(kind, TRACKS.index(track), len(data)) + data)
 
     def meter(self, track, block, written):
-        self.send(AUDIO, track, WRITTEN.pack(written), block.astype('<i2', copy=False).tobytes())
+        stats = json.dumps(self.checkpoints[track]).encode()
+        self.send(AUDIO, track, AUDIO_INFO.pack(written, len(stats)), stats, block.astype('<i2', copy=False).tobytes())
 
     def put(self, item):
         kind, value = item
@@ -87,7 +89,8 @@ def main(open_source=WasapiInput):
     for track, item in config['tracks'].items():
         threading.Thread(target=capture, name=f'capture-{track}', daemon=True, args=(
             track, lambda device=item['device']: source(device), clock, config['folder'], outbox, outbox, outbox.stats),
-            kwargs=dict(meter=outbox.meter, resume=item['position'])).start()
+            kwargs=dict(meter=outbox.meter, resume=item['position'], previous_stats=item.get('stats'),
+                        checkpoint=outbox.checkpoints.__setitem__)).start()
     left = len(config['tracks'])
     connected = True
     while left:
@@ -109,6 +112,7 @@ class Recorder:
         self.audio, self.events, self.stats = audio, events, stats
         self.diar_feed, self.meter = diar_feed, meter
         self.received = dict.fromkeys(TRACKS, 0)
+        self.checkpoints = {track: {} for track in TRACKS}
         self.waiting = list(TRACKS)
         self.beats = 0
         self.restarts = 0
@@ -134,8 +138,8 @@ class Recorder:
             while time.perf_counter() < again and self.clock.stop_at is None:
                 time.sleep(POLL_S)
         for track in list(self.waiting):
-            self.end(track, dict(samples=self.received[track], source_samples=0, first_source_sample=None,
-                                 last_source_sample_exclusive=None))
+            self.end(track, {**dict(source_samples=0, first_source_sample=None, last_source_sample_exclusive=None),
+                             **self.checkpoints[track], 'samples': self.received[track]})
 
     def announce(self, why):
         self.down = why is not None
@@ -146,7 +150,8 @@ class Recorder:
                 self.events.put(('lost', (track, why)))
 
     def record(self):
-        tracks = {track: dict(device=self.devices[track], position=self.received[track] if self.restarts else None)
+        tracks = {track: dict(device=self.devices[track], position=self.received[track] if self.restarts else None,
+                              stats=self.checkpoints[track])
                   for track in self.waiting}
         process = subprocess.Popen(COMMAND, cwd=Path(__file__).resolve().parent, stdin=subprocess.PIPE,
                                    stdout=subprocess.PIPE, creationflags=getattr(subprocess, 'CREATE_NO_WINDOW', 0))
@@ -189,8 +194,10 @@ class Recorder:
             self.beats += 1
             track = TRACKS[index]
             if kind == AUDIO:
-                written, = WRITTEN.unpack_from(data)
-                block = np.frombuffer(data, '<i2', offset=WRITTEN.size)
+                written, size = AUDIO_INFO.unpack_from(data)
+                offset = AUDIO_INFO.size + size
+                block = np.frombuffer(data, '<i2', offset=offset)
+                self.checkpoints[track] = json.loads(data[AUDIO_INFO.size:offset])
                 if self.down:
                     self.announce(None)
                 self.received[track] += len(block)

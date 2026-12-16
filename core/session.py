@@ -22,7 +22,67 @@ from audio import Clock, EMPTY_PCM, LABEL, TRACKS, capture
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Parakeet
-from segment import OVERLAP, RATE, Segmenter, stitch
+from segment import OVERLAP, RATE, Piece, Segmenter, stitch
+
+
+MODEL_IDLE_S = 30
+MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
+MODEL_POLL_S = 0.05
+
+
+class ModelStalled(TimeoutError):
+    pass
+
+
+class ModelCalls:
+    def __init__(self, clock, idle=None):
+        self.clock = clock
+        self.idle = MODEL_IDLE_S if idle is None else idle
+        self.requests = SimpleQueue()
+        self.closed = False
+        self.beats = 0
+        threading.Thread(target=self.run, name='model-calls', daemon=True).start()
+
+    def progress(self):
+        if self.closed:
+            raise ModelStalled()
+        self.beats += 1
+
+    def run(self):
+        while (request := self.requests.get()) is not None:
+            fn, args, kwargs, done, result = request
+            try:
+                result.append((True, fn(*args, **kwargs)))
+            except BaseException as error:
+                result.append((False, error))
+            finally:
+                done.set()
+            del request, fn, args, kwargs, done, result
+
+    def call(self, fn, *args, **kwargs):
+        if self.closed:
+            raise ModelStalled()
+        done, result = threading.Event(), []
+        beats, quiet = self.beats, 0
+        self.requests.put((fn, args, kwargs, done, result))
+        while not done.wait(MODEL_POLL_S):
+            # Sleeping does not count as a series of idle polls.
+            if self.clock.target()[1] and beats == self.beats:
+                quiet += MODEL_POLL_S
+                if quiet >= self.idle:
+                    self.close()
+                    raise ModelStalled()
+            else:
+                beats, quiet = self.beats, 0
+        ok, value = result[0]
+        if not ok:
+            raise value
+        return value
+
+    def close(self):
+        if not self.closed:
+            self.closed = True
+            self.requests.put(None)
 
 
 class Jobs:
@@ -264,6 +324,8 @@ class Session:
         self.diar_abort = threading.Event()
         self.diar_feed_lock = threading.Lock()
         self.diar_edge = 0
+        self.diar_progress = 0
+        self.diar_loaded = False
         self.diar_errors = 0
         self.stages = {name: dict(state='waiting', done=0, total=0) for name, used in (
             ('speech', models is None), ('text', models is None), ('speakers', self.diar_state != 'off')) if used}
@@ -274,6 +336,7 @@ class Session:
         self.part_ends = {}
         self.assignments = {}
         self.pins = {}
+        self.named_spans = {}
         self.first_manual_id = self.next_manual_id = -1
         self.speaker_history = []
         self.pending_labels = {}
@@ -290,6 +353,7 @@ class Session:
         self.max_backlog = 0
         self.max_vad_lag = 0
         self.errors = 0
+        self.vad_stalled = False
         self.device = None
         self.recording = True
         self.text_finalized = False
@@ -386,9 +450,14 @@ class Session:
             engine = (self.diar_factory() if self.diar_factory else OnlineDiarization(
                 DiarizationModels(self.settings['diarization_models'], self.settings.get('diarization_threads', 2)),
                 **self.settings.get('diarization_options', {})))
-            self.stage('speakers', 'ready')
+            with self.lock:
+                if self.diar_abort.is_set():
+                    return
+                self.diar_loaded = True
+                self.stage('speakers', 'ready')
             while not self.diar_abort.is_set():
                 pcm = self.diar_audio.get()
+                self.diar_progress += 1
                 if pcm is None:
                     finalized_at = time.perf_counter()
                     with self.lock:
@@ -399,14 +468,16 @@ class Session:
                         self.diar_state = 'refining'
                         self.events.put(('speaker_finalize', None))
                 for edge, spans in engine.push(pcm if pcm is not None else EMPTY_PCM, final=pcm is None):
+                    self.diar_progress += 1
                     replacement = None
                     if pcm is not None and getattr(engine, 'revision_due', False):
                         started = time.perf_counter()
                         replacement = self.recluster(engine)
-                        self.recluster_times.append(time.perf_counter() - started)
                     with self.lock:
                         if self.diar_abort.is_set():
                             break
+                        if replacement is not None:
+                            self.recluster_times.append(time.perf_counter() - started)
                         self.diar_edge = edge
                         if replacement is None:
                             self.timeline.extend(spans)
@@ -426,15 +497,19 @@ class Session:
                             self.diar_state = 'done'
                             return
         except Exception as error:
-            self.stage('speakers', 'failed')
-            self.events.put(('speaker_error', f'Диаризация остановилась ({type(error).__name__})'))
-            self.fail_diarization()
+            if not self.diar_abort.is_set():
+                self.stage('speakers', 'failed')
+                self.events.put(('speaker_error', f'Диаризация остановилась ({type(error).__name__})'))
+                self.fail_diarization()
         finally:
-            with self.diar_feed_lock:
-                self.diar_abort.set()
-            with suppress(Empty):
-                while True:
-                    self.diar_audio.get_nowait()
+            self.clear_diar_audio()
+
+    def clear_diar_audio(self):
+        with self.diar_feed_lock:
+            self.diar_abort.set()
+        with suppress(Empty):
+            while True:
+                self.diar_audio.get_nowait()
 
     def publish_labels(self, final=False):
         ready = [key for key, row in self.pending_labels.items() if final or self.label_ready(row)]
@@ -444,18 +519,17 @@ class Session:
 
     def speakers(self):
         with self.lock:
-            ids = {self.timeline.resolve(part['speaker_id']) for parts in self.labels.values() for part in parts
-                   if part['speaker_id'] is not None}
-            ids.update(self.timeline.resolve(i) for i in range(self.first_manual_id, self.next_manual_id, -1))
+            ids = {self.timeline.resolve(i) for i in range(self.first_manual_id, self.next_manual_id, -1)}
             ids.update(self.timeline.resolve(i) for i in self.timeline.manual)
             ids.update(self.timeline.resolve(i) for offsets in self.assignments.values()
                        for i in offsets.values() if i is not None)
-            counts = dict.fromkeys(sorted(ids, key=lambda i: (i < 0, abs(i))), 0)
+            counts = dict.fromkeys(ids, 0)
             for key in self.labels:
                 for part in self.speaker_parts(key):
                     if (speaker := part['speaker_id']) is not None:
-                        counts[speaker] += 1
-            return {i: (self.timeline.label(i), count) for i, count in counts.items()}, bool(self.speaker_history)
+                        counts[speaker] = counts.get(speaker, 0) + 1
+            speakers = {i: (self.timeline.label(i), counts[i]) for i in sorted(counts, key=lambda i: (i < 0, abs(i)))}
+            return speakers, bool(self.speaker_history)
 
     def speaker_parts(self, key):
         """Project manual changes onto the automatic parts by original word index."""
@@ -464,9 +538,21 @@ class Session:
         offset = 0
         parts = []
         previous_edit = None
+        history = [(speaker, timeline) for speaker, (revision, timeline) in self.named_spans.items()
+                   if revision != self.timeline.revision]
         for base in self.labels[key]:
             words = base['words']
             end = offset + max(1, len(words))
+            if history:
+                historical = {}
+                for index, stamp in enumerate([w['start'] for w in words] or [base['speech_start']], offset):
+                    sample = round(stamp * RATE)
+                    for speaker, timeline in history:
+                        span = timeline.at(sample)
+                        if span.start <= sample < span.end:
+                            historical[index] = speaker
+                            break
+                pins = {**historical, **pins}
             while offset < end:
                 start = offset
                 manual = start in overrides or start in pins
@@ -501,11 +587,11 @@ class Session:
 
     def speaker_state(self):
         return (self.timeline.names.copy(), self.timeline.aliases.copy(), self.timeline.manual.copy(),
-                self.assignments.copy(), self.pins.copy(), self.next_manual_id)
+                self.assignments.copy(), self.pins.copy(), self.named_spans.copy(), self.next_manual_id)
 
     def restore_speakers(self, state):
         (self.timeline.names, self.timeline.aliases, self.timeline.manual,
-         self.assignments, self.pins, self.next_manual_id) = state
+         self.assignments, self.pins, self.named_spans, self.next_manual_id) = state
 
     def pin_speakers(self, previous, speakers):
         for key, parts in previous.items():
@@ -536,6 +622,7 @@ class Session:
             self.remember_part_ends(key, parts)
             self.events.put(('speaker_update', (key, parts)))
         self.manual_revisions += 1
+        return updates
 
     def edit_speaker(self, speaker=None, *, name=None, into=None, anchor=None, new=False):
         with self.lock:
@@ -566,15 +653,22 @@ class Session:
                 name = ' '.join(name.split())
                 if not name or name == self.timeline.label(self.timeline.resolve(speaker)):
                     return False
-                self.pin_speakers(previous, {self.timeline.resolve(speaker)})
+                speaker = self.timeline.resolve(speaker)
+                self.pin_speakers(previous, {speaker})
+                if speaker not in self.named_spans:
+                    timeline = SpeakerTimeline()
+                    timeline.replace([span for span in self.timeline.spans
+                                      if self.timeline.resolve(span.speaker) == speaker])
+                    self.named_spans[speaker] = (self.timeline.revision, timeline)
                 self.timeline.rename(speaker, name)
             else:
                 pair = {self.timeline.resolve(speaker), self.timeline.resolve(into)}
                 if into is None or not self.timeline.merge(speaker, into):
                     return False
                 self.pin_speakers(previous, pair)
-            self.commit_speakers(before, previous)
-            self.speaker_history.append(before)
+            updates = self.commit_speakers(before, previous)
+            automatic = {key: self.labels[key] for key in updates if key not in self.pending_labels}
+            self.speaker_history.append((before, automatic))
             return True
 
     def undo_speaker(self):
@@ -583,28 +677,68 @@ class Session:
                 return False
             before = self.speaker_state()
             previous = {key: self.speaker_parts(key) for key in self.labels}
-            self.restore_speakers(self.speaker_history[-1])
-            self.commit_speakers(before, previous)
+            state, automatic = self.speaker_history[-1]
+            current = {key: self.labels[key] for key in automatic}
+            self.restore_speakers(state)
+            self.labels.update(automatic)
+            try:
+                self.commit_speakers(before, previous)
+            except OSError:
+                self.labels.update(current)
+                raise
             self.speaker_history.pop()
             return True
 
     def analyze(self, vad):
-        segments = {track: Segmenter(vad, lambda piece, track=track: self.jobs.put(track, piece))
+        calls = ModelCalls(self.clock) if vad is not None else None
+        try:
+            self.analyze_tracks(vad, calls)
+        finally:
+            if calls is not None:
+                calls.close()
+
+    def analyze_tracks(self, vad, calls):
+        segments = {track: Segmenter(vad, lambda piece, track=track: self.jobs.put(track, piece),
+                                     probabilities=lambda pcm: calls.call(vad.probabilities, pcm))
                     for track in TRACKS} if vad else {}
         finished = set()
+        tails = dict.fromkeys(TRACKS, 0)
+        unavailable = dict.fromkeys(TRACKS, (0, None)) if self.vad_stalled else {}
         while len(finished) < len(TRACKS):
             track, samples = self.audio.get()
             if samples is None:
                 finished.add(track)
+            else:
+                tails[track] += len(samples)
             if track in segments:
+                segment = segments[track]
                 try:
-                    segments[track].push(samples if samples is not None else EMPTY_PCM, final=samples is None)
-                    self.progress[track] = segments[track].edge
+                    segment.push(samples if samples is not None else EMPTY_PCM, final=samples is None)
+                    self.progress[track] = segment.edge
+                except ModelStalled:
+                    if not unavailable:
+                        self.events.put(('error', 'Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.'))
+                    start = segment.speech_start if segment.speech_start is not None else segment.edge
+                    unavailable[track] = (start, segment.seam)
+                    self.vad_stalled = True
+                    del segments[track]
                 except Exception as error:
                     del segments[track]
                     self.failure(f'{LABEL[track]}: VAD остановлен', error)
+            if samples is None and track in unavailable:
+                start, seam = unavailable[track]
+                if start < tails[track]:
+                    self.jobs.put(track, Piece('unavailable', start, EMPTY_PCM, start, tails[track], seam))
 
     def decode(self, model):
+        calls = ModelCalls(self.clock) if model is not None else None
+        try:
+            self.decode_jobs(model, calls)
+        finally:
+            if calls is not None:
+                calls.close()
+
+    def decode_jobs(self, model, calls):
         previous = {track: [] for track in TRACKS}
         drafts = {track: (0, 0, []) for track in TRACKS}
         preview = {track: [] for track in TRACKS}
@@ -613,17 +747,23 @@ class Session:
         while (job := self.jobs.get()) is not None:
             track, piece = job
             try:
-                if model is None:
+                if model is None or piece.kind == 'unavailable':
                     raise RuntimeError('модель не загружена')
-                current = model.decode(piece.samples, piece.origin)
+                kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
+                current = calls.call(model.decode, piece.samples, piece.origin, **kwargs)
                 if piece.kind != 'draft':
                     self.covered[track].append((piece.origin / RATE, (piece.origin + len(piece.samples)) / RATE))
                     if not current and (piece.seam is None or piece.speech_end > piece.seam):
                         empty[track] += 1
+            except ModelStalled:
+                self.events.put(('error', 'Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.'))
+                model = None
+                failed[track] += piece.kind != 'draft'
+                current = []
             except Exception as error:
                 if piece.kind != 'draft':
                     failed[track] += 1
-                    if model is not None:
+                    if model is not None and piece.kind != 'unavailable':
                         self.failure(f'{LABEL[track]}: сбой распознавания', error)
                 current = []
             recognized = bool(current)
@@ -699,17 +839,29 @@ class Session:
         self.events.put((kind, f'{message} ({type(error).__name__})'))
 
     def get_models(self):
+        calls = ModelCalls(self.clock, MODEL_LOAD_S)
+        try:
+            return self.load_models(calls)
+        finally:
+            calls.close()
+
+    def load_models(self, calls):
         vad = model = None
         self.stage('speech', 'loading')
         try:
-            vad = GigaVAD(self.settings['gigaam_vad_assets'], self.settings['vad_threads'])
+            vad = calls.call(GigaVAD, self.settings['gigaam_vad_assets'], self.settings['vad_threads'])
             self.stage('speech', 'ready')
         except Exception as error:
+            self.vad_stalled = isinstance(error, ModelStalled)
             self.stage('speech', 'failed')
             self.failure('Модель VAD не загрузилась', error)
         self.stage('text', 'loading')
         try:
-            model = Parakeet(self.settings, lambda done, total: self.stage('text', 'loading', done, total))
+            def progress(done, total):
+                calls.progress()
+                self.stage('text', 'loading', done, total)
+
+            model = calls.call(Parakeet, self.settings, progress)
             self.stage('text', 'ready')
         except Exception as error:
             self.stage('text', 'failed')
@@ -787,7 +939,17 @@ class Session:
                 if diar.is_alive():
                     with self.lock:
                         self.save_text()
-                diar.join()
+                quiet, beats = 0, self.diar_progress
+                while diar.is_alive():
+                    diar.join(MODEL_POLL_S)
+                    quiet = quiet + MODEL_POLL_S if beats == self.diar_progress else 0
+                    beats = self.diar_progress
+                    if diar.is_alive() and quiet >= (MODEL_IDLE_S if self.diar_loaded else MODEL_LOAD_S):
+                        self.events.put(('speaker_error', 'Модель собеседников перестала отвечать.'))
+                        self.fail_diarization()
+                        self.stage('speakers', 'failed')
+                        self.clear_diar_audio()
+                        break
         if self.jobs.waits:
             self.max_backlog = max(self.max_backlog, max(self.jobs.waits))
         with self.lock:
@@ -843,7 +1005,7 @@ class Session:
             info['unrecognized'] = sum(not r['text'] for r in utterances)
             info['unrecognized_vad_s'] = round(sum(r['speech_end'] - r['speech_start']
                                                    for r in utterances if not r['text']), 3)
-            if self.duration is not None and vad is not None and not info.get('write_error'):
+            if self.duration is not None and vad is not None and not self.vad_stalled and not info.get('write_error'):
                 with wave.open(str(self.folder / f'{track}.wav'), 'rb') as wav:
                     reference = vad.reference(np.frombuffer(wav.readframes(wav.getnframes()), '<i2'))
                 info['offline_vad_s'] = round(sum(b - a for a, b in reference), 3)
