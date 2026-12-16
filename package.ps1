@@ -31,7 +31,7 @@ if ($env:REPORT_HUB_UPLOAD_TOKEN) {
     $hub = @{ url = 'https://report-hub-178-104-84-123.nip.io/v1/reports'; token = $env:REPORT_HUB_UPLOAD_TOKEN } | ConvertTo-Json
     [IO.File]::WriteAllText("$PSScriptRoot/$folder/app/report-hub.json", $hub)
 }
-$trial = if ($Build) { @() } else { @('/DTrial') } # Strong compression takes minutes, only a release needs it.
+$trial = @(if (-not $Build) { '/DTrial' }) # Strong compression takes minutes, only a release needs it.
 $compiler = & ./installer/fetch-inno.ps1 | Select-Object -Last 1
 Write-Host $(if ($Build) { 'Compressing the installer, silent for 6-8 minutes...' } else { 'Compressing the installer, silent for a minute or two...' })
 & $compiler /Qp @trial "/DVersion=$full" "/DPayload=$PSScriptRoot\dist\HandySteno" "/O$PSScriptRoot\dist" installer/handy-steno.iss | Out-Host
