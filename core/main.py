@@ -4,7 +4,6 @@ import argparse
 from contextlib import ExitStack
 from pathlib import Path
 from queue import Empty
-import shutil
 import sys
 from tempfile import TemporaryDirectory
 import time
@@ -74,6 +73,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
     output = Output(private_stdout())
     with ExitStack() as stack:
         if demo:
+            from archive import erase
             from demo import DEVICES, DemoConnections, DemoSession, demo_microphone
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
@@ -84,7 +84,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
                 connections = DemoConnections(keys=Keys(folder / 'keys.json'))
                 connections.keys.set('gemini', 'invented-key', remember=False)
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=connections, microphone=demo_microphone(folder), remove=shutil.rmtree)
+                                  connections=connections, microphone=demo_microphone(folder), remove=erase)
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 

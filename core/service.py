@@ -14,7 +14,7 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, find_call, list_calls, recycle
+from archive import Busy, PastSession, discard, drop_sound, find_call, list_calls, old_calls, recycle
 from audio import LABEL, TRACKS
 from minutes import Rejected
 from minutes_keeper import Desk, Keeper
@@ -26,6 +26,7 @@ from session import recover_recordings
 PROTOCOL = 1
 BUSY = ('loading', 'live', 'saving')
 METER_S = 0.1
+DAY, RETRY_TIDY = 24 * 3600, 600
 
 
 class CommandError(Exception):
@@ -104,13 +105,19 @@ class CallService:
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), microphone=microphone and microphone.state())
-        self.commands = dict(start=self.start, set_recordings=self.set_recordings, stop=self.stop, refresh_devices=self.refresh_devices,
+        self.commands = dict(start=self.start, set_recordings=self.set_recordings,
+                             keep_sound=self.keep_sound, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
                              list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key)
+        self.tidying, self.closed = threading.Event(), False
+        self.tidy_thread = None
+        if recordings is not None:
+            self.tidy_thread = threading.Thread(target=self.tidy_loop, name='old sound', daemon=True)
+            self.tidy_thread.start()
 
     # Publishing: state changes and their messages share one lock, so a snapshot never misses a change.
 
@@ -239,6 +246,49 @@ class CallService:
             self.state['recordings'] = state
             self.send(type='recordings', recordings=state)
         return changed
+
+    def keep_sound(self, days=None):
+        """How long the sound of a call is kept. None is forever. The text and the minutes always stay."""
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь срок хранения сменить нельзя.')
+        if days is not None and (type(days) is not int or not 1 <= days <= 3650):
+            raise CommandError('bad_arguments', 'Срок — число дней от 1 до 3650.')
+        try:
+            self.recordings.keep_sound(days)
+            state = self.recordings.state()
+        except (OSError, ValueError) as error:
+            raise CommandError('storage', f'Не удалось сохранить срок ({type(error).__name__}).') from error
+        with self.lock:
+            changed = state != self.state['recordings']
+            self.state['recordings'] = state
+            self.send(type='recordings', recordings=state)
+        self.tidying.set()
+        return changed
+
+    def tidy_loop(self):
+        while not self.closed:
+            self.tidying.clear()
+            self.tidying.wait(DAY if self.tidy() else RETRY_TIDY)
+
+    def tidy(self):
+        """Throw away the sound that is too old. False when a call is going on: not now."""
+        failed = None
+        try:
+            days = self.recordings.sound_days
+            for folder in old_calls(self.recordings.folder, days) if days else ():
+                with self.lock:  # So the call cannot be opened in the middle.
+                    if self.closed or self.active:
+                        return self.closed
+                    if self.session is not None and self.session.folder == folder:
+                        continue  # It may be playing now.
+                    try:
+                        drop_sound(folder, self.remove)
+                    except OSError as error:
+                        failed = error
+        except (OSError, ValueError) as error:
+            failed = error
+        self.notice('old_sound', failed and f'Не удалось убрать старый звук ({type(failed).__name__}). Попробуем завтра.')
+        return True
 
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
@@ -680,8 +730,10 @@ class CallService:
     def close(self):
         """Stop recording and wait until it is saved. Requests for the minutes are broken off."""
         with self.lock:
+            self.closed = True
             for keeper in self.keepers:
                 keeper.close()
+        self.tidying.set()
         try:
             self.stop()
             if self.session is not None and self.session.worker is not None:

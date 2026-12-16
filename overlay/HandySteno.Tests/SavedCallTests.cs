@@ -64,7 +64,32 @@ public sealed class SavedCallTests : IDisposable
         Assert.Equal("14 декабря, 9:30", CallsText.Title(new(2026, 12, 14, 9, 30, 0), now));
         Assert.Equal("31 декабря 2025, 9:30", CallsText.Title(new(2025, 12, 31, 9, 30, 0), now));
         Assert.Equal(("59 с", "59 мин", "1 ч 05 мин"), (CallsText.Length(59), CallsText.Length(3599), CallsText.Length(3900)));
-        Assert.Equal("2 мин, 4,0 МБ, есть протокол", CallsText.Facts(new("a", now, 125, 4 << 20, true, false, null, null), false));
+        Assert.Equal("2 мин, 4,0 МБ, есть протокол", CallsText.Facts(new("a", now, 125, 4 << 20, true, false, null, null, 9), false));
+        Assert.Equal("2 мин, звука уже нет", CallsText.Facts(new("a", now, 125, 4 << 20, false, false, null, null), false));
+    }
+
+    [Fact]
+    public void OnlyOldCallsWithSoundAreCounted()
+    {
+        var now = new DateTime(2026, 12, 17);
+        SavedCall Call(string id, int days, bool away = false, long sound = 5) => new(id, now.AddDays(-days), 1, 9, false, away, null, null, sound);
+        Assert.Equal(["old"], CallsText.Old([Call("new", 29), Call("old", 31), Call("away", 31, true), Call("silent", 31, sound: 0)], 30, now).Select(call => call.Id));
+        Assert.Equal(("Всегда", "Месяц", "45 дней"), (CallsText.Days(null), CallsText.Days(30), CallsText.Days(45)));
+    }
+
+    [Fact]
+    public void TheCallForAnAssistantSaysWhatIsUncertain()
+    {
+        static FeedRow Row(string track, double start, string text, int? speaker, string label, bool incomplete = false, bool overlap = false) =>
+            new(0, track, start, new(0, start, start + 1, text, speaker, label, "certain", null, overlap, false, false, incomplete));
+        FeedRow[] feed = [Row(Tracks.System, 6, "Привет", 1, "Вера"), Row(Tracks.Mic, 70, "Да", null, "Я", incomplete: true),
+            Row(Tracks.System, 3700, "", 2, "Собеседник 2?", overlap: true)];
+        var text = MinutesText.ForAi(new(2026, 12, 16, 9, 5, 0), 3900, [new(1, "Вера", 1), new(2, "Собеседник 2", 1), new(3, "Лишний", 0)], [], feed)
+            .ReplaceLineEndings("\n");
+        Assert.Contains("- Начало: 16 декабря 2026, 9:05\n- Длительность: 1 ч 05 мин\n- Участники: Я (веду запись), Вера, Собеседник 2\n", text);
+        Assert.DoesNotContain("Протокол", text);
+        Assert.EndsWith("## Разговор\n\n[0:06] **Вера:** Привет\n\n[1:10] **Я:** Да [часть не распознана]\n\n" +
+                        "[1:01:40] **Собеседник 2?:** [не распознано] [говорят одновременно]", text);
     }
 
     [Fact]
