@@ -245,9 +245,10 @@ def write_transcript(folder, rows):
 
 
 class Session:
-    def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None):
+    def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None, recorder=None):
         self.settings = settings
         self.sources = sources
+        self.recorder = recorder
         self.duration = duration
         self.models = models
         self.events = SimpleQueue()
@@ -739,10 +740,12 @@ class Session:
             finish()
 
     def run(self):
-        writers = [threading.Thread(target=capture, name=f'capture-{track}', args=(
-            track, lambda track=track: self.sources[track](self.clock), self.clock, self.folder,
-            self.audio, self.events, self.stats,
-            self.feed_diarization if track == 'system' and self.diar_state != 'off' else None, self.meter))
+        feed = self.feed_diarization if self.diar_state != 'off' else None
+        writers = [threading.Thread(target=self.recorder, name='capture', args=(
+            self.clock, self.folder, self.audio, self.events, self.stats, feed, self.meter))] if self.recorder else [
+            threading.Thread(target=capture, name=f'capture-{track}', args=(
+                track, lambda track=track: self.sources[track](self.clock), self.clock, self.folder,
+                self.audio, self.events, self.stats, feed if track == 'system' else None, self.meter))
             for track in TRACKS]
         diar = (threading.Thread(target=self.diarize, name='diarization', daemon=True)
                 if self.diar_state != 'off' else None)

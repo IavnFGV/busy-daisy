@@ -322,12 +322,14 @@ finally:
 import sys
 from pathlib import Path
 import main
+import recorder
 from session import Session
-from test_session import Signal, TestVAD
+from test_recorder import FAKE_RECORDER
+from test_session import TestVAD
 
 main.wasapi_devices = lambda: {'mic': [{'index': 1, 'name': 'x' * 262144}], 'system': []}
-main.WasapiInput = lambda device, clock: Signal()
-main.Session = lambda settings, sources: Session(settings, sources, models=(TestVAD(), None))
+recorder.COMMAND = [sys.executable, '-B', '-c', FAKE_RECORDER]
+main.Session = lambda settings, sources, recorder: Session(settings, sources, recorder=recorder, models=(TestVAD(), None))
 main.personal_settings = lambda: Path(sys.argv[1]) / 'personal.json'
 main.run_core({'own_recordings': Path(sys.argv[1])})
 """
@@ -389,7 +391,7 @@ os._exit(0)
 
 class Boundaries(unittest.TestCase):
     def test_engine_and_service_do_not_know_the_interface(self):
-        engine = ('audio', 'segment', 'recognition', 'diarization', 'diarization_models', 'session')
+        engine = ('audio', 'clustering', 'pipes', 'recorder', 'segment', 'recognition', 'diarization', 'diarization_models', 'session')
         for name in (*engine, 'service'):
             tree = ast.parse((ROOT / f'{name}.py').read_text(encoding='utf-8-sig'))
             used = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import)

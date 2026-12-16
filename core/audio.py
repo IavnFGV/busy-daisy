@@ -172,6 +172,8 @@ class WasapiInput:
         self.cursor = None
         self.overflows = 0
         self.late = 0
+        self.gaps = 0
+        self.gap_samples = 0
         self.coverage = None
         self.keys = endpoint_keys(device)
         self.checked = clock.started
@@ -223,6 +225,9 @@ class WasapiInput:
             if self.cursor is not None and abs(begin - self.cursor) <= 0.06 * RATE and not status:
                 begin = self.cursor
             else:
+                if self.cursor is not None and begin > self.cursor:
+                    self.gaps += 1
+                    self.gap_samples += begin - self.cursor
                 self.pcm.state = None
             block = self.pcm.convert(raw)
             self.cursor = begin + len(block)
@@ -281,7 +286,7 @@ def cause(error):
     return f"устройство звука недоступно{f', код {code}' if isinstance(code, int) else ''} ({type(error).__name__})"
 
 
-def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None):
+def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None, resume=None):
     path = Path(folder) / f'{track}.wav'
     position = present = 0
     source = None
@@ -333,7 +338,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     def close_source():
         nonlocal source
         if source is not None:
-            for key in ('overflows', 'late'):
+            for key in ('overflows', 'late', 'gaps', 'gap_samples'):
                 loss[key] = loss.get(key, 0) + getattr(source, key, 0)
             with suppress(Exception):
                 source.close()
@@ -347,12 +352,36 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         with suppress(Exception):
             storage.close()
 
+    def replay(samples):
+        """Pass on what the previous process saved but had no time to send."""
+        nonlocal position
+        for at in range(0, len(samples), BLOCK):
+            block = samples[at:at + BLOCK]
+            deliver(block, block.nbytes)
+            position += len(block)
+
+    def deliver(block, written):
+        if meter is not None:
+            meter(track, block, written)
+        audio.put((track, block))
+        if diar_feed is not None:
+            diar_feed(block)
+
     try:
+        position = resume or 0
         connect()
         try:
-            handle = storage.enter_context(path.open('w+b'))
+            earlier = b''
+            if resume is not None and path.exists():
+                with suppress(EOFError, wave.Error), wave.open(str(path), 'rb') as old:
+                    earlier = old.readframes(old.getnframes())
+            handle = storage.enter_context(path.open('r+b' if earlier else 'w+b'))
             wav = storage.enter_context(wave.open(handle, 'wb'))
             wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            if resume is not None:
+                # Same bytes in the same place, then whatever the listener had but the file did not.
+                wav.writeframes(earlier.ljust(resume * 2, b'\0'))
+                replay(np.frombuffer(earlier, '<i2')[resume:])
         except Exception as error:
             write_failed(error)
         last_sync = time.perf_counter()
@@ -406,11 +435,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                         last_sync = time.perf_counter()
                 except Exception as error:
                     write_failed(error)
-            if meter is not None:
-                meter(track, block, written)
-            audio.put((track, block))
-            if diar_feed is not None:
-                diar_feed(block)
+            deliver(block, written)
             position = end
             if drain_to is not None and position >= min(drain_to, clock.target()[0]):
                 close_source()

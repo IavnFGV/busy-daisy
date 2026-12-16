@@ -10,8 +10,9 @@ import time
 
 import numpy as np
 
-from audio import LABEL, TRACKS, NotChosen, WasapiInput, WaveInput, wasapi_devices
+from audio import LABEL, TRACKS, WaveInput, wasapi_devices
 from recognition import GigaVAD, Parakeet
+from recorder import Recorder
 from segment import RATE
 from session import Session
 from settings import Recordings, load_settings, personal_settings
@@ -77,14 +78,10 @@ def run_core(settings, demo=False, reload=None):
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
             def open_session(devices):
-                def source(track, clock):
-                    if devices[track] is None:
-                        raise NotChosen('устройство не выбрано')
-                    return WasapiInput(devices[track], clock)
                 # Read again: the models may have been prepared since the start.
                 current = reload() if reload else settings
-                return Session({**current, 'recordings': recordings.folder},
-                               {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
+                return Session({**current, 'recordings': recordings.folder}, {},
+                               recorder=lambda *args: Recorder(devices, *args).run())
             service = CallService(open_session, wasapi_devices, output, recordings=recordings)
         try:
             serve(service, output, commands)
