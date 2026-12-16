@@ -6,3 +6,7 @@ bin/
 obj/
 __pycache__/
 report-hub.json
+
+# Чужие примеры дизайна: только описание
+design/examples/*
+!design/examples/README.md
