@@ -17,6 +17,7 @@ setup.cmd                        библиотеки и модели, один 
 handy-steno.cmd --demo           окно с выдуманным звонком
 cd core && ..\runtime\python\python.exe -B -m unittest
 dotnet test overlay/HandySteno.Tests
+python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
 powershell -File package.ps1     пробный установщик в dist/
 ```
 Тестам ядра модели не нужны. На готовых записях: `runtime\python\python.exe -B core\main.py --simulate mic.wav system.wav`.
