@@ -48,6 +48,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>Null when this core cannot switch it.</summary>
     public Microphone? Microphone { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
+    public IReadOnlyList<MinutesModel> MinutesModels { get; private set; } = [];
+    /// <summary>Null when the minutes were never turned on in this call.</summary>
+    public MinutesStatus? Minutes { get; private set; }
+    /// <summary>In the order of the conversation. A new list each time something changes.</summary>
+    public IReadOnlyList<MinuteItem> MinuteItems { get; private set; } = [];
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
     public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
@@ -87,7 +92,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         PropertyChanged?.Invoke(this, Everything);
     }
 
-    public Task<bool> StartAsync(string? mic, string? system) => Command("start", new { mic, system });
+    public Task<bool> StartAsync(string? mic, string? system, MinutesRequest? minutes = null) =>
+        Command("start", new { mic, system, minutes });
     public Task<bool> StopAsync() => Command("stop", new { });
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
@@ -97,6 +103,28 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> RenameAsync(int speaker, string name) => Command("rename_speaker", new { speaker, name });
     public Task<bool> MergeAsync(int speaker, int into) => Command("merge_speakers", new { speaker, into });
     public Task<bool> UndoAsync() => Command("undo_speaker", new { });
+
+    /// <summary>Turns on the minutes or changes the model. Earlier: also send what has been said before this moment.</summary>
+    public Task<bool> StartMinutesAsync(MinutesRequest request, bool earlier) =>
+        Command("start_minutes", new { request.Provider, request.Consent, earlier });
+
+    public Task<bool> StopMinutesAsync() => Command("stop_minutes", new { });
+    public Task<bool> PauseMinutesAsync() => Command("pause_minutes", new { });
+    public Task<bool> ResumeMinutesAsync(bool held) => Command("resume_minutes", new { held });
+    public Task<bool> UpdateMinutesAsync() => Command("update_minutes", new { });
+
+    /// <param name="fields">Only what the user has changed: the model never touches these fields again.</param>
+    public Task<bool> EditMinutesAsync(string item, IReadOnlyDictionary<string, object?> fields) =>
+        Command("edit_minutes", new Dictionary<string, object?>(fields) { ["item"] = item });
+
+    /// <param name="key">Null forgets the key.</param>
+    public Task<bool> SetModelKeyAsync(string provider, string? key, bool paid, bool remember) =>
+        Command("set_model_key", new { provider, key, paid, remember });
+
+    /// <summary>The row an item of the minutes points to.</summary>
+    public FeedRow? FindRow(int? utterance, int? offset) =>
+        Feed.LastOrDefault(row => row.Utterance == utterance && row.Part.Offset <= (offset ?? 0))
+        ?? Feed.FirstOrDefault(row => row.Utterance == utterance);
 
     /// <summary>Changes who said one row. A null speaker means "unknown".</summary>
     public Task<bool> AssignAsync(FeedRow row, int? into) =>
@@ -136,6 +164,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Notices = Read<Notice[]>(state, "notices");
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
+                if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
                     Open(current);
                 break;
@@ -152,6 +181,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
+            case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "reply": Answer(message); return;
             case "meter":
                 var levels = message.GetProperty("levels");
@@ -196,6 +226,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "stages": Stages = field.Value.Deserialize<Stage[]>(Json)!; break;
                 case "written_bytes": WrittenBytes = field.Value.GetInt64(); break;
                 case "memory": Memory = field.Value.Deserialize<Memory?>(Json); break;
+                case "minutes": Minutes = field.Value.Deserialize<MinutesStatus?>(Json); break;
+                case "minutes_items": MinuteItems = field.Value.Deserialize<MinuteItem[]>(Json)!; break;
                 case "can_undo": CanUndo = field.Value.GetBoolean(); break;
                 case "drafts":
                     foreach (var draft in field.Value.EnumerateObject())

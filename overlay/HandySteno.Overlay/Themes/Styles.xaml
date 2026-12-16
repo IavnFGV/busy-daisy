@@ -161,6 +161,34 @@
         </Setter>
     </Style>
 
+    <Style TargetType="CheckBox">
+        <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+        <Setter Property="Cursor" Value="Hand"/>
+        <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+        <Setter Property="Template">
+            <Setter.Value>
+                <ControlTemplate TargetType="CheckBox">
+                    <DockPanel Background="Transparent">
+                        <Border x:Name="Box" DockPanel.Dock="Left" Width="20" Height="20" CornerRadius="5" BorderThickness="1.5"
+                                BorderBrush="{DynamicResource Muted}" Background="{DynamicResource Raised}" VerticalAlignment="Top"
+                                Margin="0,1,10,0">
+                            <Path x:Name="Check" Style="{StaticResource Icon}" Stroke="{DynamicResource OnAccent}" StrokeThickness="2"
+                                  Data="M0,4 L3.5,7.5 10,0" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Hidden"/>
+                        </Border>
+                        <ContentPresenter VerticalAlignment="Center"/>
+                    </DockPanel>
+                    <ControlTemplate.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter TargetName="Box" Property="Background" Value="{DynamicResource Accent}"/>
+                            <Setter TargetName="Box" Property="BorderBrush" Value="{DynamicResource Accent}"/>
+                            <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                        </Trigger>
+                    </ControlTemplate.Triggers>
+                </ControlTemplate>
+            </Setter.Value>
+        </Setter>
+    </Style>
+
     <Style x:Key="Choice" TargetType="RadioButton">
         <Setter Property="Foreground" Value="{DynamicResource Muted}"/>
         <Setter Property="Cursor" Value="Hand"/>

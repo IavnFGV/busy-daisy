@@ -315,6 +315,13 @@ class KeeperTests(unittest.TestCase):
         self.work()
         self.assertEqual([x['id'] for x in self.keeper.items], ['D1'])  # the final pass did not see its turn
 
+    def test_returning_to_a_cloud_does_not_send_what_was_said_without_it(self):
+        self.keeper.turn_on(Script(), CLOUD, earlier=True)
+        self.keeper.turn_on(Script(), LOCAL, earlier=True)
+        self.say(0, 'сказано без облака')
+        self.keeper.turn_on(Script(), CLOUD, earlier=False)
+        self.assertEqual((self.keeper.status()['held'], self.keeper.allowed()), (1, []))
+
     def test_stopped_request_changes_nothing(self):
         second = Script()
 

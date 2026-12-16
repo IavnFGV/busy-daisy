@@ -19,7 +19,13 @@ namespace HandySteno.Overlay;
 /// <summary>Draws <see cref="CallClient"/> and turns clicks into its commands. Call data is never kept here.</summary>
 public partial class OverlayWindow : Window
 {
+    private sealed record Keeper(MinutesModel? Model)
+    {
+        public override string ToString() => Model?.Name ?? "Не вести";
+    }
+
     private const double BarWidth = 652, BarHeight = 86; // With 16 on each side for the shadow.
+    private const double SideBySide = 760, MinutesWidth = 340;
     private readonly CallClient client;
     private readonly ICoreChannel channel;
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
@@ -35,6 +41,7 @@ public partial class OverlayWindow : Window
     private string failure = "";
     private ScrollViewer? scroll;
     private IReadOnlyList<Stage>? drawnStages;
+    private IReadOnlyList<MinutesModel>? offered;
     private (int Utterance, int Offset, double Top)? reading;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
@@ -51,6 +58,11 @@ public partial class OverlayWindow : Window
         }
         support.Watch(client);
         FeedList.ItemsSource = client.Feed;
+        MinutesList.Use(client, Run);
+        MinutesList.Chosen += ShowWords;
+        MinutesStrip.Use(client, Run);
+        MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
+        Conversation.SizeChanged += (_, change) => { if (change.WidthChanged) DrawMinutes(); };
         var preferences = app.Options;
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
@@ -128,6 +140,8 @@ public partial class OverlayWindow : Window
         Show(MicDraft, client.MicDraft != "");
         DrawActivity(phase);
         DrawStages();
+        OfferMinutes();
+        DrawMinutes();
         DrawLoading(phase == Phase.Loading);
         Show(EmptyText, client.Feed.Count == 0 && Loading.Visibility != Visibility.Visible);
         EmptyText.Text = phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
@@ -141,9 +155,121 @@ public partial class OverlayWindow : Window
         VersionButton.SetResourceReference(ForegroundProperty, newer ? "AccentText" : "Muted");
         Show(UndoButton, !idle && client.CanUndo);
         Show(FolderButton, phase == Phase.Done && client.Folder != null);
-        Show(CopyButton, !idle && client.Feed.Count > 0);
+        Show(CopyButton, !idle && (ReadingMinutes ? client.MinuteItems.Count : client.Feed.Count) > 0);
+        Show(MinutesStrip, !idle && panelVisible && client.MinutesModels.Count > 0);
         StatusText.Text = Status(phase);
         DrawLast(phase, problems);
+    }
+
+    // Minutes
+
+    private bool MinutesKept => client.Minutes is { On: true } || client.MinuteItems.Count > 0;
+    private bool Wide => Conversation.ActualWidth >= SideBySide;
+    /// <summary>The minutes are the only thing in view.</summary>
+    private bool ReadingMinutes => MinutesKept && !Wide && MinutesTab.IsChecked == true;
+
+    private void DrawMinutes()
+    {
+        MinutesList.Draw();
+        MinutesStrip.Draw();
+        var beside = MinutesKept && Wide;
+        Show(Tabs, MinutesKept && !Wide);
+        Show(MinutesPane, beside || ReadingMinutes);
+        Show(FeedPane, !ReadingMinutes);
+        Grid.SetColumn(MinutesPane, beside ? 1 : 0);
+        Grid.SetColumnSpan(MinutesPane, beside ? 1 : 2);
+        Grid.SetColumnSpan(FeedPane, beside ? 1 : 2);
+        MinutesPane.BorderThickness = new Thickness(beside ? 1 : 0, 0, 0, 0);
+        MinutesColumn.Width = new GridLength(beside ? MinutesWidth : 0);
+        var open = client.MinuteItems.Count(item => item.Open);
+        OpenCount.Text = $"{open}";
+        Show(OpenBadge, open > 0);
+        AutomationProperties.SetName(MinutesTab, open > 0 ? $"Главное, вопросов без ответа: {open}" : "Главное");
+    }
+
+    private void TabChosen(object sender, RoutedEventArgs e)
+    {
+        if (IsLoaded) Draw();
+    }
+
+    /// <summary>Before a call: the previous choice, but the consent is asked for again.</summary>
+    private void OfferMinutes()
+    {
+        Show(MinutesSetup, client.MinutesModels.Count > 0);
+        if (ReferenceEquals(offered, client.MinutesModels)) return;
+        var before = offered == null ? app.Options.Minutes : (MinutesBox.SelectedItem as Keeper)?.Model?.Id;
+        offered = client.MinutesModels;
+        var keepers = offered.Where(model => model.Ready).Select(model => new Keeper(model)).Prepend(new Keeper((MinutesModel?)null)).ToList();
+        MinutesBox.ItemsSource = keepers;
+        MinutesBox.SelectedIndex = Math.Max(0, keepers.FindIndex(keeper => keeper.Model?.Id == before));
+        Show(ConnectButton, offered.Any(model => !model.Ready));
+    }
+
+    private void MinutesChosen(object sender, SelectionChangedEventArgs e)
+    {
+        ConsentBox.IsChecked = false;
+        DrawConsent();
+    }
+
+    private void ConsentChanged(object sender, RoutedEventArgs e) => DrawConsent();
+
+    private void DrawConsent()
+    {
+        var model = (MinutesBox.SelectedItem as Keeper)?.Model;
+        Show(ConsentBox, model is { Cloud: true });
+        ConsentText.Text = $"Разрешаю отправлять текст этого звонка в {model?.Name}";
+        MinutesNote.Text = model switch
+        {
+            null => "",
+            { Cloud: false } => "Текст остаётся на этом компьютере. Находит заметно меньше, чем Gemini.",
+            _ when ConsentBox.IsChecked == true => "Звук остаётся на компьютере.",
+            _ => "Без разрешения запись пойдёт без протокола.",
+        };
+        Show(MinutesNote, MinutesNote.Text != "");
+    }
+
+    private MinutesRequest? ChosenMinutes() => (MinutesBox.SelectedItem as Keeper)?.Model switch
+    {
+        { Cloud: true } cloud => ConsentBox.IsChecked == true ? new(cloud.Id, Consent: true) : null,
+        { } local => new(local.Id, Consent: false),
+        null => null,
+    };
+
+    private void OpenMinutesSettings(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Minutes);
+
+    /// <summary>Scrolls the conversation to the words of an item and marks them for a moment.</summary>
+    private void ShowWords(MinuteItem item)
+    {
+        if (client.FindRow(item.Utterance, item.Offset) is not { } row) return;
+        FeedTab.IsChecked = true;
+        (follow, reading) = (false, null);
+        Dispatcher.BeginInvoke(() =>
+        {
+            var index = client.Feed.IndexOf(row);
+            if (index < 0 || Find<VirtualizingStackPanel>(FeedList) is not { } list) return;
+            list.BringIndexIntoViewPublic(index);
+            FeedList.UpdateLayout();
+            if (FeedList.ItemContainerGenerator.ContainerFromIndex(index) is not ContentPresenter place || scroll == null) return;
+            // A row at the very edge is easy to miss.
+            var top = place.TranslatePoint(default, scroll).Y;
+            scroll.ScrollToVerticalOffset(scroll.VerticalOffset + top - Math.Max(0, (scroll.ViewportHeight - place.ActualHeight) / 3));
+            if (FeedList.ItemTemplate.FindName("Bubble", place) is not Border bubble) return;
+            var light = new SolidColorBrush(((SolidColorBrush)FindResource("Accent")).Color) { Opacity = 0.25 };
+            var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(1.6) };
+            fade.Completed += (_, _) => bubble.ClearValue(Border.BackgroundProperty);
+            bubble.Background = light;
+            light.BeginAnimation(Brush.OpacityProperty, fade);
+        }, DispatcherPriority.Loaded);
+    }
+
+    private static T? Find<T>(DependencyObject parent) where T : DependencyObject
+    {
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child as T is { } found || (found = Find<T>(child)) != null) return found;
+        }
+        return null;
     }
 
     private void DrawLoading(bool loading)
@@ -311,6 +437,7 @@ public partial class OverlayWindow : Window
             Phase.Saving when client.SpeakersState == "refining" => "Уточняем собеседников…",
             Phase.Live when client.SpeakersState == "failed" => "Собеседники не различаются, запись идёт",
             Phase.Live when client.Lag >= 3 => $"Текст отстаёт на {client.Lag:0} с",
+            _ when here && client.Minutes is { On: true, Cloud: true } => "Звук остаётся на этом компьютере",
             _ => here ? "Всё считается на этом компьютере" : "Звук и текст обрабатываются на сервере",
         };
     }
@@ -500,7 +627,7 @@ public partial class OverlayWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
-        if (SpeakerPopup.IsOpen || setup || client.Phase == Phase.Idle) return;
+        if (SpeakerPopup.IsOpen || MinutesStrip.MenuOpen || MinutesList.Editing || setup || client.Phase == Phase.Idle) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
         {
             Run(client.UndoAsync);
@@ -527,8 +654,17 @@ public partial class OverlayWindow : Window
         foreach (var ring in new[] { MicRing, SystemRing, BarMicRing, BarSystemRing }) ring.Clear();
         try
         {
-            started = await client.StartAsync(mic, system);
-            if (started) (setup, follow) = (false, true);
+            var keeper = (MinutesBox.SelectedItem as Keeper)?.Model?.Id;
+            started = await client.StartAsync(mic, system, ChosenMinutes());
+            if (started)
+            {
+                (setup, follow) = (false, true);
+                FeedTab.IsChecked = true;
+                ConsentBox.IsChecked = false; // It was given for this call only.
+                DrawConsent();
+                MinutesList.Reset();
+                if (keeper != app.Options.Minutes) app.SaveOptions(app.Options with { Minutes = keeper });
+            }
         }
         finally
         {
@@ -564,8 +700,15 @@ public partial class OverlayWindow : Window
     private void OpenSettings(Button from, SettingsSection section)
     {
         if (closing) return;
-        SpeakerPopup.IsOpen = false;
+        ClosePopups();
         settings.Open(this, from, section, from == TellButton);
+    }
+
+    private void ClosePopups()
+    {
+        SpeakerPopup.IsOpen = false;
+        MinutesStrip.CloseMenu();
+        MinutesList.CloseEditor();
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
@@ -578,10 +721,11 @@ public partial class OverlayWindow : Window
 
     private async void CopyAll(object sender, RoutedEventArgs e)
     {
-        var lines = client.Feed.Select(row => $"[{CallTime.Format(row.Part.Start)}] {row.Part.Label}: {Words(row)}");
+        var text = ReadingMinutes ? MinutesText.Copy(client.MinuteItems) : string.Join(Environment.NewLine,
+            client.Feed.Select(row => $"[{CallTime.Format(row.Part.Start)}] {row.Part.Label}: {Words(row)}"));
         try
         {
-            Clipboard.SetText(string.Join(Environment.NewLine, lines));
+            Clipboard.SetText(text);
             CopyButton.Content = "Скопировано";
         }
         catch (ExternalException) { CopyButton.Content = "Не удалось"; }
@@ -626,7 +770,7 @@ public partial class OverlayWindow : Window
 
     private void SetBar(bool value)
     {
-        SpeakerPopup.IsOpen = false;
+        ClosePopups();
         var right = Left + Width;
         if (value) panel = new Size(Width, Height);
         bar = value;

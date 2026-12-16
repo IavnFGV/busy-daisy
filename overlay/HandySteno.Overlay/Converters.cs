@@ -20,11 +20,7 @@ public sealed class SpeakerBrush : IValueConverter
 
 public sealed class CallTime : IValueConverter
 {
-    public static string Format(double seconds)
-    {
-        var time = TimeSpan.FromSeconds(seconds);
-        return time.TotalHours >= 1 ? $"{(int)time.TotalHours}:{time:mm\\:ss}" : $"{time.Minutes}:{time:ss}";
-    }
+    public static string Format(double seconds) => MinutesText.Time(seconds);
 
     public object Convert(object value, Type type, object? parameter, CultureInfo culture) => Format((double)value);
 

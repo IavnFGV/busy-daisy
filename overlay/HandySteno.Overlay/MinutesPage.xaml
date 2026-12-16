@@ -1,0 +1,38 @@
+<UserControl x:Class="HandySteno.Overlay.MinutesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
+        <StackPanel>
+            <TextBlock Text="Протокол" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"
+                       Text="Модель выписывает из разговора темы, вопросы, решения и поручения. Включается для каждого звонка отдельно. Звук с компьютера не уходит."/>
+
+            <TextBlock Text="Gemini" FontWeight="SemiBold" Margin="0,18,0,0"/>
+            <TextBlock x:Name="KeyState" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
+            <StackPanel x:Name="KeyForm">
+                <Button Click="OpenKeys" Content="Создать ключ в Google AI Studio" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
+                        Margin="-10,4,0,0"/>
+                <PasswordBox x:Name="KeyBox" MinHeight="40" Padding="8,0" Margin="0,4,0,0" VerticalContentAlignment="Center"
+                             PasswordChanged="Edited" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
+                             CaretBrush="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Ключ Gemini"/>
+                <CheckBox x:Name="PaidBox" Click="Edited" Margin="0,10,0,0">
+                    <TextBlock TextWrapping="Wrap" Text="У проекта с этим ключом включена оплата. С бесплатным ключом Google может использовать текст звонков."/>
+                </CheckBox>
+                <CheckBox x:Name="RememberBox" IsChecked="True" Margin="0,8,0,0">
+                    <TextBlock TextWrapping="Wrap" Text="Запомнить на этом компьютере. Ключ хранится зашифрованным."/>
+                </CheckBox>
+                <Button x:Name="SaveButton" Click="Save" Content="Сохранить ключ" Style="{StaticResource Primary}" MinHeight="44"
+                        HorizontalAlignment="Left" Margin="0,12,0,0"/>
+            </StackPanel>
+            <WrapPanel x:Name="KeyActions" Margin="-10,4,0,0">
+                <Button Click="Replace" Content="Заменить ключ" Style="{StaticResource Quiet}"/>
+                <Button Click="Forget" Content="Удалить ключ" Style="{StaticResource Quiet}"/>
+            </WrapPanel>
+            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"
+                       AutomationProperties.LiveSetting="Assertive"/>
+
+            <TextBlock Text="Ollama" FontWeight="SemiBold" Margin="0,18,0,0"/>
+            <TextBlock x:Name="LocalText" TextWrapping="Wrap" Margin="0,4,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

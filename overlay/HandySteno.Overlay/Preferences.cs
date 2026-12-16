@@ -30,6 +30,9 @@ public sealed record Preferences
     public string Hotkey { get; init; } = "Ctrl+Shift+F9";
     public string? Palette { get; init; }
 
+    /// <summary>Who kept the minutes last time. The consent to send text is asked for every call again.</summary>
+    public string? Minutes { get; init; }
+
     public static Preferences Load()
     {
         try { return JsonSerializer.Deserialize<Preferences>(System.IO.File.ReadAllText(File)) ?? new(); }
