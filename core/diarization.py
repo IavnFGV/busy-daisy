@@ -8,6 +8,7 @@ from itertools import groupby
 import numpy as np
 
 from audio import LABEL
+from clustering import average_clusters
 from segment import RATE
 
 
@@ -156,8 +157,6 @@ class OnlineDiarization:
         return result
 
     def recluster(self, preferred=()):
-        from scipy.cluster.hierarchy import fcluster, linkage
-
         self.next_refresh = self.edge + self.refresh
         self.clustered_count = len(self.observations)
         if not self.observations:
@@ -165,8 +164,7 @@ class OnlineDiarization:
         vectors = np.stack([item.vector for item in self.observations])
         groups = np.ones(len(vectors), dtype=int)
         if len(vectors) > 1:
-            tree = linkage(vectors, method='average', metric='cosine')
-            groups = fcluster(tree, 1 - self.cluster_similarity, criterion='distance')
+            groups = average_clusters(vectors, 1 - self.cluster_similarity)
         weights = np.array([item.clean for item in self.observations])
         members = {}
         for index, group in enumerate(groups):

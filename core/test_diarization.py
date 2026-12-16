@@ -10,6 +10,7 @@ import weakref
 import numpy as np
 
 from audio import EMPTY_PCM, LABEL
+from clustering import average_clusters
 from diarization import Observation, OnlineDiarization, Span, SpeakerTimeline, UNKNOWN
 from segment import RATE, Word
 from session import Session, load_utterances
@@ -54,6 +55,25 @@ def timeline_for(clips):
 def row(words):
     return dict(track='system', start=words[0]['start'], end=words[-1]['end'], speech_start=0,
                 speech_end=4, text=' '.join(word['text'] for word in words), words=words)
+
+
+class ClusteringTests(unittest.TestCase):
+    def test_groups_match_scipy(self):
+        from scipy.cluster.hierarchy import fcluster, linkage
+
+        random = np.random.default_rng(7)
+        for count, voices, noise in ((2, 1, 0.2), (3, 2, 0.9), (60, 4, 0.8), (400, 9, 1.1), (400, 5, 1.6)):
+            centers = random.normal(size=(voices, 32))
+            vectors = centers[random.integers(voices, size=count)] + noise * random.normal(size=(count, 32))
+            for limit in (0.2, 0.45, 0.61, 0.9):
+                expected = fcluster(linkage(vectors, 'average', metric='cosine'), limit, 'distance')
+                found = average_clusters(vectors, limit)
+                pairs = set(zip(expected.tolist(), found.tolist()))
+                self.assertEqual(len(pairs), len(set(expected.tolist())))
+                self.assertEqual(len(pairs), len(set(found.tolist())))
+
+    def test_equal_voices_end_in_one_group(self):
+        self.assertEqual(set(average_clusters(np.ones((50, 8)), 0.5)), {1})
 
 
 class DiarizationTests(unittest.TestCase):
