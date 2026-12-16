@@ -17,6 +17,10 @@
 :root[data-paint=sea]{--accent:light-dark(#006d66,#5fd6c5);--on-accent:light-dark(#fff,#04211e);--tint:light-dark(#006d6614,#5fd6c524)}
 :root[data-paint=berry]{--accent:light-dark(#ad1457,#ff8fb8);--on-accent:light-dark(#fff,#33071a);--tint:light-dark(#ad145714,#ff8fb824)}
 .two .rec{background:light-dark(#d1242f,#ff6b6b)}
+.pair{display:none}
+:root[data-kind=two] .pair{display:block}:root[data-kind=two] .one{display:none}
+:root[data-kind=two] .meter{grid-template-columns:80px minmax(0,1fr) minmax(0,1fr) 80px}
+.meter canvas.pair{width:80px;height:80px}.two .ov[data-view=bar] canvas.pair{width:32px;height:32px;margin:-6px -3px}
 .marks{display:flex;align-items:center;gap:16px;color:light-dark(#171513,#f6f3ef)}.marks canvas{border-radius:22%;background:light-dark(#fbfaf8,#1d1c1b)}
 .two .ov{position:relative;inset:auto;backdrop-filter:none;background:light-dark(#fbfaf8,#1d1c1b)}
 .two .ov[data-view=bar]{width:100%;left:auto;top:auto;right:auto;bottom:auto;transform:none;translate:none;margin:0}
@@ -25,7 +29,7 @@
 .acts{display:flex;gap:2px;margin-left:auto;align-items:center}
 .gear{position:relative}.gear[data-new]::after{content:"";position:absolute;top:6px;right:6px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
 .meter{display:grid;grid-template-columns:1fr 112px 1fr;align-items:center;gap:8px;padding:8px 14px;border-block:1px solid var(--line)}
-.meter>div:last-child{text-align:right}.meter b{display:block;font-weight:600}
+.meter>div:last-of-type{text-align:right}.meter b{display:block;font-weight:600}
 .meter canvas{width:112px;height:112px}.ov[data-view=bar] canvas{width:38px;height:38px;margin:-8px 0;flex:none}
 .ov[data-view=bar] .last{visibility:visible}
 .set{width:760px!important;height:560px!important}
@@ -52,7 +56,7 @@
     <label>Кто говорит <select id="who">
       <option value="listen">Я в основном слушаю</option><option value="talk">Говорим по очереди</option><option value="me">Только я</option><option value="they">Только собеседники</option>
       <option value="both">Все сразу</option><option value="none">Тишина</option><option value="nomic">Мой микрофон молчит</option></select></label>
-    <label>Кольцо <select id="kind"><option value="tail">Хвостик — я, кольцо — собеседники</option><option value="halves">Пополам</option></select></label>
+    <label>Кольцо <select id="kind"><option value="two">Два кольца</option><option value="tail">Хвостик — я, кольцо — собеседники</option><option value="halves">Пополам</option></select></label>
     <label>Лучей <select id="rays"><option>24</option><option>36</option><option selected>48</option><option>72</option></select></label>
     <label>Цвет <select id="paint"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Сейчас, оранжевый</option></select></label>
     <label>Тема <select id="theme"><option value="system">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
@@ -66,9 +70,11 @@
         <div class="acts"><button class="stop" type="button">Остановить</button>
           <button class="icon gear" type="button" data-open aria-label="Настройки" title="Настройки"><svg viewBox="0 0 18 18" aria-hidden="true"><path d="M2 5h7m4 0h3m-3 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 12h3m4 0h7m-7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button></div></div>
       <div class="meter">
+        <canvas class="ring pair" data-side="me" width="240" height="240" aria-hidden="true"></canvas>
         <div><b>Я</b><span class="muted" id="me-note">слышно</span></div>
-        <canvas class="ring" width="336" height="336" role="img" aria-label="Громкость: слева я, справа собеседники"></canvas>
+        <canvas class="ring one" width="336" height="336" role="img" aria-label="Громкость: слева я, справа собеседники"></canvas>
         <div><b>Собеседники</b><span class="muted" id="they-note">слышно</span></div>
+        <canvas class="ring pair" data-side="they" width="240" height="240" aria-hidden="true"></canvas>
       </div>
       <div class="feed" style="flex:1">
         <div class="msg"><div class="who"><span class="name" style="--c:var(--s2)">Лев</span>14:06</div><p>Хватит ли нам розеток у стены?</p></div>
@@ -78,7 +84,7 @@
       <div class="ov-foot"><span>Всё считается на этом компьютере</span></div>
     </section>
     <section class="ov" data-view="bar" aria-label="Стенограф, полоса">
-      <div class="ov-head"><canvas class="ring" width="114" height="114" aria-hidden="true"></canvas><span class="clock">14:32</span>
+      <div class="ov-head"><canvas class="ring one" width="114" height="114" aria-hidden="true"></canvas><canvas class="ring pair" data-side="me" width="96" height="96" aria-hidden="true"></canvas><canvas class="ring pair" data-side="they" width="96" height="96" aria-hidden="true"></canvas><span class="clock">14:32</span>
         <span class="last"><b style="--c:var(--s3)">Нина</b> Я напишу им сегодня. Заодно…</span><button class="stop" type="button">Остановить</button></div>
     </section>
     <div class="marks"><canvas id="icon" width="216" height="216" style="width:72px;height:72px" aria-hidden="true"></canvas><canvas id="icon2" width="96" height="96" style="width:32px;height:32px" aria-hidden="true"></canvas><span>Так выглядел бы значок</span></div>
@@ -115,7 +121,7 @@ document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>{page=b.datase
 const gear=document.querySelector('[data-open]');
 gear.onclick=()=>{if(fresh()&&$('settings').hidden)page='update';$('settings').hidden=false;draw();document.querySelector('[aria-current=page]').focus()};
 const shut=()=>{$('settings').hidden=true;gear.focus()};$('close').onclick=shut;addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('settings').hidden)shut()});
-$('fresh').onchange=draw;root.dataset.paint=$('paint').value;$('paint').onchange=e=>root.dataset.paint=e.target.value;$('theme').onchange=e=>e.target.value==='system'?delete root.dataset.theme:root.dataset.theme=e.target.value;
+$('fresh').onchange=draw;root.dataset.kind=$('kind').value;$('kind').onchange=e=>root.dataset.kind=e.target.value;root.dataset.paint=$('paint').value;$('paint').onchange=e=>root.dataset.paint=e.target.value;$('theme').onchange=e=>e.target.value==='system'?delete root.dataset.theme:root.dataset.theme=e.target.value;
 
 // The logo: 24 bars, an even circle outside, three crests inside, one bar beyond the ring.
 const still=matchMedia('(prefers-reduced-motion:reduce)'),past={me:[],they:[]};
@@ -125,19 +131,20 @@ function levels(t){const w=$('who').value,turn=Math.floor(t/4)%2;return{
 const paints={old:[[214,63,0],[173,31,105],[255,122,61],[255,156,203]],ink:[[43,70,196],[0,128,140],[157,176,255],[99,214,214]],sea:[[0,109,102],[70,130,30],[95,214,197],[178,220,110]],berry:[[173,20,87],[110,50,170],[255,143,184],[200,170,255]]};
 const mix=(a,b,p)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*p))})`;
 const isDark=()=>root.dataset.theme==='dark'||root.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches;
-function ring(c,full){const g=c.getContext('2d'),n=c.width,small=n<150,r=n/2/(full?1.55:1.42),dark=isDark(),p=paints[$('paint').value],A=p[dark?2:0],B=p[dark?3:1],ink=dark?[246,243,239]:[23,21,19],tail=$('kind').value==='tail';
- g.clearRect(0,0,n,n);g.lineCap='round';const many=+$('rays').value,bars=small?(many>24?24:16):many,thick=small?(bars>16?.085:.13):Math.max(.036,.1*Math.pow(24/bars,.85)),T=2*Math.PI*15/24;
+function ring(c,full){const g=c.getContext('2d'),n=c.width,small=n<150,r=n/2/(full?1.55:1.42),dark=isDark(),p=paints[$('paint').value],A=p[dark?2:0],B=p[dark?3:1],ink=dark?[246,243,239]:[23,21,19],side=c.dataset.side,tail=$('kind').value!=='halves';if(!c.offsetWidth)return;
+ g.clearRect(0,0,n,n);g.lineCap='round';const many=+$('rays').value,bars=small?(many>24?24:16):many,thick=small?(bars>16?.085:.13):Math.max(.036,.1*Math.pow(24/bars,.85)),T=2*Math.PI*(side==='they'?9:15)/24;
  const at=(side,away)=>{if(full)return .68;const q=past[side];return q[Math.max(0,q.length-1-Math.round(away*(tail?16:9)))]||0};
- const bar=(a,i,o,w,alpha,mine)=>{const col=mix(A,B,.5+.5*Math.sin(a));g.globalAlpha=alpha;g.lineWidth=w*r;g.strokeStyle=mine?mix(col.match(/\d+/g).map(Number),ink,mine):col;g.beginPath();g.moveTo(n/2+Math.sin(a)*i*r,n/2-Math.cos(a)*i*r);g.lineTo(n/2+Math.sin(a)*o*r,n/2-Math.cos(a)*o*r);g.stroke()};
+ const bar=(a,i,o,w,alpha,mine)=>{const col=mix(A,B,side==='me'?0:side==='they'?1:.5+.5*Math.sin(a));g.globalAlpha=alpha;g.lineWidth=w*r;g.strokeStyle=mine?mix(col.match(/\d+/g).map(Number),ink,mine):col;g.beginPath();g.moveTo(n/2+Math.sin(a)*i*r,n/2-Math.cos(a)*i*r);g.lineTo(n/2+Math.sin(a)*o*r,n/2-Math.cos(a)*o*r);g.stroke()};
  for(let k=0;k<bars;k++){const a=2*Math.PI*k/bars,s=Math.sin(a),crest=Math.pow(.5+.5*Math.cos(3*a),1.3),len=.15+.19*crest;let L,mine=0;
-  if(tail){ // Others: waves run from three crests. Me: a dark ripple leaves the tail and fades on its way.
+  if(side)L=at(side,(1-crest)*.45); // Two rings: each one is a whole logo, the tails point apart.
+  else if(tail){ // Others: waves run from three crests. Me: a dark ripple leaves the tail and fades on its way.
    const they=at('they',(1-crest)*.45),far=Math.abs(Math.atan2(Math.sin(a-T),Math.cos(a-T)))/Math.PI,me=full?0:at('me',far)*Math.max(0,1-1.15*far);L=Math.max(they,me*.8);mine=me>they?1:0}
   else L=Math.abs(s)<.01?Math.max(at('me',1),at('they',1)):at(s<0?'me':'they',1-Math.abs(s));
   const half=(.01+len*1.5*L)/2;bar(a,.86-half*1.25,.86+half*.75,thick,L>.03?1:.38,mine)}
- const me=full?.35:tail?at('me',0):past.me.at(-1);bar(T,1.1,1.16+(tail?.3*me:.06),small?.11:Math.max(.06,thick),me>.03?1:.38,tail&&!full&&me>.03?1:0);g.globalAlpha=1}
+ const me=full?.35:side?at(side,0)*.5:tail?at('me',0):past.me.at(-1);bar(T,1.1,1.16+(tail?.3*me:.06),small?.11:Math.max(.06,thick),me>.03?1:.38,tail&&!full&&!side&&me>.03?1:0);g.globalAlpha=1}
 let heard={me:0,they:0};
 function frame(ms){const t=ms/1000,l=levels(still.matches?1.7:t);for(const s of['me','they']){const q=past[s],p=q.at(-1)||0;q.push(Math.max(l[s],p*.86));if(q.length>60)q.shift();if(l[s]>.1)heard[s]=t;
-  const quiet=t-heard[s]>3||$('who').value==='none';const text=s==='me'&&$('who').value==='nomic'?'не слышно, проверьте микрофон':quiet?'тихо':'слышно';if($(s+'-note').textContent!==text)$(s+'-note').textContent=text}
+  const quiet=t-heard[s]>3||$('who').value==='none';const text=s==='me'&&$('who').value==='nomic'?'проверьте микрофон':quiet?'тихо':'слышно';if($(s+'-note').textContent!==text)$(s+'-note').textContent=text}
  document.querySelectorAll('canvas.ring').forEach(c=>ring(c));ring($('icon'),true);ring($('icon2'),true);if(!still.matches)requestAnimationFrame(frame);else setTimeout(()=>frame(performance.now()),500)}
 draw();requestAnimationFrame(frame);
 </script>
