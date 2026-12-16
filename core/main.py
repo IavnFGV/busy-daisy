@@ -61,7 +61,7 @@ def simulate(settings, paths, reference=None):
                    or any(item.get('write_error') for item in session.stats.values()))
 
 
-def run_core(settings, demo=False, reload=None):
+def run_core(settings, demo=False, reload=None, real_minutes=False):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
     from keys import Keys
@@ -76,10 +76,14 @@ def run_core(settings, demo=False, reload=None):
             from demo import DEVICES, DemoConnections, DemoSession, demo_microphone
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
-            keys = Keys(folder / 'keys.json')
-            keys.set('gemini', 'invented-key', remember=False)
+            if real_minutes:
+                connections = Connections(Keys(personal_settings().with_name('keys.json')))
+                connections.step_s = 10  # The invented call is short.
+            else:
+                connections = DemoConnections(keys=Keys(folder / 'keys.json'))
+                connections.keys.set('gemini', 'invented-key', remember=False)
             service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=DemoConnections(keys=keys), microphone=demo_microphone(folder))
+                                  connections=connections, microphone=demo_microphone(folder))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
@@ -107,6 +111,8 @@ def main():
     modes.add_argument('--list-devices', action='store_true')
     modes.add_argument('--core', action='store_true', help='ядро для оверлея: команды и события через stdin/stdout')
     parser.add_argument('--demo', action='store_true', help='с --core: выдуманный звонок без звука и моделей')
+    parser.add_argument('--real-minutes', action='store_true',
+                        help='с --demo: разговор выдуманный, а протокол ведёт настоящая модель. Текст уходит в сеть')
     args = parser.parse_args()
     if args.list_devices:
         for track, devices in wasapi_devices().items():
@@ -122,7 +128,7 @@ def main():
     settings = load()
     if args.simulate:
         return simulate(settings, args.simulate, args.diarization_reference)
-    run_core(settings, args.demo, load)
+    run_core(settings, args.demo, load, args.real_minutes)
     return 0
 
 
