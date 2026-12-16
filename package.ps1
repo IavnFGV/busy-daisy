@@ -14,8 +14,18 @@ if ($LASTEXITCODE) { throw 'publish failed' }
 Copy-Item overlay/HandySteno.Overlay/app.ico "$folder/app"
 New-Item -ItemType Directory "$folder/core", "$folder/installer" | Out-Null
 git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
-Copy-Item installer/fetch-python.ps1, installer/processes.ps1 "$folder/installer"
-Copy-Item settings.json, requirements.txt, setup.cmd, LICENSE, THIRD-PARTY.md $folder
+Copy-Item installer/processes.ps1 "$folder/installer"
+Copy-Item settings.json, requirements.txt, LICENSE, THIRD-PARTY.md $folder
+# The same Python and libraries as for development, without what is only needed to build other programs.
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/fetch-python.ps1 | Out-Host
+if ($LASTEXITCODE) { throw 'Python failed' }
+$env:PYTHONUTF8 = 1
+runtime/python/python.exe -B core/setup.py --libraries | Out-Host
+if ($LASTEXITCODE) { throw 'libraries failed' }
+robocopy runtime/python "$folder/runtime/python" /E /XD __pycache__ include Scripts pip /XF *.lib *.pdb /NFL /NDL /NJH /NJS /NP /MT:16 | Out-Host
+if ($LASTEXITCODE -ge 8) { throw 'copying Python failed' }
+# Ready bytecode makes the start faster. It must not depend on file times: the installer rounds them.
+& "$folder/runtime/python/python.exe" -m compileall -q -j 0 --invalidation-mode unchecked-hash -s $folder "$folder/runtime/python/Lib" | Out-Host
 if ($env:REPORT_HUB_UPLOAD_TOKEN) {
     $hub = @{ url = 'https://report-hub-178-104-84-123.nip.io/v1/reports'; token = $env:REPORT_HUB_UPLOAD_TOKEN } | ConvertTo-Json
     [IO.File]::WriteAllText("$PSScriptRoot/$folder/app/report-hub.json", $hub)

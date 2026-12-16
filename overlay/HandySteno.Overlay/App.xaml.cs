@@ -29,10 +29,13 @@ public partial class App : Application
             if (crash.ExceptionObject is Exception fault) support.DesignFailed(fault);
         };
         ProcessChannel channel;
+        Preparation? preparation = null;
         try
         {
             // Arguments such as --demo belong to the core.
-            channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args);
+            var root = ProcessChannel.FindRoot();
+            channel = ProcessChannel.Start(root, e.Args);
+            if (!e.Args.Contains("--demo")) preparation = new Preparation(root);
         }
         catch (Exception error)
         {
@@ -40,7 +43,7 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        new OverlayWindow(new CallClient(channel), channel, support).Show();
+        new OverlayWindow(new CallClient(channel), channel, support, preparation).Show();
     }
 
     private void ApplyTheme()

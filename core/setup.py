@@ -1,6 +1,7 @@
-"""Prepare libraries and models next to the program. Can be interrupted and run again.
+"""Prepare libraries and models. Can be interrupted at any moment and run again, it continues.
 
 Runs on a bare Python: only the standard library may be imported before the libraries are installed.
+The window runs --models and --speakers with --json and shows the steps itself.
 """
 
 import argparse
@@ -12,30 +13,37 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import time
 import urllib.error
 import urllib.request
 
+from settings import load_settings, personal_settings
+
 ROOT = Path(__file__).resolve().parent.parent
-MODELS = ROOT / 'models'
 REQUIREMENTS = ROOT / 'requirements.txt'
-FREE_GB = 9
+LIBRARIES = Path(sys.executable).parent / 'ready'  # What is installed next to this Python.
+SITE = 'https://huggingface.co'
 PARAKEET = 'istupakov/parakeet-tdt-0.6b-v3-onnx', '36f28a2de19134f6ff12d6fe9da639041b92ae7f'
 GIGAAM = 'ai-sage/GigaAM-v4', '180301a192bb45bc2b2ca122e0d4aab24ffe7a96'
 COMMUNITY = 'pyannote/speaker-diarization-community-1', '3533c8cf8e369892e6b79ff1bf80f7b0286a54ee'
+# Size and SHA-256 of every file.
 FILES = {
     'gigaam': (GIGAAM, {
-        'modeling_gigaam.py': 'dc0b2b56e98c55dddcce2ec6400ea8df3958883a700c153a869577bcf4f52db8',
-        'vad.safetensors': 'fd8dfeba717992416d7f76689977c4ae9e9cc99737c1853ed625355b9f2bf692',
-        'vad_config.json': 'a2668614c2e0f8385115b6676c10c4cc02eb105bec4b4982582c56838c4b1141'}),
+        'modeling_gigaam.py': (177771, 'dc0b2b56e98c55dddcce2ec6400ea8df3958883a700c153a869577bcf4f52db8'),
+        'vad.safetensors': (5378188, 'fd8dfeba717992416d7f76689977c4ae9e9cc99737c1853ed625355b9f2bf692'),
+        'vad_config.json': (767, 'a2668614c2e0f8385115b6676c10c4cc02eb105bec4b4982582c56838c4b1141')}),
     'parakeet': (PARAKEET, {
-        'vocab.txt': 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d',
-        'nemo128.onnx': 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f',
-        'decoder_joint-model.onnx': 'e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1'}),
+        'vocab.txt': (93939, 'd58544679ea4bc6ac563d1f545eb7d474bd6cfa467f0a6e2c1dc1c7d37e3c35d'),
+        'nemo128.onnx': (139764, 'a9fde1486ebfcc08f328d75ad4610c67835fea58c73ba57e3209a6f6cf019e9f'),
+        'decoder_joint-model.onnx': (72520893, 'e978ddf6688527182c10fde2eb4b83068421648985ef23f7a86be732be8706c1')}),
 }
-ENCODER = {'encoder-model.onnx': '98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1',
-           'encoder-model.onnx.data': '9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36'}
-SPEAKERS = {'segmentation/pytorch_model.bin': '7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e',
-            'embedding/pytorch_model.bin': '6f10ff60898a1d185fa22e1d11e0bfa8a92efec811f11bca48cb8cafebefd929'}
+ENCODER = {
+    'encoder-model.onnx': (41770866, '98a74b21b4cc0017c1e7030319a4a96f4a9506e50f0708f3a516d02a77c96bb1'),
+    'encoder-model.onnx.data': (2435420160, '9a22d372c51455c34f13405da2520baefb7125bd16981397561423ed32d24f36')}
+SPEAKERS = {
+    'segmentation/pytorch_model.bin': (5906507, '7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e'),
+    'embedding/pytorch_model.bin': (26646242, '6f10ff60898a1d185fa22e1d11e0bfa8a92efec811f11bca48cb8cafebefd929')}
+SPARE = 2 << 30  # For compressing, besides what is downloaded.
 
 
 class SetupError(Exception):
@@ -52,6 +60,36 @@ class NoForeignAuthorization(urllib.request.HTTPRedirectHandler):
         return request
 
 
+class Report:
+    """Steps for a person in a console, or JSON lines for the window."""
+
+    TEXT = {'libraries': 'Ставим библиотеки', 'compress': 'Сжимаем модель, это займёт несколько минут',
+            'check': 'Проверяем. Первый раз на новом компьютере это бывает долго',
+            'tool': 'Ставим временный инструмент для модели собеседников', 'convert': 'Готовим модель собеседников'}
+
+    def __init__(self, as_json):
+        self.as_json = as_json
+        self.shown = 0
+
+    def __call__(self, step, done=0, total=0):
+        now = time.monotonic()
+        if step == 'download' and done < total and now - self.shown < 0.2:
+            return
+        self.shown = now
+        if self.as_json:
+            print(json.dumps(dict(step=step, done=done, total=total)), flush=True)
+        elif step == 'download':
+            print(f'\rСкачиваем: {done >> 20} из {total >> 20} МБ ', end='\n' if done == total else '', flush=True)
+        else:
+            print(self.TEXT[step], flush=True)
+
+    def end(self, error=None):
+        if self.as_json:
+            print(json.dumps(dict(ok=error is None, error=error)), flush=True)
+        else:
+            print(f'\n{error or "Готово."}')
+
+
 def digest(path):
     result = hashlib.sha256()
     with open(path, 'rb') as file:
@@ -60,18 +98,15 @@ def digest(path):
     return result.hexdigest()
 
 
-def download(source, name, folder, expected, token=None):
-    target = folder / name
-    if target.exists():
-        if digest(target) == expected:
-            return
-        target.unlink()
+def download(source, name, target, size, expected, progress, token=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + '.part')
     opener = urllib.request.build_opener(NoForeignAuthorization())
     for attempt in range(5):
         done = part.stat().st_size if part.exists() else 0
-        request = urllib.request.Request('https://huggingface.co/{}/resolve/{}/{}'.format(*source, name))
+        if done >= size:
+            break
+        request = urllib.request.Request('{}/{}/resolve/{}/{}'.format(SITE, *source, name))
         if done:
             request.add_header('Range', f'bytes={done}-')
         if token:
@@ -80,55 +115,105 @@ def download(source, name, folder, expected, token=None):
             with opener.open(request, timeout=60) as answer:
                 if done and answer.status != 206:
                     done = 0
-                total = done + int(answer.headers['Content-Length'])
                 with open(part, 'ab' if done else 'wb') as file:
-                    while block := answer.read(1 << 20):
+                    while block := answer.read(1 << 18):
                         file.write(block)
                         done += len(block)
-                        print(f'\r  {name}: {done >> 20} из {total >> 20} МБ ', end='', flush=True)
-            print()
-            if done == total:
-                break
+                        progress(min(done, size))
         except urllib.error.HTTPError as error:
-            if error.code == 416:  # Everything had arrived before the interruption.
-                break
             if error.code in (401, 403):
                 raise SetupError('Hugging Face не дал доступ: нужен ключ и согласие с условиями модели.') from None
-            print(f'\n  Ответ сервера {error.code}, повторяем')
-        except OSError:
-            print('\n  Связь прервалась, продолжаем с того же места')
-    else:
-        raise SetupError(f'Не удалось скачать {name}. Запустите подготовку ещё раз, она продолжится.')
+            time.sleep(attempt)
+        except OSError as error:
+            if part.exists() and shutil.disk_usage(part.parent).free < 1 << 20:
+                raise SetupError('На диске кончилось место.') from error
+            time.sleep(attempt)
+    if not part.exists() or part.stat().st_size < size:
+        raise SetupError('Связь прервалась. Попробуйте ещё раз, загрузка продолжится с того же места.')
     if digest(part) != expected:
         part.unlink()
-        raise SetupError(f'{name} скачался с ошибкой. Запустите подготовку ещё раз.')
+        raise SetupError('Файл скачался с ошибкой. Попробуйте ещё раз.')
     part.replace(target)
 
 
-def run(*arguments):
-    if subprocess.run([sys.executable, '-X', 'utf8', *map(str, arguments)], cwd=ROOT).returncode:
-        raise SetupError('Шаг не завершился, причина написана выше.')
+def download_all(wanted, report, token=None):
+    """`wanted` is a list of (source, name, target, size, sha256). Files that are right are kept."""
+    missing = [item for item in wanted if not item[2].exists() or digest(item[2]) != item[4]]
+    total = sum(item[3] for item in missing)
+    ready = 0
+    if missing:
+        report('download', sum(min(item[3], part.stat().st_size) for item in missing
+                               if (part := item[2].with_name(item[2].name + '.part')).exists()), total)
+    for source, name, target, size, expected in missing:
+        download(source, name, target, size, expected, lambda done: report('download', ready + done, total), token)
+        ready += size
 
 
-def wanted():
-    """Changes when an update needs other libraries or models."""
-    state = REQUIREMENTS.read_bytes().replace(b'\r\n', b'\n') + json.dumps([FILES, ENCODER]).encode()
-    return hashlib.sha256(state).hexdigest()
+def run(command, problem):
+    # Our own output may be a channel with JSON, so everything else goes to the error output.
+    if subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode:
+        raise SetupError(problem)
 
 
-def ready():
+def own(*arguments):
+    return [sys.executable, '-X', 'utf8', '-B', *arguments]
+
+
+def libraries(report):
+    state = hashlib.sha256(REQUIREMENTS.read_bytes().replace(b'\r\n', b'\n')).hexdigest()
+    if LIBRARIES.exists() and LIBRARIES.read_text() == state:
+        return
+    report('libraries')
+    problem = 'Библиотеки не поставились, причина написана выше.'
+    run(own('-m', 'ensurepip', '--upgrade'), problem)
+    run(own('-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '-r', REQUIREMENTS), problem)
+    LIBRARIES.write_text(state)
+
+
+def models_state():
+    return hashlib.sha256(json.dumps([FILES, ENCODER]).encode()).hexdigest()
+
+
+def models_ready(folder):
     try:
-        return (MODELS / 'ready').read_text() == wanted()
+        return (folder / 'ready').read_text() == models_state()
     except OSError:
         return False
 
 
-def compress():
+def speakers_ready(folder):
+    return (folder / 'speakers' / 'community1.json').exists()
+
+
+def models(folder, report):
+    if models_ready(folder):
+        return
+    encoder = folder / 'parakeet' / 'encoder-int8.xml'
+    wanted = [(source, name, folder / place / name, *file) for place, (source, files) in FILES.items()
+              for name, file in files.items()]
+    if not encoder.exists():
+        wanted += [(PARAKEET, name, folder / 'parakeet' / name, *file) for name, file in ENCODER.items()]
+        here = sum(path.stat().st_size for path in folder.glob('parakeet/encoder-model*'))
+        need = sum(size for size, _ in ENCODER.values()) + SPARE - here
+        if shutil.disk_usage(folder).free < need:
+            raise SetupError(f'На диске {folder.drive} нужно ещё {need / (1 << 30):.1f} ГБ. Потом останется занято меньше 1.')
+    download_all(wanted, report)
+    if not encoder.exists():
+        report('compress')
+        run(own(Path(__file__), '--compress'), 'Модель не удалось сжать. Попробуйте ещё раз.')
+    for name in ENCODER:
+        (folder / 'parakeet' / name).unlink(missing_ok=True)
+    report('check')
+    run(own(Path(__file__), '--self-test'), 'Модели скачаны, но не запустились на этом компьютере.')
+    (folder / 'ready').write_text(models_state())
+
+
+def compress(folder):
     """FP32 to INT8: 2.4 GB become 0.65 GB, and the NPU accepts the model."""
     import nncf
     import openvino as ov
 
-    folder = MODELS / 'parakeet'
+    folder = folder / 'parakeet'
     model = nncf.compress_weights(ov.Core().read_model(folder / 'encoder-model.onnx'),
                                   mode=nncf.CompressWeightsMode.INT8_SYM)
     ov.save_model(model, folder / 'new.xml', compress_to_fp16=True)
@@ -136,93 +221,96 @@ def compress():
     (folder / 'new.xml').replace(folder / 'encoder-int8.xml')
 
 
-def check():
+def self_test(settings):
     import numpy as np
 
     from recognition import GigaVAD, Parakeet
-    from settings import load_settings, personal_settings
 
-    settings = load_settings(ROOT / 'settings.json', personal_settings())
     silence = np.zeros(16000, dtype=np.int16)
     GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']).probabilities(silence)
     model = Parakeet(settings)
     model.decode(silence, 0)
-    print('  Распознавание считает', model.device)
+    print('Распознавание считает', model.device)
 
 
-def prepare():
-    MODELS.mkdir(exist_ok=True)
-    encoder = MODELS / 'parakeet' / 'encoder-int8.xml'
-    if not encoder.exists() and shutil.disk_usage(ROOT).free < FREE_GB << 30:
-        raise SetupError(f'Нужно {FREE_GB} ГБ свободного места на этом диске. После подготовки останется занято около 3.')
-    print('1 из 4. Библиотеки')
-    run('-m', 'ensurepip', '--upgrade')
-    run('-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '-r', REQUIREMENTS)
-    print('2 из 4. Модели')
-    for folder, (source, files) in FILES.items():
-        for name, expected in files.items():
-            download(source, name, MODELS / folder, expected)
-    if not encoder.exists():
-        for name, expected in ENCODER.items():
-            download(PARAKEET, name, MODELS / 'parakeet', expected)
-        print('3 из 4. Сжимаем модель, это займёт несколько минут')
-        run(Path(__file__), '--compress')
-    for name in ENCODER:
-        (MODELS / 'parakeet' / name).unlink(missing_ok=True)
-    print('4 из 4. Проверяем. Первый запуск на новом компьютере бывает долгим')
-    run(Path(__file__), '--self-test')
-    (MODELS / 'ready').write_text(wanted())
-
-
-def speakers():
-    if (MODELS / 'speakers' / 'community1.json').exists():
-        print('Модель собеседников уже готова.')
+def speakers(folder, report):
+    if speakers_ready(folder):
         return
-    print('Модель, которая различает собеседников, бесплатная, но её авторы просят войти на Hugging Face.\n'
-          '1. Примите условия: https://huggingface.co/pyannote/speaker-diarization-community-1\n'
-          '2. Создайте ключ с правом чтения: https://huggingface.co/settings/tokens\n'
-          'Ключ нужен один раз и никуда не сохраняется.')
-    token = os.environ.get('HF_TOKEN') or getpass.getpass('Ключ (при вставке не виден): ').strip()
-    source, tool = MODELS / 'speakers-source', ROOT / 'runtime' / 'speakers-tool'
-    for name, expected in SPEAKERS.items():
-        download(COMMUNITY, name, source, expected, token)
+    token = os.environ.pop('HF_TOKEN', '').strip()
+    if not token:
+        print('Модель, которая различает собеседников, бесплатная, но её авторы просят войти на Hugging Face.\n'
+              '1. Примите условия: https://huggingface.co/pyannote/speaker-diarization-community-1\n'
+              '2. Создайте ключ с правом чтения: https://huggingface.co/settings/tokens\n'
+              'Ключ нужен один раз и никуда не сохраняется.', file=sys.stderr)
+        token = getpass.getpass('Ключ (при вставке не виден): ').strip()
+    source, tool, made = folder / 'speakers-source', folder / 'speakers-tool', folder / 'speakers-new'
+    download_all([(COMMUNITY, name, source / name, *file) for name, file in SPEAKERS.items()], report, token)
     # The converter needs other versions of the same libraries, so it lives apart and is removed afterwards.
-    run('-m', 'venv', '--clear', tool)
+    report('tool')
+    run(own('-m', 'venv', '--clear', tool), 'Не удалось подготовить инструмент для модели собеседников.')
     python = tool / 'Scripts' / 'python.exe'
-    packages = Path(sys.executable).parent / 'Lib' / 'site-packages'
-    for command in (['-m', 'pip', 'install', '--disable-pip-version-check', '--extra-index-url',
-                     'https://download.pytorch.org/whl/cpu', 'torch==2.14.1+cpu', 'torchaudio==2.11.0',
-                     'pyannote.audio==4.0.7'],
-                    ['-X', 'utf8', '-B', ROOT / 'core' / 'prepare_diarization.py', source, MODELS / 'speakers',
-                     '--export', '--openvino-packages', packages]):
-        if subprocess.run([python, *map(str, command)], cwd=ROOT).returncode:
-            raise SetupError('Модель собеседников не подготовлена, причина написана выше. Остальное работает.')
-    shutil.rmtree(tool)
-    shutil.rmtree(source)
+    run([python, '-X', 'utf8', '-m', 'pip', 'install', '--disable-pip-version-check', '--extra-index-url',
+         'https://download.pytorch.org/whl/cpu', 'torch==2.14.1+cpu', 'torchaudio==2.11.0', 'pyannote.audio==4.0.7'],
+        'Инструмент для модели собеседников не скачался. Попробуйте ещё раз.')
+    report('convert')
+    shutil.rmtree(made, ignore_errors=True)
+    run([python, '-X', 'utf8', '-B', ROOT / 'core' / 'prepare_diarization.py', source, made, '--export',
+         '--openvino-packages', Path(sys.executable).parent / 'Lib' / 'site-packages'],
+        'Модель собеседников не подготовилась. Остальное работает.')
+    made.replace(folder / 'speakers')
+    shutil.rmtree(tool, ignore_errors=True)
+    shutil.rmtree(source, ignore_errors=True)
+
+
+def prepare(args, folder, report):
+    if not args.models and not args.speakers:
+        libraries(report)
+    if args.libraries:
+        return
+    folder.mkdir(parents=True, exist_ok=True)
+    import msvcrt
+
+    with open(folder / '.lock', 'a+b') as lock:
+        lock.seek(0)
+        try:
+            msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
+        except OSError:
+            raise SetupError('Модели уже готовит другая копия программы.') from None
+        models(folder, report)
+        if args.speakers:
+            speakers(folder, report)
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     modes = parser.add_mutually_exclusive_group()
-    modes.add_argument('--check', action='store_true', help='код 0, если всё подготовлено')
-    modes.add_argument('--speakers', action='store_true', help='ещё и модель, которая различает собеседников')
+    modes.add_argument('--state', action='store_true', help='что уже подготовлено, одна строка JSON')
+    modes.add_argument('--libraries', action='store_true', help='только библиотеки')
+    modes.add_argument('--models', action='store_true', help='только модели')
+    modes.add_argument('--speakers', action='store_true', help='модели и та, что различает собеседников')
     modes.add_argument('--compress', action='store_true', help=argparse.SUPPRESS)
     modes.add_argument('--self-test', action='store_true', help=argparse.SUPPRESS)
+    parser.add_argument('--json', action='store_true', help='ход работы строками JSON')
     args = parser.parse_args()
-    if args.check:
-        return int(not ready())
-    if args.compress or args.self_test:
-        compress() if args.compress else check()
+    settings = load_settings(ROOT / 'settings.json', personal_settings())
+    folder = settings['models']
+    if args.state:
+        size = sum(size for _, files in (*FILES.values(), (None, ENCODER)) for size, _ in files.values())
+        print(json.dumps(dict(models=models_ready(folder), speakers=settings['diarization_models'] is not None, size=size)))
         return 0
+    if args.compress or args.self_test:
+        compress(folder) if args.compress else self_test(settings)
+        return 0
+    report = Report(args.json)
     try:
-        if not ready():
-            prepare()
-        if args.speakers:
-            speakers()
+        prepare(args, folder, report)
     except SetupError as error:
-        print(f'\n{error}')
+        report.end(str(error))
         return 1
-    print('\nГотово.')
+    except OSError as error:
+        report.end(f'Не удалось записать на диск ({type(error).__name__}).')
+        return 1
+    report.end()
     return 0
 
 

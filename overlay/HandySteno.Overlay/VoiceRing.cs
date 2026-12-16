@@ -5,8 +5,8 @@ using System.Windows.Media;
 namespace HandySteno.Overlay;
 
 /// <summary>
-/// A ring of sound bars. It breathes while waiting, fills with color as <see cref="Share"/> grows
-/// and swells with the voice. It only runs while visible, and stands still when Windows animations are off.
+/// The logo, alive: bars end on an even circle and the wave goes inwards. The bar outside the circle travels around it
+/// with <see cref="Share"/>, colors what it has passed and at 1 is back at its place in the logo. The voice swells the wave. It only runs while visible, and stands still when Windows animations are off.
 /// </summary>
 public sealed class VoiceRing : FrameworkElement
 {
@@ -14,13 +14,15 @@ public sealed class VoiceRing : FrameworkElement
     public static readonly DependencyProperty ToProperty = Colored(nameof(To));
     public static readonly DependencyProperty RestProperty = Colored(nameof(Rest));
 
-    private const int Bars = 72;
+    private const int Bars = 24;
+    private const int TailBar = 15; // Where the logo has its outer bar, clockwise from the top.
+    private const double TailStart = 1.13, TailEnd = 1.27; // In radiuses of the circle.
     private const double FrameSeconds = 1.0 / 30;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private Pen[]? lit;
     private Pen? dim;
-    private double penWidth, drawnAt, shown, voice, target;
-    private bool running;
+    private double penWidth, drawnAt, shown, voice, target, travelled;
+    private bool running, endless;
 
     public VoiceRing() => IsVisibleChanged += (_, _) => Run(IsVisible);
 
@@ -37,6 +39,18 @@ public sealed class VoiceRing : FrameworkElement
         {
             target = value;
             if (value < shown || !SystemParameters.ClientAreaAnimation) shown = value;
+            InvalidateVisual();
+        }
+    }
+
+    /// <summary>Work of unknown length: the outer bar keeps going around.</summary>
+    public bool Endless
+    {
+        get => endless;
+        set
+        {
+            endless = value;
+            if (!value) travelled = 0;
             InvalidateVisual();
         }
     }
@@ -66,6 +80,7 @@ public sealed class VoiceRing : FrameworkElement
         passed = Math.Min(passed, 0.1);
         shown += (target - shown) * (1 - Math.Exp(-5 * passed));
         voice *= Math.Exp(-4 * passed);
+        if (endless) travelled = (travelled + passed / 4) % 1;
         InvalidateVisual();
     }
 
@@ -82,37 +97,40 @@ public sealed class VoiceRing : FrameworkElement
         dim = Make(Rest.Color, 0.35);
         lit = Enumerable.Range(0, Bars).Select(i =>
         {
-            var part = (float)(0.5 - 0.5 * Math.Cos(2 * Math.PI * i / Bars)); // Meets itself without a seam.
+            var part = (float)(0.5 + 0.5 * Math.Sin(2 * Math.PI * i / Bars)); // From left to right, as in the logo.
             return Make(Color.Add(Color.Multiply(From.Color, 1 - part), Color.Multiply(To.Color, part)), 1);
         }).ToArray();
     }
 
     protected override void OnRender(DrawingContext context)
     {
-        var outer = Math.Min(ActualWidth, ActualHeight) / 2;
-        if (outer < 30) return;
-        var width = Math.Max(2, outer / 32);
+        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / (TailEnd + 0.06);
+        if (radius < 20) return;
+        var width = Math.Max(2, radius * 0.1);
         if (lit == null || width != penWidth) MakePens(width);
-        var inner = outer * 0.58;
-        var room = outer - inner - width;
-        var time = clock.Elapsed.TotalSeconds;
+        var time = SystemParameters.ClientAreaAnimation ? clock.Elapsed.TotalSeconds : 0;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        for (var i = 0; i < Bars; i++)
+        for (var passed = 0; passed < Bars; passed++)
         {
-            var angle = 2 * Math.PI * i / Bars;
-            // Slow waves that run around the ring at different speeds and never repeat visibly.
-            var wave = 0.5 + 0.22 * Math.Sin(3 * angle + 1.3 * time) + 0.16 * Math.Sin(5 * angle - 1.9 * time)
-                           + 0.12 * Math.Sin(2 * angle + 0.7 * time);
-            var ripple = 0.6 + 0.4 * Math.Sin(11 * angle + 6 * time);
-            var length = room * Math.Clamp(0.1 + 0.85 * wave * wave + 0.5 * voice * ripple, 0.08, 1);
-            var direction = new Vector(Math.Sin(angle), -Math.Cos(angle));
+            var bar = (TailBar + passed) % Bars;
+            var angle = 2 * Math.PI * bar / Bars;
+            // Three crests as in the logo, slowly going around.
+            var crest = Math.Pow(0.5 + 0.5 * Math.Cos(3 * angle - 0.9 * time), 1.3);
+            var ripple = 0.6 + 0.4 * Math.Sin(5 * angle + 6 * time);
+            var length = Math.Min(0.15 + 0.19 * crest + 0.2 * voice * ripple, 0.4) * radius;
+            var direction = Direction(angle);
             // The bar at the edge of the colored part fades in instead of switching.
-            var edge = Math.Clamp(shown * Bars - i, 0, 1);
-            if (edge < 1) context.DrawLine(dim, center + direction * inner, center + direction * (inner + length));
+            var edge = Math.Clamp(shown * Bars - passed, 0, 1);
+            if (edge < 1) context.DrawLine(dim, center + direction * (radius - length), center + direction * radius);
             if (edge <= 0) continue;
             context.PushOpacity(edge);
-            context.DrawLine(lit![i], center + direction * inner, center + direction * (inner + length));
+            context.DrawLine(lit![bar], center + direction * (radius - length), center + direction * radius);
             context.Pop();
         }
+        var place = (double)TailBar / Bars + shown + travelled;
+        var tail = Direction(2 * Math.PI * place);
+        context.DrawLine(lit![(int)Math.Round(place * Bars) % Bars], center + tail * (radius * TailStart), center + tail * (radius * TailEnd));
     }
+
+    private static Vector Direction(double angle) => new(Math.Sin(angle), -Math.Cos(angle));
 }

@@ -1,5 +1,5 @@
 ﻿; Built by package.ps1. Installs for the current user, without administrator rights.
-; The libraries and models are not inside: setup.cmd downloads them at the end of the installation.
+; Python and the libraries are inside. The models are not: the program downloads them itself.
 [Setup]
 AppId={{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}
 AppName=Стенограф
@@ -15,7 +15,8 @@ ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 MinVersion=10.0
 OutputBaseFilename=HandySteno-{#Version}-win-x64-setup
-Compression=lzma2
+Compression=lzma2/max
+LZMAUseSeparateProcess=yes
 SolidCompression=yes
 WizardStyle=modern
 SetupIconFile={#Payload}\app\app.ico
@@ -36,6 +37,11 @@ Name: "desktopicon"; Description: "Ярлык на рабочем столе"; F
 ; Files that the new version no longer has, such as the key for feedback, must not stay.
 Type: filesandordirs; Name: "{app}\app"
 Type: filesandordirs; Name: "{app}\core"
+Type: filesandordirs; Name: "{app}\runtime"
+Type: files; Name: "{app}\setup.cmd"
+Type: files; Name: "{app}\installer\fetch-python.ps1"
+Type: files; Name: "{group}\Докачать библиотеки и модели.lnk"
+Type: files; Name: "{group}\Научить различать собеседников.lnk"
 
 [Files]
 Source: "processes.ps1"; Flags: dontcopy
@@ -44,15 +50,13 @@ Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs cr
 [Icons]
 Name: "{group}\Стенограф"; Filename: "{app}\app\HandySteno.exe"
 Name: "{group}\Стенограф, показ на выдуманном звонке"; Filename: "{app}\app\HandySteno.exe"; Parameters: "--demo"
-Name: "{group}\Докачать библиотеки и модели"; Filename: "{app}\setup.cmd"; IconFilename: "{app}\app\app.ico"
-Name: "{group}\Научить различать собеседников"; Filename: "{app}\setup.cmd"; Parameters: "--speakers"; IconFilename: "{app}\app\app.ico"
 Name: "{autodesktop}\Стенограф"; Filename: "{app}\app\HandySteno.exe"; Tasks: desktopicon
 
 [Run]
 Filename: "{app}\app\HandySteno.exe"; Description: "Запустить Стенограф"; Flags: postinstall nowait skipifsilent
 
 [UninstallDelete]
-; Everything that setup.cmd downloaded. Recordings stay.
+; What appeared while the program worked. Recordings stay.
 Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\models"
 
@@ -101,18 +105,6 @@ begin
   Result := Free(ExpandConstant('{tmp}\processes.ps1'), WizardSilent);
 end;
 
-procedure CurStepChanged(CurStep: TSetupStep);
-var
-  Code: Integer;
-begin
-  if (CurStep <> ssPostInstall) or WizardSilent then exit;
-  WizardForm.StatusLabel.Caption := 'Скачиваем библиотеки и модели. Ход виден в чёрном окне.';
-  WizardForm.FilenameLabel.Caption := 'Первый раз это около 3,5 ГБ. Прерваться можно, потом продолжится с того же места.';
-  if not Exec(ExpandConstant('{app}\setup.cmd'), '', ExpandConstant('{app}'), SW_SHOWNORMAL, ewWaitUntilTerminated, Code) or (Code <> 0) then
-    MsgBox('Библиотеки и модели скачались не полностью, поэтому звонки пока не расшифровать.' + #13#10#13#10 +
-      'Продолжить можно в любое время: меню «Пуск», «Стенограф», «Докачать библиотеки и модели».', mbInformation, MB_OK);
-end;
-
 function InitializeUninstall(): Boolean;
 var
   Reason: String;
@@ -123,7 +115,13 @@ begin
 end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Models: String;
 begin
-  if (CurUninstallStep = usPostUninstall) and DirExists(ExpandConstant('{app}\recordings')) and not UninstallSilent then
-    MsgBox('Записи звонков остались в папке' + #13#10 + ExpandConstant('{app}\recordings'), mbInformation, MB_OK);
+  if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
+  { Another copy of the program may use the same models, so the person decides. }
+  Models := ExpandConstant('{localappdata}\HandySteno\models');
+  if DirExists(Models) and (MsgBox('Удалить и скачанные модели? Это около гигабайта.' + #13#10#13#10 +
+    'Записи звонков останутся в любом случае.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+    DelTree(Models, True, True, True);
 end;

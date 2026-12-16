@@ -11,15 +11,18 @@ namespace HandySteno.Overlay;
 public partial class SettingsPage : UserControl
 {
     private CallClient? client;
+    private Preparation? preparation;
     private string failure = "";
 
     public SettingsPage() => InitializeComponent();
 
     public event Action? Closed;
 
-    public void Use(CallClient value)
+    /// <param name="models">Null for an invented call, which needs no models.</param>
+    public void Use(CallClient value, Preparation? models)
     {
-        client = value;
+        (client, preparation) = (value, models);
+        if (preparation != null) preparation.Changed += Draw;
         client.PropertyChanged += (_, _) => Draw();
         Draw();
     }
@@ -39,7 +42,46 @@ public partial class SettingsPage : UserControl
         ProblemText.Visibility = ProblemText.Text != "" ? Visibility.Visible : Visibility.Collapsed;
         ChooseButton.IsEnabled = OpenButton.IsEnabled = folder != null && !client.CoreLost;
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
+        DrawSpeakers();
     }
+
+    private void DrawSpeakers()
+    {
+        SpeakersPanel.Visibility = preparation is { Ready: true } ? Visibility.Visible : Visibility.Collapsed;
+        if (preparation == null) return;
+        var (ready, busy) = (preparation.Speakers, preparation.Busy);
+        SpeakersText.Text = ready ? "Включено. Собеседники получают номера, а имена можно вписать во время звонка."
+            : busy ? preparation.Step switch
+            {
+                "download" => $"Скачиваем модель: {PreparationPage.Size(preparation.Done)} из {PreparationPage.Size(preparation.Total)}.",
+                "tool" => "Ставим временный инструмент, около 400 МБ. Несколько минут.",
+                "convert" => "Готовим модель. Осталось немного.",
+                _ => "Начинаем…",
+            }
+            : preparation.Error ?? "Сейчас все, кроме вас, подписаны «Собеседники». Модель бесплатная, но авторы просят войти на Hugging Face.";
+        SpeakersText.SetResourceReference(ForegroundProperty, !ready && !busy && preparation.Error != null ? "Accent" : "Ink");
+        KeyPanel.Visibility = ready || busy ? Visibility.Collapsed : Visibility.Visible;
+        StopButton.Visibility = !ready && busy ? Visibility.Visible : Visibility.Collapsed;
+        SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "";
+    }
+
+    private void KeyChanged(object sender, RoutedEventArgs e) => SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "";
+
+    private async void PrepareSpeakers(object sender, RoutedEventArgs e)
+    {
+        var key = KeyBox.Password.Trim();
+        KeyBox.Clear();
+        await preparation!.RunAsync(speakers: true, key);
+    }
+
+    private void StopSpeakers(object sender, RoutedEventArgs e) => preparation!.Stop();
+
+    private void OpenTerms(object sender, RoutedEventArgs e) => Browse("https://huggingface.co/pyannote/speaker-diarization-community-1");
+
+    private void OpenKeys(object sender, RoutedEventArgs e) => Browse("https://huggingface.co/settings/tokens");
+
+    private static void Browse(string address) =>
+        Process.Start(new ProcessStartInfo(address) { UseShellExecute = true })?.Dispose();
 
     private async void Choose(object sender, RoutedEventArgs e)
     {

@@ -180,7 +180,7 @@
                             </StackPanel>
                         </Border>
                         <StackPanel x:Name="Loading" Grid.Row="1" Margin="14,16,14,0">
-                            <Grid Height="200" Margin="0,0,0,14">
+                            <Grid Height="220" Margin="0,0,0,14">
                                 <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
                                                  To="{DynamicResource Speaker3}" Rest="{DynamicResource Muted}"/>
                                 <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
@@ -228,6 +228,7 @@
                 </Border>
 
                 <local:FeedbackPage x:Name="FeedbackScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
+                <local:PreparationPage x:Name="PreparationScreen" Grid.Row="2" Visibility="Collapsed"/>
                 <local:SettingsPage x:Name="SettingsScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
                 <local:UpdatePage x:Name="UpdateScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
 

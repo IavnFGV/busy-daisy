@@ -9,7 +9,7 @@
 | `overlay/HandySteno.Overlay` | WPF: только внешний вид |
 | `overlay/AppSupport` | Обновления, журнал, отчёты. Не знает о звонках |
 | `design/` | Макет и логотипы |
-| `installer/`, `setup.cmd`, `core/setup.py` | Установщик и скачивание библиотек и моделей |
+| `installer/`, `setup.cmd`, `core/setup.py` | Установщик, библиотеки и модели |
 
 ## Команды
 ```

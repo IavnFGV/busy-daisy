@@ -21,6 +21,23 @@
                 </WrapPanel>
                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"
                            Text="Сюда попадут следующие звонки. Прежние записи останутся на своём месте. Папка одна на все копии Стенографа на этом компьютере, обновление её не сбросит."/>
+                <StackPanel x:Name="SpeakersPanel" Margin="0,24,0,0">
+                    <TextBlock Text="Различать собеседников" FontSize="17" FontWeight="SemiBold"/>
+                    <TextBlock x:Name="SpeakersText" TextWrapping="Wrap" Margin="0,6,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel x:Name="KeyPanel">
+                        <WrapPanel Margin="-10,6,0,0">
+                            <Button Click="OpenTerms" Content="1. Принять условия" Style="{StaticResource Quiet}"/>
+                            <Button Click="OpenKeys" Content="2. Создать ключ" Style="{StaticResource Quiet}"/>
+                        </WrapPanel>
+                        <TextBlock Text="3. Вставить ключ. Он нужен один раз и не сохраняется" FontSize="13" TextWrapping="Wrap"
+                                   Foreground="{DynamicResource Muted}" Margin="0,6,0,4"/>
+                        <PasswordBox x:Name="KeyBox" MinHeight="40" Padding="8,0" VerticalContentAlignment="Center" PasswordChanged="KeyChanged"
+                                     Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}" CaretBrush="{DynamicResource Ink}"
+                                     BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Ключ Hugging Face"/>
+                        <Button x:Name="SpeakersButton" Click="PrepareSpeakers" Content="Включить" Style="{StaticResource Primary}" MinHeight="44" Margin="0,10,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="StopButton" Click="StopSpeakers" Content="Приостановить" MinHeight="44" Margin="0,10,0,0"/>
+                </StackPanel>
             </StackPanel>
         </ScrollViewer>
     </DockPanel>

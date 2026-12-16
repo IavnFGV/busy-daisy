@@ -14,23 +14,23 @@ def load_settings(path, personal=None):
     """Program settings. The personal file wins, survives updates and is shared by every copy of the program."""
     settings = json.loads(path.read_text(encoding='utf-8'))
     settings['own_recordings'] = settings['recordings']
+    folders = ('models', 'recordings', 'own_recordings', 'encoder', 'parakeet_assets', 'gigaam_vad_assets',
+               'model_cache', 'diarization_models')
+    base = dict.fromkeys(settings, path.parent)
     if personal and personal.is_file():
         changes = json.loads(personal.read_text(encoding='utf-8-sig'))  # Notepad may add a BOM.
-        for key in ('encoder', 'parakeet_assets', 'gigaam_vad_assets', 'recordings', 'model_cache', 'diarization_models'):
-            if changes.get(key):
-                changes[key] = str(personal.parent / changes[key])
         settings.update(changes)
-    for key in ('encoder', 'parakeet_assets', 'gigaam_vad_assets', 'recordings', 'own_recordings'):
-        settings[key] = (path.parent / settings[key]).resolve()
-    if settings.get('model_cache'):
-        settings['model_cache'] = (path.parent / settings['model_cache']).resolve()
-    if settings.get('diarization_models'):
-        folder = (path.parent / settings['diarization_models']).resolve()
-        # Prepared only on request: setup.cmd --speakers.
-        settings['diarization_models'] = folder if (folder / 'community1.json').exists() else None
-        options = settings.get('diarization_options', {})
-        settings['diarization_options'] = {key: value for key, value in options.items()
-                                           if key not in ('match', 'new', 'margin', 'new_s')}
+        base.update(dict.fromkeys(changes, personal.parent))
+    for key in folders:
+        if settings.get(key):
+            settings[key] = (base[key] / os.path.expandvars(settings[key])).resolve()
+    models = settings['models']
+    for key, place in (('encoder', 'parakeet/encoder-int8.xml'), ('parakeet_assets', 'parakeet'),
+                       ('gigaam_vad_assets', 'gigaam'), ('model_cache', 'cache'), ('diarization_models', 'speakers')):
+        settings.setdefault(key, models / place)
+    # The model that tells the speakers apart is prepared only on request.
+    if settings['diarization_models'] and not (settings['diarization_models'] / 'community1.json').exists():
+        settings['diarization_models'] = None
     return settings
 
 

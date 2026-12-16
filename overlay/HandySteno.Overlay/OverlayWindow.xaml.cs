@@ -25,6 +25,7 @@ public partial class OverlayWindow : Window
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly Preferences preferences = Preferences.Load();
     private readonly CallSupport support;
+    private readonly Preparation? preparation;
     private Task listening = Task.CompletedTask;
     private Size panel;
     private FrameworkElement? page;
@@ -34,13 +35,19 @@ public partial class OverlayWindow : Window
     private IReadOnlyList<Stage>? drawnStages;
     private (int Utterance, int Offset, double Top)? reading;
 
-    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support)
+    /// <param name="preparation">Null for an invented call, which needs no models.</param>
+    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation)
     {
-        (this.client, this.channel, this.support) = (client, channel, support);
+        (this.client, this.channel, this.support, this.preparation) = (client, channel, support, preparation);
         InitializeComponent();
         FeedbackScreen.Use(support);
         UpdateScreen.Use(support);
-        SettingsScreen.Use(client);
+        SettingsScreen.Use(client, preparation);
+        if (preparation != null)
+        {
+            PreparationScreen.Use(preparation);
+            preparation.Changed += Draw;
+        }
         UpdateScreen.Changed += Draw;
         support.Watch(client);
         FeedList.ItemsSource = client.Feed;
@@ -69,6 +76,7 @@ public partial class OverlayWindow : Window
                 Fail($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.");
             // A build made by hand asks only when the update screen is opened.
             if (support.App.Version.Released) _ = UpdateScreen.CheckAsync();
+            if (preparation != null) _ = preparation.LoadAsync();
             await (listening = Listen());
         };
         Draw();
@@ -107,7 +115,9 @@ public partial class OverlayWindow : Window
         Show(SettingsScreen, page == SettingsScreen && !bar);
         Show(FeedbackScreen, page == FeedbackScreen && !bar);
         Show(UpdateScreen, page == UpdateScreen && !bar);
-        Show(Setup, idle && !bar && page == null);
+        var prepared = preparation is not { Ready: false };
+        Show(Setup, idle && prepared && !bar && page == null);
+        Show(PreparationScreen, idle && !prepared && !bar && page == null);
         Show(Conversation, !idle && !bar && page == null);
         Show(Foot, !bar);
         DrawDevices(MicBox, client.Microphones);
@@ -610,6 +620,7 @@ public partial class OverlayWindow : Window
         if (closing) return;
         closing = true;
         SavePlace();
+        preparation?.Stop(); // It continues from the same place next time.
         await channel.DisposeAsync();
         await listening; // The last outcome is written there.
         closed = true;

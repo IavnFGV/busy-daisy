@@ -24,11 +24,9 @@ $window = $null
 try {
     Check ((Install) -eq 0) 'a silent installation'
     Check ((Test-Path "$app\app\HandySteno.exe") -and (Test-Path "$app\core\main.py")) 'the files are in place'
-    & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$app\installer\fetch-python.ps1" | Out-Host
     $python = "$app\runtime\python\python.exe"
-    $env:PYTHONUTF8 = 1 # As in setup.cmd: otherwise pip cannot print this folder.
-    & $python -m ensurepip | Out-Null
-    & $python -m pip install -q --disable-pip-version-check --no-warn-script-location -r "$root\requirements-ci.txt" | Out-Host
+    & $python -B -c 'import nncf, numpy, omegaconf, onnxruntime, openvino, psutil, pyaudiowpatch, scipy, sentencepiece, soundfile, torch, torchaudio, transformers, ensurepip, venv' | Out-Host
+    Check ($LASTEXITCODE -eq 0) 'every library loads from the installed folder'
     New-Item -ItemType Directory "$app\recordings" | Out-Null
     'kept' | Set-Content "$app\recordings\call.txt"
     'old' | Set-Content "$app\app\old-module.dll"

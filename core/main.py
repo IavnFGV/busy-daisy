@@ -60,7 +60,7 @@ def simulate(settings, paths, reference=None):
                    or any(item.get('write_error') for item in session.stats.values()))
 
 
-def run_core(settings, demo=False):
+def run_core(settings, demo=False, reload=None):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
     from service import CallService
@@ -81,7 +81,10 @@ def run_core(settings, demo=False):
                     if devices[track] is None:
                         raise SourceError('устройство не выбрано')
                     return WasapiInput(devices[track], clock)
-                return Session({**settings, 'recordings': recordings.folder}, {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
+                # Read again: the models may have been prepared since the start.
+                current = reload() if reload else settings
+                return Session({**current, 'recordings': recordings.folder},
+                               {track: lambda clock, t=track: source(t, clock) for track in TRACKS})
             service = CallService(open_session, wasapi_devices, output, recordings=recordings)
         try:
             serve(service, output, commands)
@@ -105,12 +108,16 @@ def main():
             for device in devices:
                 print(f"{LABEL[track]}: {device['index']} {device['name']}")
         return 0
-    settings = load_settings(args.settings.resolve(), personal_settings())
-    if args.no_diarization:
-        settings.pop('diarization_models', None)
+
+    def load():
+        settings = load_settings(args.settings.resolve(), personal_settings())
+        if args.no_diarization:
+            settings['diarization_models'] = None
+        return settings
+    settings = load()
     if args.simulate:
         return simulate(settings, args.simulate, args.diarization_reference)
-    run_core(settings, args.demo)
+    run_core(settings, args.demo, load)
     return 0
 
 

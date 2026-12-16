@@ -28,12 +28,19 @@ public sealed class ProcessChannel : ICoreChannel
         process.BeginErrorReadLine();
     }
 
-    public static ProcessChannel Start(string root, params string[] arguments)
+    public static ProcessChannel Start(string root, params string[] arguments) =>
+        new(Python(root, [Path.Combine("core", "main.py"), "--core", .. arguments]), root);
+
+    internal static Process Python(string root, params string[] arguments) => Python(root, _ => { }, arguments);
+
+    /// <summary>Runs the program's own Python without a window.</summary>
+    internal static Process Python(string root, Action<ProcessStartInfo> adjust, params string[] arguments)
     {
         using var settings = JsonDocument.Parse(File.ReadAllText(Path.Combine(root, "settings.json")));
         var python = Path.GetFullPath(settings.RootElement.GetProperty("python").GetString()!, root);
         if (!File.Exists(python))
-            throw new FileNotFoundException($"Ещё не скачаны библиотеки и модели. Запустите {Path.Combine(root, "setup.cmd")}");
+            throw new FileNotFoundException(File.Exists(Path.Combine(root, "setup.cmd"))
+                ? $"Нет библиотек. Запустите {Path.Combine(root, "setup.cmd")}" : "Не хватает файлов программы. Установите её заново.");
         var utf8 = new UTF8Encoding(false);
         var start = new ProcessStartInfo(python)
         {
@@ -41,10 +48,11 @@ public sealed class ProcessChannel : ICoreChannel
             RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true,
             StandardInputEncoding = utf8, StandardOutputEncoding = utf8, StandardErrorEncoding = utf8,
         };
-        foreach (var argument in new[] { "-B", Path.Combine("core", "main.py"), "--core" }.Concat(arguments))
+        start.Environment["PYTHONUTF8"] = "1";
+        foreach (var argument in arguments.Prepend("-B"))
             start.ArgumentList.Add(argument);
-        var process = Process.Start(start)!;
-        return new ProcessChannel(process, root);
+        adjust(start);
+        return Process.Start(start)!;
     }
 
     /// <summary>The nearest folder above the program that holds the core.</summary>
