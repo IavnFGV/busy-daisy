@@ -111,6 +111,7 @@ public partial class OverlayWindow : Window
         ProblemText.Text = string.Join("\n", problems);
         Show(Problems, problems.Count > 0 && !bar);
         Show(TellButton, reportable);
+        Show(UnmuteButton, client.Microphone is { LeftOff: true } && !client.CoreLost);
         Show(WriteButton, !bar);
         var prepared = preparation is not { Ready: false };
         Show(Setup, idle && prepared && panelVisible);
@@ -195,7 +196,7 @@ public partial class OverlayWindow : Window
 
     private void Meter(double mic, double system)
     {
-        if (recordingTracks is { Mic: false }) mic = 0;
+        if (recordingTracks is { Mic: false } || MicOff) mic = 0;
         if (recordingTracks is { System: false }) system = 0;
         var now = Stopwatch.GetTimestamp();
         if (SoundState.Audible(mic)) heardMic = now;
@@ -208,11 +209,30 @@ public partial class OverlayWindow : Window
         if (Meters.IsVisible || BarRings.IsVisible) DrawSoundState();
     }
 
+    private bool MicOff => client.Microphone?.Muted == true;
+
+    private void DrawMicSwitch()
+    {
+        MicRing.Muted = BarMicRing.Muted = MicOff;
+        var name = MicOff ? "Включить микрофон" : "Выключить микрофон для всех программ";
+        foreach (var button in new[] { MicButton, BarMicButton })
+        {
+            button.IsEnabled = client.Microphone?.Muted != null && client.Phase is Phase.Loading or Phase.Live;
+            button.ToolTip = name;
+            AutomationProperties.SetName(button, name);
+        }
+    }
+
+    private void SwitchMic(object sender, RoutedEventArgs e) => Run(() => client.MuteAsync(!MicOff));
+
+    private void Unmute(object sender, RoutedEventArgs e) => Run(() => client.MuteAsync(false));
+
     private void DrawSoundState()
     {
+        DrawMicSwitch();
         var quietMic = client.Notices.FirstOrDefault(notice => notice.Code == "quiet_mic");
-        var mic = SoundState.Describe(recordingTracks?.Mic, quietMic != null, Stopwatch.GetElapsedTime(heardMic));
-        var system = SoundState.Describe(recordingTracks?.System, false, Stopwatch.GetElapsedTime(heardSystem));
+        var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic));
+        var system = SoundState.Describe(recordingTracks?.System, false, false, Stopwatch.GetElapsedTime(heardSystem));
         MicState.Text = mic;
         SystemState.Text = system;
         MicState.ToolTip = quietMic?.Message;
@@ -275,6 +295,8 @@ public partial class OverlayWindow : Window
     {
         if (failure != "") yield return failure;
         if (client.CoreLost && !closing) yield return "Обработка остановилась. Перезапустите программу.";
+        if (client.Microphone is { LeftOff: true } && !client.CoreLost)
+            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Стенограф».";
         foreach (var notice in client.Notices) yield return notice.Message;
     }
 

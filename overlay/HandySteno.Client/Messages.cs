@@ -16,6 +16,8 @@ public sealed record Stage(string Id, string State, int Done, int Total);
 public sealed record Memory(long Core, long Used, long Total);
 /// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive.</summary>
 public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud);
+/// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
+public sealed record Microphone(bool? Muted, bool LeftOff);
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
 public sealed record Part(

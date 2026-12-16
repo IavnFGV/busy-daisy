@@ -29,7 +29,8 @@ public partial class SettingsWindow : Window
         SettingsScreen.Use(client, preparation);
         UpdateScreen.Use(support);
         FeedbackScreen.Use(support);
-        VersionText.Text = $"Версия {UpdatePage.Title(support.App.Version)}";
+        var version = support.App.Version;
+        VersionText.Text = version.Released ? $"Версия {UpdatePage.Title(version)}" : $"Версия {version.Product}, собрана вручную";
         UpdateScreen.Changed += DrawUpdate;
         DrawUpdate();
 

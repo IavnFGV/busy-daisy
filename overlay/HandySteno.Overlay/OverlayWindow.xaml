@@ -111,7 +111,10 @@
                         </Button>
                     </StackPanel>
                     <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
-                        <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" Fill="{DynamicResource Accent}"/>
+                        <Button x:Name="BarMicButton" Click="SwitchMic" Style="{StaticResource Plain}">
+                            <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" Fill="{DynamicResource Accent}"
+                                             Cut="{DynamicResource Record}"/>
+                        </Button>
                         <local:SoundRing x:Name="BarSystemRing" Width="32" Height="32" Compact="True" Others="True"
                                          Fill="{DynamicResource SoundOthers}"/>
                     </StackPanel>
@@ -122,6 +125,8 @@
                 <Border x:Name="Problems" Grid.Row="1" Background="{DynamicResource WarningTint}" Padding="14,8">
                     <DockPanel>
                         <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="Сообщить" FontSize="13"
+                                VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
+                        <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="Включить" FontSize="13"
                                 VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
                         <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
                                    AutomationProperties.LiveSetting="Assertive"/>
@@ -163,7 +168,10 @@
                                         <ColumnDefinition MinWidth="104"/>
                                         <ColumnDefinition Width="80"/>
                                     </Grid.ColumnDefinitions>
-                                    <local:SoundRing x:Name="MicRing" Height="80" Fill="{DynamicResource Accent}"/>
+                                    <Button x:Name="MicButton" Click="SwitchMic" Style="{StaticResource Plain}">
+                                        <local:SoundRing x:Name="MicRing" Width="80" Height="80" Fill="{DynamicResource Accent}"
+                                                         Cut="{DynamicResource Record}"/>
+                                    </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
                                         <TextBlock Text="Я" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="MicState" FontSize="13" TextWrapping="Wrap"

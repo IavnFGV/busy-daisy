@@ -45,7 +45,37 @@ public sealed class OverlayDesignTests
     [InlineData(true, true, 0, "проверьте микрофон")]
     [InlineData(false, true, 10000, "не записывается")]
     public void DescribesTrack(bool? recording, bool quietMic, int milliseconds, string expected) =>
-        Assert.Equal(expected, SoundState.Describe(recording, quietMic, TimeSpan.FromMilliseconds(milliseconds)));
+        Assert.Equal(expected, SoundState.Describe(recording, false, quietMic, TimeSpan.FromMilliseconds(milliseconds)));
+
+    [Fact]
+    public void MutedMicrophoneIsNamedUnlessNothingIsRecorded()
+    {
+        Assert.Equal("микрофон выключен", SoundState.Describe(true, true, true, TimeSpan.FromMinutes(5)));
+        Assert.Equal("не записывается", SoundState.Describe(false, true, false, TimeSpan.Zero));
+    }
+
+    [Fact]
+    public void EveryRayTurnsIntoOneStrokeAndBack()
+    {
+        foreach (var strokes in new[] { MicShape.Large, MicShape.Small })
+        {
+            var count = strokes.Length;
+            Assert.True(count is 48 or 24);
+            Assert.Equal(count / 4, strokes.Count(stroke => stroke.Cut));
+            for (var i = 0; i < count; i++)
+            {
+                Assert.Equal(0, MicShape.Share(i, count, 0, muted: true), 6);
+                Assert.Equal(1, MicShape.Share(i, count, MicShape.Seconds, muted: true), 6);
+                Assert.Equal(0, MicShape.Share(i, count, MicShape.Seconds, muted: false), 6);
+                var ray = new System.Numerics.Vector2(0, -1);
+                var (start, end) = strokes[i].From(ray, 0.86, 0.1, 0);
+                Assert.Equal(-0.86, (start.Y + end.Y) / 2, 4);
+                (start, end) = strokes[i].From(ray, 0.86, 0.1, 1);
+                Assert.Equal(strokes[i].Center.X, (start.X + end.X) / 2, 4);
+                Assert.InRange((end - start).Length(), 0.01, 0.25);
+            }
+        }
+    }
 
     [Fact]
     public void LoudnessKeepsTheDecibelScale()

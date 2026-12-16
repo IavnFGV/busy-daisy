@@ -19,7 +19,8 @@ public sealed class SoundRing : FrameworkElement
         { Interval = TimeSpan.FromSeconds(1.0 / 30) };
     private int head;
     private double target;
-    private long sampledAt, tickedAt;
+    private long sampledAt, tickedAt, turnedAt;
+    private bool muted;
 
     private readonly record struct Ray(Vector Direction, double Crest);
 
@@ -36,6 +37,30 @@ public sealed class SoundRing : FrameworkElement
     }
 
     public Brush Fill { get => (Brush)GetValue(FillProperty); set => SetValue(FillProperty, value); }
+    /// <summary>The line that crosses the microphone out.</summary>
+    public static readonly DependencyProperty CutProperty = DependencyProperty.Register(
+        nameof(Cut), typeof(Brush), typeof(SoundRing),
+        new FrameworkPropertyMetadata(Brushes.Red, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    public Brush Cut { get => (Brush)GetValue(CutProperty); set => SetValue(CutProperty, value); }
+
+    /// <summary>The rays gather into a crossed out microphone and fly back.</summary>
+    public bool Muted
+    {
+        get => muted;
+        set
+        {
+            if (muted == value) return;
+            muted = value;
+            turnedAt = Stopwatch.GetTimestamp();
+            if (!IsVisible) return;
+            InvalidateVisual();
+            if (!SystemParameters.ClientAreaAnimation || timer.IsEnabled) return;
+            tickedAt = turnedAt;
+            timer.Start();
+        }
+    }
+
     public bool Compact { get; set; }
     public bool Others { get; set; }
 
@@ -70,6 +95,7 @@ public sealed class SoundRing : FrameworkElement
     private void Refresh()
     {
         timer.Stop();
+        turnedAt = 0; // A ring that has just appeared shows the result, not the way to it.
         if (!IsVisible) return;
         var level = CurrentTarget();
         Array.Fill(history, level);
@@ -78,6 +104,9 @@ public sealed class SoundRing : FrameworkElement
         tickedAt = Stopwatch.GetTimestamp();
         timer.Start();
     }
+
+    private double Turned() => turnedAt == 0 || !SystemParameters.ClientAreaAnimation ? MicShape.Seconds
+        : Stopwatch.GetElapsedTime(turnedAt).TotalSeconds;
 
     private double CurrentTarget() => Stopwatch.GetElapsedTime(sampledAt).TotalSeconds <= 0.2 ? target : 0;
 
@@ -97,8 +126,9 @@ public sealed class SoundRing : FrameworkElement
         var changed = Array.Exists(history, value => value != next);
         head = (head + 1) % history.Length;
         history[head] = next;
-        if (changed) InvalidateVisual();
-        if (next == 0 && !Array.Exists(history, value => value > 0)) timer.Stop();
+        var turning = Turned() < MicShape.Seconds + 0.1; // One more frame draws the end of the way.
+        if (changed || turning) InvalidateVisual();
+        if (!turning && next == 0 && !Array.Exists(history, value => value > 0)) timer.Stop();
     }
 
     protected override void OnRender(DrawingContext context)
@@ -110,8 +140,14 @@ public sealed class SoundRing : FrameworkElement
         var rays = Compact ? Small : Large;
         var pen = RoundPen(thickness * radius);
         var still = !SystemParameters.ClientAreaAnimation;
-        foreach (var ray in rays)
+        var turned = Turned();
+        var turning = muted || turned < MicShape.Seconds;
+        var strokes = Compact ? MicShape.Small : MicShape.Large;
+        var cuts = new List<(Point From, Point To, double Share)>();
+        var lines = new List<(Point From, Point To, double Opacity)>();
+        for (var i = 0; i < rays.Length; i++)
         {
+            var ray = rays[i];
             // The crests get the newest level. The spaces between them get older samples.
             var delay = still ? 0 : (1 - ray.Crest) * 0.45 * 8;
             var at = (int)delay;
@@ -119,11 +155,51 @@ public sealed class SoundRing : FrameworkElement
             var older = history[(head + history.Length - at - 1) % history.Length];
             var level = newer + (older - newer) * (delay - at);
             var half = (0.01 + (0.15 + 0.19 * ray.Crest) * 1.5 * level) / 2;
-            Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, pen, level);
+            if (!turning)
+            {
+                Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, pen, level);
+                continue;
+            }
+            var share = MicShape.Share(i, rays.Length, turned, muted);
+            var stroke = strokes[i].From(new((float)ray.Direction.X, (float)ray.Direction.Y), 0.86 - half * 0.25, half, share);
+            var (from, to) = (Place(stroke.Start), Place(stroke.End));
+            if (strokes[i].Cut) cuts.Add((from, to, share));
+            else lines.Add((from, to, (level > Floor ? 1 : Dim) * (1 - share) + share));
         }
-        var tail = Small[Others ? 9 : 15].Direction;
-        Draw(tail, 1.1, 1.16 + 0.15 * history[head],
-            RoundPen(radius * (Compact ? 0.11 : Math.Max(0.06, thickness))), history[head] * 0.5);
+        if (turning) DrawTurning();
+        var tailOpacity = turning ? 1 - MicShape.Ease(muted ? turned / 0.35 : 1 - turned / 0.35) : 1;
+        if (tailOpacity > 0)
+        {
+            context.PushOpacity(tailOpacity);
+            var tail = Small[Others ? 9 : 15].Direction;
+            Draw(tail, 1.1, 1.16 + 0.15 * history[head],
+                RoundPen(radius * (Compact ? 0.11 : Math.Max(0.06, thickness))), history[head] * 0.5);
+            context.Pop();
+        }
+
+        Point Place(System.Numerics.Vector2 at) => new(center.X + at.X * radius, center.Y + at.Y * radius);
+
+        void DrawTurning()
+        {
+            var thick = RoundPen(thickness * radius * 1.15);
+            // Keep a gap around the crossing line, so that it stays readable over the microphone.
+            var gap = new GeometryGroup { FillRule = FillRule.Nonzero };
+            foreach (var (from, to, share) in cuts)
+                if (share > 0.6)
+                    gap.Children.Add(new LineGeometry(from, to).GetWidenedPathGeometry(RoundPen(thickness * radius * 3.4 * share)));
+            var whole = new RectangleGeometry(new Rect(-radius, -radius, ActualWidth + 2 * radius, ActualHeight + 2 * radius));
+            context.PushClip(gap.Children.Count == 0 ? whole : new CombinedGeometry(GeometryCombineMode.Exclude, whole, gap));
+            foreach (var (from, to, opacity) in lines)
+            {
+                context.PushOpacity(opacity);
+                context.DrawLine(thick, from, to);
+                context.Pop();
+            }
+            context.Pop();
+            foreach (var (from, to, share) in cuts)
+                context.DrawLine(new Pen(share > 0.5 ? Cut : Fill, thickness * radius * (1 + 0.35 * share))
+                    { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, from, to);
+        }
 
         void Draw(Vector direction, double inner, double outer, Pen stroke, double level)
         {
