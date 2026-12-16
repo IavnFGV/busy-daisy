@@ -5,6 +5,7 @@ import time
 import numpy as np
 
 from diarization import Span, default_speaker
+from microphone import Microphone
 from segment import RATE
 from session import Session
 
@@ -23,6 +24,13 @@ LINES = (
     (3, 'И про интернет, пожалуйста: в прошлый раз его не было полдня.'),
     (2, 'Тогда каталоги печатаем двести штук, как в том году?'),
 )
+
+
+def demo_microphone(folder):
+    """An invented switch: the real microphone is not touched."""
+    muted = {}
+    return Microphone(folder, find=lambda device: [device['name']], read=lambda name: muted.get(name, False),
+                      write=muted.__setitem__)
 
 
 class DemoSession(Session):

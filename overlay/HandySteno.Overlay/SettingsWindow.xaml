@@ -1,0 +1,119 @@
+<Window x:Class="HandySteno.Overlay.SettingsWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:HandySteno.Overlay"
+        Title="Настройки" Width="792" Height="592" MinWidth="672" MinHeight="492"
+        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
+        ResizeMode="CanResize" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Shortcut">
+    <WindowChrome.WindowChrome>
+        <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
+    </WindowChrome.WindowChrome>
+    <Window.Resources>
+        <Style x:Key="SectionItem" TargetType="ListBoxItem">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="MinHeight" Value="36"/>
+            <Setter Property="FocusVisualStyle" Value="{StaticResource Focus}"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ListBoxItem">
+                        <Border x:Name="Frame" CornerRadius="9" Padding="10,6" Background="Transparent">
+                            <ContentPresenter VerticalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Tint}"/>
+                            </Trigger>
+                            <Trigger Property="IsSelected" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Line}"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <Style x:Key="PaletteChoice" TargetType="RadioButton" BasedOn="{StaticResource Choice}">
+            <Setter Property="Foreground" Value="{DynamicResource Ink}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border x:Name="Frame" MinHeight="44" CornerRadius="9" Padding="10,4" Background="Transparent">
+                            <DockPanel>
+                                <Path x:Name="Check" DockPanel.Dock="Right" Style="{StaticResource Icon}" Data="M0,5 L4,9 12,0"
+                                      Margin="8,0,0,0" VerticalAlignment="Center" Visibility="Hidden"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </DockPanel>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Tint}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter TargetName="Frame" Property="Background" Value="{DynamicResource Line}"/>
+                                <Setter TargetName="Check" Property="Visibility" Value="Visible"/>
+                                <Setter Property="FontWeight" Value="SemiBold"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </Window.Resources>
+    <Grid>
+        <Border Margin="16" CornerRadius="14" Background="{DynamicResource Surface}">
+            <Border.Effect>
+                <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.35"/>
+            </Border.Effect>
+        </Border>
+        <Border Margin="16" CornerRadius="14" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
+                BorderThickness="1" WindowChrome.IsHitTestVisibleInChrome="True">
+            <DockPanel>
+                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
+                    <DockPanel Height="51" Background="Transparent" MouseLeftButtonDown="DragWindow">
+                        <Button DockPanel.Dock="Right" Click="CloseWindow" Margin="4,0,8,0" VerticalAlignment="Center"
+                                ToolTip="Закрыть, Esc" AutomationProperties.Name="Закрыть настройки">
+                            <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
+                        </Button>
+                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                    </DockPanel>
+                </Border>
+                <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+                    <DockPanel Margin="8,10">
+                        <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" FontSize="13" Foreground="{DynamicResource Muted}"
+                                   TextWrapping="Wrap" Margin="10,4,10,8"/>
+                        <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
+                                 ItemContainerStyle="{StaticResource SectionItem}" AutomationProperties.Name="Разделы настроек"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectSection">
+                            <ListBoxItem Content="Запись"/>
+                            <ListBoxItem Content="Собеседники"/>
+                            <ListBoxItem Content="Вид"/>
+                            <ListBoxItem x:Name="UpdateItem" AutomationProperties.Name="Обновление">
+                                <DockPanel>
+                                    <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"
+                                             Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                                    <TextBlock Text="Обновление"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Написать разработчику">
+                                <TextBlock Text="Написать разработчику" TextWrapping="Wrap"/>
+                            </ListBoxItem>
+                        </ListBox>
+                    </DockPanel>
+                </Border>
+                <Grid Margin="22,18">
+                    <local:SettingsPage x:Name="SettingsScreen" Visibility="Collapsed"/>
+                    <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                        <StackPanel>
+                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <StackPanel x:Name="PaletteChoices" HorizontalAlignment="Left" MinWidth="218"/>
+                        </StackPanel>
+                    </ScrollViewer>
+                    <local:UpdatePage x:Name="UpdateScreen" Visibility="Collapsed"/>
+                    <local:FeedbackPage x:Name="FeedbackScreen" Visibility="Collapsed"/>
+                </Grid>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

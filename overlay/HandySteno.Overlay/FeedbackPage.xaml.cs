@@ -3,7 +3,6 @@ using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using AppSupport;
 using HandySteno.Client;
 
@@ -14,12 +13,9 @@ public partial class FeedbackPage : UserControl
 {
     private Feedback? feedback;
     private byte[]? report; // Built once for the current text, so a repeated attempt is recognised by the server.
-    private bool pinned; // Already shown or sent once: these very bytes must go, not a fresh report.
     private string? file;
 
     public FeedbackPage() => InitializeComponent();
-
-    public event Action? Closed;
 
     public void Use(CallSupport support)
     {
@@ -28,15 +24,18 @@ public partial class FeedbackPage : UserControl
         Draw();
     }
 
-    public void Problem() => ProblemChoice.IsChecked = true;
-
-    public void Begin()
+    public void Problem()
     {
         if (!Form.IsEnabled) return; // Still sending.
+        ProblemChoice.IsChecked = true;
         ShowForm();
         ShowMessage();
-        if (!pinned) report = null; // The journal may have grown.
-        Dispatcher.BeginInvoke(() => MessageBox.Focus(), DispatcherPriority.Input);
+    }
+
+    internal bool FocusCurrent()
+    {
+        if (Finished.IsVisible) return AgainButton.Focus();
+        return PreviewBox.IsVisible ? PreviewBox.Focus() : MessageBox.Focus();
     }
 
     private void Draw()
@@ -52,7 +51,7 @@ public partial class FeedbackPage : UserControl
 
     private void Edited(object sender, RoutedEventArgs e)
     {
-        (report, pinned, file) = (null, false, null);
+        (report, file) = (null, null);
         if (feedback != null) ShowMessage();
     }
 
@@ -63,11 +62,7 @@ public partial class FeedbackPage : UserControl
         Draw();
     }
 
-    private byte[] Report()
-    {
-        pinned = true;
-        return report ??= feedback!.Build(ProblemChoice.IsChecked == true, MessageBox.Text, ContactBox.Text);
-    }
+    private byte[] Report() => report ??= feedback!.Build(ProblemChoice.IsChecked == true, MessageBox.Text, ContactBox.Text);
 
     private void TogglePreview(object sender, RoutedEventArgs e)
     {
@@ -135,6 +130,7 @@ public partial class FeedbackPage : UserControl
             MessageBox.Clear();
         }
         FinishedText.Text = message;
+        FinishedText.SetResourceReference(TextBlock.ForegroundProperty, !sent && file == null ? "Warning" : "Ink");
         AgainButton.Content = sent ? "Написать ещё" : "Вернуться к сообщению";
         FileButton.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
         Form.Visibility = Visibility.Collapsed;
@@ -155,6 +151,4 @@ public partial class FeedbackPage : UserControl
 
     private void ShowFile(object sender, RoutedEventArgs e) =>
         Process.Start(new ProcessStartInfo("explorer.exe", $"/select,\"{file}\""))?.Dispose();
-
-    private void Back(object sender, RoutedEventArgs e) => Closed?.Invoke();
 }

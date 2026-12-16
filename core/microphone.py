@@ -1,0 +1,162 @@
+"""The microphone switch of Windows: off here means off for every program.
+
+Windows keeps the state, so it is never guessed. What was switched off here is switched on again when the core
+closes, or by the next start if the core was killed.
+"""
+
+import ctypes
+from ctypes import wintypes
+import json
+import os
+import threading
+from uuid import UUID
+
+import psutil
+
+from audio import endpoint_keys, prepare_com
+
+
+ENUMERATOR = 'BCDE0395-E52F-467C-8E3D-C4579291692E'
+IENUMERATOR = 'A95664D2-9614-4F35-A746-DE8DB63617E6'
+IVOLUME = '5CDF2C82-841E-4546-9722-0CF74078229A'
+CLSCTX_ALL = 23
+RELEASE, ACTIVATE, GET_DEVICE, SET_MUTE, GET_MUTE = 2, 3, 5, 14, 15
+
+
+def guid(text):
+    return ctypes.create_string_buffer(UUID(text).bytes_le, 16)
+
+
+def call(pointer, index, *arguments):
+    """Call a COM method by its place in the table."""
+    table = ctypes.cast(pointer, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+    kinds = [type(item) if isinstance(item, ctypes._SimpleCData) else ctypes.c_void_p for item in arguments]
+    result = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *kinds)(table[index])(pointer, *arguments)
+    if index != RELEASE and result < 0:
+        raise OSError(result, 'COM')
+
+
+def with_volume(endpoint, action):
+    prepare_com()
+    opened = []
+    try:
+        enumerator = ctypes.c_void_p()
+        result = ctypes.windll.ole32.CoCreateInstance(guid(ENUMERATOR), None, CLSCTX_ALL, guid(IENUMERATOR),
+                                                      ctypes.byref(enumerator))
+        if result:
+            raise OSError(result, 'COM')
+        opened.append(enumerator)
+        device = ctypes.c_void_p()
+        call(enumerator, GET_DEVICE, ctypes.c_wchar_p(endpoint), ctypes.byref(device))
+        opened.append(device)
+        volume = ctypes.c_void_p()
+        call(device, ACTIVATE, guid(IVOLUME), wintypes.DWORD(CLSCTX_ALL), None, ctypes.byref(volume))
+        opened.append(volume)
+        return action(volume)
+    finally:
+        for pointer in reversed(opened):
+            call(pointer, RELEASE)
+
+
+def read_mute(endpoint):
+    def read(volume):
+        muted = wintypes.BOOL()
+        call(volume, GET_MUTE, ctypes.byref(muted))
+        return bool(muted.value)
+    return with_volume(endpoint, read)
+
+
+def write_mute(endpoint, muted):
+    with_volume(endpoint, lambda volume: call(volume, SET_MUTE, wintypes.BOOL(muted), None))
+
+
+def endpoints(device):
+    return ['{0.0.1.00000000}.' + key.rsplit('\\', 1)[1] for key in endpoint_keys(device)]
+
+
+class Microphone:
+    def __init__(self, folder, find=endpoints, read=read_mute, write=write_mute):
+        self.folder = folder
+        self.find, self.read, self.write = find, read, write
+        self.lock = threading.RLock()
+        self.current = []
+        self.ours = set()
+        me = psutil.Process()
+        self.owner = dict(pid=me.pid, started=me.create_time())
+        self.note = folder / f'muted-{me.pid}.json'
+        self.recover()
+
+    def recover(self):
+        for note in self.folder.glob('muted-*.json'):
+            try:
+                left = json.loads(note.read_text(encoding='utf-8'))
+                if self.alive(left):
+                    continue
+                for endpoint in left['endpoints']:
+                    self.write(endpoint, False)
+                note.unlink()
+            except (OSError, ValueError, KeyError, TypeError):
+                pass  # An unplugged microphone is switched on by a later start.
+
+    @staticmethod
+    def alive(left):
+        try:
+            return psutil.Process(left['pid']).create_time() == left['started']
+        except psutil.Error:
+            return False
+
+    def remember(self, endpoints):
+        """Write the note first: a crash must not leave the microphone off for good."""
+        if not endpoints:
+            self.note.unlink(missing_ok=True)
+        elif endpoints != self.ours:
+            self.folder.mkdir(parents=True, exist_ok=True)
+            part = self.note.with_suffix('.part')
+            with part.open('w', encoding='utf-8') as file:
+                json.dump({**self.owner, 'endpoints': sorted(endpoints)}, file)
+                file.flush()
+                os.fsync(file.fileno())
+            part.replace(self.note)
+        self.ours = set(endpoints)
+
+    def choose(self, device):
+        """The microphone of the call, or None after it."""
+        with self.lock:
+            self.current = self.find(device) if device is not None else []
+
+    def state(self):
+        """muted: None when there is nothing to switch. left_off: one that the call does not use is still off."""
+        with self.lock:
+            muted = None
+            try:
+                if self.current:
+                    muted = all([self.read(endpoint) for endpoint in self.current])
+                    if not muted and self.ours & set(self.current):
+                        self.remember(self.ours - set(self.current))  # Switched on somewhere else.
+            except OSError:
+                muted = None
+            return dict(muted=muted, left_off=bool(self.ours - set(self.current)))
+
+    def mute(self, muted):
+        with self.lock:
+            if muted:
+                if not self.current:
+                    raise OSError('no microphone')
+                off = {endpoint for endpoint in self.current if not self.read(endpoint)}
+                self.remember(self.ours | off)
+                for endpoint in off:
+                    self.write(endpoint, True)
+            else:
+                for endpoint in self.current:
+                    self.write(endpoint, False)
+                self.release()
+
+    def release(self):
+        with self.lock:
+            left = set()
+            for endpoint in self.ours:
+                try:
+                    self.write(endpoint, False)
+                except OSError:
+                    left.add(endpoint)  # Unplugged. The note stays for the next start.
+            self.remember(left)

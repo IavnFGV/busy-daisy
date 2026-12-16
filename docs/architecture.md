@@ -5,6 +5,7 @@
 ```
 core/  audio, segment, recognition, diarization, session   движок: звук, модели, файлы записи
 core/recorder.py    отдельный процесс: принимает звук и пишет WAV
+core/microphone.py  выключатель микрофона в Windows
 core/service.py     состояние звонка, события, команды
 core/channel.py     канал: строки JSON через stdin/stdout
 core/main.py        запуск ядра; --simulate гоняет движок на готовых WAV
@@ -29,8 +30,19 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 - Закрылся канал от ядра — запись останавливается. Без программы микрофон работать не должен.
 - `--simulate` и тесты движка принимают звук прежним способом, в потоках ядра.
 
+## Выключатель микрофона
+Кольцо «Я» выключает микрофон в Windows, поэтому тишину получают и программа для звонка, и запись. Состояние хранит Windows, ядро читает его десять раз в секунду и видит, если микрофон выключили в другом месте. Выключение внутри программы для звонка так не увидеть.
+
+После звонка микрофон сам не включается: разговор мог продолжиться. Его включает пользователь или закрытие программы. Если ядро упало, микрофон включит следующий запуск: список лежит в `muted-<номер процесса>.json` рядом с личными настройками.
+
 ## Другой дизайн
-Новый проект рядом с `HandySteno.Overlay`, ссылка на `HandySteno.Client`, окно поверх `CallClient`. Цвета текущего дизайна лежат в `Themes/Light.xaml` и `Themes/Dark.xaml`. Не на .NET — достаточно запустить `core/main.py --core` и читать строки JSON.
+Новый проект рядом с `HandySteno.Overlay`, ссылка на `HandySteno.Client`, окно поверх `CallClient`. Основные цвета лежат в `Themes/Light.xaml` и `Themes/Dark.xaml`, четыре палитры — в `Palettes.cs`. Выбор палитры хранится в `overlay.json` и действует в обеих темах.
+
+Два кольца в окне звонка и в полосе получают пики звука из `CallClient.Metered` примерно каждые 100 мс. WPF сглаживает движение между ними. Слово «тихо» появляется через три секунды без заметного звука, а «проверьте микрофон» — по уведомлению ядра `quiet_mic`. Выбор дорожек берётся из команды начала записи.
+
+`SettingsWindow` открывается поверх других окон рядом с окном звонка на его мониторе. Размер настроек, состояния страниц и черновик сообщения сохраняются до выхода из программы.
+
+Для дизайна на другой платформе достаточно запустить `core/main.py --core` и читать строки JSON.
 
 `--demo` даёт выдуманный звонок без микрофона и моделей, переменная `HANDY_STENO_THEME=light|dark` переключает тему без настройки Windows.
 
@@ -93,10 +105,11 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | `meter` | `levels`: `{mic, system}`, пик громкости от 0 до 1 за последние 0,1 с |
 | `devices` | `devices`: `{mic: [{id, name}], system: [...]}` |
 | `recordings` | `recordings`: `{folder, default, cloud}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive |
+| `microphone` | `microphone`: `{muted, left_off}`. `muted` — выключен ли в Windows микрофон звонка, `null` — выключать нечего. `left_off` — программа выключила микрофон, который в звонке сейчас не участвует |
 | `notices` | `notices`: полный список `{code, level, message}` |
 | `reply` | `id`, `ok` и `changed` либо `error: {code, message}` |
 
-`state`: `protocol`, `processing`, `devices`, `notices`, `recordings` (или `null`, если папку сменить нельзя), `session` (или `null`).
+`state`: `protocol`, `processing`, `devices`, `notices`, `microphone` (или `null`, если выключателя нет), `recordings` (или `null`, если папку сменить нельзя), `session` (или `null`).
 
 `session`: `id`, `folder` (только для локального ядра), `phase` (`loading`, `live`, `saving`, `done`), `elapsed_s`, `lag_s`, `queue`, `speakers_state` (`off`, `pending`, `refining`, `done`, `failed`), `speakers` (`[{id, name, count}]`), `can_undo`, `drafts`, `utterances`, `stages`, `device` (устройство энкодера Parakeet или `null`, пока модель недоступна), `written_bytes` (звук, уже записанный в файлы), `memory` (`{core, used, total}` в байтах или `null`).
 
@@ -121,6 +134,7 @@ HandySteno.Overlay  C#, WPF: только внешний вид
 | --- | --- |
 | `start` | `mic`, `system`: `id` устройства или `null` |
 | `stop`, `refresh_devices`, `undo_speaker` | нет |
+| `mute_mic` | `muted`: выключить или включить микрофон звонка для всех программ. `false` включает и `left_off` |
 | `set_recordings` | `folder`: полный путь или `null` — обычная папка. Действует со следующей записи |
 | `rename_speaker` | `speaker`, `name` |
 | `merge_speakers` | `speaker`, `into` |
