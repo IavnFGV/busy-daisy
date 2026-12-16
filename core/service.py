@@ -6,6 +6,7 @@ The contract is described in ARCHITECTURE.md. Everything published is plain JSON
 from contextlib import suppress
 from inspect import signature
 from pathlib import Path
+import re
 from queue import Empty
 import threading
 import time
@@ -13,6 +14,9 @@ import time
 import psutil
 
 from audio import LABEL, TRACKS
+from minutes import Rejected
+from minutes_keeper import Desk, Keeper
+from minutes_models import Connections
 from segment import RATE
 from session import recover_recordings
 
@@ -67,15 +71,20 @@ class CallService:
 
     `open_session(devices)` gets {track: device or None} and returns a running Session, so the
     place where audio comes from stays outside. `list_devices()` returns {track: [device]}.
-    `publish(message)` delivers one JSON-ready dictionary to the interface.
+    `publish(message)` delivers one JSON-ready dictionary to the interface. `connections` are the models
+    for the minutes. Nothing is sent to them until the interface turns the minutes on for a call.
     """
 
-    def __init__(self, open_session, list_devices, publish, processing='local', recordings=None):
+    def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
         self.publish = publish
         self.lock = threading.RLock()
+        self.connections = connections or Connections()
+        self.desk = Desk(self.lock)
+        self.keeper = None
+        self.keepers = []
         self.refreshing = threading.Lock()
         self.reading_events = threading.Lock()
         self.devices = {track: {} for track in TRACKS}
@@ -87,10 +96,14 @@ class CallService:
         notices = [dict(code=f'recovery_{error}', level='error', message=f'Не удалось восстановить расшифровку ({error})')
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices, recordings=recordings and recordings.state())
+                          session=None, notices=notices, recordings=recordings and recordings.state(),
+                          minutes_models=self.connections.state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
-                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker)
+                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
+                             start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
+                             resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
+                             edit_minutes=self.edit_minutes, set_model_key=self.set_model_key)
 
     # Publishing: state changes and their messages share one lock, so a snapshot never misses a change.
 
@@ -128,6 +141,8 @@ class CallService:
         with self.lock:
             self.utterances[key] = item
             self.send(type='utterance', utterance=item)
+            if self.keeper is not None:
+                self.keeper.feed(key)
 
     def publish_speakers(self, session):
         # The session has its own lock. Never take it while holding ours.
@@ -188,7 +203,7 @@ class CallService:
             self.send(type='recordings', recordings=state)
         return changed
 
-    def start(self, mic=None, system=None):
+    def start(self, mic=None, system=None, minutes=None):
         if self.active:
             raise CommandError('busy', 'Запись уже идёт.')
         chosen = {}
@@ -198,6 +213,9 @@ class CallService:
             chosen[track] = self.devices[track].get(key)
         if not any(chosen.values()):
             raise CommandError('no_device', 'Выберите хотя бы одно устройство.')
+        if minutes is not None and (not isinstance(minutes, dict) or not set(minutes) <= {'provider', 'model', 'consent'}):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         try:
             session = self.open_session(chosen)
         except OSError as error:
@@ -205,17 +223,121 @@ class CallService:
         with self.lock:
             self.session = session
             self.utterances = {}
+            if self.keeper is not None:
+                self.keeper.retire()
+                self.keeper = None
             self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
-                                         written_bytes=0, memory=None, device=None)
+                                         written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': []})
+            if model is not None:
+                self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
         return True
+
+    # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
+
+    def open_model(self, provider, model=None, consent=False):
+        """Consent belongs to this one command. It is not stored, so it cannot pass to another call."""
+        about = self.connections.describe(provider)
+        if about is None:
+            raise CommandError('bad_arguments', 'Неизвестное подключение.')
+        model = about['model'] if model is None else model
+        if not self.connections.valid_model(model):
+            raise CommandError('bad_arguments', 'Неверное название модели.')
+        if about['place'] != 'local' and consent is not True:
+            raise CommandError('no_consent', 'Текст этого звонка уйдёт в облако. Нужно согласие на этот звонок.')
+        if about['key'] == 'none':
+            raise CommandError('no_key', f"Нет ключа {about['name']}.")
+        return self.connections.open(provider, model), dict(provider=provider, model=model, place=about['place'], address=about['address'])
+
+    def turn_on(self, session, connection, info, earlier):
+        if self.keeper is None:
+            self.keeper = keeper = Keeper(
+                self.utterances, lambda: session.clock.target()[0] / RATE,
+                lambda status, items: self.update(session, minutes=status, minutes_items=items),
+                self.notice, session.folder, self.desk, self.connections.step_s)
+            self.keepers = [k for k in self.keepers if k.thread.is_alive()] + [keeper]
+            if self.state['session']['phase'] == 'done':
+                keeper.finish()
+            keeper.start()
+        self.keeper.turn_on(connection, info, earlier)
+
+    def start_minutes(self, provider, model=None, consent=False, earlier=False):
+        """Also changes the model. `earlier` allows to send what was said before this moment."""
+        if not isinstance(earlier, bool):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        with self.lock:
+            if self.session is None:
+                raise CommandError('no_session', 'Записи ещё нет.')
+            self.turn_on(self.session, *self.open_model(provider, model, consent), earlier)
+        return True
+
+    def stop_minutes(self):
+        with self.lock:
+            return self.keeper is not None and self.keeper.turn_off()
+
+    def pause_minutes(self):
+        with self.lock:
+            return self.keeper is not None and self.keeper.pause()
+
+    def working_keeper(self):
+        if self.keeper is None or self.keeper.model is None:
+            raise CommandError('minutes_off', 'Протокол не ведётся.')
+        return self.keeper
+
+    def resume_minutes(self, held=False):
+        """`held` allows to send what was said while that was not allowed."""
+        if not isinstance(held, bool):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        with self.lock:
+            return self.working_keeper().resume(held)
+
+    def update_minutes(self):
+        with self.lock:
+            return self.working_keeper().update_now()
+
+    def edit_minutes(self, item, **fields):
+        with self.lock:
+            keeper = self.keeper
+            if keeper is None:
+                raise CommandError('minutes_off', 'Протокола ещё нет.')
+            try:
+                changed = keeper.edit(item, fields)
+            except Rejected as reason:
+                code = 'unknown_item' if str(reason) == 'id' else 'bad_arguments'
+                raise CommandError(code, 'Такого пункта нет.' if code == 'unknown_item' else 'Так изменить пункт нельзя.') from None
+        if changed:
+            keeper.save()
+        return changed
+
+    def set_model_key(self, provider, key=None, paid=False, remember=False):
+        """None forgets the key. `paid` is the user's word: Google may learn from what comes with a free key."""
+        about = self.connections.describe(provider)
+        if about is None or about['key'] is None or not isinstance(remember, bool):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if key is not None:
+            if not isinstance(key, str) or not re.fullmatch(r'[!-~]{8,300}', key):
+                raise CommandError('bad_key', 'Это не похоже на ключ.')
+            if paid is not True:
+                raise CommandError('unpaid_key', 'Для звонков нужен ключ с оплатой. С бесплатным Google может использовать текст.')
+        try:
+            self.connections.keys.set(provider, key, remember)
+        except OSError as error:
+            raise CommandError('storage', f'Не удалось сохранить ключ ({type(error).__name__}).') from None
+        with self.lock:
+            models = self.connections.state()
+            changed = models != self.state['minutes_models']
+            self.state['minutes_models'] = models
+            self.send(type='minutes_models', minutes_models=models)
+            if key is not None and self.keeper is not None and self.keeper.info and self.keeper.info['provider'] == provider:
+                self.keeper.again()
+        return changed
 
     def stages(self, session):
         return [dict(id=name, **stage) for name, stage in session.stages.items()]
@@ -347,6 +469,9 @@ class CallService:
         self.publish_speakers(session)
         self.update(session, phase='done', speakers_state=session.diar_state, lag_s=0, queue=0, memory=None,
                     written_bytes=sum(session.written.values()))
+        with self.lock:
+            if self.session is session and self.keeper is not None:
+                self.keeper.finish()
 
     def pump(self, session):
         meter_at = slow_at = 0
@@ -395,8 +520,14 @@ class CallService:
             self.notice(f'quiet_{track}', HINT[track] if show and not broken else None, level='info')
 
     def close(self):
-        """Stop recording and wait until it is saved."""
+        """Stop recording and wait until it is saved. Requests for the minutes are broken off."""
+        with self.lock:
+            for keeper in self.keepers:
+                keeper.close()
         self.stop()
         if self.session is not None:
             self.session.worker.join()
             self.pump_thread.join()
+        for keeper in self.keepers:
+            keeper.thread.join(2)  # Looking up an address cannot be broken off, and the thread is a daemon.
+            keeper.save()
