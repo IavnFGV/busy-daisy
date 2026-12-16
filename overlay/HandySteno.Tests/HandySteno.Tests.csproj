@@ -10,5 +10,8 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
+    <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
+    <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
+    <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
   </ItemGroup>
 </Project>

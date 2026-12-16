@@ -36,10 +36,50 @@ internal static class Native
     /// <summary>False when the point is on a monitor that is no longer connected.</summary>
     public static bool OnScreen(Point pixel) => MonitorFromPoint(new NativePoint((int)pixel.X, (int)pixel.Y), 0) != IntPtr.Zero;
 
+    public static void PlaceSettings(Window window, Window owner, Size minimum)
+    {
+        const uint noSize = 0x0001, noZOrder = 0x0004, noActivate = 0x0010;
+        var parent = new WindowInteropHelper(owner).Handle;
+        var handle = new WindowInteropHelper(window).Handle;
+        var monitor = MonitorFromWindow(parent, 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info) || !GetWindowRect(parent, out var ownerRect)) return;
+        var scale = GetDpiForWindow(parent) / 96.0;
+        var work = info.Work.Rectangle;
+        window.MinWidth = Math.Min(minimum.Width, work.Width / scale);
+        window.MinHeight = Math.Min(minimum.Height, work.Height / scale);
+        var size = new System.Drawing.Size((int)Math.Round(window.Width * scale), (int)Math.Round(window.Height * scale));
+        var place = SettingsPlacement.Beside(ownerRect.Rectangle, work, size, (int)Math.Round(-4 * scale));
+        // Move to the owner's monitor first so WPF can handle its DPI change before the final resize.
+        if (MonitorFromWindow(handle, 2) != monitor)
+            SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
+        SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, place.Width, place.Height, noZOrder | noActivate);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct NativePoint(int X, int Y);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left, Top, Right, Bottom;
+        public readonly System.Drawing.Rectangle Rectangle => System.Drawing.Rectangle.FromLTRB(Left, Top, Right, Bottom);
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Screen, Work;
+        public uint Flags;
+    }
 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
+    [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    [DllImport("user32.dll", CharSet = CharSet.Auto)] private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+    [DllImport("user32.dll")] private static extern bool GetWindowRect(IntPtr window, out NativeRect rect);
+    [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr window);
+    [DllImport("user32.dll")] private static extern bool SetWindowPos(IntPtr window, IntPtr after, int x, int y, int width, int height, uint flags);
 }

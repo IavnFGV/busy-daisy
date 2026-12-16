@@ -16,8 +16,6 @@ public partial class SettingsPage : UserControl
 
     public SettingsPage() => InitializeComponent();
 
-    public event Action? Closed;
-
     /// <param name="models">Null for an invented call, which needs no models.</param>
     public void Use(CallClient value, Preparation? models)
     {
@@ -27,10 +25,13 @@ public partial class SettingsPage : UserControl
         Draw();
     }
 
-    public void Begin()
+    internal void ShowSpeakers(bool speakers)
     {
-        failure = "";
-        Draw();
+        var visibility = speakers ? Visibility.Visible : Visibility.Collapsed;
+        if (SpeakersPanel.Visibility == visibility) return;
+        SpeakersPanel.Visibility = visibility;
+        RecordingPanel.Visibility = speakers ? Visibility.Collapsed : Visibility.Visible;
+        PageScroll.ScrollToTop();
     }
 
     private void Draw()
@@ -47,8 +48,12 @@ public partial class SettingsPage : UserControl
 
     private void DrawSpeakers()
     {
-        SpeakersPanel.Visibility = preparation is { Ready: true } ? Visibility.Visible : Visibility.Collapsed;
-        if (preparation == null) return;
+        if (preparation is not { Ready: true })
+        {
+            SpeakersText.Text = preparation == null ? "Различение собеседников здесь недоступно." : "Сначала скачайте основные модели.";
+            KeyPanel.Visibility = StopButton.Visibility = Visibility.Collapsed;
+            return;
+        }
         var (ready, busy) = (preparation.Speakers, preparation.Busy);
         SpeakersText.Text = ready ? "Включено. Собеседники получают номера, а имена можно вписать во время звонка."
             : busy ? preparation.Step switch
@@ -59,7 +64,7 @@ public partial class SettingsPage : UserControl
                 _ => "Начинаем…",
             }
             : preparation.Error ?? "Сейчас все, кроме вас, подписаны «Собеседники». Модель бесплатная, но авторы просят войти на Hugging Face.";
-        SpeakersText.SetResourceReference(ForegroundProperty, !ready && !busy && preparation.Error != null ? "Accent" : "Ink");
+        SpeakersText.SetResourceReference(TextBlock.ForegroundProperty, !ready && !busy && preparation.Error != null ? "Warning" : "Ink");
         KeyPanel.Visibility = ready || busy ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = !ready && busy ? Visibility.Visible : Visibility.Collapsed;
         SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "";
@@ -107,6 +112,4 @@ public partial class SettingsPage : UserControl
         if (failure == "") Process.Start(new ProcessStartInfo(folder!) { UseShellExecute = true })?.Dispose();
         Draw();
     }
-
-    private void Back(object sender, RoutedEventArgs e) => Closed?.Invoke();
 }

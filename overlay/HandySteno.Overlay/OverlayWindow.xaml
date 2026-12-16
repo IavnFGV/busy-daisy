@@ -87,8 +87,12 @@
                         <Button x:Name="StopButton" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
                         <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
-                            <Path Style="{StaticResource Icon}"
-                                  Data="M0,2.5 H7 M11,2.5 H14 M9,0.5 A2,2 0 1 1 8.99,0.5 M0,9.5 H3 M7,9.5 H14 M5,7.5 A2,2 0 1 1 4.99,7.5"/>
+                            <Grid Width="18" Height="22">
+                                <Path Style="{StaticResource Icon}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                      Data="M0,2.5 H7 M11,2.5 H14 M9,0.5 A2,2 0 1 1 8.99,0.5 M0,9.5 H3 M7,9.5 H14 M5,7.5 A2,2 0 1 1 4.99,7.5"/>
+                                <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
+                                         VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                            </Grid>
                         </Button>
                         <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="Написать разработчику"
                                 AutomationProperties.Name="Написать разработчику">
@@ -106,17 +110,21 @@
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
-                    <local:LevelStrip x:Name="BarLevels" DockPanel.Dock="Left" Width="38" Height="20" Margin="0,0,10,0"
-                                      Fill="{DynamicResource Accent}" VerticalAlignment="Center"/>
+                    <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
+                        <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" Fill="{DynamicResource Accent}"/>
+                        <local:SoundRing x:Name="BarSystemRing" Width="32" Height="32" Compact="True" Others="True"
+                                         Fill="{DynamicResource SoundOthers}"/>
+                    </StackPanel>
                     <TextBlock x:Name="LastText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource Muted}"/>
                 </DockPanel>
 
-                <Border x:Name="Problems" Grid.Row="1" Background="{DynamicResource Tint}" Padding="14,8">
+                <Border x:Name="Problems" Grid.Row="1" Background="{DynamicResource WarningTint}" Padding="14,8">
                     <DockPanel>
                         <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="Сообщить" FontSize="13"
                                 VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                        <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" AutomationProperties.LiveSetting="Assertive"/>
+                        <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
+                                   AutomationProperties.LiveSetting="Assertive"/>
                     </DockPanel>
                 </Border>
 
@@ -135,7 +143,7 @@
                     <TextBlock DockPanel.Dock="Bottom" Text="Перед записью предупредите всех участников звонка."
                                TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                     <local:VoiceRing Share="1" Margin="0,0,0,12" MaxHeight="200" From="{DynamicResource Accent}"
-                                     To="{DynamicResource Speaker3}" Rest="{DynamicResource Muted}"/>
+                                     To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
                 </DockPanel>
 
                 <Border x:Name="Conversation" Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
@@ -147,20 +155,26 @@
                         </Grid.RowDefinitions>
                         <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,10,14,9">
                             <StackPanel>
-                                <Grid x:Name="Meters" Margin="0,0,0,8">
+                                <Grid x:Name="Meters" Margin="0,0,0,5">
                                     <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="80"/>
                                         <ColumnDefinition/>
-                                        <ColumnDefinition Width="16"/>
-                                        <ColumnDefinition/>
+                                        <ColumnDefinition Width="8"/>
+                                        <ColumnDefinition MinWidth="104"/>
+                                        <ColumnDefinition Width="80"/>
                                     </Grid.ColumnDefinitions>
-                                    <StackPanel>
-                                        <TextBlock Text="Я" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
-                                        <local:LevelStrip x:Name="MicLevels" Height="24" Fill="{DynamicResource Accent}"/>
+                                    <local:SoundRing x:Name="MicRing" Height="80" Fill="{DynamicResource Accent}"/>
+                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                        <TextBlock Text="Я" FontWeight="SemiBold"/>
+                                        <TextBlock x:Name="MicState" FontSize="13" TextWrapping="Wrap"
+                                                   Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="2">
-                                        <TextBlock Text="Собеседники" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,0,0,3"/>
-                                        <local:LevelStrip x:Name="SystemLevels" Height="24" Fill="{DynamicResource Speaker2}"/>
+                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
+                                        <TextBlock Text="Собеседники" FontWeight="SemiBold" TextAlignment="Right"/>
+                                        <TextBlock x:Name="SystemState" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"
+                                                   Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
+                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" Fill="{DynamicResource SoundOthers}"/>
                                 </Grid>
                                 <DockPanel>
                                     <StackPanel x:Name="MemoryPanel" DockPanel.Dock="Right" Orientation="Horizontal">
@@ -182,7 +196,7 @@
                         <StackPanel x:Name="Loading" Grid.Row="1" Margin="14,16,14,0">
                             <Grid Height="220" Margin="0,0,0,14">
                                 <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
-                                                 To="{DynamicResource Speaker3}" Rest="{DynamicResource Muted}"/>
+                                                 To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
                                 <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
                                            VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                             </Grid>
@@ -227,10 +241,7 @@
                     </Grid>
                 </Border>
 
-                <local:FeedbackPage x:Name="FeedbackScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
                 <local:PreparationPage x:Name="PreparationScreen" Grid.Row="2" Visibility="Collapsed"/>
-                <local:SettingsPage x:Name="SettingsScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
-                <local:UpdatePage x:Name="UpdateScreen" Grid.Row="2" Visibility="Collapsed" Closed="ClosePage"/>
 
                 <Border x:Name="Foot" Grid.Row="3" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,4,8,4">
                     <DockPanel MinHeight="36">

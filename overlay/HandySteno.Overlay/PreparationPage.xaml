@@ -6,12 +6,12 @@
         <TextBlock x:Name="TitleText" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite"/>
         <TextBlock x:Name="DetailText" DockPanel.Dock="Top" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
-        <TextBlock x:Name="ProblemText" DockPanel.Dock="Top" Foreground="{DynamicResource Accent}" TextWrapping="Wrap" Margin="0,8,0,0"
+        <TextBlock x:Name="ProblemText" DockPanel.Dock="Top" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,8,0,0"
                    AutomationProperties.LiveSetting="Assertive"/>
         <Button x:Name="MainButton" DockPanel.Dock="Bottom" Click="Press" Style="{StaticResource Primary}" MinHeight="44" Margin="0,12,0,0"/>
         <Button x:Name="PauseButton" DockPanel.Dock="Bottom" Click="Press" Content="Приостановить" MinHeight="44" Margin="0,12,0,0"/>
         <Grid Margin="0,12,0,0" MaxHeight="250">
-            <local:VoiceRing x:Name="Ring" From="{DynamicResource Accent}" To="{DynamicResource Speaker3}" Rest="{DynamicResource Muted}"/>
+            <local:VoiceRing x:Name="Ring" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
             <TextBlock x:Name="ShareText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center" VerticalAlignment="Center"
                        Typography.NumeralAlignment="Tabular"/>
         </Grid>

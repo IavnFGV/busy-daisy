@@ -23,13 +23,15 @@ public partial class OverlayWindow : Window
     private readonly CallClient client;
     private readonly ICoreChannel channel;
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
-    private readonly Preferences preferences = Preferences.Load();
+    private readonly App app = (App)Application.Current;
     private readonly CallSupport support;
     private readonly Preparation? preparation;
+    private readonly SettingsWindow settings;
     private Task listening = Task.CompletedTask;
     private Size panel;
-    private FrameworkElement? page;
-    private bool bar, setup, follow = true, resizing, closing, closed;
+    private (bool Mic, bool System)? recordingTracks;
+    private long heardMic = Stopwatch.GetTimestamp(), heardSystem = Stopwatch.GetTimestamp();
+    private bool bar, setup, starting, follow = true, resizing, closing, closed;
     private string failure = "";
     private ScrollViewer? scroll;
     private IReadOnlyList<Stage>? drawnStages;
@@ -40,32 +42,26 @@ public partial class OverlayWindow : Window
     {
         (this.client, this.channel, this.support, this.preparation) = (client, channel, support, preparation);
         InitializeComponent();
-        FeedbackScreen.Use(support);
-        UpdateScreen.Use(support);
-        SettingsScreen.Use(client, preparation);
+        settings = new SettingsWindow(client, preparation, support);
+        settings.UpdateChanged += Draw;
         if (preparation != null)
         {
             PreparationScreen.Use(preparation);
             preparation.Changed += Draw;
         }
-        UpdateScreen.Changed += Draw;
         support.Watch(client);
         FeedList.ItemsSource = client.Feed;
+        var preferences = app.Options;
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
         if (preferences.Bar) SetBar(true);
         if (preferences is { Left: { } left, Top: { } top }) (Left, Top) = (left, top);
         client.PropertyChanged += (_, _) => Draw();
         client.FeedChanging += RememberPosition;
-        client.Metered += (mic, system) =>
-        {
-            MicLevels.Push(mic);
-            SystemLevels.Push(system);
-            BarLevels.Push(Math.Max(mic, system));
-            LoadingRing.Push(Math.Max(mic, system));
-        };
+        client.Metered += Meter;
         failureTimer.Tick += (_, _) => Fail("");
-        ((App)Application.Current).ThemeChanged += () => { FeedList.Items.Refresh(); Draw(); };
+        app.ThemeChanged += () => { FeedList.Items.Refresh(); Draw(); };
+        StateChanged += (_, _) => Draw();
         PreviewKeyDown += Shortcut;
         Loaded += async (_, _) =>
         {
@@ -75,7 +71,7 @@ public partial class OverlayWindow : Window
             else
                 Fail($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.");
             // A build made by hand asks only when the update screen is opened.
-            if (support.App.Version.Released) _ = UpdateScreen.CheckAsync();
+            if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
             if (preparation != null) _ = preparation.LoadAsync();
             await (listening = Listen());
         };
@@ -98,8 +94,9 @@ public partial class OverlayWindow : Window
     {
         var phase = setup ? Phase.Idle : client.Phase;
         var idle = phase == Phase.Idle;
+        var panelVisible = !bar && WindowState != WindowState.Minimized;
         Show(RecordDot, !idle);
-        RecordDot.SetResourceReference(Shape.FillProperty, phase == Phase.Live && !client.CoreLost ? "Accent" : "Muted");
+        RecordDot.SetResourceReference(Shape.FillProperty, (phase is Phase.Loading or Phase.Live) && !client.CoreLost ? "Record" : "Muted");
         ClockText.Text = idle ? "Стенограф" : CallTime.Format(client.Elapsed.TotalSeconds);
         Show(StopButton, client.Busy);
         StopButton.IsEnabled = phase != Phase.Saving && !client.CoreLost;
@@ -107,18 +104,18 @@ public partial class OverlayWindow : Window
         Show(AgainButton, phase == Phase.Done && !client.CoreLost);
 
         var problems = ProblemList().ToList();
+        var reportable = client.CoreLost || client.Notices.Any(notice => notice.Level == "error");
+        var warning = failure != "" || reportable;
+        Problems.SetResourceReference(Border.BackgroundProperty, warning ? "WarningTint" : "Tint");
+        ProblemText.SetResourceReference(TextBlock.ForegroundProperty, warning ? "Warning" : "Ink");
         ProblemText.Text = string.Join("\n", problems);
         Show(Problems, problems.Count > 0 && !bar);
-        Show(TellButton, page != FeedbackScreen && (client.CoreLost || client.Notices.Any(notice => notice.Level == "error")));
+        Show(TellButton, reportable);
         Show(WriteButton, !bar);
-        Show(SettingsButton, !bar);
-        Show(SettingsScreen, page == SettingsScreen && !bar);
-        Show(FeedbackScreen, page == FeedbackScreen && !bar);
-        Show(UpdateScreen, page == UpdateScreen && !bar);
         var prepared = preparation is not { Ready: false };
-        Show(Setup, idle && prepared && !bar && page == null);
-        Show(PreparationScreen, idle && !prepared && !bar && page == null);
-        Show(Conversation, !idle && !bar && page == null);
+        Show(Setup, idle && prepared && panelVisible);
+        Show(PreparationScreen, idle && !prepared && panelVisible);
+        Show(Conversation, !idle && panelVisible);
         Show(Foot, !bar);
         DrawDevices(MicBox, client.Microphones);
         DrawDevices(SystemBox, client.Outputs);
@@ -134,9 +131,13 @@ public partial class OverlayWindow : Window
         Show(EmptyText, client.Feed.Count == 0 && Loading.Visibility != Visibility.Visible);
         EmptyText.Text = phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
         var newer = support.Updates.State == UpdateState.Available;
-        Show(VersionButton, idle && page != UpdateScreen);
+        Show(NewDot, newer);
+        var settingsName = newer ? "Настройки, есть обновление" : "Настройки";
+        SettingsButton.ToolTip = settingsName;
+        AutomationProperties.SetName(SettingsButton, settingsName);
+        Show(VersionButton, idle);
         VersionButton.Content = newer ? "Есть обновление" : $"Версия {support.App.Version.Product}";
-        VersionButton.SetResourceReference(ForegroundProperty, newer ? "Accent" : "Muted");
+        VersionButton.SetResourceReference(ForegroundProperty, newer ? "AccentText" : "Muted");
         Show(UndoButton, !idle && client.CanUndo);
         Show(FolderButton, phase == Phase.Done && client.Folder != null);
         Show(CopyButton, !idle && client.Feed.Count > 0);
@@ -169,8 +170,10 @@ public partial class OverlayWindow : Window
 
     private void DrawActivity(Phase phase)
     {
-        Show(Meters, client.Busy && !client.CoreLost);
-        Show(BarLevels, bar && client.Busy && !client.CoreLost);
+        var showSound = client.Busy && !client.CoreLost && WindowState != WindowState.Minimized;
+        Show(Meters, showSound && !bar);
+        Show(BarRings, showSound && bar);
+        DrawSoundState();
         var size = Size(client.WrittenBytes);
         SavedText.Text = client.CoreLost ? $"До остановки записано {size}" : phase switch
         {
@@ -185,9 +188,38 @@ public partial class OverlayWindow : Window
         MemoryUsed.Width = 72.0 * memory.Used / memory.Total;
         MemoryOwn.Width = Math.Max(4, 72.0 * own / memory.Total);
         var low = memory.Total - memory.Used < 2L << 30;
-        MemoryText.SetResourceReference(TextBlock.ForegroundProperty, low ? "Accent" : "Muted");
+        MemoryText.SetResourceReference(TextBlock.ForegroundProperty, low ? "Warning" : "Muted");
         MemoryPanel.ToolTip = $"Программа занимает {Size(own)}.\nВсего занято {Size(memory.Used)} из {Size(memory.Total)}." +
                               (low ? "\nПамяти мало, распознавание может замедлиться." : "");
+    }
+
+    private void Meter(double mic, double system)
+    {
+        if (recordingTracks is { Mic: false }) mic = 0;
+        if (recordingTracks is { System: false }) system = 0;
+        var now = Stopwatch.GetTimestamp();
+        if (SoundState.Audible(mic)) heardMic = now;
+        if (SoundState.Audible(system)) heardSystem = now;
+        MicRing.Push(mic);
+        SystemRing.Push(system);
+        BarMicRing.Push(mic);
+        BarSystemRing.Push(system);
+        LoadingRing.Push(Math.Max(mic, system));
+        if (Meters.IsVisible || BarRings.IsVisible) DrawSoundState();
+    }
+
+    private void DrawSoundState()
+    {
+        var quietMic = client.Notices.FirstOrDefault(notice => notice.Code == "quiet_mic");
+        var mic = SoundState.Describe(recordingTracks?.Mic, quietMic != null, Stopwatch.GetElapsedTime(heardMic));
+        var system = SoundState.Describe(recordingTracks?.System, false, Stopwatch.GetElapsedTime(heardSystem));
+        MicState.Text = mic;
+        SystemState.Text = system;
+        MicState.ToolTip = quietMic?.Message;
+        if (!bar) return;
+        var label = $"Я — {mic}. Собеседники — {system}.";
+        BarRings.ToolTip = label;
+        AutomationProperties.SetName(BarRings, label);
     }
 
     private static string Size(long bytes) =>
@@ -207,9 +239,9 @@ public partial class OverlayWindow : Window
             done += stage.State is "ready" or "failed" ? steps : stage.Done;
             var title = stage.Id switch
             {
-                "speech" => "Находить речь в звуке",
-                "text" => "Превращать речь в текст",
-                "speakers" => "Различать собеседников",
+                "speech" => "Поиск речи",
+                "text" => "Расшифровка",
+                "speakers" => "Различение голосов",
                 _ => stage.Id,
             };
             var state = stage.State switch
@@ -222,10 +254,10 @@ public partial class OverlayWindow : Window
             };
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             var detail = new TextBlock { Text = state };
-            detail.SetResourceReference(TextBlock.ForegroundProperty, stage.State is "loading" or "failed" ? "Accent" : "Muted");
+            var color = stage.State switch { "failed" => "Warning", "loading" => "AccentText", _ => "Muted" };
+            detail.SetResourceReference(TextBlock.ForegroundProperty, color);
             DockPanel.SetDock(detail, Dock.Right);
             var mark = new Ellipse { Width = 10, Height = 10, StrokeThickness = 2, Margin = new Thickness(0, 1, 10, 0) };
-            var color = stage.State is "loading" or "failed" ? "Accent" : "Muted";
             mark.SetResourceReference(Shape.StrokeProperty, color);
             if (stage.State == "ready") mark.SetResourceReference(Shape.FillProperty, color);
             row.Children.Add(detail);
@@ -285,7 +317,7 @@ public partial class OverlayWindow : Window
     private static string? Chosen(ComboBox box) => box.SelectedItem is Device { Id.Length: > 0 } device ? device.Id : null;
 
     private void AllowStart() =>
-        StartButton.IsEnabled = client.Connected && (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
+        StartButton.IsEnabled = !starting && client.Connected && (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
 
     private static void DrawDevices(ComboBox box, IReadOnlyList<Device> devices)
     {
@@ -427,8 +459,9 @@ public partial class OverlayWindow : Window
         shortcut.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         DockPanel.SetDock(shortcut, Dock.Right);
         content.Children.Add(shortcut);
-        content.Children.Add(new Ellipse
-            { Width = 10, Height = 10, Margin = new Thickness(0, 0, 8, 0), Fill = SpeakerBrush.Find(speaker) });
+        var mark = new Ellipse { Width = 10, Height = 10, Margin = new Thickness(0, 0, 8, 0) };
+        mark.SetResourceReference(Shape.FillProperty, SpeakerBrush.Key(speaker));
+        content.Children.Add(mark);
         content.Children.Add(new TextBlock { Text = label, TextTrimming = TextTrimming.CharacterEllipsis });
         var button = new Button { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
         AutomationProperties.SetName(button, label);
@@ -445,13 +478,6 @@ public partial class OverlayWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
-        if (page != null)
-        {
-            if (e.Key != Key.Escape) return; // The keys below belong to the conversation.
-            ClosePage();
-            e.Handled = true;
-            return;
-        }
         if (SpeakerPopup.IsOpen || setup || client.Phase == Phase.Idle) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
         {
@@ -468,10 +494,26 @@ public partial class OverlayWindow : Window
 
     private void Start(object sender, RoutedEventArgs e) => Run(async () =>
     {
-        foreach (var strip in new[] { MicLevels, SystemLevels, BarLevels }) strip.Clear();
-        await client.StartAsync(Chosen(MicBox), Chosen(SystemBox));
-        (setup, follow, page) = (false, true, null);
-        Draw();
+        if (starting) return;
+        starting = true;
+        AllowStart();
+        var (mic, system) = (Chosen(MicBox), Chosen(SystemBox));
+        var previousTracks = recordingTracks;
+        var started = false;
+        recordingTracks = (mic != null, system != null);
+        heardMic = heardSystem = Stopwatch.GetTimestamp();
+        foreach (var ring in new[] { MicRing, SystemRing, BarMicRing, BarSystemRing }) ring.Clear();
+        try
+        {
+            started = await client.StartAsync(mic, system);
+            if (started) (setup, follow) = (false, true);
+        }
+        finally
+        {
+            starting = false;
+            if (!started) recordingTracks = previousTracks;
+            Draw();
+        }
     });
 
     private void Stop(object sender, RoutedEventArgs e) => Run(client.StopAsync);
@@ -484,52 +526,24 @@ public partial class OverlayWindow : Window
 
     private void PrepareAgain(object sender, RoutedEventArgs e)
     {
-        (setup, page) = (true, null);
+        setup = true;
         if (bar) SetBar(false);
         Draw();
         Run(client.RefreshDevicesAsync);
     }
 
-    private void OpenFeedback(object sender, RoutedEventArgs e)
-    {
-        if (sender == WriteButton && page == FeedbackScreen)
-        {
-            ClosePage();
-            return;
-        }
-        if (sender == TellButton) FeedbackScreen.Problem();
-        OpenPage(FeedbackScreen);
-        FeedbackScreen.Begin();
-    }
+    private void OpenFeedback(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Feedback);
 
-    private void OpenSettings(object sender, RoutedEventArgs e)
-    {
-        if (page == SettingsScreen)
-        {
-            ClosePage();
-            return;
-        }
-        OpenPage(SettingsScreen);
-        SettingsScreen.Begin();
-    }
+    private void OpenSettings(object sender, RoutedEventArgs e) => OpenSettings((Button)sender,
+        support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording);
 
-    private void OpenUpdates(object sender, RoutedEventArgs e)
-    {
-        OpenPage(UpdateScreen);
-        UpdateScreen.Begin();
-    }
+    private void OpenUpdates(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Update);
 
-    private void OpenPage(FrameworkElement value)
+    private void OpenSettings(Button from, SettingsSection section)
     {
+        if (closing) return;
         SpeakerPopup.IsOpen = false;
-        page = value;
-        Draw();
-    }
-
-    private void ClosePage()
-    {
-        page = null;
-        Draw();
+        settings.Open(this, from, section, from == TellButton);
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
@@ -577,7 +591,7 @@ public partial class OverlayWindow : Window
         // A minimized window reports a place outside every screen.
         var place = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         var size = bar ? panel : place.Size;
-        (preferences with { Left = place.Left, Top = place.Top, Width = size.Width, Height = size.Height, Bar = bar }).Save();
+        app.SaveOptions(app.Options with { Left = place.Left, Top = place.Top, Width = size.Width, Height = size.Height, Bar = bar });
     }
 
     private void ToggleHidden()
@@ -624,6 +638,7 @@ public partial class OverlayWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true;
+        settings.CloseWithOwner();
         SavePlace();
         preparation?.Stop(); // It continues from the same place next time.
         await channel.DisposeAsync();

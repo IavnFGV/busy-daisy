@@ -14,13 +14,17 @@ public static class Shot {
     [StructLayout(LayoutKind.Sequential)] public struct Rect { public int L, T, R, B; }
     [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr w, out Rect r);
     [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr w, IntPtr dc, uint flags);
+    [DllImport("user32.dll")] public static extern uint GetDpiForWindow(IntPtr w);
     [DllImport("user32.dll")] public static extern bool SetProcessDPIAware();
 }
 '@
 [void][Shot]::SetProcessDPIAware()
 
 function Find-Named($window, [string]$name) {
-    $condition = New-Object Windows.Automation.PropertyCondition([Windows.Automation.AutomationElement]::NameProperty, $name)
+    # В окне настроек так же может называться раздел, поэтому ищем именно кнопку.
+    $named = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, $name)
+    $button = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Button)
+    $condition = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($named, $button))
     for ($i = 0; $i -lt 160; $i++) {
         $found = $window.FindFirst('Descendants', $condition)
         if ($found -and -not $found.Current.IsOffscreen -and $found.Current.IsEnabled) { return $found }
@@ -32,10 +36,25 @@ function Push-Button($window, [string]$name) {
     (Find-Named $window $name).GetCurrentPattern([Windows.Automation.InvokePattern]::Pattern).Invoke()
     Start-Sleep -Milliseconds 700
 }
-function Save-Window($overlay, [string]$name) {
-    $handle = [IntPtr]$overlay.Window.Current.NativeWindowHandle
+function Find-Settings($overlay) {
+    $name = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::NameProperty, 'Настройки')
+    $mine = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ProcessIdProperty, $overlay.Process.Id)
+    $type = [Windows.Automation.PropertyCondition]::new([Windows.Automation.AutomationElement]::ControlTypeProperty, [Windows.Automation.ControlType]::Window)
+    $condition = [Windows.Automation.AndCondition]::new([Windows.Automation.Condition[]]@($name, $mine, $type))
+    for ($i = 0; $i -lt 80; $i++) {
+        $found = $overlay.Window.FindFirst('Descendants', $condition)
+        if (-not $found) {
+            $found = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', $condition)
+        }
+        if ($found -and -not $found.Current.IsOffscreen) { return $found }
+        Start-Sleep -Milliseconds 250
+    }
+    throw 'Окно настроек не открылось'
+}
+function Save-Window($window, [string]$name) {
+    $handle = [IntPtr]$window.Current.NativeWindowHandle
     # Окно могли свернуть, пока шла съёмка.
-    $state = $overlay.Window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
+    $state = $window.GetCurrentPattern([Windows.Automation.WindowPattern]::Pattern)
     if ($state.Current.WindowVisualState -eq 'Minimized') { $state.SetWindowVisualState('Normal'); Start-Sleep -Seconds 1 }
     $rect = New-Object Shot+Rect
     [void][Shot]::GetWindowRect($handle, [ref]$rect)
@@ -45,7 +64,7 @@ function Save-Window($overlay, [string]$name) {
     [void][Shot]::PrintWindow($handle, $dc, 2)
     $canvas.ReleaseHdc($dc); $canvas.Dispose()
     # Вокруг окна 16 точек прозрачного поля под тень.
-    $edge = [int](16 * $image.HorizontalResolution / 96)
+    $edge = [int](16 * [Shot]::GetDpiForWindow($handle) / 96)
     $part = New-Object Drawing.Rectangle($edge, $edge, ($image.Width - 2 * $edge), ($image.Height - 2 * $edge))
     $cut = $image.Clone($part, $image.PixelFormat)
     $cut.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $cut.Dispose(); $image.Dispose()
@@ -67,7 +86,9 @@ function Start-Overlay([string]$theme, [string]$data, [string]$place, [string[]]
         $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', $mine)
     }
     if (-not $window) { $process.Kill(); throw 'Окно не открылось' }
-    Start-Sleep -Seconds 1
+    # Окно, найденное до первой отрисовки, так и остаётся пустым. Ищем его ещё раз.
+    Start-Sleep -Seconds 2
+    $window = [Windows.Automation.AutomationElement]::RootElement.FindFirst('Children', $mine)
     @{ Process = $process; Window = $window }
 }
 function Stop-Overlay($overlay) {
@@ -80,7 +101,7 @@ $hotkey = '"Hotkey":"Ctrl+Alt+Shift+F11"'
 $saved = $env:LOCALAPPDATA, $env:HANDY_STENO_THEME, $env:TEMP, $env:TMP
 try {
     New-Item -ItemType Directory -Force $app, $out | Out-Null
-    dotnet build (Join-Path $root 'overlay\HandySteno.Overlay') -c Release -v q -nologo -o $app
+    dotnet build (Join-Path $root 'overlay\HandySteno.Overlay') -c Release -v q -nologo -m:1 -o $app
     if ($LASTEXITCODE) { throw 'Программа не собралась' }
     Copy-Item -Recurse (Join-Path $root 'core') (Join-Path $work 'stage\core')
     $settings = Get-Content -Raw -Encoding UTF8 (Join-Path $root 'settings.json') | ConvertFrom-Json
@@ -92,14 +113,17 @@ try {
         try {
             $window = $overlay.Window
             [void](Find-Named $window 'Начать запись')
-            Save-Window $overlay "start-$theme"
+            Save-Window $window "start-$theme"
             foreach ($page in @(('Настройки', 'settings'), ('Написать разработчику', 'feedback'))) {
-                Push-Button $window $page[0]; Save-Window $overlay "$($page[1])-$theme"; Push-Button $window 'Назад'
+                Push-Button $window $page[0]
+                $settingsWindow = Find-Settings $overlay
+                Save-Window $settingsWindow "$($page[1])-$theme"
+                Push-Button $settingsWindow 'Закрыть настройки'
             }
             Push-Button $window 'Начать запись'
             Start-Sleep -Seconds 28
-            Save-Window $overlay "call-$theme"
-            Push-Button $window 'Свернуть в полосу'; Save-Window $overlay "bar-$theme"
+            Save-Window $window "call-$theme"
+            Push-Button $window 'Свернуть в полосу'; Save-Window $window "bar-$theme"
         } finally { Stop-Overlay $overlay }
         $overlay = Start-Overlay $theme $data "{$hotkey,`"Width`":900,`"Height`":600}" '--demo'
         try {
@@ -108,11 +132,11 @@ try {
             Start-Sleep -Seconds 28
             Push-Button $window 'Остановить'
             Start-Sleep -Seconds 3
-            Save-Window $overlay "done-wide-$theme"
+            Save-Window $window "done-wide-$theme"
         } finally { Stop-Overlay $overlay }
         # Без --demo и без моделей программа показывает подготовку. Скачивание начинается только по кнопке.
         $overlay = Start-Overlay $theme (Join-Path $work "empty-$theme") "{$hotkey}" @()
-        try { Start-Sleep -Seconds 2; Save-Window $overlay "preparation-$theme" } finally { Stop-Overlay $overlay }
+        try { Start-Sleep -Seconds 2; Save-Window $overlay.Window "preparation-$theme" } finally { Stop-Overlay $overlay }
     }
 } finally {
     $env:LOCALAPPDATA, $env:HANDY_STENO_THEME, $env:TEMP, $env:TMP = $saved

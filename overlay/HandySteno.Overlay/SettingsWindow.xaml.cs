@@ -1,0 +1,146 @@
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Shapes;
+using System.Windows.Threading;
+using AppSupport;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+internal enum SettingsSection { Recording, Speakers, Appearance, Update, Feedback }
+
+public partial class SettingsWindow : Window
+{
+    private readonly App app = (App)Application.Current;
+    private readonly CallSupport support;
+    private readonly List<(Palette Palette, Ellipse First, Ellipse Second)> swatches = [];
+    private readonly Size minimum;
+    private Button? openedFrom;
+    private bool ending;
+
+    internal SettingsWindow(CallClient client, Preparation? preparation, CallSupport support)
+    {
+        this.support = support;
+        InitializeComponent();
+        minimum = new Size(MinWidth, MinHeight);
+        SettingsScreen.Use(client, preparation);
+        UpdateScreen.Use(support);
+        FeedbackScreen.Use(support);
+        VersionText.Text = $"Версия {UpdatePage.Title(support.App.Version)}";
+        UpdateScreen.Changed += DrawUpdate;
+        DrawUpdate();
+
+        foreach (var palette in Palettes.Choices)
+        {
+            var first = new Ellipse { Width = 14, Height = 14, Margin = new Thickness(0, 0, 3, 0) };
+            var second = new Ellipse { Width = 14, Height = 14, Margin = new Thickness(0, 0, 10, 0) };
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(first);
+            content.Children.Add(second);
+            content.Children.Add(new TextBlock { Text = palette.Name });
+            var button = new RadioButton
+            {
+                Style = (Style)FindResource("PaletteChoice"),
+                GroupName = "Palettes",
+                Content = content,
+                IsChecked = palette == app.Palette,
+            };
+            AutomationProperties.SetName(button, palette.Name);
+            button.Checked += (_, _) => app.ChoosePalette(palette);
+            PaletteChoices.Children.Add(button);
+            swatches.Add((palette, first, second));
+        }
+        DrawSwatches();
+        app.ThemeChanged += DrawSwatches;
+    }
+
+    internal event Action? UpdateChanged;
+
+    internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
+
+    internal void Open(Window owner, Button from, SettingsSection section, bool problem)
+    {
+        if (Owner == null) Owner = owner;
+        openedFrom = from;
+        if (problem) FeedbackScreen.Problem();
+        if (Navigation.SelectedIndex == (int)section && section == SettingsSection.Update) UpdateScreen.Begin();
+        Navigation.SelectedIndex = (int)section;
+        if (!IsVisible)
+        {
+            Show();
+            Native.PlaceSettings(this, owner, minimum);
+        }
+        Activate();
+        if (section == SettingsSection.Feedback && FeedbackScreen.FocusCurrent()) return;
+        (Navigation.SelectedItem as ListBoxItem)?.Focus();
+    }
+
+    internal void CloseWithOwner()
+    {
+        ending = true;
+        app.ThemeChanged -= DrawSwatches;
+        Close();
+    }
+
+    private void SelectSection(object sender, SelectionChangedEventArgs e)
+    {
+        if (e.Source != Navigation || Navigation.SelectedIndex < 0) return;
+        var section = (SettingsSection)Navigation.SelectedIndex;
+        SettingsScreen.ShowSpeakers(section == SettingsSection.Speakers);
+        SettingsScreen.Visibility = section is SettingsSection.Recording or SettingsSection.Speakers ? Visibility.Visible : Visibility.Collapsed;
+        AppearanceScreen.Visibility = section == SettingsSection.Appearance ? Visibility.Visible : Visibility.Collapsed;
+        UpdateScreen.Visibility = section == SettingsSection.Update ? Visibility.Visible : Visibility.Collapsed;
+        FeedbackScreen.Visibility = section == SettingsSection.Feedback ? Visibility.Visible : Visibility.Collapsed;
+        if (section == SettingsSection.Update) UpdateScreen.Begin();
+    }
+
+    private void DrawUpdate()
+    {
+        var newer = support.Updates.State == UpdateState.Available;
+        NewDot.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
+        AutomationProperties.SetName(UpdateItem, newer ? "Обновление, есть новая версия" : "Обновление");
+        UpdateChanged?.Invoke();
+    }
+
+    private void DrawSwatches()
+    {
+        foreach (var (palette, first, second) in swatches)
+        {
+            var colors = palette.In(app.Dark);
+            first.Fill = App.Brush(colors.Accent);
+            second.Fill = App.Brush(colors.Others);
+        }
+    }
+
+    private void DragWindow(object sender, MouseButtonEventArgs e) => DragMove();
+
+    private void CloseWindow(object sender, RoutedEventArgs e) => Dismiss();
+
+    private void Shortcut(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        Dismiss();
+    }
+
+    protected override void OnClosing(CancelEventArgs e)
+    {
+        base.OnClosing(e);
+        if (ending) return;
+        e.Cancel = true;
+        Dispatcher.BeginInvoke(Dismiss, DispatcherPriority.Input);
+    }
+
+    private void Dismiss()
+    {
+        if (ending) return;
+        Hide();
+        if (Owner is not { WindowState: WindowState.Normal } owner) return;
+        owner.Activate();
+        if (openedFrom is { IsVisible: true, IsEnabled: true }) openedFrom.Focus();
+        else owner.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
+    }
+}

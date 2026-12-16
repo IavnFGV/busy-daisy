@@ -68,7 +68,7 @@ public sealed class VoiceRing : FrameworkElement
     }
 
     /// <summary>Takes a loudness peak from 0 to 1.</summary>
-    public void Push(double peak) => voice = Math.Max(voice, LevelStrip.Loudness(peak));
+    public void Push(double peak) => voice = Math.Max(voice, SoundState.Loudness(peak));
 
     private static DependencyProperty Colored(string name) => DependencyProperty.Register(
         name, typeof(SolidColorBrush), typeof(VoiceRing),
