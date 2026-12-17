@@ -95,19 +95,23 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .finder input{box-sizing:border-box;flex:1 1 150px;max-width:340px;height:36px;padding:0 12px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px}
 #filters{display:flex;gap:2px}#filters button{color:var(--muted)}#filters button[aria-pressed=true]{background:var(--tint);color:inherit;font-weight:600}
 #records{flex:1;min-height:0;overflow:auto;padding:0 10px 18px}
-.rec:hover .cover svg+canvas{background:color-mix(in srgb,var(--surface),var(--accent) 8%)}
+.rec:hover .still~canvas{background:color-mix(in srgb,var(--surface),var(--accent) 8%)}
 #records h3{margin:14px 8px 4px;font-size:13px;font-weight:600;color:var(--muted)}
 .rec{position:relative;border-radius:9px}.rec:hover,.rec:focus-within{background:var(--tint)}
 .win .rec .go{box-sizing:border-box;display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:0 14px;width:100%;min-height:76px;padding:8px 110px 8px 8px;text-align:left;white-space:normal}
 .win .rec .go:hover{background:none}
-.cover{position:relative;display:grid;place-items:center;width:104px;height:59px}.cover svg{width:104px;height:59px;border-radius:7px}.cover canvas{width:48px;height:48px}.cover svg+canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}.rec b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cover{position:relative;display:grid;place-items:center;width:104px;height:60px}.cover>*{grid-area:1/1}.cover .still{width:104px;height:59px;border-radius:7px}.cover canvas{width:60px;height:60px}
+.type{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.type .ends{stroke-width:5.4}.cover .type{width:22px;height:22px;color:var(--muted)}
+.cover .still+.type{box-sizing:border-box;width:32px;height:32px;padding:8px;border-radius:50%;background:#000a;color:#fff}
+.cover .still~canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}
+#filters button{display:flex;align-items:center;gap:6px}
 .rec small{display:block;font-size:13px;color:var(--muted)}.rec .found{color:inherit}.rec mark{color:inherit;background:var(--tint);font-weight:600}
 .rec .has{font-size:13px;color:var(--muted);text-align:right}
 .win .rec .del{position:absolute;right:10px;top:20px;font-size:13px;color:var(--muted);opacity:0}.rec:hover .del,.rec .del:focus-visible{opacity:1}
 .empty{max-width:44ch;margin:80px auto;text-align:center;color:var(--muted)}.empty b{display:block;margin-bottom:6px;color:var(--ink,inherit);font-size:17px}
 .win[data-list=on] .note{opacity:1}.win[data-list=on] .back{display:none}.win.drop .shelf{outline:2px solid var(--accent);outline-offset:-8px;border-radius:14px}
 .win .back{display:flex;align-items:center;gap:2px;margin-left:-10px;padding:0 10px 0 4px;color:var(--muted);opacity:var(--reveal,0)}
-@container (max-width:860px){.back span{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:112px minmax(0,1fr)}.rec .cover{grid-row:1/3}}
+@container (max-width:860px){.back span,#filters .type{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:112px minmax(0,1fr)}.rec .cover{grid-row:1/3}}
 
 .player{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;gap:8px;height:64px;padding:0 12px;border-top:1px solid var(--line)}
 .win .player .play{flex:none;height:44px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;text-align:left;font-size:13px}
@@ -707,6 +711,14 @@ const records=[
  {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',frame:shots.stand,note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
  {day:'Раньше',time:'12 ноября',type:'Звонок',title:'Итоги осени',length:'54 минуты',has:'Протокол',note:'Хранится в OneDrive, скачается при открытии',faint:true,parts:[[1,.3],[3,.3],[0,.15],[2,.25]]}
 ];
+// What a recording is, said with the same rays: a wave, the play fan; only the handset is drawn.
+const bar=(x1,y1,x2,y2)=>`M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
+const typeRays={
+ 'Звук':[3,7,10,6,3.5].map((h,i)=>bar(4+4*i,12-h,4+4*i,12+h)).join(''),
+ 'Звонок':'M5.2 6.2C5.6 13.4 10.6 18.4 17.8 18.8',
+ 'Видео':[9,7.2,5.4,3.6,1.8].map((h,i)=>bar(5+3.6*i,12-h,5+3.6*i,12+h)).join('')
+};
+const typeSign=type=>`<svg class="type" viewBox="0 0 24 24" aria-hidden="true"><path d="${typeRays[type]}"/>${type==='Звонок'?'<path class="ends" d="M5.6 5.4L7.9 8.6M15.4 16.1L18.6 18.4"/>':''}</svg>`;
 let listed=false,restoreRow=false,filter='',removed=null;
 const speakerAtShare=(parts,u)=>{let end=0;for(const [n,w] of parts)if((end+=w)>u)return n;return parts.at(-1)[0]};
 function recordWords(x){return x.k?kinds[x.k].lines.filter(([,n])=>n!==null).map(([, ,t])=>t):x.words?[x.words]:[]}
@@ -723,7 +735,7 @@ function shelf(){
   const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40);
   const found=line?`<small class="found">${from?'…':''}${esc(line.slice(from,n))}<mark>${esc(line.slice(n,n+q.length))}</mark>${esc(line.slice(n+q.length,n+90))}</small>`:'';
   const head=x.day===day?'':`<h3>${day=x.day}</h3>`,state=recordState(x);
-  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover">${x.frame?`<svg viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
+  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover">${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
  }).join('');
  $('records').innerHTML=html||(records.some(x=>!x.gone)?'<div class="empty"><b>Ничего не нашлось</b>Попробуйте другое слово или уберите отбор.</div>':'<div class="empty"><b>Здесь появятся записи</b>Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.</div>');
  signs();
@@ -774,8 +786,9 @@ setInterval(()=>{
  if(row)row.textContent=recordState(x);
  signs();
 },500);
+document.querySelectorAll('#filters button').forEach(b=>{if(b.dataset.f)b.insertAdjacentHTML('afterbegin',typeSign(b.dataset.f))});
 $('find').oninput=shelf;
-$('filters').onclick=e=>{const f=e.target.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b===e.target));shelf()};
+$('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf()};
 $('records').onclick=e=>{
  const row=e.target.closest('.rec');if(!row)return;
  const x=records[row.dataset.i];
