@@ -3,16 +3,18 @@
 На «продолжаем» начинай отсюда: прочитай файл, скажи коротко, что сделано, и предложи следующий шаг. В конце работы обнови. Здесь только текущее состояние; задачи лежат в [Issues](https://github.com/IavnFGV/handy-steno/issues), выводы в [decisions.md](decisions.md).
 
 ## 17 декабря 2026 года
-**Последний выпуск:** [версия 0.4.0, сборка 0006](https://github.com/IavnFGV/handy-steno/releases/tag/v0.4.0-build.0006). Следующий запускается только по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
+**Последний выпуск:** [версия 0.6.0, сборка 0008](https://github.com/IavnFGV/handy-steno/releases/tag/v0.6.0-build.0008). Следующий запускается только по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
 
-**Сделано после выпуска:**
+**Вошло в 0.6.0:** все готовые записи читает FFmpeg ([#43](https://github.com/IavnFGV/handy-steno/issues/43)), форматов стало 20.
+
+**Вошло в 0.5.0:**
 - Копирование звонка для Claude и ChatGPT, срок хранения звука ([#11](https://github.com/IavnFGV/handy-steno/issues/11) закрыт).
 - Надёжность записи ([#38](https://github.com/IavnFGV/handy-steno/pull/38)): полный диск, зависшая модель, счётчики пропусков.
 - Окно ([#39](https://github.com/IavnFGV/handy-steno/pull/39)): значок у часов, скрытие от демонстрации экрана, сбой окна не обрывает запись.
 - Протокол ([#40](https://github.com/IavnFGV/handy-steno/pull/40)): Claude, ChatGPT и свой сервер, проверка подключения, частота, подробность, потолок расходов.
-- Открыть готовую запись ([#33](https://github.com/IavnFGV/handy-steno/issues/33)): аудио и видео с диска.
+- Открыть готовую запись ([#41](https://github.com/IavnFGV/handy-steno/pull/41)): аудио и видео с диска. Задача [#33](https://github.com/IavnFGV/handy-steno/issues/33) ждёт проверки на настоящем видео.
 
-В `master` всё, кроме открытия готовой записи: оно в ветке `open-file`. В выпуск не вошло ничего из этого.
+Автор ставит 0.6.0 и проверяет. Сработает — закрыть #33, #17, #1.
 
 **Решено 17 декабря:** развивается только «Стенограф», нужное из Video Descriptor переносится сюда ([#37](https://github.com/IavnFGV/handy-steno/issues/37)). Порядок: #33, плеер [#34](https://github.com/IavnFGV/handy-steno/issues/34), правка слов [#35](https://github.com/IavnFGV/handy-steno/issues/35), конспект [#36](https://github.com/IavnFGV/handy-steno/issues/36).
 
@@ -23,11 +25,11 @@
 - Протокол на настоящем звонке. Claude и ChatGPT проверены только на поддельном сервере, качество не измерено.
 - Скрытие окна на настоящей демонстрации в Teams, Zoom и Meet, масштаб 125–200 % и два монитора ([#1](https://github.com/IavnFGV/handy-steno/issues/1)).
 - Кнопка гарнитуры в пробном звонке Teams ([#23](https://github.com/IavnFGV/handy-steno/issues/23)).
-- Настоящее видео: MP4 с картинкой, MKV, MOV, WebM. Проверены M4A и MP4 только со звуком.
+- Настоящее видео с телефона, из Teams или Zoom ([#33](https://github.com/IavnFGV/handy-steno/issues/33)). Форматы проверены на синтезированной речи, AMR не проверен.
 
 ## Не сделано
 - Если погибнет весь процесс окна, запись остановится, записанное цело ([#2](https://github.com/IavnFGV/handy-steno/issues/2)).
 - Предел памяти при отставании распознавания ([#15](https://github.com/IavnFGV/handy-steno/issues/15)): простое ограничение теряло бы речь, решение описано в [architecture.md](architecture.md).
-- Не измерено, мешает ли Qwen 9B расшифровке живого звонка ([#24](https://github.com/IavnFGV/handy-steno/issues/24)).
+- Не измерено, мешает ли Qwen 9B расшифровке живого звонка. Для протокола на ходу она не годится, поэтому [#24](https://github.com/IavnFGV/handy-steno/issues/24) закрыта без этого.
 - Компьютер без NPU ([#7](https://github.com/IavnFGV/handy-steno/issues/7)), модель собеседников по ключу Hugging Face из настроек.
 - Свой Google Colab ([#10](https://github.com/IavnFGV/handy-steno/issues/10)): сначала решить с автором, можно ли отправлять туда текст.
