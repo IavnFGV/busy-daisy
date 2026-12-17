@@ -6,6 +6,9 @@ namespace HandySteno.Overlay;
 /// <summary>Where the window with the minutes was. Talk: the conversation is shown beside them.</summary>
 public sealed record MinutesPlace(double Left, double Top, double Width, double Height, bool Maximized, bool Talk);
 
+/// <summary>Locked: the file is there and may be whole. Broken: there is nothing to keep in it.</summary>
+public enum SettingsLoss { None, Locked, Broken }
+
 /// <summary>What this design remembers between runs. Nothing about calls is stored here.</summary>
 public sealed record Preferences
 {
@@ -33,25 +36,61 @@ public sealed record Preferences
     public string Hotkey { get; init; } = "Ctrl+Shift+F9";
     public string? Palette { get; init; }
 
+    /// <summary>The windows are not seen in screen sharing and screenshots.</summary>
+    public bool HideFromCapture { get; init; }
+
     /// <summary>Who kept the minutes last time. The consent to send text is asked for every call again.</summary>
     public string? Minutes { get; init; }
 
     /// <summary>The window with the minutes.</summary>
     public MinutesPlace? MinutesWindow { get; init; }
 
-    public static Preferences Load()
+    public static (Preferences Options, SettingsLoss Loss) Load(string path)
     {
-        try { return JsonSerializer.Deserialize<Preferences>(System.IO.File.ReadAllText(File)) ?? new(); }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException) { return new(); }
+        for (var attempt = 0; ; attempt++)
+            try
+            {
+                return JsonSerializer.Deserialize<Preferences>(System.IO.File.ReadAllText(path)) is { } stored
+                    ? (stored, SettingsLoss.None) : (new(), SettingsLoss.Broken);
+            }
+            catch (Exception error) when (error is FileNotFoundException or DirectoryNotFoundException) { return (new(), SettingsLoss.None); }
+            catch (JsonException) { return (new(), SettingsLoss.Broken); }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                if (attempt == 4) return (new(), SettingsLoss.Locked);
+                Thread.Sleep(50); // Another copy may be writing it right now.
+            }
     }
 
-    public void Save()
+    /// <summary>These choices over the ones that could not be read before. What was not touched is taken from there.</summary>
+    public Preferences Over(Preferences stored)
     {
+        var (usual, result) = (new Preferences(), stored with { });
+        foreach (var property in typeof(Preferences).GetProperties())
+            if (property.GetValue(this) is var value && !Equals(value, property.GetValue(usual))) property.SetValue(result, value);
+        return result;
+    }
+
+    /// <summary>The old file stays whole until the new one is ready. False when nothing has been saved.</summary>
+    public bool Save(string path)
+    {
+        var fresh = $"{path}.{Environment.ProcessId}.new";
         try
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(File)!);
-            System.IO.File.WriteAllText(File, JsonSerializer.Serialize(this, Json));
+            Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+            using (var stream = System.IO.File.Create(fresh))
+            {
+                JsonSerializer.Serialize(stream, this, Json);
+                stream.Flush(flushToDisk: true);
+            }
+            System.IO.File.Move(fresh, path, overwrite: true);
+            return true;
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { } // Only the place is lost.
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        {
+            try { System.IO.File.Delete(fresh); }
+            catch (Exception second) when (second is IOException or UnauthorizedAccessException) { }
+            return false;
+        }
     }
 }

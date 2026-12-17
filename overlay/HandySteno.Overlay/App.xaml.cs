@@ -10,10 +10,16 @@ namespace HandySteno.Overlay;
 public partial class App : Application
 {
     private const string Personalize = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
-    private bool dark;
+    private readonly FaultGuard faults = new();
+    private readonly ScreenPrivacy privacy = new();
+    private bool dark, contrast;
+    private SettingsLoss loss;
+    private CallSupport? support;
+    private OverlayWindow? window;
     internal Preferences Options { get; private set; } = new();
     internal Palette Palette => Palettes.Find(Options.Palette);
     internal bool Dark => dark;
+    internal ScreenPrivacy Privacy => privacy;
 
     /// <summary>The colors were replaced. Brushes found in code must be found again.</summary>
     public event Action? ThemeChanged;
@@ -23,15 +29,24 @@ public partial class App : Application
         base.OnStartup(e);
         CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = new CultureInfo("ru-RU");
         Preferences.TakeOldFolder();
-        Options = Preferences.Load();
+        (Options, loss) = Preferences.Load(Preferences.File);
         ApplyTheme(first: true);
+        privacy.Set(Options.HideFromCapture);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyTheme());
         // An invented call must not get into the journal of real ones.
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, e.Args.Contains("--demo") ? "support-demo" : "support");
-        var support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+        support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {
             if (crash.ExceptionObject is Exception fault) support.DesignFailed(fault);
+            window?.RemoveTrayIcon();
+        };
+        DispatcherUnhandledException += (_, crash) =>
+        {
+            // Without a window there is nothing to save yet. A fatal error ends the program and is written down above.
+            if (window == null || FaultGuard.Fatal(crash.Exception)) return;
+            crash.Handled = true;
+            Report(crash.Exception);
         };
         ProcessChannel channel;
         Preparation? preparation = null;
@@ -48,13 +63,78 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        new OverlayWindow(new CallClient(channel), channel, support, preparation).Show();
+        var first = new OverlayWindow(new CallClient(channel), channel, support, preparation);
+        first.Show();
+        window = first;
     }
+
+    protected override void OnExit(ExitEventArgs e)
+    {
+        window?.RemoveTrayIcon();
+        privacy.Dispose();
+        base.OnExit(e);
+    }
+
+    /// <summary>Writes down an error of the window and tells about it. The recording goes on in the core.</summary>
+    internal void Report(Exception error)
+    {
+        var (fresh, news) = faults.Add(error, DateTime.UtcNow);
+        if (fresh) support?.DesignFailed(error);
+        if (news == FaultNews.Nothing) return;
+        // Not from inside the failed drawing.
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (news == FaultNews.Note)
+                try
+                {
+                    window?.ShowFault();
+                    return;
+                }
+                catch (Exception second) when (!FaultGuard.Fatal(second)) { } // The window cannot say it itself.
+            Native.Warn(Options.HideFromCapture, "Окно программы работает с ошибками. Если шла запись, она продолжается.\n\n" +
+                            "Закройте «Стенограф», чтобы сохранить звонок, и откройте снова. Если окно не слушается, " +
+                            "нажмите правой кнопкой на значок у часов и выберите выход.", "Стенограф");
+        });
+    }
+
+    /// <summary>
+    /// The client calls the window while it reads the core. An error that got back there would end the reading,
+    /// and a core that nobody reads stops recording.
+    /// </summary>
+    internal void Guard(Action draw)
+    {
+        try { draw(); }
+        catch (Exception error) when (!FaultGuard.Fatal(error)) { Report(error); }
+    }
+
+    internal void HideFromCapture(bool hide)
+    {
+        privacy.Set(hide); // At once, whatever happens to the file.
+        if (loss == SettingsLoss.Locked) SaveOptions(Options); // Takes the old choices first, or they would win over this one.
+        SaveOptions(Options with { HideFromCapture = hide });
+        privacy.Set(hide);
+    }
+
+    /// <summary>The file with the settings could not be read at the start.</summary>
+    internal bool OptionsLost => loss != SettingsLoss.None;
+
+    /// <summary>The last change lives only until the program is closed.</summary>
+    internal bool OptionsUnsaved { get; private set; }
 
     internal void SaveOptions(Preferences options)
     {
         Options = options;
-        options.Save();
+        if (loss == SettingsLoss.Locked)
+        {
+            var (stored, still) = Preferences.Load(Preferences.File);
+            OptionsUnsaved = still == SettingsLoss.Locked;
+            if (OptionsUnsaved) return; // Writing now would wipe out everything chosen before.
+            loss = still;
+            Options = options.Over(stored);
+            privacy.Set(Options.HideFromCapture);
+        }
+        OptionsUnsaved = !Options.Save(Preferences.File);
+        if (!OptionsUnsaved) loss = SettingsLoss.None;
     }
 
     internal void ChoosePalette(Palette palette)
@@ -66,17 +146,50 @@ public partial class App : Application
 
     private void ApplyTheme(bool first = false)
     {
-        // HANDY_STENO_THEME=light or dark helps to check a design without changing Windows.
-        var now = Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { } theme ? theme == "dark" : Registry.GetValue(Personalize, "AppsUseLightTheme", 1) is 0;
-        if (!first && now == dark) return;
-        dark = now;
-        Resources.MergedDictionaries[0] = new ResourceDictionary
+        // HANDY_STENO_THEME=light, dark or contrast helps to check a design without changing Windows.
+        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME");
+        var high = theme is null or "" ? SystemParameters.HighContrast : theme == "contrast";
+        var now = high ? IsDark(SystemColors.WindowColor)
+            : theme is null or "" ? Registry.GetValue(Personalize, "AppsUseLightTheme", 1) is 0 : theme == "dark";
+        if (!first && !high && (high, now) == (contrast, dark)) return; // The colors of high contrast themselves may change.
+        (contrast, dark) = (high, now);
+        Resources.MergedDictionaries[0] = contrast ? ContrastColors() : new ResourceDictionary
             { Source = new Uri($"Themes/{(dark ? "Dark" : "Light")}.xaml", UriKind.Relative) };
         ApplyPalette();
     }
 
+    private static bool IsDark(Color color) => 0.299 * color.R + 0.587 * color.G + 0.114 * color.B < 128;
+
+    /// <summary>Colors the user has chosen in Windows. They are few, so people differ by their names only.</summary>
+    private static ResourceDictionary ContrastColors()
+    {
+        var (back, text) = (SystemColors.WindowColor, SystemColors.WindowTextColor);
+        var colors = new ResourceDictionary();
+        foreach (var name in new[] { "Surface", "Raised", "WarningTint" }) colors[name] = Solid(back);
+        foreach (var name in new[] { "Ink", "Muted", "Warning" }.Concat(Enumerable.Range(1, 6).Select(i => $"Speaker{i}"))) colors[name] = Solid(text);
+        colors["Record"] = Solid(SystemColors.HotTrackColor);
+        colors["Line"] = Solid(Color.FromArgb(0x70, text.R, text.G, text.B)); // Also lies under the text of a chosen line.
+        return colors;
+    }
+
+    private static SolidColorBrush Solid(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
     private void ApplyPalette()
     {
+        if (contrast)
+        {
+            Resources["Accent"] = Solid(SystemColors.HighlightColor);
+            Resources["OnAccent"] = Solid(SystemColors.HighlightTextColor);
+            Resources["Tint"] = Solid(SystemColors.WindowColor);
+            Resources["SoundOthers"] = Resources["AccentText"] = Solid(SystemColors.HotTrackColor);
+            ThemeChanged?.Invoke();
+            return;
+        }
         var colors = Palette.In(dark);
         Resources["Accent"] = Brush(colors.Accent);
         Resources["OnAccent"] = Brush(colors.OnAccent);

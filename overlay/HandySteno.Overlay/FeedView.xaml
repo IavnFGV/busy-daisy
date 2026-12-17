@@ -5,16 +5,17 @@
     <UserControl.Resources>
         <local:SpeakerBrush x:Key="SpeakerBrush"/>
         <local:CallTime x:Key="CallTime"/>
+        <local:RowName x:Key="RowName"/>
         <BooleanToVisibilityConverter x:Key="Visible"/>
 
         <DataTemplate x:Key="FeedRow">
-            <Border x:Name="Bubble" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
+            <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
                 <StackPanel>
                     <StackPanel Orientation="Horizontal">
                         <Grid x:Name="Name" Margin="0,0,6,0">
                             <Rectangle x:Name="Unsure" Stroke="{DynamicResource Muted}" StrokeDashArray="3,3" Opacity="0.6"
                                        RadiusX="9" RadiusY="9"/>
-                            <Button Click="OpenMenu" MinHeight="28" Padding="6,0" FontSize="14" FontWeight="SemiBold"
+                            <Button x:Name="Who" Click="OpenMenu" MinHeight="28" Padding="6,0" FontSize="14" FontWeight="SemiBold"
                                     Content="{Binding Part.Label}" ToolTip="{Binding Part.Reason}"
                                     Foreground="{Binding Part.Speaker, Converter={StaticResource SpeakerBrush}}"/>
                         </Grid>
@@ -65,11 +66,13 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <ItemsControl x:Name="FeedList" Focusable="False" ItemTemplate="{StaticResource FeedRow}"
-                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.ScrollUnit="Pixel">
+                      VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
+                      VirtualizingPanel.ScrollUnit="Pixel">
             <!-- The virtualizing panel remembers its widest layout, so rows take the visible width instead. -->
             <ItemsControl.ItemContainerStyle>
                 <Style TargetType="ContentPresenter">
                     <Setter Property="HorizontalAlignment" Value="Left"/>
+                    <Setter Property="AutomationProperties.Name" Value="{Binding Converter={StaticResource RowName}}"/>
                     <Setter Property="Width" Value="{Binding ActualWidth,
                         RelativeSource={RelativeSource AncestorType=ScrollContentPresenter}}"/>
                 </Style>
