@@ -104,6 +104,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .type{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round}.cover .type{width:22px;height:22px;color:var(--muted)}
 .cover .still+.type{box-sizing:border-box;width:32px;height:32px;padding:7px;border-radius:50%;background:#000a;color:#fff}
 .cover .still~canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}
+.cover.working .still~canvas{width:48px;height:48px;right:-12px;bottom:-7px}.cover.working .still+.type{translate:-14px -3px}
 #filters button{display:flex;align-items:center;gap:6px}
 .rec small{display:block;font-size:13px;color:var(--muted)}.rec .found{color:inherit}.rec mark{color:inherit;background:var(--tint);font-weight:600}
 .rec .has{font-size:13px;color:var(--muted);text-align:right}
@@ -799,10 +800,18 @@ function shelf(){
   const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40);
   const found=line?`<small class="found">${from?'…':''}${esc(line.slice(from,n))}<mark>${esc(line.slice(n,n+q.length))}</mark>${esc(line.slice(n+q.length,n+90))}</small>`:'';
   const head=x.day===day?'':`<h3>${day=x.day}</h3>`,state=recordState(x);
-  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover">${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
+  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover${x.progress===undefined?'':' working'}">${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
  }).join('');
  $('records').innerHTML=html||(records.some(x=>!x.gone)?'<div class="empty"><b>Ничего не нашлось</b>Попробуйте другое слово или уберите отбор.</div>':'<div class="empty"><b>Здесь появятся записи</b>Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.</div>');
  signs();
+}
+// The sign with more rays while it works; gather pulls them back into its usual 24.
+const RAY_WIDTH={24:.10,48:.062,72:.040};
+function denseRays(count,gather=0){
+ return Array.from({length:count},(_,i)=>{
+  const own=(i+.5)/count,home=(Math.floor(own*LOGO_BARS)+.5)/LOGO_BARS,u=lerp(own,home,gather),a=logoAngle(u,1);
+  return {...place(radial(a,1-(.15+.19*crest(a)),1,lerp(RAY_WIDTH[count],RAY_WIDTH[24],gather)),0,0,R),a0:a,u};
+ });
 }
 const signLayout={count:LOGO_BARS,x:0,cy:0,start:0,span:100,y:1000,h:2000,thin:2};
 function signs(){
@@ -812,10 +821,11 @@ function signs(){
   if(canvas.colors===colors&&canvas.progress===x.progress)return;
   const frame=canvasFrame(canvas);if(!frame)return;
   canvas.colors=colors;canvas.progress=x.progress;
-  const {g,w}=frame,{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set()),pale=mix(colors.surfaceInk,colors.muted,.4);
+  const {g,w}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,.4);
+  const count=x.progress===undefined?LOGO_BARS:48,rays=denseRays(count);
   g.translate(w/2,w/2);g.scale(w*SIGN/R,w*SIGN/R);
   rays.forEach((ray,i)=>{
-   const done=x.progress===undefined?1:ease(clamp(x.progress*LOGO_BARS-i));
+   const done=x.progress===undefined?1:ease(clamp(x.progress*count-i));
    const own=x.progress===undefined?speakerColor(speakerAtShare(x.parts,ray.u)):gradient(colors.accent,colors.they,ray.a0);
    strokeRay(g,ray,ink(mix(pale,own,done)),x.faint?.45:1);
   });
@@ -874,14 +884,15 @@ function finishFile(x){
 const INTAKE_R=76;
 function drawIntake(now=seconds()){
  const frame=canvasFrame($('intakeRays'));if(!frame||!page)return;
- const {g,w,h}=frame,{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set()),pale=mix(colors.surfaceInk,colors.muted,page.error?.3:.4);
+ const {g,w,h}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,page.error?.3:.4);
  const goal=page.error?0:page.progress??1,live=!plain()&&goal<1&&!page.halted&&shownProgress>0;
  shownProgress=plain()?goal:shownProgress+(goal-shownProgress)*.08;
  // Once the speakers are known, the sign takes their colours and only then unrolls.
  const known=page.k?ease(clamp((now-page.ended)/.4)):0,said=u=>known?speakerColor(speakerAtShare(page.parts,u)):pale;
  g.translate(w/2,h/2);g.scale(INTAKE_R/R,INTAKE_R/R);
- rays.forEach((ray,i)=>{
-  const done=ease(clamp(shownProgress*LOGO_BARS-i)),edge=Math.exp(-(((shownProgress*LOGO_BARS-i-.5)/1.6)**2));
+ const count=page.error?LOGO_BARS:72;
+ denseRays(count,count===72?ease(clamp((now-page.ended-.12)/.3||0))*+(page.progress===undefined):0).forEach((ray,i)=>{
+  const at=shownProgress*count-i,done=ease(clamp(at/2)),edge=Math.exp(-(((at-.5)/5)**2));
   const swell=live?1+.45*edge*(.5+.5*Math.sin(now*5)):1;
   const grown={...ray,h:ray.h*swell,x:ray.x*(1+(swell-1)*.13),y:ray.y*(1+(swell-1)*.13)};
   strokeRay(g,grown,ink(mix(pale,mix(gradient(colors.accent,colors.they,ray.a0),said(ray.u),known),done)));
