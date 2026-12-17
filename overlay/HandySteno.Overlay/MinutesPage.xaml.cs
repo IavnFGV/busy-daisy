@@ -28,7 +28,7 @@ public partial class MinutesPage : UserControl
     internal void Use(CallClient value)
     {
         client = value;
-        client.PropertyChanged += (_, _) => Draw();
+        client.PropertyChanged += (_, _) => ((App)Application.Current).Guard(Draw);
         Draw();
     }
 
