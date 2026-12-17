@@ -235,10 +235,19 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         if (message.GetProperty("id") is not { ValueKind: JsonValueKind.Number } id ||
             !waiting.Remove(id.GetInt32(), out var request))
             return;
-        if (message.GetProperty("ok").GetBoolean())
-            request.SetResult(message.GetProperty("changed").GetBoolean());
-        else
-            request.SetException(new CoreException(message.GetProperty("error").GetProperty("message").GetString()!));
+        try
+        {
+            if (message.GetProperty("ok").GetBoolean())
+                request.SetResult(message.GetProperty("changed").GetBoolean());
+            else
+                request.SetException(new CoreException(message.GetProperty("error").GetProperty("message").GetString()!));
+        }
+        catch
+        {
+            // It is no longer among the waiting ones, so nobody else would end it.
+            request.TrySetException(new CoreException("Обработка остановилась. Перезапустите программу."));
+            throw;
+        }
     }
 
     private void Open(JsonElement session)

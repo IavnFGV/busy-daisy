@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
+using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
@@ -14,6 +15,17 @@ public sealed class SpeakerBrush : IValueConverter
     public static Brush Find(int? speaker) => (Brush)Application.Current.FindResource(Key(speaker));
 
     public object Convert(object? value, Type type, object? parameter, CultureInfo culture) => Find(value as int?);
+
+    public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}
+
+/// <summary>How a screen reader names a row: who, when and what. The place of a bubble says nothing to it.</summary>
+public sealed class RowName : IValueConverter
+{
+    public object Convert(object? value, Type type, object? parameter, CultureInfo culture) => value is FeedRow { Part: var part }
+        ? $"{part.Label}, {CallTime.Format(part.Start)}. {(part.Text == "" ? "Не распознано" : part.Text)}" +
+          (part.Incomplete && part.Text != "" ? ". Часть реплики не распознана" : "") + (part.Overlap ? ". Наложение" : "")
+        : "";
 
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }

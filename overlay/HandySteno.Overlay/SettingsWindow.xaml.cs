@@ -19,7 +19,7 @@ public partial class SettingsWindow : Window
     private readonly List<(Palette Palette, Ellipse First, Ellipse Second)> swatches = [];
     private readonly Size minimum;
     private Button? openedFrom;
-    private bool ending;
+    private bool ending, captureUnsaved;
 
     internal SettingsWindow(CallClient client, Preparation? preparation, CallSupport support)
     {
@@ -57,6 +57,9 @@ public partial class SettingsWindow : Window
         }
         DrawSwatches();
         app.ThemeChanged += DrawSwatches;
+        CaptureBox.IsChecked = app.Options.HideFromCapture;
+        app.Privacy.Changed += DrawCapture;
+        DrawCapture();
     }
 
     internal event Action? UpdateChanged;
@@ -67,6 +70,7 @@ public partial class SettingsWindow : Window
     {
         if (Owner == null) Owner = owner;
         openedFrom = from;
+        CaptureBox.IsChecked = app.Options.HideFromCapture;
         if (problem) FeedbackScreen.Problem();
         if (Navigation.SelectedIndex == (int)section && section == SettingsSection.Update) UpdateScreen.Begin();
         Navigation.SelectedIndex = (int)section;
@@ -84,6 +88,7 @@ public partial class SettingsWindow : Window
     {
         ending = true;
         app.ThemeChanged -= DrawSwatches;
+        app.Privacy.Changed -= DrawCapture;
         Close();
     }
 
@@ -106,6 +111,21 @@ public partial class SettingsWindow : Window
         NewDot.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
         AutomationProperties.SetName(UpdateItem, newer ? "Обновление, есть новая версия" : "Обновление");
         UpdateChanged?.Invoke();
+    }
+
+    private void SwitchCapture(object sender, RoutedEventArgs e)
+    {
+        app.HideFromCapture(CaptureBox.IsChecked == true);
+        captureUnsaved = app.OptionsUnsaved;
+        DrawCapture();
+    }
+
+    private void DrawCapture()
+    {
+        CaptureProblem.Text = app.Privacy.Refused
+            ? "Windows не дала спрятать окна: на демонстрации их увидят. Нужна Windows 10 версии 2004 или новее."
+            : captureUnsaved ? "Сейчас выбор действует, но сохранить его не удалось. После перезапуска программы проверьте его ещё раз." : "";
+        CaptureProblem.Visibility = CaptureProblem.Text != "" ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void DrawSwatches()
