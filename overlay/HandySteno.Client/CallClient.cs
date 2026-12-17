@@ -56,6 +56,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Microphone? Microphone { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
     public IReadOnlyList<MinutesModel> MinutesModels { get; private set; } = [];
+    /// <summary>Null when this core has no such choices.</summary>
+    public MinutesOptions? MinutesOptions { get; private set; }
     /// <summary>Null when the minutes were never turned on in this call.</summary>
     public MinutesStatus? Minutes { get; private set; }
     /// <summary>In the order of the conversation. A new list each time something changes.</summary>
@@ -103,6 +105,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     public Task<bool> StartAsync(string? mic, string? system, MinutesRequest? minutes = null) =>
         Command("start", new { mic, system, minutes });
+
     public Task<bool> StopAsync() => Command("stop", new { });
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
@@ -117,7 +120,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     /// <summary>Turns on the minutes or changes the model. Earlier: also send what has been said before this moment.</summary>
     public Task<bool> StartMinutesAsync(MinutesRequest request, bool earlier) =>
-        Command("start_minutes", new { request.Provider, request.Consent, earlier });
+        Command("start_minutes", new { request.Provider, request.Consent, request.Address, request.Model, request.Place, earlier });
 
     public Task<bool> StopMinutesAsync() => Command("stop_minutes", new { });
     public Task<bool> PauseMinutesAsync() => Command("pause_minutes", new { });
@@ -129,8 +132,22 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("edit_minutes", new Dictionary<string, object?>(fields) { ["item"] = item });
 
     /// <param name="key">Null forgets the key.</param>
-    public Task<bool> SetModelKeyAsync(string provider, string? key, bool paid, bool remember) =>
-        Command("set_model_key", new { provider, key, paid, remember });
+    /// <param name="address">Only for the own server: the address the key was entered for.</param>
+    public Task<bool> SetModelKeyAsync(string provider, string? key, bool paid, bool remember, string? address = null) =>
+        Command("set_model_key", new { provider, key, paid, remember, address });
+
+    /// <param name="address">Only for the own server. Without it the own server is forgotten.</param>
+    public Task<bool> SetModelAsync(string provider, string? model, string? address = null) =>
+        Command("set_model", new { provider, model, address });
+
+    /// <summary>A short question without a word of the call. The answer comes later, in <see cref="MinutesModel.Check"/>.</summary>
+    public Task<bool> CheckModelAsync(string provider) => Command("check_model", new { provider });
+
+    /// <summary>For this call and the next ones. Null leaves the choice as it is.</summary>
+    public Task<bool> TuneMinutesAsync(int? everyS = null, string? detail = null) => Command("tune_minutes", new { everyS, detail });
+
+    /// <param name="usd">Dollars a month for all clouds together, null removes the limit.</param>
+    public Task<bool> LimitSpendingAsync(double? usd) => Command("limit_spending", new { usd });
 
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
@@ -182,6 +199,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
+                MinutesOptions = state.TryGetProperty("minutes_options", out var options) ? options.Deserialize<MinutesOptions?>(Json) : null;
                 if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
                     Open(current);
                 break;
@@ -201,6 +219,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
+            case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
             case "reply": Answer(message); return;
             case "meter":
                 var levels = message.GetProperty("levels");

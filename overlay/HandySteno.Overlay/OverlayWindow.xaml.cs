@@ -191,6 +191,8 @@ public partial class OverlayWindow : Window
         var keepers = offered.Where(model => model.Ready).Select(model => new Keeper(model)).Prepend(new Keeper((MinutesModel?)null)).ToList();
         MinutesBox.ItemsSource = keepers;
         MinutesBox.SelectedIndex = Math.Max(0, keepers.FindIndex(keeper => keeper.Model?.Id == before));
+        ConsentBox.IsChecked = false; // It was given for what the old list showed.
+        DrawConsent();
         Show(ConnectButton, offered.Any(model => !model.Ready));
     }
 
@@ -206,11 +208,11 @@ public partial class OverlayWindow : Window
     {
         var model = (MinutesBox.SelectedItem as Keeper)?.Model;
         Show(ConsentBox, model is { Cloud: true });
-        ConsentText.Text = $"Разрешаю отправлять текст этого звонка в {model?.Name}";
+        ConsentText.Text = model == null ? "" : MinutesText.Consent(model);
         MinutesNote.Text = model switch
         {
             null => "",
-            { Cloud: false } => "Текст остаётся на этом компьютере. Находит заметно меньше, чем Gemini.",
+            { Cloud: false } => MinutesText.Stays(model),
             _ when ConsentBox.IsChecked == true => "Звук остаётся на компьютере.",
             _ => "Без разрешения запись пойдёт без протокола.",
         };
@@ -219,8 +221,8 @@ public partial class OverlayWindow : Window
 
     private MinutesRequest? ChosenMinutes() => (MinutesBox.SelectedItem as Keeper)?.Model switch
     {
-        { Cloud: true } cloud => ConsentBox.IsChecked == true ? new(cloud.Id, Consent: true) : null,
-        { } local => new(local.Id, Consent: false),
+        { Cloud: true } cloud => ConsentBox.IsChecked == true ? MinutesRequest.For(cloud) : null,
+        { } local => MinutesRequest.For(local),
         null => null,
     };
 
