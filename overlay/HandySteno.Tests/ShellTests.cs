@@ -182,9 +182,10 @@ public sealed class ShellTests
         var command = client.StartAsync("1", null);
         channel.Lines.Writer.TryWrite($$"""{"type":"reply","id":1,{{rest}}}""");
         await Assert.ThrowsAsync<CoreException>(() => command.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.True(client.CoreLost);
         channel.Lines.Writer.Complete();
         await reading;
+        Assert.True(client.CoreLost);
+        Assert.NotNull(client.Broken);
     }
 
     private sealed class Mute : ICoreChannel
