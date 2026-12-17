@@ -20,6 +20,7 @@ public partial class App : Application
     internal Preferences Options { get; private set; } = new();
     internal Palette Palette => Palettes.Find(Options.Palette);
     internal bool Dark => dark;
+    internal bool Contrast => contrast;
     internal ScreenPrivacy Privacy => privacy;
 
     /// <summary>The colors were replaced. Brushes found in code must be found again.</summary>
@@ -34,6 +35,20 @@ public partial class App : Application
         ApplyTheme(first: true);
         privacy.Set(Options.HideFromCapture);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyTheme());
+        RayMotion.Current.User = Options.Animation;
+        RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation;
+        SystemParameters.StaticPropertyChanged += (_, change) =>
+        {
+            if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation))
+                Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
+        };
+        // The page that checks the signs of rays needs neither the core nor a call.
+        if (e.Args.Contains("--rays"))
+        {
+            var shots = Array.IndexOf(e.Args, "--shots") is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
+            new RaysGallery(shots).Show();
+            return;
+        }
         // An invented call must not get into the journal of real ones.
         var demo = e.Args.Contains("--demo");
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
@@ -149,6 +164,12 @@ public partial class App : Application
         }
         OptionsUnsaved = !Options.Save(Preferences.File);
         if (!OptionsUnsaved) loss = SettingsLoss.None;
+    }
+
+    internal void ChooseAnimation(bool on)
+    {
+        RayMotion.Current.User = on;
+        if (on != Options.Animation) SaveOptions(Options with { Animation = on });
     }
 
     internal void ChoosePalette(Palette palette)
