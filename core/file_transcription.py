@@ -57,11 +57,12 @@ def checkpoint(db, state, rows=()):
 
 def source_view(source):
     path = Path(source['path'])
+    view = dict(name=path.name, size=source['size'], mtime_ns=source['mtime_ns'])
     try:
-        match(source, identify(str(path)))
-        return dict(name=path.name, path=str(path), error=None)
+        current = match(source, identify(str(path)))
+        return dict(**view, path=current['path'], error=None)
     except MediaError as error:
-        return dict(name=path.name, path=None, error=dict(code=error.code, message=str(error)))
+        return dict(**view, path=None, error=dict(code=error.code, message=str(error)))
 
 
 def status(state):

@@ -13,11 +13,11 @@ import numpy as np
 import psutil
 import soundfile
 
-from archive import PastSession, drop_sound, erase, list_calls
+from archive import PastSession, describe, drop_sound, erase, list_calls
 from diarization import Span
-from file_audio import identify
+from file_audio import AWAY, identify
 from file_jobs import KILLED
-from file_transcription import checkpoint, imported, rows_of, store, transcribe
+from file_transcription import DATABASE, checkpoint, imported, rows_of, store, transcribe
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
 from session import load_utterances, recording_lock, write_transcript
@@ -218,7 +218,9 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         metadata = self.path.stat()
         moved = self.path.rename(self.folder / 'Перенесён.wav')
         self.assertTrue(service.command('list_calls', {}))
-        self.assertEqual(self.events.state['calls'][0]['file']['source']['error']['code'], 'missing')
+        source = self.events.state['calls'][0]['file']['source']
+        self.assertEqual(source['error']['code'], 'missing')
+        self.assertEqual((source['size'], source['mtime_ns']), (metadata.st_size, metadata.st_mtime_ns))
         self.assertTrue(service.command('open_call', dict(call=folder.name)))
         self.assertIsNone(self.events.state['session']['file']['source']['path'])
         other = self.folder / 'Другой.wav'
@@ -228,7 +230,9 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             service.command('relink_file', dict(call=folder.name, path=str(other)))
         self.assertEqual(error.exception.code, 'different_file')
         self.assertTrue(service.command('relink_file', dict(call=folder.name, path=str(moved))))
-        self.assertEqual(self.events.state['session']['file']['source']['path'], str(moved))
+        source = self.events.state['session']['file']['source']
+        self.assertEqual((source['path'], source['size'], source['mtime_ns']), (str(moved), metadata.st_size, metadata.st_mtime_ns))
+        self.assertEqual(self.events.state['file_linked']['file']['source'], source)
         self.assertTrue(service.command('mark_file_me', dict(speaker=1)))
         self.assertTrue(any(p['speaker_id'] == 0 and p['speaker'] == 'Я' and p['track'] == 'system'
                             for _, parts in PastSession(folder).rows() for p in parts))
@@ -239,6 +243,16 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertTrue(service.command('delete_call', dict(call=folder.name)))
         self.assertTrue(moved.is_file())
         self.assertEqual(list_calls(self.root), [])
+
+    def test_cloud_database_is_described_as_an_import_without_reading_it(self):
+        folder = self.make_import()
+        database = Mock(st_size=123, st_file_attributes=AWAY)
+        with patch('archive.files', return_value={DATABASE: database}), patch('archive.file_details') as details:
+            row = describe(folder)
+        details.assert_not_called()
+        self.assertTrue(row['from_file'])
+        self.assertTrue(row['away'])
+        self.assertNotIn('file', row)
 
     def test_completed_file_uses_the_normal_minutes_commands(self):
         service = self.service()
@@ -310,6 +324,7 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         service.file_jobs.start = start
         self.assertTrue(service.command('import_file', dict(path=str(self.path))))
         self.assertTrue(launched.wait(5))
+        self.assertEqual(self.events.state['file_job']['name'], self.path.name)
         job = self.events.state['file_job']['call']
         self.assertTrue(service.command('start', dict(mic='1')))
         self.assertTrue(self.events.wait(lambda m: m.state['file_job']['state'] == 'waiting'))

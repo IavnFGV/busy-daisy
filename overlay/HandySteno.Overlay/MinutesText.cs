@@ -164,13 +164,14 @@ internal static class MinutesText
             section.Items.Select(item => $"- {item.Text}{Tail(item)}"))));
 
     /// <summary>The whole call for Claude, ChatGPT and the like: they must know what they read and how far to trust it.</summary>
+    /// <param name="started">Null for a recording from a file: nobody knows when it was made.</param>
     public static string ForAi(DateTime? started, double length, IReadOnlyList<Speaker> speakers, IReadOnlyList<MinuteItem> items,
         IReadOnlyCollection<FeedRow> feed)
     {
         var others = speakers.Where(speaker => speaker.Count > 0).Select(speaker => speaker.Name).ToList();
         if (others.Count == 0) others = feed.Where(row => !row.Mine).Select(row => row.Part.Label).Distinct().ToList();
         var people = feed.Where(row => row.Mine).Select(row => $"{row.Part.Label} (веду запись)").Take(1).Concat(others);
-        var text = new List<string> { "# Расшифровка звонка", "" };
+        var text = new List<string> { started == null ? "# Расшифровка записи" : "# Расшифровка звонка", "" };
         if (started is { } at) text.Add($"- Начало: {at.ToString("d MMMM yyyy, H:mm", CallsText.Russian)}");
         text.Add($"- Длительность: {CallsText.Length((int)length)}");
         text.Add($"- Участники: {string.Join(", ", people)}");

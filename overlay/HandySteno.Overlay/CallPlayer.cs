@@ -1,6 +1,7 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
+using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
@@ -38,7 +39,8 @@ internal sealed class CallPlayer
     public double Position => begin + Interlocked.Read(ref played) / (double)Soundtrack.Rate;
 
     /// <summary>The same button stops what it has started.</summary>
-    public void Toggle(string folder, double from, string key)
+    /// <param name="file">The sound is here and not in the folder.</param>
+    public void Toggle(string folder, FileWork? file, double from, string key)
     {
         var again = Playing && Key == key;
         Stop();
@@ -46,12 +48,12 @@ internal sealed class CallPlayer
         Soundtrack sound;
         try
         {
-            sound = new Soundtrack(folder);
+            sound = file == null ? new Soundtrack(folder) : new Soundtrack(file.Source);
             sound.Seek(from);
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
-            Failed?.Invoke("Не удалось открыть звук этой записи.");
+            Failed?.Invoke(file == null ? "Не удалось открыть звук этой записи." : FileText.Silent(file, Soundtrack.Explain(error))!);
             return;
         }
         (Folder, Key, begin, played, stopping, ended, trouble) = (folder, key, from, 0, false, false, null);

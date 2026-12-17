@@ -87,7 +87,8 @@ def describe(folder):
             return None
         call = dict(id=folder.name, started=started(folder.name), length_s=int(length(folder, info)), bytes=sum(sizes.values()),
                     sound=sum(sizes.get(name, 0) for name in SOUND),
-                    minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None)
+                    minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None,
+                    from_file=DATABASE in info)
         if DATABASE in info and not is_away(info[DATABASE]):
             call['file'] = file_details(folder)
             if call['file']:

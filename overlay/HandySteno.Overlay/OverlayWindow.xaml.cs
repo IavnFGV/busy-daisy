@@ -43,6 +43,7 @@ public partial class OverlayWindow : Window
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
     private readonly CallPlayer player;
+    private readonly FileDesk files;
     private MinutesWindow? minutes;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
@@ -60,12 +61,22 @@ public partial class OverlayWindow : Window
             preparation.Changed += Draw;
         }
         support.Watch(client);
-        player = new CallPlayer { Allowed = () => !starting && FeedView.CanPlay(client) };
+        player = new CallPlayer { Allowed = () => !starting && client.Phase == Phase.Done };
         Feed.Use(client, Run, player);
         player.Failed += Fail;
         MinutesStrip.Use(client, Run);
         MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
         MinutesStrip.Opening += () => OpenMinutes(calls: false);
+        files = new FileDesk(client, () => preparation is { Ready: false } ? "Сначала скачайте модели. Без них файл не расшифровать." : null);
+        files.Changed += Draw;
+        FileStrip.Use(client, files, Run, reads: false);
+        FileStrip.Opening += call => Run(async () =>
+        {
+            player.Stop();
+            await client.OpenCallAsync(call);
+            OpenMinutes(calls: false);
+        });
+        FilePicker.AcceptDrops(Card, path => Run(() => files.ImportAsync(path)), Fail);
         var preferences = app.Options;
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
@@ -170,13 +181,14 @@ public partial class OverlayWindow : Window
         SettingsButton.ToolTip = settingsName;
         AutomationProperties.SetName(SettingsButton, settingsName);
         Show(VersionButton, idle);
-        Show(CallsButton, client.Recordings != null);
+        Show(CallsPanel, client.Recordings != null);
         VersionButton.Content = newer ? "Есть обновление" : $"Версия {support.App.Version.Product}";
         VersionButton.SetResourceReference(ForegroundProperty, newer ? "AccentText" : "Muted");
         Show(UndoButton, !idle && client.CanUndo);
         Show(FolderButton, phase == Phase.Done && client.Folder != null);
         Show(CopyButton, !idle && client.Feed.Count > 0);
         Show(MinutesStrip, !idle && panelVisible);
+        FileStrip.Draw(panelVisible);
         StatusText.Text = Status(phase);
         DrawLast(phase, problems);
     }
@@ -512,15 +524,20 @@ public partial class OverlayWindow : Window
 
     private void OpenCalls(object sender, RoutedEventArgs e) => OpenMinutes(calls: true);
 
+    private void OpenFile(object sender, RoutedEventArgs e)
+    {
+        if (FilePicker.Pick(this, "Готовая запись") is { } path) Run(() => files.ImportAsync(path));
+    }
+
     private void OpenMinutes(bool calls)
     {
         if (closing) return;
-        minutes ??= new MinutesWindow(client, player, button =>
+        minutes ??= new MinutesWindow(client, player, files, button =>
         {
             // The settings belong to this window, and Windows hides them together with it.
             if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
             OpenSettings(button, SettingsSection.Minutes);
-        });
+        }, () => starting);
         minutes.Open(calls);
     }
 
@@ -554,6 +571,7 @@ public partial class OverlayWindow : Window
             starting = false;
             if (!started) recordingTracks = previousTracks;
             Draw();
+            minutes?.RefreshArchive();
         }
     });
 

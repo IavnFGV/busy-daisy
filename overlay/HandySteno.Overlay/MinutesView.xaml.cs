@@ -106,7 +106,7 @@ public partial class MinutesView : UserControl
             listen.Click += (_, _) =>
             {
                 if (!playing) Choose(item);
-                player.Toggle(client.Folder!, said.Part.Start, key);
+                player.Toggle(client.Folder!, client.File, said.Part.Start, key);
             };
             row.Children.Add(listen);
         }

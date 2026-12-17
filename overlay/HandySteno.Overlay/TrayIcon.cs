@@ -95,7 +95,7 @@ internal sealed class TrayIcon : IDisposable
                 case Selected or KeySelected:
                     // A double click is one wish, not two.
                     var now = Environment.TickCount64;
-                    if (now - clicked > GetDoubleClickTime()) act(TrayAction.ToggleWindow);
+                    if (now - clicked > Native.GetDoubleClickTime()) act(TrayAction.ToggleWindow);
                     clicked = now;
                     break;
                 case ContextMenu:
@@ -189,7 +189,6 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll")] private static extern bool SetMenuDefaultItem(IntPtr menu, uint item, uint byPosition);
     [DllImport("user32.dll")] private static extern int TrackPopupMenuEx(IntPtr menu, uint flags, int x, int y, IntPtr window, IntPtr area);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] private static extern uint GetDoubleClickTime();
     [DllImport("user32.dll")] private static extern uint GetDpiForSystem();
     [DllImport("user32.dll")] private static extern int GetSystemMetricsForDpi(int index, uint dpi);
 }

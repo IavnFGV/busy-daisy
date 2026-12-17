@@ -63,7 +63,7 @@ class FileJobs:
                     self.process.close()
 
     def publish(self, phase, data, error=None):
-        message = dict(call=self.folder.name, state=phase, **status(data))
+        message = dict(call=self.folder.name, name=Path(data['source']['path']).name, state=phase, **status(data))
         if error is not None:
             message['error'] = dict(code=error.code, message=str(error))
         if message != self.last:
@@ -257,7 +257,7 @@ class FileJobs:
                 data.update(source=source, error=None if data['stage'] != 'done' else data['error'])
                 with store(folder) as db:
                     checkpoint(db, data)
-            return changed
+            return changed, data
 
     def interrupt(self):
         if self.process is not None and self.stopping is None:

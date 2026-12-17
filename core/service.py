@@ -14,7 +14,7 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, find_call, list_calls, old_calls, recycle
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -382,15 +382,15 @@ class CallService:
     def relink_file(self, call, path):
         def relink_file(relink):
             folder = self.call_folder(call)
-            changed = relink(folder, path)
-            if changed:
-                details = file_details(folder) if self.session is not None and self.session.folder == folder else None
-                with self.lock:
-                    if details is not None and self.session is not None and self.session.folder == folder:
-                        self.session.file = details
-                        self.update(self.session, file=details)
-                    if (self.state['file_job'] or {}).get('call') == call:
-                        self.file_progress(None)
+            changed, data = relink(folder, path)
+            details = file_view(data)
+            with self.lock:
+                if self.session is not None and self.session.folder == folder:
+                    self.session.file = details
+                    self.update(self.session, file=details)
+                if (self.state['file_job'] or {}).get('call') == call:
+                    self.file_progress(None)
+                self.send(type='file_linked', file_linked=dict(call=call, file=details))
             return changed
 
         return self.file_action('relink', relink_file)
@@ -422,7 +422,7 @@ class CallService:
             if job and job['state'] in ('waiting', 'running'):
                 for call in calls:
                     if call['id'] == job['call'] and call.get('file'):
-                        call['file'].update({key: value for key, value in job.items() if key != 'call'})
+                        call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
             self.send(type='calls', calls=[call for call in calls if call['id'] != running])
         return True
 
