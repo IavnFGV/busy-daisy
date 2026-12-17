@@ -101,8 +101,8 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .win .rec .go{box-sizing:border-box;display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:0 14px;width:100%;min-height:76px;padding:8px 110px 8px 8px;text-align:left;white-space:normal}
 .win .rec .go:hover{background:none}
 .cover{position:relative;display:grid;place-items:center;width:104px;height:60px}.cover>*{grid-area:1/1}.cover .still{width:104px;height:59px;border-radius:7px}.cover canvas{width:60px;height:60px}
-.type{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round}.type .ends{stroke-width:5.4}.cover .type{width:22px;height:22px;color:var(--muted)}
-.cover .still+.type{box-sizing:border-box;width:32px;height:32px;padding:8px;border-radius:50%;background:#000a;color:#fff}
+.type{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round}.cover .type{width:22px;height:22px;color:var(--muted)}
+.cover .still+.type{box-sizing:border-box;width:32px;height:32px;padding:7px;border-radius:50%;background:#000a;color:#fff}
 .cover .still~canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}
 #filters button{display:flex;align-items:center;gap:6px}
 .rec small{display:block;font-size:13px;color:var(--muted)}.rec .found{color:inherit}.rec mark{color:inherit;background:var(--tint);font-weight:600}
@@ -140,6 +140,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
   <label>Анимация открытия <select id="turn"><option value="">Случайная</option><option value="open">Размыкается</option><option value="roll">Катится</option><option value="wave">Волной</option><option value="off">Без анимации</option></select></label>
   <label>Ромашки у реплик <select id="flowers"><option value="">Случайные</option><option value="ray">Раскрываются</option><option value="bud">Бутон</option><option value="paint">Закрашиваются</option><option value="off">Без ромашек</option></select></label>
+  <label>Значок звука <select id="soundSign"><option value="wave">Волна</option><option value="speaker">Динамик</option></select></label>
   <div class="states"><button id="slow" aria-pressed="false" title="В три раза медленнее">Медленно</button><button class="primary" id="open" hidden>Открыть запись</button></div>
 </header>
 <main class="stage"><section class="win" id="win" aria-label="Окно записи">
@@ -711,14 +712,53 @@ const records=[
  {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',frame:shots.stand,note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
  {day:'Раньше',time:'12 ноября',type:'Звонок',title:'Итоги осени',length:'54 минуты',has:'Протокол',note:'Хранится в OneDrive, скачается при открытии',faint:true,parts:[[1,.3],[3,.3],[0,.15],[2,.25]]}
 ];
-// What a recording is, said with the same rays: a wave, the play fan; only the handset is drawn.
-const bar=(x1,y1,x2,y2)=>`M${x1.toFixed(2)} ${y1.toFixed(2)}L${x2.toFixed(2)} ${y2.toFixed(2)}`;
-const typeRays={
- 'Звук':[3,7,10,6,3.5].map((h,i)=>bar(4+4*i,12-h,4+4*i,12+h)).join(''),
- 'Звонок':'M5.2 6.2C5.6 13.4 10.6 18.4 17.8 18.8',
- 'Видео':[9,7.2,5.4,3.6,1.8].map((h,i)=>bar(5+3.6*i,12-h,5+3.6*i,12+h)).join('')
+// What a recording is, said with the rays of the sign: 13 of them, its tail included.
+const TYPE_RAYS=13,upright=(x,h,width)=>ray(x,12,Math.PI/2,h,width);
+const spread=(count,f)=>Array.from({length:TYPE_RAYS},(_,i)=>f(Math.floor(i*count/TYPE_RAYS)));
+const typeShapes={
+ // Packed side by side across a curve, the rays read as one solid handset.
+ phone:()=>Array.from({length:TYPE_RAYS},(_,i)=>{
+  const t=i/(TYPE_RAYS-1),q=1-t,P=[[5,5],[5.4,12.6],[11.4,18.6],[19,19]],W=[q*q*q,3*q*q*t,3*q*t*t,t*t*t],D=[3*q*q,6*q*t,3*t*t];
+  const at=k=>W.reduce((sum,w,j)=>sum+w*P[j][k],0),go=k=>D.reduce((sum,w,j)=>sum+w*(P[j+1][k]-P[j][k]),0);
+  const a=Math.atan2(go(1),go(0))-Math.PI/2,end=ease(clamp((Math.abs(t-.5)-.24)/.12)),h=lerp(.7,2.1,end),shift=lerp(0,1.1,end);
+  return ray(at(0)+Math.cos(a)*shift,at(1)+Math.sin(a)*shift,a,h,2.1);
+ }),
+ camera:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<8?upright(3+1.62*i,4.6,1.95):upright(17.2+1.2*(i-8),.7+.95*(i-8),1.35)),
+ wave:()=>spread(5,i=>upright(4+4*i,[3,7,10,6,3.5][i],2)),
+ speaker:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<3?upright(2.6+1.3*i,1.9,1.5):i<7?upright(6.5+1.3*(i-3),2.6+1.45*(i-3),1.5):upright([14.8,18.2,21.6][Math.floor((i-7)/2)],[2.6,5.4,3][Math.floor((i-7)/2)],1.9))
 };
-const typeSign=type=>`<svg class="type" viewBox="0 0 24 24" aria-hidden="true"><path d="${typeRays[type]}"/>${type==='Звонок'?'<path class="ends" d="M5.6 5.4L7.9 8.6M15.4 16.1L18.6 18.4"/>':''}</svg>`;
+const typeRing=Array.from({length:TYPE_RAYS},(_,i)=>i<12?place(radial(TAIL_ANGLE+TAU*(i+.5)/12,.62,.98,.15),12,12,9.6):place(radial(TAIL_ANGLE,1.08,1.26,.17),12,12,9.6));
+const typeShape=type=>typeShapes[type==='Звонок'?'phone':type==='Видео'?'camera':$('soundSign').value]();
+const typeSign=type=>`<svg class="type" viewBox="0 0 24 24" aria-hidden="true">${typeShape(type).map(({x,y,a,h,width})=>{
+ const dx=Math.cos(a)*h,dy=Math.sin(a)*h;
+ return `<path d="M${(x-dx).toFixed(2)} ${(y-dy).toFixed(2)}L${(x+dx).toFixed(2)} ${(y+dy).toFixed(2)}" stroke-width="${width}"/>`}).join('')}</svg>`;
+// Opening the list folds each small sign into its picture; pressing a filter repeats that for one.
+const typeMoves=new Map();
+let typeFrame=0;
+function drawType(canvas,now=seconds()){
+ const frame=canvasFrame(canvas);if(!frame)return;
+ const move=typeMoves.get(canvas),t=move?(now-move.start)/(slow?3:1):9;
+ const p=move?.press?t<.2?1-ease(t/.2):ease(clamp((t-.26)/.36)):ease(clamp((t-(move?.wait??0))/.42));
+ if(move&&t>(move.press?.62:move.wait+.42))typeMoves.delete(canvas);
+ const {g,w}=frame,byX=(a,b)=>a.x-b.x||a.y-b.y;
+ const from=[...typeRing].sort(byX),to=typeShape(canvas.dataset.type).sort(byX);
+ const color=getComputedStyle(canvas).color.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v));
+ g.scale(w/24,w/24);
+ from.forEach((r,i)=>strokeRay(g,playerFly(r,to[i],p),ink(mix(gradient(colors.accent,colors.they,Math.atan2(r.y-12,r.x-12)),color,p))));
+}
+function typesFrame(){
+ typeFrame=0;
+ const now=seconds();
+ for(const canvas of [...typeMoves.keys()])drawType(canvas,now);
+ if(typeMoves.size)typeFrame=requestAnimationFrame(typesFrame);
+}
+const typeSigns=()=>document.querySelectorAll('#filters canvas');
+function drawTypes(){typeSigns().forEach(canvas=>drawType(canvas))}
+function moveTypes(canvases,press=false){
+ if(!plain())canvases.forEach((canvas,i)=>typeMoves.set(canvas,{start:seconds(),press,wait:.22+.11*i}));
+ drawTypes();
+ if(typeMoves.size&&!typeFrame)typeFrame=requestAnimationFrame(typesFrame);
+}
 let listed=false,restoreRow=false,filter='',removed=null;
 const speakerAtShare=(parts,u)=>{let end=0;for(const [n,w] of parts)if((end+=w)>u)return n;return parts.at(-1)[0]};
 function recordWords(x){return x.k?kinds[x.k].lines.filter(([,n])=>n!==null).map(([, ,t])=>t):x.words?[x.words]:[]}
@@ -786,9 +826,10 @@ setInterval(()=>{
  if(row)row.textContent=recordState(x);
  signs();
 },500);
-document.querySelectorAll('#filters button').forEach(b=>{if(b.dataset.f)b.insertAdjacentHTML('afterbegin',typeSign(b.dataset.f))});
+document.querySelectorAll('#filters button').forEach(b=>{if(b.dataset.f)b.insertAdjacentHTML('afterbegin',`<canvas class="type" data-type="${b.dataset.f}" aria-hidden="true"></canvas>`)});
+$('soundSign').onchange=()=>{shelf();moveTypes([...typeSigns()].slice(2),true)};
 $('find').oninput=shelf;
-$('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf()};
+$('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf();const sign=b.querySelector('canvas');moveTypes(sign?[sign]:[],true)};
 $('records').onclick=e=>{
  const row=e.target.closest('.rec');if(!row)return;
  const x=records[row.dataset.i];
@@ -894,7 +935,7 @@ $('slow').onclick=e=>{
 };
 $('kinds').onclick=e=>{
  if(!e.target.dataset.v)return;
- if(e.target.dataset.v==='list'){toList();return}
+ if(e.target.dataset.v==='list'){if(listed&&!opened)moveTypes(typeSigns());toList();return}
  listed=false;show(e.target.dataset.v);
  if(!opened||frozen)setOpen(true);
 };
@@ -977,7 +1018,7 @@ document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  else if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undo()}
  else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
-function recolor(){palette();refresh()}
+function recolor(){palette();refresh();drawTypes()}
 $('flowers').onchange=()=>{feed();refresh()};
 $('theme').onchange=$('palette').onchange=recolor;
 darkMode.addEventListener('change',recolor);
@@ -995,10 +1036,13 @@ if(!opened&&listed)age=-FADE;
 if(snapshot&&(opened||!listed))age=windowAge(clamp(opened?parameter('at',OPEN):OPEN-parameter('close'),-FADE,OPEN),opened,0);
 palette();
 const requestedKind=ask.get('kind')??(ask.has('build')?'call':'lecture');
-size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);shelf();
+size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);
+if(ask.has('sound'))$('soundSign').value=ask.get('sound');
+shelf();
+if(listed&&!opened&&!ask.has('still'))moveTypes(typeSigns());else drawTypes();
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
 for(const id of ['rays','result','track','popRays'])resized.observe($(id));
-window.addEventListener('resize',()=>refresh());
+window.addEventListener('resize',()=>{refresh();drawTypes()});
 if(ask.get('video')==='pop'){movePop(540,60);$('pop').classList.add('show')}
 if(ask.has('edit')&&d.lines[+ask.get('edit')])edit(+ask.get('edit'));
 </script>
