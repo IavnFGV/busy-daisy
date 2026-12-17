@@ -75,18 +75,19 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .finder input{box-sizing:border-box;flex:1 1 150px;max-width:340px;height:36px;padding:0 12px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px}
 #filters{display:flex;gap:2px}#filters button{color:var(--muted)}#filters button[aria-pressed=true]{background:var(--tint);color:inherit;font-weight:600}
 #records{flex:1;min-height:0;overflow:auto;padding:0 10px 18px}
+.rec:hover .cover svg+canvas{background:color-mix(in srgb,var(--surface),var(--accent) 8%)}
 #records h3{margin:14px 8px 4px;font-size:13px;font-weight:600;color:var(--muted)}
 .rec{position:relative;border-radius:9px}.rec:hover,.rec:focus-within{background:var(--tint)}
-.win .rec .go{box-sizing:border-box;display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:0 14px;width:100%;min-height:68px;padding:8px 110px 8px 8px;text-align:left;white-space:normal}
+.win .rec .go{box-sizing:border-box;display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:0 14px;width:100%;min-height:76px;padding:8px 110px 8px 8px;text-align:left;white-space:normal}
 .win .rec .go:hover{background:none}
-.rec canvas{width:48px;height:48px}.rec b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cover{position:relative;display:grid;place-items:center;width:104px;height:59px}.cover svg{width:104px;height:59px;border-radius:7px}.cover canvas{width:48px;height:48px}.cover svg+canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}.rec b{display:block;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .rec small{display:block;font-size:13px;color:var(--muted)}.rec .found{color:inherit}.rec mark{color:inherit;background:var(--tint);font-weight:600}
 .rec .has{font-size:13px;color:var(--muted);text-align:right}
-.win .rec .del{position:absolute;right:10px;top:16px;font-size:13px;color:var(--muted);opacity:0}.rec:hover .del,.rec .del:focus-visible{opacity:1}
+.win .rec .del{position:absolute;right:10px;top:20px;font-size:13px;color:var(--muted);opacity:0}.rec:hover .del,.rec .del:focus-visible{opacity:1}
 .empty{max-width:44ch;margin:80px auto;text-align:center;color:var(--muted)}.empty b{display:block;margin-bottom:6px;color:var(--ink,inherit);font-size:17px}
 .win[data-list=on] .note{opacity:1}.win[data-list=on] .back{display:none}.win.drop .shelf{outline:2px solid var(--accent);outline-offset:-8px;border-radius:14px}
 .win .back{display:flex;align-items:center;gap:2px;margin-left:-10px;padding:0 10px 0 4px;color:var(--muted);opacity:var(--reveal,0)}
-@container (max-width:860px){.back span{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:48px minmax(0,1fr)}.rec canvas{grid-row:1/3}}
+@container (max-width:860px){.back span{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:112px minmax(0,1fr)}.rec .cover{grid-row:1/3}}
 
 .player{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;gap:8px;height:64px;padding:0 12px;border-top:1px solid var(--line)}
 .win .player .play{flex:none;height:44px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;text-align:left;font-size:13px}
@@ -95,6 +96,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .track{position:relative;flex:1;min-width:0;height:60px}.track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
 .track:has(:focus-visible)::after{content:"";position:absolute;left:var(--thumb);top:calc(50% + 1px);width:26px;height:38px;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:7px;pointer-events:none}
 .tip{position:absolute;bottom:44px;transform:translateX(-50%);padding:4px 8px;font-size:13px;line-height:18px;white-space:nowrap;pointer-events:none}
+.tip svg{display:block;width:176px;height:99px;margin:2px -2px 5px;border-radius:6px}
 .tip,.menu,.note{background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}
 .menu{position:absolute;z-index:3;right:130px;top:48px;width:230px;padding:6px}.menu button{display:block;width:100%;text-align:left}
 .note{position:absolute;z-index:3;left:18px;bottom:72px;display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 14px}
@@ -165,9 +167,15 @@ const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),person=n=>`<span c
 const current=()=>d.lines.findLastIndex(([t])=>at(t)<=pos);
 
 function contours(x,y,r,n){let s='';for(let i=0;i<n;i++){const k=r*(1-i/n);s+=`<path d="M${x-k} ${y}C${x-k} ${y-k*.8} ${x-k*.2} ${y-k*.75} ${x+k*.3} ${y-k*.6}S${x+k*1.1} ${y-k*.2} ${x+k} ${y+k*.25}S${x+k*.1} ${y+k*.75} ${x-k*.3} ${y+k*.62}S${x-k} ${y+k*.4} ${x-k} ${y}Z" stroke-width="${i%5?1.4:3}"/>`}return s}
-function slide(){const n=[0,90,460,812,1330,1880].filter(x=>x<=pos).length-1,words=['Как читать карту','Горизонтали','Крутизна склона','Условные знаки','Маршрут','Домашнее задание'][n];
+function frameAt(t){const n=[0,90,460,812,1330,1880].filter(x=>x<=t).length-1,words=['Как читать карту','Горизонтали','Крутизна склона','Условные знаки','Маршрут','Домашнее задание'][n];
  const art=n===2?contours(300,215,100,12)+contours(520,215,90,3):n===3?'<path d="M300 130C380 90 420 190 600 140" stroke="#7cc4e8" stroke-width="7"/><path d="M300 210h300" stroke-width="4" stroke-dasharray="16 10 1 10"/><path d="M320 290v-30h36v30zM420 290l18-40 18 40zM500 290l18-40 18 40z" stroke-width="3"/>':contours(430,205,150,n===1?7:11)+(n>3?'<path d="M300 310C350 330 400 320 460 280S540 220 450 190" stroke="#ffb27a" stroke-width="5" stroke-dasharray="12 10"/>':'');
- $('frame').innerHTML=`<rect width="640" height="360" fill="#20302c"/><g fill="none" stroke="#b9d6c6" stroke-linecap="round" stroke-linejoin="round">${art}</g><text x="32" y="60" fill="#f3f7f4" font-size="28" font-weight="600" font-family="Segoe UI">${words}</text>`}
+ return `<rect width="640" height="360" fill="#20302c"/><g fill="none" stroke="#b9d6c6" stroke-linecap="round" stroke-linejoin="round">${art}</g><text x="32" y="60" fill="#f3f7f4" font-size="28" font-weight="600" font-family="Segoe UI">${words}</text>`}
+const slide=()=>{$('frame').innerHTML=frameAt(pos)};
+// Frames of the other invented videos.
+const shots={
+ shop:'<rect width="640" height="360" fill="#3a2f2a"/><path d="M0 290h640v70H0z" fill="#241c19"/><path d="M70 70h500v200H70z" fill="#f0c98a"/><path d="M70 70h500v26H70z" fill="#c9573c"/><g fill="#6b4a3a"><path d="M120 270v-70h70v70zM450 270v-100h60v100z"/><circle cx="320" cy="205" r="42"/><path d="M300 247h40v23h-40z"/></g>',
+ stand:'<rect width="640" height="360" fill="#26323d"/><path d="M0 280h640v80H0z" fill="#18212a"/><path d="M130 80h250v200H130z" fill="#d9e2e8"/><path d="M400 130h120v150H400z" fill="#8fb3c9"/><path d="M160 115h150M160 145h190M160 175h110" stroke="#5c7385" stroke-width="12"/><path d="M470 280V90M440 90h60" stroke="#f1b24a" stroke-width="10"/>'
+};
 
 function row([k,x,i,a,b]){const [t,n]=d.lines[i];
  return `<button class="line" data-at="${at(t)}">`+(k==='todo'?`<span class="w todo">${x}</span>${a==null?'':`<span class="who">${person(a)}</span><span class="due">${b}</span>`}`
@@ -397,7 +405,7 @@ function playerRays(){
  document.querySelectorAll('#records canvas').forEach(x=>x.style.opacity=from?.canvas===x&&age>-FADE?0:'');
  if(age<=-FADE)return;
  if(from){
-  const f=ease(clamp((age+FADE)/(FADE+HOLD))),k=lerp(R_SIGN/R,1,f);
+  const f=ease(clamp((age+FADE)/(FADE+HOLD))),k=lerp(from.r/R,1,f);
   g.translate(lerp(from.x-box.left,l.x,f),lerp(from.y-box.top,l.cy,f));g.scale(k,k);g.translate(-l.x,-l.cy);
  }
  const parts=listed&&segments.map(({start,end,speaker})=>[speaker,(end-start)/d.end]);
@@ -649,19 +657,19 @@ function frame(ms){
  schedule(now);
 }
 // Every recording has its own sign: its timeline rolled up, coloured by who speaks.
-const R_SIGN=18.5,speech=k=>{
+const SIGN=18.5/48,speech=k=>{
  const x=kinds[k];
  return x.lines.map(([t,n],i)=>[n,((i+1<x.lines.length?at(x.lines[i+1][0]):x.end)-at(t))/x.end]);
 };
 const records=[
- {day:'Сегодня',time:'14:20',type:'Видео',title:'Разбор новой витрины',length:'48 минут',parts:[[1,1]],progress:.43},
+ {day:'Сегодня',time:'14:20',type:'Видео',title:'Разбор новой витрины',length:'48 минут',parts:[[1,1]],progress:.43,frame:shots.shop},
  {day:'Сегодня',time:'14:21',type:'Звук',title:'Интервью с поставщиком',length:'21 минута',parts:[[1,1]],progress:0},
- {day:'Сегодня',time:'10:05',type:'Видео',k:'lecture',title:lecture.title,length:'33 минуты',has:'Конспект, статья',parts:speech('lecture')},
+ {day:'Сегодня',time:'10:05',type:'Видео',k:'lecture',title:lecture.title,length:'33 минуты',has:'Конспект, статья',frame:frameAt(500),parts:speech('lecture')},
  {day:'Вчера',time:'11:30',type:'Звонок',k:'call',title:call.title,length:'1 минута 34 секунды',has:'Протокол',parts:speech('call')},
  {day:'Вчера',time:'9:00',type:'Звонок',title:'Планёрка',length:'25 минут',has:'Протокол',parts:[[0,.2],[2,.25],[3,.1],[1,.25],[0,.2]],words:'Доброе утро. Начнём с того, что не успели на прошлой неделе.'},
  {day:'На прошлой неделе',time:'Пятница, 16:40',type:'Звук',k:'audio',title:'Лекция 3, только звук',length:'33 минуты',has:'Конспект',parts:speech('audio')},
  {day:'На прошлой неделе',time:'Среда, 12:15',type:'Звонок',title:'Здравствуйте, это по поводу доставки…',length:'6 минут',parts:[[2,.4],[0,.2],[2,.4]],words:'Здравствуйте, это по поводу доставки. Машина будет завтра.'},
- {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
+ {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',frame:shots.stand,note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
  {day:'Раньше',time:'12 ноября',type:'Звонок',title:'Итоги осени',length:'54 минуты',has:'Протокол',note:'Хранится в OneDrive, скачается при открытии',faint:true,parts:[[1,.3],[3,.3],[0,.15],[2,.25]]}
 ];
 let listed=false,restoreRow=false,filter='',removed=null;
@@ -680,7 +688,7 @@ function shelf(){
   const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40);
   const found=line?`<small class="found">${from?'…':''}${esc(line.slice(from,n))}<mark>${esc(line.slice(n,n+q.length))}</mark>${esc(line.slice(n+q.length,n+90))}</small>`:'';
   const head=x.day===day?'':`<h3>${day=x.day}</h3>`,state=recordState(x);
-  return head+`<div class="rec" data-i="${i}"><button class="go"><canvas aria-hidden="true"></canvas><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
+  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover">${x.frame?`<svg viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
  }).join('');
  $('records').innerHTML=html||(records.some(x=>!x.gone)?'<div class="empty"><b>Ничего не нашлось</b>Попробуйте другое слово или уберите отбор.</div>':'<div class="empty"><b>Здесь появятся записи</b>Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.</div>');
  signs();
@@ -694,7 +702,7 @@ function signs(){
   const frame=canvasFrame(canvas);if(!frame)return;
   canvas.colors=colors;canvas.progress=x.progress;
   const {g,w}=frame,{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set()),pale=mix(colors.surfaceInk,colors.muted,.4);
-  g.translate(w/2,w/2);g.scale(R_SIGN/R,R_SIGN/R);
+  g.translate(w/2,w/2);g.scale(w*SIGN/R,w*SIGN/R);
   rays.forEach((ray,i)=>{
    const done=x.progress===undefined?1:ease(clamp(x.progress*LOGO_BARS-i));
    const own=x.progress===undefined?speakerColor(speakerAtShare(x.parts,ray.u)):gradient(colors.accent,colors.they,ray.a0);
@@ -708,7 +716,7 @@ function rowSign(){
  const i=records.findIndex(x=>x.k===kind),canvas=document.querySelector(`#records .rec[data-i="${i}"] canvas`);
  if(!canvas)return null;
  const box=canvas.getBoundingClientRect(),view=$('records').getBoundingClientRect();
- return box.bottom<view.top||box.top>view.bottom?null:{canvas,x:box.left+box.width/2,y:box.top+box.height/2};
+ return box.bottom<view.top||box.top>view.bottom?null:{canvas,r:box.width*SIGN,x:box.left+box.width/2,y:box.top+box.height/2};
 }
 function heading(){
  const list=listed&&!opened;
@@ -826,8 +834,9 @@ $('track').onpointermove=e=>{
  const {x,width,s,hover}=pointerTime(e),part=d.notes.findLast(([t])=>at(t)<=s);
  if(e.pointerId===heldPointer){hoverThumb=true;go(s)}
  else if(hoverThumb!==hover){hoverThumb=hover;refresh()}
- const margin=Math.min(80,width/2);
- $('tip').hidden=false;$('tip').style.left=clamp(x,margin,width-margin)+'px';$('tip').textContent=clock(s)+(part?' · '+part[1]:'');
+ const margin=Math.min(kind==='lecture'?100:80,width/2);
+ $('tip').hidden=false;$('tip').style.left=clamp(x,margin,width-margin)+'px';const text=clock(s)+(part?' · '+part[1]:'');
+ $('tip').innerHTML=(kind==='lecture'&&video!=='off'?`<svg viewBox="0 0 640 360" aria-hidden="true">${frameAt(s)}</svg>`:'')+esc(text);
 };
 $('track').onpointerleave=()=>{
  $('tip').hidden=true;
