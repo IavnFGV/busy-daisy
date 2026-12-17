@@ -3,16 +3,16 @@
 На «продолжаем» начинай отсюда: прочитай файл, скажи коротко, что сделано, и предложи следующий шаг. В конце работы обнови. Здесь только текущее состояние; задачи лежат в [Issues](https://github.com/IavnFGV/handy-steno/issues), выводы в [decisions.md](decisions.md).
 
 ## 17 декабря 2026 года
-**Последний выпуск:** [версия 0.4.0, сборка 0006](https://github.com/IavnFGV/handy-steno/releases/tag/v0.4.0-build.0006). Следующий запускается только по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
+**Последний выпуск:** [версия 0.5.0, сборка 0007](https://github.com/IavnFGV/handy-steno/releases/tag/v0.5.0-build.0007). Следующий запускается только по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
 
-**Сделано после выпуска:**
+**Вошло в 0.5.0:**
 - Копирование звонка для Claude и ChatGPT, срок хранения звука ([#11](https://github.com/IavnFGV/handy-steno/issues/11) закрыт).
 - Надёжность записи ([#38](https://github.com/IavnFGV/handy-steno/pull/38)): полный диск, зависшая модель, счётчики пропусков.
 - Окно ([#39](https://github.com/IavnFGV/handy-steno/pull/39)): значок у часов, скрытие от демонстрации экрана, сбой окна не обрывает запись.
 - Протокол ([#40](https://github.com/IavnFGV/handy-steno/pull/40)): Claude, ChatGPT и свой сервер, проверка подключения, частота, подробность, потолок расходов.
-- Открыть готовую запись ([#33](https://github.com/IavnFGV/handy-steno/issues/33)): аудио и видео с диска.
+- Открыть готовую запись ([#41](https://github.com/IavnFGV/handy-steno/pull/41)): аудио и видео с диска. Задача [#33](https://github.com/IavnFGV/handy-steno/issues/33) ждёт проверки форматов.
 
-В `master` всё, кроме открытия готовой записи: оно в ветке `open-file`. В выпуск не вошло ничего из этого.
+Автор ставит 0.5.0 и проверяет. Сработает — закрыть #33, #17, #1.
 
 **Решено 17 декабря:** развивается только «Стенограф», нужное из Video Descriptor переносится сюда ([#37](https://github.com/IavnFGV/handy-steno/issues/37)). Порядок: #33, плеер [#34](https://github.com/IavnFGV/handy-steno/issues/34), правка слов [#35](https://github.com/IavnFGV/handy-steno/issues/35), конспект [#36](https://github.com/IavnFGV/handy-steno/issues/36).
 
