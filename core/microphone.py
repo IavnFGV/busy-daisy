@@ -1,6 +1,7 @@
 """The microphone switch of Windows: off here means off for every program.
 
-Windows keeps the state, so it is never guessed. What was switched off here is switched on again when the core
+The state is never guessed. Windows keeps it, but does not notice the button of a headset, so a headset that can be
+asked has the last word. What was switched off here is switched on again when the core
 closes, or by the next start if the core was killed.
 """
 
@@ -9,6 +10,7 @@ from ctypes import wintypes
 import json
 import os
 import threading
+import time
 from uuid import UUID
 
 import psutil
@@ -20,6 +22,7 @@ ENUMERATOR = 'BCDE0395-E52F-467C-8E3D-C4579291692E'
 IENUMERATOR = 'A95664D2-9614-4F35-A746-DE8DB63617E6'
 IVOLUME = '5CDF2C82-841E-4546-9722-0CF74078229A'
 CLSCTX_ALL = 23
+ANSWER_S = 0.5  # The headset follows Windows in less than 0.1 s.
 RELEASE, ACTIVATE, GET_DEVICE, SET_MUTE, GET_MUTE = 2, 3, 5, 14, 15
 
 
@@ -75,9 +78,10 @@ def endpoints(device):
 
 
 class Microphone:
-    def __init__(self, folder, find=endpoints, read=read_mute, write=write_mute):
+    def __init__(self, folder, find=endpoints, read=read_mute, write=write_mute, headset=lambda endpoint: None):
         self.folder = folder
         self.find, self.read, self.write = find, read, write
+        self.headset = headset
         self.lock = threading.RLock()
         self.current = []
         self.ours = set()
@@ -124,15 +128,33 @@ class Microphone:
         with self.lock:
             self.current = self.find(device) if device is not None else []
 
+    def off(self, endpoint):
+        in_windows = self.read(endpoint)  # Also fails when the microphone is unplugged.
+        in_headset = self.headset(endpoint)
+        return in_windows if in_headset is None else in_headset
+
+    def switch(self, endpoint, muted):
+        if self.read(endpoint) == muted != self.off(endpoint):
+            self.write(endpoint, not muted)  # Windows tells the headset only about changes.
+        self.write(endpoint, muted)
+        deadline = time.monotonic() + ANSWER_S
+        while self.off(endpoint) != muted:
+            if time.monotonic() > deadline:
+                raise OSError('the headset did not follow')
+            time.sleep(0.02)
+
     def state(self):
         """muted: None when there is nothing to switch. left_off: one that the call does not use is still off."""
         with self.lock:
             muted = None
             try:
                 if self.current:
-                    muted = all([self.read(endpoint) for endpoint in self.current])
-                    if not muted and self.ours & set(self.current):
-                        self.remember(self.ours - set(self.current))  # Switched on somewhere else.
+                    muted = all([self.off(endpoint) for endpoint in self.current])
+                    if not muted and (back := self.ours & set(self.current)):  # Switched on somewhere else.
+                        for endpoint in back:
+                            if self.read(endpoint) and not self.off(endpoint):
+                                self.write(endpoint, False)  # By the button of the headset, Windows missed it.
+                        self.remember(self.ours - back)
             except OSError:
                 muted = None
             return dict(muted=muted, left_off=bool(self.ours - set(self.current)))
@@ -142,13 +164,13 @@ class Microphone:
             if muted:
                 if not self.current:
                     raise OSError('no microphone')
-                off = {endpoint for endpoint in self.current if not self.read(endpoint)}
+                off = {endpoint for endpoint in self.current if not self.off(endpoint)}
                 self.remember(self.ours | off)
                 for endpoint in off:
-                    self.write(endpoint, True)
+                    self.switch(endpoint, True)
             else:
                 for endpoint in self.current:
-                    self.write(endpoint, False)
+                    self.switch(endpoint, False)
                 self.release()
 
     def release(self):

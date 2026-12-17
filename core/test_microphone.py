@@ -4,6 +4,7 @@ import unittest
 import psutil
 
 from demo import DEVICES, DemoSession
+from headset import Headsets
 from microphone import Microphone
 from service import CallService, CommandError
 from test_service import Mirror
@@ -31,8 +32,25 @@ class Windows:
         self.on_write()
         self.muted[name] = muted
 
-    def microphone(self, folder):
-        return Microphone(folder, find=lambda device: [device['name']], read=self.read, write=self.write)
+    def microphone(self, folder, headset=lambda name: None):
+        return Microphone(folder, find=lambda device: [device['name']], read=self.read, write=self.write, headset=headset)
+
+
+class Button(Windows):
+    """A headset that follows changes in Windows, while Windows does not notice its button."""
+
+    def __init__(self):
+        super().__init__(headset=False)
+        self.real = False
+
+    def write(self, name, muted):
+        changed = self.muted[name] != muted
+        super().write(name, muted)
+        if changed:
+            self.real = muted
+
+    def press(self):
+        self.real = not self.real
 
 
 class MicrophoneTests(unittest.TestCase):
@@ -71,6 +89,72 @@ class MicrophoneTests(unittest.TestCase):
         self.assertTrue(self.windows.muted['headset'])
         mic.mute(False)
         self.assertFalse(self.windows.muted['headset'])
+
+    def test_the_button_of_the_headset_has_the_last_word(self):
+        windows = Button()
+        mic = windows.microphone(self.folder, lambda name: windows.real)
+        mic.choose(dict(name='headset'))
+        seen = []
+        for _ in range(4):
+            windows.press()
+            seen.append(mic.state()['muted'])
+        self.assertEqual(seen, [True, False, True, False])
+        self.assertFalse(windows.muted['headset'])
+
+    def test_switching_here_and_on_the_headset_never_drifts_apart(self):
+        windows = Button()
+        mic = windows.microphone(self.folder, lambda name: windows.real)
+        mic.choose(dict(name='headset'))
+        mic.mute(True)
+        self.assertTrue(windows.real)
+        windows.press()
+        self.assertEqual(mic.state(), dict(muted=False, left_off=False))
+        self.assertFalse(windows.muted['headset'])  # Or it would come back with the next connection.
+        self.assertEqual(self.notes(), [])
+        windows.press()
+        mic.mute(False)
+        self.assertFalse(windows.real)
+        windows.muted['headset'] = True  # Left over from before the program started.
+        self.assertFalse(mic.state()['muted'])
+        mic.mute(True)
+        self.assertTrue(windows.real)
+        mic.release()
+        self.assertFalse(windows.real)
+
+    def test_a_headset_that_does_not_follow_is_not_called_muted(self):
+        mic = self.windows.microphone(self.folder, lambda name: False)
+        mic.choose(dict(name='headset'))
+        with self.assertRaises(OSError):
+            mic.mute(True)
+        self.assertFalse(mic.state()['muted'])
+
+    def test_a_headset_is_looked_for_again_after_it_was_unplugged(self):
+        now, found = [0.0], []
+
+        class Channel:
+            answer = True
+
+            def muted(self):
+                if self.answer is None:
+                    raise OSError('gone')
+                return self.answer
+
+            def close(self):
+                self.closed = True
+
+        def find(endpoint):
+            found.append(Channel())
+            return found[-1]
+
+        headsets = Headsets(find, lambda: now[0])
+        self.assertTrue(headsets.muted('a'))
+        found[0].answer = None
+        self.assertIsNone(headsets.muted('a'))
+        self.assertTrue(found[0].closed)
+        self.assertIsNone(headsets.muted('a'))
+        now[0] = 3
+        self.assertTrue(headsets.muted('a'))
+        self.assertEqual(len(found), 2)
 
     def test_next_start_repairs_a_crash_but_not_a_running_copy(self):
         me = psutil.Process()
