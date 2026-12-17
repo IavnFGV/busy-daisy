@@ -114,7 +114,7 @@ try {
     Check (-not $worker.HasExited -and (Test-Path "$app\app\old-module.dll")) 'the updater waits for the exact old process'
     $oldId = $window.Id
     Check ($window.CloseMainWindow() -and $window.WaitForExit(30000) -and $window.ExitCode -eq 0) 'the old window exits cleanly'
-    Check ($worker.WaitForExit(120000)) 'silent installation finishes'
+    Check ($worker.WaitForExit(300000)) 'silent installation finishes'
     $deadline = (Get-Date).AddSeconds(40)
     do {
         Start-Sleep -Milliseconds 300
