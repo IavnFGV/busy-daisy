@@ -95,7 +95,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .win[data-bare=on] .talk{grid-column:1;grid-row:1/3}.win[data-bare=on] #feed>*{max-width:760px}.win[data-bare=on][data-talk=off] .talk{display:flex}
 #feed .part{display:flex;align-items:center;gap:10px;margin:18px 0 8px;font-size:13px;font-weight:600;color:var(--muted)}#feed .part:first-child{margin-top:4px}#feed .part::after{content:"";flex:1;border-top:1px solid var(--line)}#feed .part small{font-weight:400}
 .win .part button{min-height:28px;font-size:13px;color:var(--accent)}
-.wait{margin:0 8px 8px;color:var(--muted);font-style:italic}
+.wait{display:flex;align-items:center;gap:12px;margin:0 8px 8px;color:var(--muted);font-style:italic}.wait canvas{flex:none;width:56px;height:56px}
 .parts{position:relative}.win #parts{color:var(--muted);margin-left:6px}#parts[hidden]{display:none}
 .pop-list{position:absolute;z-index:5;top:46px;left:0;width:300px;max-height:420px;overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}.pop-list[hidden]{display:none}
 .win .pop-list button{display:flex;gap:8px;width:100%;text-align:left}.pop-list button span{flex:1;overflow:hidden;text-overflow:ellipsis}.pop-list button small{color:var(--muted)}.pop-list button[aria-current=true]{background:var(--tint);font-weight:600}.pop-list hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
@@ -196,7 +196,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <div class="head"><button class="back" id="toList" aria-label="Все записи" inert><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg><span>Все записи</span></button><b id="title"></b><span class="when" id="when"></span><span class="parts head-actions"><button id="parts" aria-expanded="false" hidden></button><span class="pop-list" id="partList" hidden></span></span><i class="gap"></i>
     <div class="head-actions" id="headActions" inert><button id="more" aria-expanded="false">Ещё</button></div>
     <button aria-label="Свернуть"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button id="close" aria-label="Закрыть запись"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
-  <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
+  <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button id="isCall" title="Переложить запись в «Звонки» или обратно"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
   <div class="body" id="content" inert>
     <div class="panes" id="panes"></div>
     <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
@@ -205,7 +205,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
     <div class="make" id="make"><b></b><p>Текст уйдёт в Gemini. Видео и звук останутся на компьютере</p><button data-v="Конспект">Собрать конспект</button><button data-v="Статья">Собрать статью</button><button data-v="Протокол">Собрать протокол</button></div>
   </div>
   <div class="shelf" id="shelf">
-    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button><button data-f="Проект" hidden>Проекты</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
+    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок" title="Звонки, которые записал Стенограф, и те, что вы отметили сами">Звонки</button><button data-f="Видео" title="Открытые видеофайлы">Видео</button><button data-f="Звук" title="Открытые звуковые файлы">Звук</button><button data-f="Проект" hidden>Проекты</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
     <div class="gather" id="gather" hidden></div>
     <div id="records"></div>
   </div>
@@ -280,7 +280,7 @@ function frameAt(t){const n=[0,90,460,812,1330,1880].filter(x=>x<=t).length-1,wo
 const pictureAt=t=>{
  const x=partOf(t);
  if(!x)return d.frame||frameAt(t);
- if(x.rec.type!=='Видео')return `<rect width="640" height="360" fill="#23262b"/><g fill="none" stroke="#8fa3b5" stroke-width="10" stroke-linecap="round">${[18,44,66,40,22].map((h,i)=>`<path d="M${272+24*i} ${150-h}v${2*h}"/>`).join('')}</g><text x="320" y="270" text-anchor="middle" fill="#e8ecef" font-size="26" font-weight="600" font-family="Segoe UI">${esc(x.rec.title)}</text><text x="320" y="304" text-anchor="middle" fill="#9fb0bd" font-size="19" font-family="Segoe UI">Здесь только звук</text>`;
+ if(!hasPicture(x.rec))return `<rect width="640" height="360" fill="#23262b"/><g fill="none" stroke="#8fa3b5" stroke-width="10" stroke-linecap="round">${[18,44,66,40,22].map((h,i)=>`<path d="M${272+24*i} ${150-h}v${2*h}"/>`).join('')}</g><text x="320" y="270" text-anchor="middle" fill="#e8ecef" font-size="26" font-weight="600" font-family="Segoe UI">${esc(x.rec.title)}</text><text x="320" y="304" text-anchor="middle" fill="#9fb0bd" font-size="19" font-family="Segoe UI">Здесь только звук</text>`;
  return x.rec.k?frameAt(t-x.start):x.rec.frame||frameAt(t-x.start);
 };
 const slide=()=>{$('frame').innerHTML=$('popFrame').innerHTML=pictureAt(pos)};
@@ -316,7 +316,7 @@ function result(tabsChanged=true){
 }
 function feed(){const q=$('seekText').value.trim().toLowerCase(),hit=x=>{const text=esc(x);if(!q)return text;let out='',from=0,n;const low=x.toLowerCase();while((n=low.indexOf(q,from))>=0){out+=esc(x.slice(from,n))+'<mark>'+esc(x.slice(n,n+q.length))+'</mark>';from=n+q.length}return out+esc(x.slice(from))};
  let part=null;const headed=(i,t)=>{const x=partOf(at(t));if(!x||x===part)return '';part=x;return `<div class="part">${x.index+1}. ${esc(x.rec.title)} <small>${x.rec.type.toLowerCase()}, ${x.rec.length}</small>${x.rec.error?`<button data-do="again" data-id="${x.rec.id}">Повторить</button>`:''}</div>`};
- $('feed').innerHTML=d.lines.map(([t,n,x,pending],i)=>{const head=headed(i,t);if(pending)return head+`<p class="wait msg" data-i="${i}">${esc(pending)}</p>`;return head+reply([t,n,x],i,hit)}).join('');shown=-2;light();if(colors)flowers()}
+ $('feed').innerHTML=d.lines.map(([t,n,x,pending],i)=>{const head=headed(i,t);if(pending)return head+`<p class="wait msg" data-i="${i}"><canvas data-id="${part.rec.id}" aria-hidden="true"></canvas><span>${esc(pending)}</span></p>`;return head+reply([t,n,x],i,hit)}).join('');shown=-2;light();if(colors){flowers();waits()}}
 function reply([t,n,x],i,hit){const fixed=fixes[fixKey(i)],lost=n===null&&!fixed;
  const top=`<button class="t" data-at="${at(t)}" title="Слушать отсюда">${n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>'}<time>${d.parts?spot(t).split(' · ')[1]:t}</time></button>`+(n?`<button class="rename" title="Переименовать">${person(n)}</button>`:'')+(fixed?'<span class="was">исправлено</span>':'');
  if(i===editing)return `<div class="msg on" data-i="${i}">${top}<textarea aria-label="Текст реплики">${esc(fixed||(n===null?'':x))}</textarea><div class="acts"><button class="primary" data-do="save">Сохранить</button><button data-do="cancel">Отмена</button><button data-do="hear">Послушать</button>${fixed?'<button data-do="reset">Вернуть распознанное</button>':''}</div></div>`;
@@ -832,10 +832,11 @@ function wordsOf(x){
  return {end,lines,notes,story:notes.map(([t,head,texts])=>[t,head,texts.join(' ')]),items:[['Кто что делает',[['todo',lines.at(-2)[2],lines.length-2]]]],
   names:x.people??['Я',...[1,2,3].map(i=>x.type==='Звонок'||i>1?`Собеседник ${i+(x.type==='Звонок'?1:0)}`:'Ведущий')]};
 }
+const hasPicture=x=>(x.was??x.type)==='Видео';
 const ALL=['Конспект','Статья','Протокол'];
 function recordData(x){
  const has=(x.has||'').toLowerCase(),tabs=ALL.filter(t=>has.includes(t.toLowerCase()));
- return {...(x.k?kinds[x.k]:wordsOf(x)),title:x.title,when:`${x.type}, ${x.length}`,video:x.type==='Видео',heading:x.k==='lecture'?lecture.heading:x.title,
+ return {...(x.k?kinds[x.k]:wordsOf(x)),title:x.title,when:`${x.type}, ${x.length}`,video:hasPicture(x),heading:x.k==='lecture'?lecture.heading:x.title,
   frame:x.k?undefined:x.frame,tabs:tabs.length?tabs:ALL,bare:!tabs.length};
 }
 // A project is the same recording, only longer: its parts in a row on one timeline.
@@ -844,7 +845,7 @@ function projectData(x){
  x.items.forEach((rec,index)=>{
   const own=x.items[index].error||rec.progress!==undefined?null:kinds[kindOf(rec)],end=start+lengthOf(rec),shift=all.lines.length;
   const move=t=>clock(at(t)+start);
-  all.parts.push({start,end,rec,index});all.video||=rec.type==='Видео';
+  all.parts.push({start,end,rec,index});all.video||=hasPicture(rec);
   if(!own)all.lines.push([clock(start),null,'',rec.error||recordState(rec)]);
   else{
    // The same typed name is the same person; nameless ones stay apart.
@@ -1090,6 +1091,15 @@ function denseRays(count,gather=0){
   return {...place(radial(a,1-(.15+.19*crest(a)),1,lerp(RAY_WIDTH[count],RAY_WIDTH[24],gather)),0,0,R),a0:a,u};
  });
 }
+function waits(){
+ document.querySelectorAll('#feed .wait canvas').forEach(canvas=>{
+  const x=recAt(canvas.dataset.id),frame=canvasFrame(canvas);if(!frame||!x)return;
+  const {g,w}=frame,pale=mix(colors.surfaceInk,colors.muted,x.error?.25:.4),p=x.error?0:x.progress??1;
+  g.translate(w/2,w/2);g.scale(w*.42/R,w*.42/R);
+  denseRays(48).forEach((ray,i)=>strokeRay(g,ray,ink(mix(pale,gradient(colors.accent,colors.they,ray.a0),ease(clamp(p*48-i))))));
+  strokeRay(g,place(tailRay,0,0,R),ink(p?mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE)):pale));
+ });
+}
 const signLayout={count:LOGO_BARS,x:0,cy:0,start:0,span:100,y:1000,h:2000,thin:2};
 function signs(){
  if(!colors)return;
@@ -1137,7 +1147,8 @@ function heading(){
  $('parts').hidden=!x;if(x)$('parts').textContent=(openedRow===x?'Весь проект':`${x.items.indexOf(openedRow)+1}. ${openedRow.title}`)+' ▾';
  win.dataset.list=list?page?'file':'on':'off';
  $('title').textContent=list?page?.title??'Записи':x?x.title:own?.title??d.title;
- $('when').textContent=list?page?`${page.type}, ${page.length}`:'':d.when;
+ $('isCall').hidden=!own||!!own.items||own.type==='Звонок'&&!own.was;$('isCall').textContent=own?.was?'Это не звонок':'Это звонок';
+ $('when').textContent=list?page?`${page.type}, ${page.length}`:'':own?.was&&!x?`Звонок, ${own.length}`:d.when;
  document.querySelectorAll('#kinds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(list?'list':kind)));
 }
 function toList(){
@@ -1159,7 +1170,7 @@ setInterval(()=>{
  const row=document.querySelector(`#records .rec[data-i="${x.id}"] .state`);
  if(row&&x.progress!==undefined)row.textContent=recordState(x);
  const owner=ownerOf(x);
- if(opened&&owner&&openedRow===owner&&x.progress!==undefined){const part=d.parts.findIndex(y=>y.rec===x),i=d.lines.findIndex(l=>at(l[0])===d.parts[part]?.start),wait=$('feed').querySelector(`.wait[data-i="${i}"]`);if(wait)wait.textContent=recordState(x)}
+ if(opened&&owner&&openedRow===owner&&x.progress!==undefined){const part=d.parts.findIndex(y=>y.rec===x),i=d.lines.findIndex(l=>at(l[0])===d.parts[part]?.start),wait=$('feed').querySelector(`.wait[data-i="${i}"]`);if(wait){wait.lastElementChild.textContent=recordState(x);waits()}}
  if(!opened){signs();pageText()}
 },500);
 function finishFile(x){
@@ -1451,6 +1462,11 @@ $('track').onpointerleave=()=>{
 $('big').onclick=()=>{video=video==='big'?'on':'big';look();refresh()};
 function menu(open){$('menu').hidden=!open;$('more').setAttribute('aria-expanded',open)}
 $('more').onclick=()=>menu($('menu').hidden);
+$('isCall').onclick=()=>{
+ const x=openedRow;if(x.was){x.type=x.was;delete x.was}else{x.was=x.type;x.type='Звонок'}
+ const owner=ownerOf(x);if(owner)delete kinds['p'+owner.id];
+ heading();shelf();say(x.was?'Запись теперь в «Звонках»':`Запись снова в «${x.type==='Видео'?'Видео':'Звуке'}»`);
+};
 $('talkToggle').onclick=()=>{side=!side;if(!side&&video==='big')video='on';look();refresh()};$('videoToggle').onclick=()=>{video=video==='off'?'on':'off';side=true;look();refresh()};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say);if(!e.target.closest('#more'))menu(false)});
 $('copy').onclick=()=>say(d.tabs[tab]+(d.tabs[tab]==='Статья'?' скопирована':' скопирован'));
@@ -1478,7 +1494,7 @@ document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  else if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undo()}
  else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
-function recolor(){palette();refresh();drawTypes();drawIntake()}
+function recolor(){palette();refresh();drawTypes();drawIntake();waits()}
 $('flowers').onchange=()=>{feed();refresh()};
 $('theme').onchange=$('palette').onchange=recolor;
 darkMode.addEventListener('change',recolor);
