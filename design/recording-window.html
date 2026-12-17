@@ -32,15 +32,11 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .video{grid-column:2;grid-row:1;position:relative;margin:14px 14px 0;border-radius:9px;overflow:hidden;background:#20302c;aspect-ratio:16/9}
 .video>svg{display:block;width:100%;height:100%}
 .video button{position:absolute;right:6px;top:6px;min-height:32px;font-size:13px;background:#000a;color:#fff}.video button:hover{background:#000}
-.voice{grid-column:2;grid-row:1;display:grid;place-items:center;justify-self:center;position:relative;margin:14px 0 0;width:clamp(112px,calc(20cqw - 30px),200px);aspect-ratio:1}
-.voice canvas,.voice span{grid-area:1/1}
-.voice canvas{display:block;position:absolute;inset:0;width:100%;height:100%}
-.voice span{z-index:1;max-width:52%;text-align:center;font-size:13px;font-weight:600;line-height:17px}
 .talk{grid-column:2;grid-row:2;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 .win[data-video=off] .video{display:none}
 .win[data-video=big] .video{grid-column:1;grid-row:1/3;align-self:center;margin:14px}.win[data-video=big] .left{display:none}
-.win[data-talk=off] .body{grid-template-columns:1fr}.win[data-talk=off] .talk,.win[data-talk=off] .voice,.win[data-talk=off] .body::before,.win[data-talk=off][data-video=on] .video{display:none}
+.win[data-talk=off] .body{grid-template-columns:1fr}.win[data-talk=off] .talk,.win[data-talk=off] .body::before,.win[data-talk=off][data-video=on] .video{display:none}
 
 .tabs{flex:none;display:flex;align-items:center;gap:2px;padding:10px 14px 0 18px}.tabs [role=tab]{color:var(--muted)}.tabs [aria-selected=true]{color:var(--ink);font-weight:600;background:var(--tint)}
 .tabs .made{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
@@ -63,6 +59,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 
 .bar{flex:none;display:flex;align-items:center;padding:10px 12px 4px 20px}.bar b{flex:1;font-size:17px;font-weight:600}
 #feed{position:relative;padding:4px 12px 24px}
+.flower{width:22px;height:22px;margin-right:6px;vertical-align:-6px}
 .msg{position:relative;margin:0 0 8px;padding:6px 8px;border-radius:9px}.msg p{margin:0;cursor:pointer}
 .msg .t{min-height:24px;padding:0 6px;font-size:13px;color:var(--muted)}.msg .was{font-size:13px;color:var(--muted)}
 .msg .fix{position:absolute;right:4px;top:2px;min-height:28px;padding:0 8px;font-size:13px;color:var(--muted);opacity:0}.msg:hover .fix,.msg .fix:focus-visible,.msg.lost .fix{opacity:1}
@@ -96,6 +93,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
   <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
   <label>Анимация открытия <select id="turn"><option value="">Случайная</option><option value="open">Размыкается</option><option value="roll">Катится</option><option value="wave">Волной</option><option value="off">Без анимации</option></select></label>
+  <label>Ромашки у реплик <select id="flowers"><option value="">Случайные</option><option value="ray">Раскрываются</option><option value="bud">Бутон</option><option value="paint">Закрашиваются</option><option value="off">Без ромашек</option></select></label>
   <div class="states"><button id="slow" aria-pressed="false" title="В три раза медленнее">Медленно</button><button class="primary" id="open" hidden>Открыть запись</button></div>
 </header>
 <main class="stage"><section class="win" id="win" aria-label="Окно записи">
@@ -106,7 +104,6 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <div class="body" id="content" inert>
     <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
     <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><button id="big"></button></div>
-    <div class="voice" id="voice" hidden><canvas id="voiceRays" aria-hidden="true"></canvas><span id="speaker"></span></div>
     <div class="talk"><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
   </div>
   <div class="note" id="note" role="status" hidden><span id="noteText"></span><button id="undo">Отменить</button></div>
@@ -173,9 +170,9 @@ function result(tabsChanged=true){
  light();
 }
 function feed(){$('feed').innerHTML=d.lines.map(([t,n,x],i)=>{const fixed=fixes[kind+i],lost=n===null&&!fixed;
- const top=(n?person(n):'')+`<button class="t" data-at="${at(t)}" title="Перейти сюда">${t}</button>`+(fixed?'<span class="was">исправлено</span>':'');
+ const top=(n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>')+(n?person(n):'')+`<button class="t" data-at="${at(t)}" title="Перейти сюда">${t}</button>`+(fixed?'<span class="was">исправлено</span>':'');
  if(i===editing)return `<div class="msg on" data-i="${i}">${top}<textarea aria-label="Текст реплики">${esc(fixed||(n===null?'':x))}</textarea><div class="acts"><button class="primary" data-do="save">Сохранить</button><button data-do="cancel">Отмена</button><button data-do="hear">Послушать</button>${fixed?'<button data-do="reset">Вернуть распознанное</button>':''}</div></div>`;
- return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${esc(fixed||x)}</p></div>`}).join('');shown=-2;light()}
+ return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${esc(fixed||x)}</p></div>`}).join('');shown=-2;light();if(colors)flowers()}
 function light(){const k=current();
  document.querySelectorAll('#feed .msg').forEach(m=>m.classList.toggle('on',+m.dataset.i===k||+m.dataset.i===editing));
  const marks=[...document.querySelectorAll('#result [data-at]')],times=marks.map(b=>+b.dataset.at);
@@ -246,7 +243,7 @@ function palette(){
   const color=getComputedStyle(probe).color;
   return [name,name==='surface'?color:color.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v))];
  }));
- Object.assign(colors,{accent:decode(accent),they:decode(they),glyph:accent});
+ Object.assign(colors,{accent:decode(accent),they:decode(they),glyph:accent,surfaceInk:colors.surface.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v))});
 }
 const mix=(from,to,p)=>from.map((v,i)=>lerp(v,to[i],p));
 const ink=color=>'rgb('+color.map(srgb).join(',')+')';
@@ -370,52 +367,50 @@ function playerRays(){
   const bar=mix(colors.muted,mix(colors.accent,colors.they,r.u),played);
   strokeRay(g,r,ink(mix(logo,bar,p)),r.alpha*lerp(1,lerp(.35,1,played),p));
  }
- const color=ink(mix(colors.accent,colors.they,lerp(.5+.5*Math.sin(TAIL_ANGLE),share,p)));
+ const own=mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE));
+ const color=ink(mix(own,mix(speakerColor(voice.from),speakerColor(voice.to),ease(voice.p)),p));
  strokeRay(g,{...tail,width:tail.width+4},colors.surface,ease(clamp((p-.85)/.15)));
  strokeRay(g,{...tail,width:tail.width+(hoverThumb&&ready()?1.8:0)},color);
  track.style.setProperty('--thumb',(tail.x-(rect.left-box.left))+'px');
  const icon=canvasFrame($('glyphRays'));
  if(icon)for(const r of glyphAt(glyph))strokeRay(icon.g,r,colors.glyph);
 }
+// The thumb has the colour of the one who speaks.
+let voice={from:null,to:null,p:1};
+const speakerNow=()=>segments[speakerIndex(pos)]?.speaker??null;
+const speakerColor=n=>n===null?colors.muted:n?colors['s'+n]:colors.accent;
 function speakerIndex(s){
  return segments.findLastIndex(({start})=>start<=s);
 }
-function volume(s){
- const span=segments[speakerIndex(s)];
- if(!span||span.speaker===null)return .015;
- const edges=ease(clamp(Math.min(s-span.start,span.end-s)/.22));
- const syllable=.48+.24*Math.sin(s*8.9)+.16*Math.sin(s*15.3)+.09*Math.cos(s*2.7);
- return .015+.985*edges*syllable;
+// A small sign beside every reply: a dot before it, open by its end, whole after it.
+const PETALS=12,blooms=['ray','bud','paint'];
+let order=[];
+function shuffleBlooms(){
+ order=[];
+ segments.forEach((_,i)=>{const other=blooms.filter(x=>x!==order[i-1]);order.push(other[Math.floor(Math.random()*other.length)])});
 }
-function voicePhase(s){
- const voiced=segments.reduce((time,{start,end,speaker})=>time+(speaker===null?0:clamp(s-start,0,end-start)),0);
- return TAU*voiced/8;
+function flowerRays(kind,p){
+ const growth=kind==='bud'?ease(p):ease(clamp(p/.18));
+ return Array.from({length:PETALS+1},(_,i)=>{
+  const last=i===PETALS,a=TAIL_ANGLE+TAU*i/PETALS,step=ease(clamp(p*(PETALS+1)-i));
+  const inner=last?1.15:1-(.28+.24*crest(a)),outer=last?1.29:1,width=last?.27:.22;
+  if(kind==='ray')return {...radial(a,inner,lerp(inner,outer,step),width),opacity:step,fill:1};
+  return {...radial(a,growth*inner,growth*outer,width*lerp(.35,1,growth)),opacity:kind==='bud'?ease(clamp(p/.18)):growth,fill:kind==='paint'?step:1};
+ });
 }
-function voiceRay(a,width,s,amount,quiet){
- const shape=crest(a),level=volume(s-(1-shape)*.11);
- const length=.15+.19*shape;
- return radial(a,1-lerp(quiet?.017:length,length*(.08+1.24*level),amount),1+shape*.08*level*amount,width);
+function flowers(){
+ const choice=$('flowers').value;
+ document.querySelectorAll('#feed .flower').forEach(canvas=>{
+  const i=+canvas.parentElement.dataset.i,{start,end,speaker}=segments[i],kind=choice||order[i];
+  const p=reduced.matches?+(pos>=start):clamp((pos-start)/(end-start)),key=kind+p;
+  if(canvas.key===key&&canvas.colors===colors)return;
+  canvas.key=key;canvas.colors=colors;
+  const frame=canvasFrame(canvas);if(!frame){canvas.key=null;return}
+  const {g,w}=frame,dot=1-ease(clamp(p*6));
+  if(dot){g.globalAlpha=.7*dot;g.fillStyle=ink(colors.muted);g.beginPath();g.arc(w/2,w/2,2,0,TAU);g.fill()}
+  for(const ray of flowerRays(kind,p))strokeRay(g,place(ray,w/2,w/2,w*.34),ink(mix(mix(colors.surfaceInk,colors.muted,.4),speakerColor(speaker),ray.fill)),ray.opacity);
+ });
 }
-function speakerRays(){
- if(kind!=='audio'||!side)return;
- const frame=canvasFrame($('voiceRays'));
- if(!frame)return;
- const {g,w,h}=frame,r=Math.min(w,h)*.40;
- const i=speakerIndex(pos),span=segments[i],speaker=span?.speaker;
- const speakerColor=n=>n==null?colors.muted:colors['s'+n];
- const step=!span||reduced.matches?1:ease(clamp((pos-span.start)/.34));
- const color=mix(speakerColor(segments[i-1]?.speaker),speakerColor(speaker),step);
- const label=$('speaker'),name=speaker==null?'Не распознано':d.names[speaker];
- if(label.textContent!==name)label.textContent=name;
- label.style.color=ink(color);
- const phase=reduced.matches?0:voicePhase(pos),amount=reduced.matches?0:ease(clamp(breathing/.16));
- for(let i=0;i<72;i++){
-  const a=TAU*i/72;
-  const ray=voiceRay(a,.036,pos,amount,speaker==null);
-  strokeRay(g,place(ray,w/2,h/2,r),ink(mix(color,colors.muted,.28*(.5+.5*Math.sin(a+phase)))));
- }
-}
-
 function time(force=true){
  $('seek').value=pos;
  const second=Math.floor(pos);
@@ -430,10 +425,10 @@ function buttons(){
  const rate=String(speed).replace('.',',')+'×';
  $('speed').textContent=rate;$('speed').setAttribute('aria-label','Скорость '+rate);
 }
-function look(){const has=kind==='lecture';win.dataset.video=has?video:'off';win.dataset.talk=side?'on':'off';$('voice').hidden=kind!=='audio';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
+function look(){const has=kind==='lecture';win.dataset.video=has?video:'off';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
 function go(s){
  advance(seconds());
- pos=clamp(s,0,d.end);
+ pos=clamp(s,0,d.end);voice={from:null,to:speakerNow(),p:1};
  if(!playing)breathing=0;
  follow=true;$('back').hidden=true;shown=-2;time();refresh();
 }
@@ -446,6 +441,7 @@ function show(k,initial=false){
  const ended=initial&&ask.get('end')==='1';
  const t=initial&&ask.has('t')?at(ask.get('t')):k==='call'?45:470;
  pos=ended?d.end:initial&&ask.has('pos')?clamp(parameter('pos'))*d.end:clamp(Number.isFinite(t)?t:0,0,d.end);
+ voice={from:null,to:speakerNow(),p:1};shuffleBlooms();
  const play=initial&&!ended&&!ask.has('edit')&&ask.get('play')==='1';
  playing=opened&&(play||initial&&!ended&&!ask.has('edit')&&parameter('glyph')>0);
  glyph=initial?clamp(parameter('glyph',+play)):0;
@@ -554,11 +550,14 @@ function advance(now){
  const nextAge=windowAge(age,opened,dt);
  const nextGlyph=reduced.matches?+playing:clamp(glyph+(playing?dt:-dt)/GLYPH);
  const running=ready()&&playing&&heldPointer===null;
- const changed=age!==nextAge||glyph!==nextGlyph||running;
+ const turning=voice.p<1;
+ voice.p=clamp(voice.p+dt/.25);
+ const changed=age!==nextAge||glyph!==nextGlyph||running||turning;
  age=nextAge;glyph=nextGlyph;
  if(running){
   pos=Math.min(d.end,pos+dt*speed);
   breathing=Math.min(.2,breathing+dt);
+  if(speakerNow()!==voice.to)voice={from:voice.to,to:speakerNow(),p:plain()?1:0};
   if(pos>=d.end){playing=false;buttons()}
   time(false);
  }
@@ -573,7 +572,7 @@ function renderWindow(){
  $('player').style.opacity=ease(clamp((age-1.38)/(OPEN-1.38)));
  $('headActions').inert=$('content').inert=$('player').inert=$('note').inert=!ready();
  $('open').hidden=opened;
- if(!win.inert){playerRays();speakerRays()}
+ if(!win.inert){playerRays();flowers()}
  if(ready()&&restoreFocus){
   restoreFocus=false;
   if(document.activeElement===document.body||document.activeElement===$('open')){
@@ -583,7 +582,7 @@ function renderWindow(){
 }
 let frameId=0;
 function schedule(now){
- const moving=!frozen&&(age!==(opened?OPEN:-FADE)||glyph!==+playing||ready()&&playing&&heldPointer===null);
+ const moving=!frozen&&(age!==(opened?OPEN:-FADE)||glyph!==+playing||voice.p<1||ready()&&playing&&heldPointer===null);
  const building=age>-FADE&&articleOpen()&&build?.age===null&&!reduced.matches&&!buildDone(now);
  if(moving||building){
   if(!frameId)frameId=requestAnimationFrame(frame);
@@ -711,6 +710,7 @@ document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
 function recolor(){palette();refresh()}
+$('flowers').onchange=()=>{feed();refresh()};
 $('theme').onchange=$('palette').onchange=recolor;
 darkMode.addEventListener('change',recolor);
 reduced.addEventListener('change',()=>{
@@ -727,7 +727,7 @@ palette();
 const requestedKind=ask.get('kind')??(ask.has('build')?'call':'lecture');
 size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
-for(const id of ['rays','voiceRays','result','track'])resized.observe($(id));
+for(const id of ['rays','result','track'])resized.observe($(id));
 window.addEventListener('resize',()=>refresh());
 if(ask.has('edit')&&d.lines[+ask.get('edit')])edit(+ask.get('edit'));
 </script>
