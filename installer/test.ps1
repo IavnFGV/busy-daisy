@@ -25,8 +25,9 @@ try {
     Check ((Install) -eq 0) 'a silent installation'
     Check ((Test-Path "$app\app\HandySteno.exe") -and (Test-Path "$app\core\main.py")) 'the files are in place'
     $python = "$app\runtime\python\python.exe"
-    & $python -B -c 'import nncf, numpy, omegaconf, onnxruntime, openvino, psutil, pyaudiowpatch, scipy, sentencepiece, soundfile, torch, torchaudio, transformers, ensurepip, venv' | Out-Host
+    & $python -B -c 'import av, nncf, numpy, omegaconf, onnxruntime, openvino, psutil, pyaudiowpatch, scipy, sentencepiece, soundfile, torch, torchaudio, transformers, ensurepip, venv' | Out-Host
     Check ($LASTEXITCODE -eq 0) 'every library loads from the installed folder'
+    Check ((Test-Path "$app\licenses\LGPL-3.0.txt") -and (Test-Path "$app\licenses\GPL-3.0.txt")) 'licenses of FFmpeg are in place'
     New-Item -ItemType Directory "$app\recordings" | Out-Null
     'kept' | Set-Content "$app\recordings\call.txt"
     'old' | Set-Content "$app\app\old-module.dll"
