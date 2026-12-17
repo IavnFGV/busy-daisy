@@ -59,9 +59,10 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 
 .bar{flex:none;display:flex;align-items:center;padding:10px 12px 4px 20px}.bar b{flex:1;font-size:17px;font-weight:600}
 #feed{position:relative;padding:4px 12px 24px}
-.flower{width:22px;height:22px;margin-right:6px;vertical-align:-6px}
+.flower{width:26px;height:26px}
+.msg .t{display:inline-flex;align-items:center;gap:5px;margin-left:-4px}.msg .t time{min-width:30px;text-align:left;font-variant-numeric:tabular-nums}.msg .rename{min-height:26px;padding:0 6px;vertical-align:middle}
 .msg{position:relative;margin:0 0 8px;padding:6px 8px;border-radius:9px}.msg p{margin:0;cursor:pointer}
-.msg .t{min-height:24px;padding:0 6px;font-size:13px;color:var(--muted)}.msg .was{font-size:13px;color:var(--muted)}
+.msg .t{min-height:26px;padding:0 4px;vertical-align:middle;font-size:13px;color:var(--muted)}.msg .was{font-size:13px;color:var(--muted)}
 .msg .fix{position:absolute;right:4px;top:2px;min-height:28px;padding:0 8px;font-size:13px;color:var(--muted);opacity:0}.msg:hover .fix,.msg .fix:focus-visible,.msg.lost .fix{opacity:1}
 .msg.me{margin-left:36px;border:1px solid var(--line);background:var(--raised)}.msg.on{background:var(--tint)}.msg.lost p{color:var(--muted);font-style:italic}
 .msg textarea{box-sizing:border-box;display:block;width:100%;margin:4px 0 6px;padding:8px 10px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--accent);border-radius:9px;resize:none;field-sizing:content}
@@ -170,7 +171,7 @@ function result(tabsChanged=true){
  light();
 }
 function feed(){$('feed').innerHTML=d.lines.map(([t,n,x],i)=>{const fixed=fixes[kind+i],lost=n===null&&!fixed;
- const top=(n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>')+(n?person(n):'')+`<button class="t" data-at="${at(t)}" title="Перейти сюда">${t}</button>`+(fixed?'<span class="was">исправлено</span>':'');
+ const top=`<button class="t" data-at="${at(t)}" title="Слушать отсюда">${n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>'}<time>${t}</time></button>`+(n?`<button class="rename" title="Переименовать">${person(n)}</button>`:'')+(fixed?'<span class="was">исправлено</span>':'');
  if(i===editing)return `<div class="msg on" data-i="${i}">${top}<textarea aria-label="Текст реплики">${esc(fixed||(n===null?'':x))}</textarea><div class="acts"><button class="primary" data-do="save">Сохранить</button><button data-do="cancel">Отмена</button><button data-do="hear">Послушать</button>${fixed?'<button data-do="reset">Вернуть распознанное</button>':''}</div></div>`;
  return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${esc(fixed||x)}</p></div>`}).join('');shown=-2;light();if(colors)flowers()}
 function light(){const k=current();
@@ -277,10 +278,18 @@ function playerFly(a,b,p,bow=0){
  return ray(lerp(a.x,b.x,p),lerp(a.y,b.y,p)-bow*4*p*(1-p),
   a.a+turnAngle(a.a,b.a)*p,lerp(a.h,b.h,p),lerp(a.width,b.width,p));
 }
+// Invented: words of different strength, quiet at both ends of a reply.
+function loudness(u,total){
+ const t=u*total,span=segments[speakerIndex(t)];
+ if(!span)return .55;
+ const part=(t-span.start)/(span.end-span.start),ends=ease(clamp(Math.min(part,1-part)*7));
+ const words=.52+.30*Math.sin(u*173)*Math.cos(u*61)+.24*Math.sin(u*419+1);
+ return 1.4+9.6*clamp(words)*(.25+.75*ends);
+}
 function stripHeight(u,pos,total,breath,missing){
  if(missing)return .42+8.8*.015;
  const syllable=.48+.23*Math.sin(pos*total*8.9+u*30)+.16*Math.sin(pos*total*15.3-u*20);
- return 4.2+5*breath*syllable*(1-ease(clamp(Math.abs(u-pos)*13)));
+ return loudness(u,total)+4*breath*syllable*(1-ease(clamp(Math.abs(u-pos)*13)));
 }
 function unroll(l,u,p,h,width){
  const angle0=logoAngle(.5,1)-TAU,base=angle0*(1-p)**2;
@@ -364,8 +373,9 @@ function playerRays(){
  for(const r of rays){
   const logo=gradient(colors.accent,colors.they,r.a0);
   const played=ease(clamp((share-r.u)*l.count+.5));
-  const bar=mix(colors.muted,mix(colors.accent,colors.they,r.u),played);
-  strokeRay(g,r,ink(mix(logo,bar,p)),r.alpha*lerp(1,lerp(.35,1,played),p));
+  const own=speakerColor(segments[speakerIndex(r.u*d.end)]?.speaker??null);
+  const bar=mix(mix(colors.muted,own,.45),own,played);
+  strokeRay(g,r,ink(mix(logo,bar,p)),r.alpha*lerp(1,lerp(.38,1,played),p));
  }
  const own=mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE));
  const color=ink(mix(own,mix(speakerColor(voice.from),speakerColor(voice.to),ease(voice.p)),p));
@@ -383,7 +393,7 @@ function speakerIndex(s){
  return segments.findLastIndex(({start})=>start<=s);
 }
 // A small sign beside every reply: a dot before it, open by its end, whole after it.
-const PETALS=12,blooms=['ray','bud','paint'];
+const PETALS=18,blooms=['ray','bud','paint'];
 let order=[];
 function shuffleBlooms(){
  order=[];
@@ -393,7 +403,7 @@ function flowerRays(kind,p){
  const growth=kind==='bud'?ease(p):ease(clamp(p/.18));
  return Array.from({length:PETALS+1},(_,i)=>{
   const last=i===PETALS,a=TAIL_ANGLE+TAU*i/PETALS,step=ease(clamp(p*(PETALS+1)-i));
-  const inner=last?1.15:1-(.28+.24*crest(a)),outer=last?1.29:1,width=last?.27:.22;
+  const inner=last?1.15:1-(.28+.24*crest(a)),outer=last?1.29:1,width=last?.21:.15;
   if(kind==='ray')return {...radial(a,inner,lerp(inner,outer,step),width),opacity:step,fill:1};
   return {...radial(a,growth*inner,growth*outer,width*lerp(.35,1,growth)),opacity:kind==='bud'?ease(clamp(p/.18)):growth,fill:kind==='paint'?step:1};
  });
@@ -401,7 +411,7 @@ function flowerRays(kind,p){
 function flowers(){
  const choice=$('flowers').value;
  document.querySelectorAll('#feed .flower').forEach(canvas=>{
-  const i=+canvas.parentElement.dataset.i,{start,end,speaker}=segments[i],kind=choice||order[i];
+  const i=+canvas.closest('.msg').dataset.i,{start,end,speaker}=segments[i],kind=choice||order[i];
   const p=reduced.matches?+(pos>=start):clamp((pos-start)/(end-start)),key=kind+p;
   if(canvas.key===key&&canvas.colors===colors)return;
   canvas.key=key;canvas.colors=colors;
@@ -641,7 +651,7 @@ $('tabs').onclick=e=>{
  result(false);$('result').scrollTop=0;refresh();
 };
 $('result').onclick=e=>{const b=e.target.closest('[data-at]');if(b){side=true;look();go(+b.dataset.at)}};
-$('feed').onclick=e=>{const m=e.target.closest('.msg'),b=e.target.closest('button'),act=b?.dataset.do;if(!m)return;const i=+m.dataset.i,start=at(d.lines[i][0]);
+$('feed').onclick=e=>{const m=e.target.closest('.msg'),b=e.target.closest('button'),act=b?.dataset.do;if(!m)return;if(b?.classList.contains('rename')){say('Здесь можно переименовать собеседника');return}const i=+m.dataset.i,start=at(d.lines[i][0]);
  if(act==='edit')edit(i);else if(act==='save'||act==='cancel')finish(act==='save');
  else if(act==='reset'){change(i,'');editing=-1;feed();say('Вернули распознанный текст',true)}
  else if(act==='hear'){go(start);resume()}else if(b||e.target.tagName==='P')go(start)};
