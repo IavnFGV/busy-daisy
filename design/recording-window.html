@@ -89,6 +89,41 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .pop:fullscreen{width:100vw;border-radius:0;font-size:22px}
 @container (max-width:400px){.pop .upper .pin{display:none}}
 
+/* No summary yet: the words take the window, what can be made of them waits beside. */
+.make{display:none;grid-column:2;grid-row:2;flex-direction:column;gap:8px;padding:18px 20px;min-width:0}.make b{font-size:15px}.make p{margin:0 0 4px;font-size:13px;color:var(--muted)}.win .make button{border:1px solid var(--line);text-align:left}
+.win[data-bare=on] .make{display:flex}.win[data-bare=on] .left{display:none}.win[data-bare=on] .body{grid-template-columns:minmax(0,1fr) minmax(240px,320px)}
+.win[data-bare=on] .talk{grid-column:1;grid-row:1/3}.win[data-bare=on] #feed>*{max-width:760px}.win[data-bare=on][data-talk=off] .talk{display:flex}
+#feed .part{display:flex;align-items:center;gap:10px;margin:18px 0 8px;font-size:13px;font-weight:600;color:var(--muted)}#feed .part:first-child{margin-top:4px}#feed .part::after{content:"";flex:1;border-top:1px solid var(--line)}#feed .part small{font-weight:400}
+.win .part button{min-height:28px;font-size:13px;color:var(--accent)}
+.wait{margin:0 8px 8px;color:var(--muted);font-style:italic}
+.parts{position:relative}.win #parts{color:var(--muted);margin-left:6px}#parts[hidden]{display:none}
+.pop-list{position:absolute;z-index:5;top:46px;left:0;width:300px;max-height:420px;overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}.pop-list[hidden]{display:none}
+.win .pop-list button{display:flex;gap:8px;width:100%;text-align:left}.pop-list button span{flex:1;overflow:hidden;text-overflow:ellipsis}.pop-list button small{color:var(--muted)}.pop-list button[aria-current=true]{background:var(--tint);font-weight:600}.pop-list hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+.stale{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:4px 4px 4px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}.win .stale button{margin-left:auto;color:var(--accent);font-size:13px}
+.alert{display:flex;align-items:center;gap:8px;margin:8px 14px 0;padding:4px 4px 4px 12px;background:var(--tint);border-radius:9px;font-size:13px}.alert[hidden]{display:none}.win .alert button{margin-left:auto;color:var(--accent);font-size:13px}
+.seek-text{flex:0 1 190px;min-width:60px;height:30px;box-sizing:border-box;margin-left:auto;padding:0 10px;font:inherit;font-size:13px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px}.bar #hits{font-size:13px;color:var(--muted);white-space:nowrap}
+#feed mark{color:inherit;background:color-mix(in srgb,var(--accent) 24%,transparent);border-radius:3px}
+/* Projects in the list. */
+.gather{flex:none;display:flex;align-items:center;gap:8px;margin:0 18px 4px;padding:6px 6px 6px 14px;background:var(--tint);border-radius:9px}.gather[hidden]{display:none}.gather span{flex:1}
+.cover .many{font-size:17px;font-weight:600;color:var(--muted)}
+.win .rec .fold,.win .rec .pick{position:absolute;left:2px;top:24px;z-index:1;min-height:28px;width:28px;padding:0;display:grid;place-items:center;color:var(--muted)}.rec .fold svg{transition:rotate .15s}.rec .fold[aria-expanded=true] svg{rotate:90deg}
+.rec .pick{opacity:0}.rec:hover .pick,.rec .pick:focus-visible,.rec .pick[aria-pressed=true],.picking .rec .pick{opacity:1}.rec .pick i{display:grid;place-items:center;width:16px;height:16px;border:1.5px solid currentColor;border-radius:5px;background:var(--surface)}.rec .pick[aria-pressed=true] i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.rec .pick svg{width:12px;height:12px;stroke-width:3;opacity:0}.rec .pick[aria-pressed=true] svg{opacity:1}
+.rec.sub{margin-left:44px}.rec.sub .pick{display:none}.rec.picked{background:var(--tint)}
+.ghost{position:fixed;z-index:30;pointer-events:none}
+.sheet{position:absolute;inset:0;z-index:7;display:grid;place-items:center;background:#0005}.sheet[hidden]{display:none}.sheet>div{box-sizing:border-box;width:min(560px,92%);max-height:86%;overflow:auto;padding:18px 20px;background:var(--surface);border-radius:14px;box-shadow:0 18px 60px #0006}
+.sheet h2{margin:0 0 4px;font-size:17px}.sheet p{margin:0 0 12px;color:var(--muted)}.sheet ol{list-style:none;margin:0 0 12px;padding:0}.sheet li{display:flex;align-items:center;gap:8px;min-height:42px;border-bottom:1px solid var(--line)}.sheet li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sheet li small{color:var(--muted)}.sheet li i{width:18px;color:var(--muted);font-style:normal}
+.win .sheet li button{min-width:34px}.sheet button:disabled{opacity:.3}.sheet .acts{justify-content:flex-end}.sheet label{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.sheet input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
+.panes{display:none}
+@container (max-width:760px){
+ .panes{grid-column:1;grid-row:1;display:flex;gap:2px;padding:8px 12px 0}.win .panes button[aria-pressed=true]{background:var(--tint);font-weight:600}
+ .win .body,.win[data-bare=on] .body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}.body::before{display:none}
+ .win .video{grid-column:1;grid-row:2;justify-self:center;width:auto;height:min(200px,28cqh);height:190px;margin:10px 14px 0}
+ .win .left,.win .talk,.win[data-bare=on] .talk{grid-column:1;grid-row:3}.win:not([data-pane=talk]):not([data-bare=on]) .talk{display:none}.win[data-pane=talk] .left{display:none}
+ .win #tabs{display:none}.win .tabs .made{display:inline}
+ .win[data-bare=on] .body{grid-template-rows:auto auto minmax(0,1fr) auto}.win[data-bare=on] .panes{display:none}.win .make{grid-column:1;grid-row:4;flex-flow:row wrap;align-items:center;padding:8px 14px;border-top:1px solid var(--line)}.win .make p{display:none}
+}
+
 /* The list lies in the same window, under its title. */
 .shelf{position:absolute;inset:53px 0 0;z-index:2;display:flex;flex-direction:column}
 .finder{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px}
@@ -117,6 +152,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .intake .ring b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
 .intake .stage-name{font-size:17px;font-weight:600}.intake .left-time{min-height:22px;color:var(--muted)}
 .intake .heard{display:flex;flex-direction:column;justify-content:flex-end;width:min(560px,100%);height:72px;margin:8px 0 12px;overflow:hidden;color:var(--muted);mask:linear-gradient(#0000,#000 60%)}.intake .heard p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.intake .heard p:last-child{color:var(--text,inherit)}
+.win .stage-name:focus{outline:none}
 .after{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}.after span{color:var(--muted);margin-right:4px}
 .win .after button{border:1px solid var(--line);border-radius:18px;padding:0 14px}.win .after button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
 .intake .goes{min-height:20px;font-size:13px;color:var(--muted)}.intake .act{display:flex;gap:8px;margin-top:8px}
@@ -157,28 +193,33 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <div class="states"><button id="slow" aria-pressed="false" title="В три раза медленнее">Медленно</button><button class="primary" id="open" hidden>Открыть запись</button></div>
 </header>
 <main class="stage"><section class="win" id="win" aria-label="Окно записи">
-  <div class="head"><button class="back" id="toList" aria-label="Все записи" inert><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg><span>Все записи</span></button><b id="title"></b><span class="when" id="when"></span><i class="gap"></i>
+  <div class="head"><button class="back" id="toList" aria-label="Все записи" inert><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg><span>Все записи</span></button><b id="title"></b><span class="when" id="when"></span><span class="parts head-actions"><button id="parts" aria-expanded="false" hidden></button><span class="pop-list" id="partList" hidden></span></span><i class="gap"></i>
     <div class="head-actions" id="headActions" inert><button id="more" aria-expanded="false">Ещё</button></div>
     <button aria-label="Свернуть"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button id="close" aria-label="Закрыть запись"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
   <div class="body" id="content" inert>
+    <div class="panes" id="panes"></div>
     <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
     <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><div class="vbar"><button id="detach" title="Видео в отдельном окне">Открепить</button><button id="big"></button></div></div>
-    <div class="talk"><div class="away" id="away" hidden>Видео в отдельном окне<button id="attach">Вернуть сюда</button></div><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
+    <div class="talk"><div class="away" id="away" hidden>Видео в отдельном окне<button id="attach">Вернуть сюда</button></div><div class="bar"><b>Разговор</b><input type="search" class="seek-text" id="seekText" placeholder="Найти" aria-label="Найти в разговоре"><span id="hits" role="status"></span><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="alert" id="alert" hidden></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
+    <div class="make" id="make"><b></b><p>Текст уйдёт в Gemini. Видео и звук останутся на компьютере</p><button data-v="Конспект">Собрать конспект</button><button data-v="Статья">Собрать статью</button><button data-v="Протокол">Собрать протокол</button></div>
   </div>
   <div class="shelf" id="shelf">
-    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
+    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button><button data-f="Проект" hidden>Проекты</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
+    <div class="gather" id="gather" hidden></div>
     <div id="records"></div>
   </div>
   <div class="intake" id="intake" aria-label="Распознавание файла">
     <div class="ring"><canvas id="intakeRays" aria-hidden="true"></canvas><b id="percent"></b></div>
-    <div class="stage-name" id="stageName" role="status"></div><div class="left-time" id="leftTime"></div>
+    <div class="stage-name" id="stageName" role="status" tabindex="-1"></div><div class="left-time" id="leftTime"></div>
     <div class="heard" id="heard" aria-hidden="true"></div>
+    <div class="after" id="voices"><span>Сколько человек говорит:</span><button data-n="">Само</button><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="5">Больше</button></div>
     <div class="after" id="after"><span>Когда закончим, сделать:</span><button data-v="Конспект" aria-pressed="false">Конспект</button><button data-v="Статья" aria-pressed="false">Статью</button><button data-v="Протокол" aria-pressed="false">Протокол</button></div>
     <div class="goes" id="goes"></div>
     <div class="act"><button id="halt"></button><button class="primary" id="another">Выбрать другой файл</button></div>
   </div>
-  <div class="picker" id="picker" hidden><p>В программе здесь окно Windows. Для макета выберите:</p><button data-pick="video">Видео</button><button data-pick="sound">Звук</button><button data-pick="many">Сразу три файла</button><button data-pick="silent">Видео без звука</button><button data-pick="wrong">Не тот файл</button></div>
+  <div class="picker" id="picker" hidden><p>В программе здесь окно Windows. Для макета выберите:</p><button data-pick="video">Видео</button><button data-pick="sound">Звук</button><button data-pick="many">Несколько файлов, один не подходит</button><button data-pick="again">Файл, который уже открывали</button><button data-pick="silent">Видео без звука</button><button data-pick="wrong">Не тот файл</button></div>
+  <div class="sheet" id="sheet" hidden><div role="dialog" aria-modal="true" id="sheetBody"></div></div>
   <div class="hint" id="hint" hidden><canvas id="hintRays" aria-hidden="true"></canvas><b>Отпустите, и начнём</b><small>Видео или звук, можно несколько сразу. Файл останется на своём месте</small></div>
   <div class="note" id="note" role="status" hidden><span id="noteText"></span><button id="undo">Отменить</button></div>
   <div class="player" id="player" inert><button class="play" id="play"><canvas id="glyphRays" aria-hidden="true"></canvas><span id="playText">Слушать</span></button><time id="now" aria-label="Текущее время"></time><div class="track" id="track"><input type="range" id="seek" min="0" step="any" aria-label="Место записи"><div class="tip" id="tip" hidden></div></div><time id="total" aria-label="Длительность записи"></time><button id="speed" title="Скорость"></button></div>
@@ -193,9 +234,9 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 </section>
 <script>
 const $=id=>document.getElementById(id),ask=new URLSearchParams(location.search),win=$('win'),root=document.documentElement;
-const at=s=>s.split(':').reduce((a,b)=>a*60+ +b,0),clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+const at=s=>s.split(':').reduce((a,b)=>a*60+ +b,0),clock=s=>{const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(Math.floor(s%60)).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
 // Time, speaker (null: nothing was recognised), words.
-const lecture={title:'Лекция 3. Как читать карту',when:'Видео, 33 минуты',end:at('33:00'),names:['Я','Лектор','Вопрос из зала'],tabs:['Конспект','Статья','Протокол'],
+const lecture={video:true,heading:'Как читать топографическую карту',title:'Лекция 3. Как читать карту',when:'Видео, 33 минуты',end:at('33:00'),names:['Я','Лектор','Вопрос из зала'],tabs:['Конспект','Статья','Протокол'],
  lines:[['0:04',1,'Сегодня научимся читать топографическую карту: видеть по линиям, где подъём, а где овраг.'],['1:30',1,'Горизонталь соединяет точки одной высоты. Если идти вдоль неё, не поднимаешься и не спускаешься.'],['4:12',1,'Число на линии — это высота. Обычно подписана каждая пятая, она толще.'],['7:40',1,'Чем ближе линии, тем круче склон. Редкие линии — почти ровное место.'],['10:05',2,'А если линии слились в одну?'],['10:14',1,'Это обрыв. На карте его ещё рисуют зубцами.'],['13:20',null,'Не распознано, 12 секунд'],['13:32',1,'Теперь условные знаки. Синим — вода, зелёным — лес, чёрным — то, что построили люди.'],['18:50',1,'Пунктир с точками — это тропа, её может уже не быть.'],['22:10',1,'Проложим маршрут. Не по прямой, а так, чтобы линии пересекались пореже.'],['26:45',2,'Как понять, сколько займёт подъём?'],['26:58',1,'Час на четыре километра и ещё час на каждые шестьсот метров набора.'],['31:20',1,'Дома возьмите карту своей местности и найдите самый пологий подъём.']],
  notes:[['1:30','Горизонтали',['Линия соединяет точки одной высоты.','Подписана каждая пятая линия, она толще.']],['7:40','Крутизна склона',['Линии близко — круто, редко — полого.','Слились в одну — обрыв, его отмечают зубцами.']],['13:32','Условные знаки',['Синее — вода, зелёное — лес, чёрное — постройки.','Тропы на карте может уже не быть.']],['22:10','Маршрут',['Вести так, чтобы реже пересекать линии.','Час на 4 км и ещё час на каждые 600 м подъёма.']]],
  story:[['1:30','Линия, по которой не устаёшь','Представьте, что вы идёте по склону и не поднимаетесь ни на шаг. Ваш след и есть горизонталь: все её точки лежат на одной высоте. Каждая пятая линия на карте толще остальных, на ней подписана высота.'],['7:40','Где начинается крутизна','Смотрите на расстояние между линиями. Редкие говорят о ровном месте, частые — о крутом склоне. Если линии слились, впереди обрыв.'],['22:10','Маршрут без лишних подъёмов','Короткий путь редко бывает лёгким. Ведите маршрут так, чтобы он реже пересекал горизонтали. Для расчёта времени возьмите час на четыре километра и добавьте час на каждые шестьсот метров набора.']],
@@ -204,7 +245,7 @@ const call={title:'Подготовка стенда к выставке',when:'
  lines:[['0:06',1,'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'],['0:13',2,'В четверг утром. Я вчера звонил перевозчику, он подтвердил.'],['0:21',0,'Хорошо, тогда монтаж ставим на четверг, на два часа.'],['0:30',1,'А кто встречает машину? Мне в это время забирать каталоги.'],['0:44',3,'Могу я, только пришлите номер водителя.'],['0:52',2,'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'],['1:01',0,'Не знаю, надо спросить у площадки.'],['1:10',1,'Я напишу им сегодня. Заодно спрошу про свет.'],['1:17',null,'Не распознано, 8 секунд'],['1:25',2,'Тогда каталоги печатаем двести штук, как в том году?']],
  notes:[['0:06','Стенд',['Привезут в четверг утром, монтаж в два часа.']],['0:52','Площадка',['Нужно узнать про розетки и свет.']]],
  items:[['Ждут ответа',[['ask','Хватит ли розеток у стены?',5],['ask','Печатаем двести каталогов, как в прошлом году?',9]]],['Кто что делает',[['todo','Встретить машину со стендом',4,3,'четверг'],['todo','Прислать номер водителя',5,2,'после звонка'],['todo','Написать площадке про розетки и свет',7,1,'сегодня']]],['Решения',[['fact','Монтаж в четверг в два часа',2]]]]};
-const kinds={lecture,call,audio:{...lecture,when:'Звук, 33 минуты'}};
+const kinds={lecture,call,audio:{...lecture,video:false,when:'Звук, 33 минуты'}};
 const callStory=[
  ['0:06','Стенд привезут в четверг','Перевозчик подтвердил доставку на четверг утром. Монтаж назначили на два часа. Машину встретит Собеседник 3, а Собеседник 2 пришлёт ему номер водителя после звонка.'],
  ['0:52','Розетки и свет','Пока неизвестно, хватит ли розеток у стены. Марта сегодня напишет площадке и заодно спросит про освещение.'],
@@ -217,14 +258,32 @@ const snapshot=['at','close','glyph','pos','build'].some(key=>ask.has(key))||ask
 const seconds=()=>performance.now()/1000;
 const parameter=(id,fallback=0)=>ask.has(id)&&Number.isFinite(+ask.get(id))?Math.max(0,+ask.get(id)):fallback;
 const fixes={};
-const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),person=n=>`<span class="name" style="color:var(--s${n})">${d.names[n]}</span>`;
+// A correction belongs to its recording, also when it is made inside a project.
+function fixKey(i){
+ const part=d.parts&&partOf(at(d.lines[i][0])),rec=part?part.rec:openedRow??records.find(x=>x.k===kind);
+ return rec.id+':'+(part?i-d.lines.findIndex(([t])=>at(t)>=part.start):i);
+}
+// Leaving keeps what was being typed; the note offers to take it back.
+function keepDraft(){if(editing>=0&&$('feed').querySelector('textarea'))finish(true)}
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),person=n=>`<span class="name" style="color:var(--s${hue(n)})">${d.names[n]}</span>`;
+// Four colours for any number of people.
+const hue=n=>n>3?(n-1)%3+1:n;
+const partOf=t=>d.parts?.findLast(x=>x.start<=t);
+// In a project a place is the recording and the time inside it.
+const spot=t=>{const s=at(t),x=partOf(s);return x?`${x.index+1} · ${clock(s-x.start)}`:t};
 const current=()=>d.lines.findLastIndex(([t])=>at(t)<=pos);
 
 function contours(x,y,r,n){let s='';for(let i=0;i<n;i++){const k=r*(1-i/n);s+=`<path d="M${x-k} ${y}C${x-k} ${y-k*.8} ${x-k*.2} ${y-k*.75} ${x+k*.3} ${y-k*.6}S${x+k*1.1} ${y-k*.2} ${x+k} ${y+k*.25}S${x+k*.1} ${y+k*.75} ${x-k*.3} ${y+k*.62}S${x-k} ${y+k*.4} ${x-k} ${y}Z" stroke-width="${i%5?1.4:3}"/>`}return s}
 function frameAt(t){const n=[0,90,460,812,1330,1880].filter(x=>x<=t).length-1,words=['Как читать карту','Горизонтали','Крутизна склона','Условные знаки','Маршрут','Домашнее задание'][n];
  const art=n===2?contours(300,215,100,12)+contours(520,215,90,3):n===3?'<path d="M300 130C380 90 420 190 600 140" stroke="#7cc4e8" stroke-width="7"/><path d="M300 210h300" stroke-width="4" stroke-dasharray="16 10 1 10"/><path d="M320 290v-30h36v30zM420 290l18-40 18 40zM500 290l18-40 18 40z" stroke-width="3"/>':contours(430,205,150,n===1?7:11)+(n>3?'<path d="M300 310C350 330 400 320 460 280S540 220 450 190" stroke="#ffb27a" stroke-width="5" stroke-dasharray="12 10"/>':'');
  return `<rect width="640" height="360" fill="#20302c"/><g fill="none" stroke="#b9d6c6" stroke-linecap="round" stroke-linejoin="round">${art}</g><text x="32" y="60" fill="#f3f7f4" font-size="28" font-weight="600" font-family="Segoe UI">${words}</text>`}
-const slide=()=>{$('frame').innerHTML=$('popFrame').innerHTML=frameAt(pos)};
+const pictureAt=t=>{
+ const x=partOf(t);
+ if(!x)return d.frame||frameAt(t);
+ if(x.rec.type!=='Видео')return `<rect width="640" height="360" fill="#23262b"/><g fill="none" stroke="#8fa3b5" stroke-width="10" stroke-linecap="round">${[18,44,66,40,22].map((h,i)=>`<path d="M${272+24*i} ${150-h}v${2*h}"/>`).join('')}</g><text x="320" y="270" text-anchor="middle" fill="#e8ecef" font-size="26" font-weight="600" font-family="Segoe UI">${esc(x.rec.title)}</text><text x="320" y="304" text-anchor="middle" fill="#9fb0bd" font-size="19" font-family="Segoe UI">Здесь только звук</text>`;
+ return x.rec.k?frameAt(t-x.start):x.rec.frame||frameAt(t-x.start);
+};
+const slide=()=>{$('frame').innerHTML=$('popFrame').innerHTML=pictureAt(pos)};
 // Frames of the other invented videos.
 const shots={
  shop:'<rect width="640" height="360" fill="#3a2f2a"/><path d="M0 290h640v70H0z" fill="#241c19"/><path d="M70 70h500v200H70z" fill="#f0c98a"/><path d="M70 70h500v26H70z" fill="#c9573c"/><g fill="#6b4a3a"><path d="M120 270v-70h70v70zM450 270v-100h60v100z"/><circle cx="320" cy="205" r="42"/><path d="M300 247h40v23h-40z"/></g>',
@@ -233,11 +292,11 @@ const shots={
 
 function row([k,x,i,a,b]){const [t,n]=d.lines[i];
  return `<button class="line" data-at="${at(t)}">`+(k==='todo'?`<span class="w todo">${x}</span>${a==null?'':`<span class="who">${person(a)}</span><span class="due">${b}</span>`}`
-  :`<i class="mark ${k==='ask'?'open':''}"></i><span class="w">${x}${k==='told'?`<br>— ${a}`:''}<small>${person(n)}, ${t}</small></span>`)+'</button>'}
+  :`<i class="mark ${k==='ask'?'open':''}"></i><span class="w">${x}${k==='told'?`<br>— ${a}`:''}<small>${person(n)}, ${spot(t)}</small></span>`)+'</button>'}
 function prose(sections,building=false){
  const words=text=>building?text.split(' ').map(word=>`<span class="word">${word}</span>`).join(' '):text;
  return '<div class="prose"'+(building?' inert aria-hidden="true"':'')+'>'+sections.map(([t,x,y])=>
-  `<button class="sec" data-at="${at(t)}">${words(x)}<time>${t}</time></button>`+
+  `<button class="sec" data-at="${at(t)}">${words(x)}<time>${spot(t)}</time></button>`+
   (Array.isArray(y)?`<ul>${y.map(z=>`<li>${z}</li>`).join('')}</ul>`:`<p>${words(y)}</p>`)).join('')+'</div>';
 }
 function result(tabsChanged=true){
@@ -247,7 +306,7 @@ function result(tabsChanged=true){
  $('made').textContent=none?'':(article?'Готова':'Готов')+', Gemini';
  $('copy').textContent='Скопировать '+(article?'статью':what.toLowerCase());
  $('copy').hidden=none;
- $('result').innerHTML=`<h1>${d.story&&what!=='Протокол'?'Как читать топографическую карту':d.title}</h1>`+(building
+ $('result').innerHTML=(d.stale?`<div class="stale">${d.stale}<button id="renew">Обновить</button></div>`:'')+`<h1>${what==='Протокол'?d.title:d.heading||d.title}</h1>`+(building
   ?'<div class="article-build">'+prose(callStory,true)+'<canvas id="buildRays" aria-hidden="true"></canvas><p class="build-status" role="status">Собираем статью. Текст записи отправлен в Gemini</p></div>'
   :none?'<p class="empty">Статьи пока нет. Чтобы её собрать, текст записи уйдёт в Gemini. Звук останется на компьютере.</p><button class="primary" id="build">Собрать статью</button>'
   :what==='Протокол'?d.items.map(([t,l])=>`<h2>${t}</h2>`+l.map(row).join('')).join('')
@@ -255,17 +314,20 @@ function result(tabsChanged=true){
  articleLayout=null;
  light();
 }
-function feed(){$('feed').innerHTML=d.lines.map(([t,n,x],i)=>{const fixed=fixes[kind+i],lost=n===null&&!fixed;
- const top=`<button class="t" data-at="${at(t)}" title="Слушать отсюда">${n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>'}<time>${t}</time></button>`+(n?`<button class="rename" title="Переименовать">${person(n)}</button>`:'')+(fixed?'<span class="was">исправлено</span>':'');
+function feed(){const q=$('seekText').value.trim().toLowerCase(),hit=x=>{const text=esc(x);if(!q)return text;let out='',from=0,n;const low=x.toLowerCase();while((n=low.indexOf(q,from))>=0){out+=esc(x.slice(from,n))+'<mark>'+esc(x.slice(n,n+q.length))+'</mark>';from=n+q.length}return out+esc(x.slice(from))};
+ let part=null;const headed=(i,t)=>{const x=partOf(at(t));if(!x||x===part)return '';part=x;return `<div class="part">${x.index+1}. ${esc(x.rec.title)} <small>${x.rec.type.toLowerCase()}, ${x.rec.length}</small>${x.rec.error?`<button data-do="again" data-id="${x.rec.id}">Повторить</button>`:''}</div>`};
+ $('feed').innerHTML=d.lines.map(([t,n,x,pending],i)=>{const head=headed(i,t);if(pending)return head+`<p class="wait msg" data-i="${i}">${esc(pending)}</p>`;return head+reply([t,n,x],i,hit)}).join('');shown=-2;light();if(colors)flowers()}
+function reply([t,n,x],i,hit){const fixed=fixes[fixKey(i)],lost=n===null&&!fixed;
+ const top=`<button class="t" data-at="${at(t)}" title="Слушать отсюда">${n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>'}<time>${d.parts?spot(t).split(' · ')[1]:t}</time></button>`+(n?`<button class="rename" title="Переименовать">${person(n)}</button>`:'')+(fixed?'<span class="was">исправлено</span>':'');
  if(i===editing)return `<div class="msg on" data-i="${i}">${top}<textarea aria-label="Текст реплики">${esc(fixed||(n===null?'':x))}</textarea><div class="acts"><button class="primary" data-do="save">Сохранить</button><button data-do="cancel">Отмена</button><button data-do="hear">Послушать</button>${fixed?'<button data-do="reset">Вернуть распознанное</button>':''}</div></div>`;
- return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${esc(fixed||x)}</p></div>`}).join('');shown=-2;light();if(colors)flowers()}
+ return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${hit(fixed||x)}</p></div>`}
 function light(){const k=current();
  document.querySelectorAll('#feed .msg').forEach(m=>m.classList.toggle('on',+m.dataset.i===k||+m.dataset.i===editing));
  const marks=[...document.querySelectorAll('#result [data-at]')],times=marks.map(b=>+b.dataset.at);
  const best=d.tabs[tab]==='Протокол'?(k<0?-1:at(d.lines[k][0])):Math.max(-1,...times.filter(t=>t<=pos));
  marks.forEach((b,i)=>b.classList.toggle('on',times[i]===best));
  if(k!==shown){shown=k;if(follow&&editing<0)bring()}}
-function bring(){const m=$('feed').children[Math.max(0,current())],f=$('feed');if(m)f.scrollTop=m.offsetTop-f.clientHeight*.3}
+function bring(){const f=$('feed'),m=f.querySelector(`.msg[data-i="${Math.max(0,current())}"]`);if(m)f.scrollTop=m.offsetTop-f.clientHeight*.3}
 const TAU=2*Math.PI,LOGO_BARS=24,TAIL_ANGLE=TAU*15/LOGO_BARS;
 const OPEN=2.03,PACE=2.2,HOLD=.40,FADE=.16,GLYPH=.35,RING=76,FLYING=70;
 let R=RING;
@@ -442,6 +504,12 @@ function raysAt(mode,l,age,pos,total,breath,missing){
 const fan=Array.from({length:6},(_,i)=>ray(13.5+3.45*i,22,Math.PI/2,10.5-1.85*i,2.45));
 const pause=fan.map((_,i)=>ray((i<3?15:29)+(i%3-1)*1.48,22,Math.PI/2,9,1.7));
 const glyphAt=p=>fan.map((r,i)=>playerFly(r,pause[i],ease(p)));
+// The ray that falls on a seam between two recordings is left out.
+function seamAt(parts,u,count,total){
+ if(parts.length>6)return false;
+ const i=Math.floor(u*count);
+ return parts.some(x=>x.start>0&&Math.floor(x.start/total*count)===i);
+}
 function playerRays(){
  const canvas=$('rays'),frame=canvasFrame(canvas);
  if(!frame)return;
@@ -476,7 +544,8 @@ function playerRays(){
   const played=ease(clamp((share-r.u)*l.count+.5));
   const own=speakerColor(segments[speakerIndex(r.u*d.end)]?.speaker??null);
   const bar=mix(mix(colors.muted,own,.45),own,played);
-  strokeRay(g,r,ink(mix(logo,bar,p)),r.alpha*lerp(1,lerp(.38,1,played),p));
+  const seam=d.parts?lerp(+!seamAt(d.parts,r.u,LOGO_BARS,d.end),+!seamAt(d.parts,r.u,l.count/2,d.end),p):1;
+  strokeRay(g,r,ink(mix(logo,bar,p)),seam*r.alpha*lerp(1,lerp(.38,1,played),p));
  }
  const own=listed?speakerColor(speakerAtShare(parts,.6)):mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE));
  const color=ink(mix(own,mix(speakerColor(voice.from),speakerColor(voice.to),ease(voice.p)),p));
@@ -489,7 +558,7 @@ function playerRays(){
 // The thumb has the colour of the one who speaks.
 let voice={from:null,to:null,p:1};
 const speakerNow=()=>segments[speakerIndex(pos)]?.speaker??null;
-const speakerColor=n=>n===null?colors.muted:n?colors['s'+n]:colors.accent;
+const speakerColor=n=>n===null?colors.muted:n?colors['s'+hue(n)]:colors.accent;
 function speakerIndex(s){
  return segments.findLastIndex(({start})=>start<=s);
 }
@@ -528,7 +597,7 @@ function time(force=true){
  if(!force&&lastSecond===second)return;
  lastSecond=second;
  $('now').textContent=clock(pos);$('seek').setAttribute('aria-valuetext',clock(pos));
- if(kind==='lecture')slide();
+ if(d.video)slide();
  light();
 }
 function buttons(){
@@ -536,7 +605,7 @@ function buttons(){
  const rate=String(speed).replace('.',',')+'×';
  $('speed').textContent=rate;$('speed').setAttribute('aria-label','Скорость '+rate);
 }
-function look(){const has=kind==='lecture';win.dataset.video=has&&video!=='pop'?video:'off';$('away').hidden=!has||video!=='pop';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
+function look(){const has=!!d.video;win.dataset.bare=d.bare?'on':'off';$('make').firstElementChild.textContent=d.parts?'Что сделать из проекта':'Что сделать из записи';panes();win.dataset.video=has&&video!=='pop'?video:'off';$('away').hidden=!has||video!=='pop';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
 function go(s){
  advance(seconds());
  pos=clamp(s,0,d.end);voice={from:null,to:speakerNow(),p:1};
@@ -544,13 +613,13 @@ function go(s){
  follow=true;$('back').hidden=true;shown=-2;time();refresh();
 }
 function show(k,initial=false){
- kind=k;d=kinds[k];
+ kind=k;d=kinds[k];$('seekText').value='';$('hits').textContent='';pane='result';hideParts();
  segments=d.lines.map(([t,speaker],i)=>({start:at(t),end:i+1<d.lines.length?at(d.lines[i+1][0]):d.end,speaker}));
  tab=initial&&k==='call'&&ask.has('build')?d.tabs.indexOf('Статья'):0;
  editing=-1;past=null;heldPointer=null;hoverThumb=false;follow=true;
  if(initial&&ask.has('tab'))tab=clamp(Math.trunc(parameter('tab')),0,d.tabs.length-1);
  const ended=initial&&ask.get('end')==='1';
- const t=initial&&ask.has('t')?at(ask.get('t')):k==='call'?45:470;
+ const t=initial&&ask.has('t')?at(ask.get('t')):k==='call'?45:k==='lecture'||k==='audio'?470:0;
  pos=ended?d.end:initial&&ask.has('pos')?clamp(parameter('pos'))*d.end:clamp(Number.isFinite(t)?t:0,0,d.end);
  voice={from:null,to:speakerNow(),p:1};shuffleBlooms();
  const play=initial&&!ended&&!ask.has('edit')&&ask.get('play')==='1';
@@ -558,7 +627,7 @@ function show(k,initial=false){
  glyph=initial?clamp(parameter('glyph',+play)):0;
  breathing=play?.2:0;
  if(initial&&k==='call'&&ask.has('build'))build={age:parameter('build')};
- $('note').hidden=true;$('back').hidden=true;heading();
+ $('note').hidden=true;$('back').hidden=true;heading();trouble();
  $('total').textContent=clock(d.end);$('seek').max=d.end;
  look();result();feed();buttons();time();refresh();
 }
@@ -570,8 +639,8 @@ function edit(i){
  if(ready())t.focus();else restoreFocus=true;
  refresh();
 }
-function change(i,v){past=[kind+i,fixes[kind+i]];if(v)fixes[kind+i]=v;else delete fixes[kind+i]}
-function finish(save){const i=editing,v=$('feed').querySelector('textarea').value.trim(),[,n,x]=d.lines[i],old=fixes[kind+i]||(n===null?'':x);editing=-1;
+function change(i,v){past=[fixKey(i),fixes[fixKey(i)]];if(v)fixes[fixKey(i)]=v;else delete fixes[fixKey(i)]}
+function finish(save){const i=editing,v=$('feed').querySelector('textarea').value.trim(),[,n,x]=d.lines[i],old=fixes[fixKey(i)]||(n===null?'':x);editing=-1;
  if(save&&v&&v!==old){change(i,v===x?'':v);say('Реплика исправлена',true)}feed()}
 function undo(){if(removed){delete removed.gone;removed=null;$('note').hidden=true;shelf();return}if(!past||editing>=0)return;const[k,v]=past;if(v)fixes[k]=v;else delete fixes[k];past=null;$('note').hidden=true;feed()}
 
@@ -692,7 +761,7 @@ function renderWindow(){
  popView();
  if(restoreRow&&list&&age===-FADE){
   restoreRow=false;
-  document.querySelector(`#records .rec[data-i="${rowIndex()}"] .go`)?.focus({preventScroll:true});
+  rowOf()?.querySelector('.go').focus({preventScroll:true});
  }
  if(ready()&&restoreFocus){
   restoreFocus=false;
@@ -729,6 +798,10 @@ const SIGN=18.5/48,speech=k=>{
 const records=[
  {day:'Сегодня',time:'14:20',type:'Видео',title:'Разбор новой витрины',length:'48 минут',parts:[[1,1]],progress:.43,frame:shots.shop},
  {day:'Сегодня',time:'14:21',type:'Звук',title:'Интервью с поставщиком',length:'21 минута',parts:[[1,1]],progress:0},
+ {day:'Сегодня',time:'12:40',type:'Проект',title:'Курс по картам',items:[
+  {time:'Понедельник',type:'Видео',k:'lecture',title:'Занятие',length:'33 минуты',frame:frameAt(500),parts:speech('lecture')},
+  {time:'Понедельник',type:'Звук',title:'Вопросы после занятия',length:'12 минут',parts:[[2,.2],[1,.35],[2,.1],[1,.35]],people:['Я','Лектор','Вопрос из зала']},
+  {time:'Среда',type:'Видео',title:'Разбор маршрутов',length:'21 минута',frame:frameAt(1400),still:1400,parts:[[1,.5],[2,.15],[1,.35]],people:['Я','Лектор','Собеседник 2']}],made:3},
  {day:'Сегодня',time:'10:05',type:'Видео',k:'lecture',title:lecture.title,length:'33 минуты',has:'Конспект, статья',frame:frameAt(500),parts:speech('lecture')},
  {day:'Вчера',time:'11:30',type:'Звонок',k:'call',title:call.title,length:'1 минута 34 секунды',has:'Протокол',parts:speech('call')},
  {day:'Вчера',time:'9:00',type:'Звонок',title:'Планёрка',length:'25 минут',has:'Протокол',parts:[[0,.2],[2,.25],[3,.1],[1,.25],[0,.2]],words:'Доброе утро. Начнём с того, что не успели на прошлой неделе.'},
@@ -737,6 +810,68 @@ const records=[
  {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',frame:shots.stand,note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
  {day:'Раньше',time:'12 ноября',type:'Звонок',title:'Итоги осени',length:'54 минуты',has:'Протокол',note:'Хранится в OneDrive, скачается при открытии',faint:true,parts:[[1,.3],[3,.3],[0,.15],[2,.25]]}
 ];
+let nextId=0;
+const everything=()=>records.flatMap(x=>x.items?[x,...x.items]:[x]);
+function number(){for(const x of everything())x.id??=++nextId}
+number();
+const recAt=id=>everything().find(x=>x.id===+id);
+const ownerOf=x=>records.find(y=>y.items?.includes(x));
+const lengthOf=x=>x.k&&!x.items?kinds[x.k].end:[[/(\d+) час/,3600],[/(\d+) мин/,60],[/(\d+) сек/,1]].reduce((sum,[rule,k])=>sum+k*+(x.length.match(rule)?.[1]??0),0);
+const plural=(n,one,few,many)=>n%10===1&&n%100!==11?one:n%10>1&&n%10<5&&(n%100<10||n%100>20)?few:many;
+const said=n=>{const h=Math.floor(n/3600),m=Math.round(n%3600/60);return (h?h+' ч ':'')+(m||!h?m+' мин':'')};
+// Invented words for the recordings that have none of their own.
+const small=['Давайте по порядку, начнём с самого простого.','Здесь лучше остановиться и посмотреть ещё раз.','Понятно. А что делать, если времени мало?','Тогда берём короткий вариант, он почти не хуже.','Я это записал, вернёмся в конце.','Посмотрите на левую сторону, там всё подписано.','Хорошо, с этим разобрались. Дальше.','А можно показать ещё раз, помедленнее?','Конечно. Вот так, шаг за шагом.','На этом всё. Спасибо, до встречи.'];
+function wordsOf(x){
+ const end=lengthOf(x),lines=[];let from=0,k=x.id*3;
+ for(const [n,w] of x.parts){
+  const count=Math.max(1,Math.round(w*9));
+  for(let i=0;i<count;i++)lines.push([clock(Math.max(2,Math.round((from+w*i/count)*end))),n,!lines.length&&x.words||small[k++%small.length]]);
+  from+=w;
+ }
+ const notes=[0,Math.floor(lines.length/2)].map((i,j)=>[lines[i][0],j?'Что решили':'С чего начали',lines.slice(i,i+2).map(l=>l[2])]);
+ return {end,lines,notes,story:notes.map(([t,head,texts])=>[t,head,texts.join(' ')]),items:[['Кто что делает',[['todo',lines.at(-2)[2],lines.length-2]]]],
+  names:x.people??['Я',...[1,2,3].map(i=>x.type==='Звонок'||i>1?`Собеседник ${i+(x.type==='Звонок'?1:0)}`:'Ведущий')]};
+}
+const ALL=['Конспект','Статья','Протокол'];
+function recordData(x){
+ const has=(x.has||'').toLowerCase(),tabs=ALL.filter(t=>has.includes(t.toLowerCase()));
+ return {...(x.k?kinds[x.k]:wordsOf(x)),title:x.title,when:`${x.type}, ${x.length}`,video:x.type==='Видео',heading:x.k==='lecture'?lecture.heading:x.title,
+  frame:x.k?undefined:x.frame,tabs:tabs.length?tabs:ALL,bare:!tabs.length};
+}
+// A project is the same recording, only longer: its parts in a row on one timeline.
+function projectData(x){
+ const all={title:x.title,lines:[],notes:[],story:[],items:[],names:['Я'],parts:[],tabs:ALL,bare:!x.made,video:false};let start=0;
+ x.items.forEach((rec,index)=>{
+  const own=x.items[index].error||rec.progress!==undefined?null:kinds[kindOf(rec)],end=start+lengthOf(rec),shift=all.lines.length;
+  const move=t=>clock(at(t)+start);
+  all.parts.push({start,end,rec,index});all.video||=rec.type==='Видео';
+  if(!own)all.lines.push([clock(start),null,'',rec.error||recordState(rec)]);
+  else{
+   // The same typed name is the same person; nameless ones stay apart.
+   const who=own.names.map(name=>{const full=/^Собеседник/.test(name)?`${name}, запись ${index+1}`:name,i=all.names.indexOf(full);return i<0?all.names.push(full)-1:i});
+   const person=n=>n==null?n:who[n];
+   all.lines.push(...own.lines.map(([t,n,text])=>[move(t),person(n),text]));
+   if(index<(x.made||0)){
+    all.notes.push(...own.notes.map(([t,...rest])=>[move(t),...rest]));all.story.push(...(own.story||[]).map(([t,...rest])=>[move(t),...rest]));
+    for(const [head,rows] of own.items){let to=all.items.find(([h])=>h===head);if(!to)all.items.push(to=[head,[]]);to[1].push(...rows.map(([k,text,i,a,b])=>[k,text,i+shift,k==='todo'?person(a):a,b]))}
+   }
+  }
+  start=end;
+ });
+ const left=x.items.slice(x.made||0).map((_,i)=>i+1+(x.made||0));
+ if(x.made&&left.length)all.stale=`Собрано без ${left.length>1?'записей':'записи'} ${left.join(', ')}`;
+ return {...all,end:start,when:projectLine(x)};
+}
+const projectLine=x=>`Проект, ${x.items.length} ${plural(x.items.length,'запись','записи','записей')}, ${said(x.items.reduce((sum,y)=>sum+lengthOf(y),0))}`;
+function kindOf(x){
+ if(x.k&&!x.file&&!x.items&&!ownerOf(x))return x.k;
+ const key=(x.items?'p':'r')+x.id;
+ if(x.items){
+  kinds[key]=projectData(x);
+  const own=kinds[key];x.parts=own.lines.map(([t,n],i)=>[n,((i+1<own.lines.length?at(own.lines[i+1][0]):own.end)-at(t))/own.end]);
+ }else kinds[key]??=recordData(x);
+ return key;
+}
 // What a recording is, said with the rays of the sign: 13 of them, its tail included.
 const TYPE_RAYS=13,upright=(x,h,width)=>ray(x,12,Math.PI/2,h,width);
 const typeShapes={
@@ -748,10 +883,12 @@ const typeShapes={
   return ray(at(0)+Math.cos(a)*shift,at(1)+Math.sin(a)*shift,a,h,2.1);
  }),
  camera:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<8?upright(3+1.62*i,4.6,1.95):upright(17.2+1.2*(i-8),.7+.95*(i-8),1.35)),
+ // Three recordings in one ring.
+ project:()=>typeRing.map((_,i)=>{const u=(Math.floor(i/13*3)+.17+.22*((i-Math.ceil(Math.floor(i/13*3)*13/3))%5)*.8)/3;return place(radial(TAU*u,.5,1,.2),12,12,9.4)}),
  speaker:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<3?upright(2.6+1.3*i,1.9,1.5):i<7?upright(6.5+1.3*(i-3),2.6+1.45*(i-3),1.5):upright([14.8,18.2,21.6][Math.floor((i-7)/2)],[2.6,5.4,3][Math.floor((i-7)/2)],1.9))
 };
 const typeRing=Array.from({length:TYPE_RAYS},(_,i)=>i<12?place(radial(TAIL_ANGLE+TAU*(i+.5)/12,.62,.98,.15),12,12,9.6):place(radial(TAIL_ANGLE,1.08,1.26,.17),12,12,9.6));
-const typeShape=type=>typeShapes[type==='Звонок'?'phone':type==='Видео'?'camera':'speaker']();
+const typeShape=type=>typeShapes[type==='Звонок'?'phone':type==='Видео'?'camera':type==='Проект'?'project':'speaker']();
 const typeSign=type=>`<svg class="type" viewBox="0 0 24 24" aria-hidden="true">${typeShape(type).map(({x,y,a,h,width})=>{
  const dx=Math.cos(a)*h,dy=Math.sin(a)*h;
  return `<path d="M${(x-dx).toFixed(2)} ${(y-dy).toFixed(2)}L${(x+dx).toFixed(2)} ${(y+dy).toFixed(2)}" stroke-width="${width}"/>`}).join('')}</svg>`;
@@ -782,29 +919,169 @@ function moveTypes(canvases,press=false){
  drawTypes();
  if(typeMoves.size&&!typeFrame)typeFrame=requestAnimationFrame(typesFrame);
 }
-let page=null,openedRow=null,shownProgress=0,intakeFrame=0;
+let page=null,openedRow=null,pane='result',gathered=null,refused='',shownProgress=0,intakeFrame=0;
 let listed=false,restoreRow=false,filter='',removed=null;
 const speakerAtShare=(parts,u)=>{let end=0;for(const [n,w] of parts)if((end+=w)>u)return n;return parts.at(-1)[0]};
-function recordWords(x){return x.k?kinds[x.k].lines.filter(([,n])=>n!==null).map(([, ,t])=>t):x.words?[x.words]:[]}
+function recordWords(x){return x.items||x.progress!==undefined||x.error?[]:kinds[kindOf(x)].lines.filter(([,n])=>n!==null).map(([, ,t])=>t)}
 function recordState(x){
+ if(x.items){
+  const bad=x.items.filter(y=>y.error).length,done=x.items.filter(y=>y.progress===undefined&&!y.error).length;
+  return (done<x.items.length?`Распознано ${done} из ${x.items.length}`:'')+(bad?`<br>${bad===1?'Одна запись':'Записей: '+bad} с ошибкой`:'');
+ }
+ if(x.error)return 'Не распозналось';
  if(x.progress===undefined)return x.note||'';
  if(x.halted)return 'Остановлено';
- return x.progress?`Распознаётся, ${Math.floor(x.progress*100)}%`:'Ждёт очереди';
+ return x.progress?x.progress>=.9?'Разбираемся, кто говорит':`Распознаётся, ${Math.floor(x.progress*100)}%`:'Ждёт очереди';
 }
+const chevron='<svg class="i" viewBox="0 0 24 24"><path d="M10 7l5 5-5 5"/></svg>',tick='<i><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></i>';
 function shelf(){
+ number();
  const q=$('find').value.trim().toLowerCase();let day='';
- const html=records.map((x,i)=>{
-  if(x.gone||filter&&x.type!==filter)return '';
-  const line=q&&recordWords(x).find(t=>t.toLowerCase().includes(q));
-  if(q&&!line&&!x.title.toLowerCase().includes(q))return '';
-  const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40);
+ const one=(x,owner=null,sub=false)=>{
+  if(x.gone)return '';
+  const line=q&&recordWords(x).find(t=>t.toLowerCase().includes(q)),named=x.title.toLowerCase().includes(q);
+  if(!sub&&(filter&&x.type!==filter||q&&!line&&!named))return '';
+  const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40),top=owner??x;
   const found=line?`<small class="found">${from?'…':''}${esc(line.slice(from,n))}<mark>${esc(line.slice(n,n+q.length))}</mark>${esc(line.slice(n+q.length,n+90))}</small>`:'';
-  const head=x.day===day?'':`<h3>${day=x.day}</h3>`,state=recordState(x);
-  return head+`<div class="rec" data-i="${i}"><button class="go"><span class="cover${x.progress===undefined?'':' working'}">${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas></span><span><b>${esc(x.title)}</b>${found}<small>${x.time}, ${x.type.toLowerCase()}, ${x.length}</small></span><span class="has">${x.has||''}${x.has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="Удалить: ${esc(x.title)}">Удалить</button></div>`;
- }).join('');
+  const head=top.day===day?'':`<h3>${day=top.day}</h3>`,state=recordState(x),has=x.items?x.made?'Общий конспект':'':x.has||'';
+  const meta=x.items?projectLine(x):`${x.time}, ${x.type.toLowerCase()}, ${x.length}`+(owner&&!sub?`. В проекте «${esc(owner.title)}»`:'');
+  const cover=x.items?`<span class="many">${x.items.length}</span><canvas aria-hidden="true"></canvas>`:`${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas>`;
+  const side=x.items?`<button class="fold" aria-expanded="${!!x.open}" aria-label="Показать записи: ${esc(x.title)}">${chevron}</button>`:owner?'':`<button class="pick" aria-pressed="${!!x.picked}" aria-label="Выбрать: ${esc(x.title)}">${tick}</button>`;
+  return head+`<div class="rec${sub?' sub':''}${x.picked?' picked':''}" data-i="${x.id}">${side}<button class="go"><span class="cover${x.progress===undefined?'':' working'}">${cover}</span><span><b>${esc(x.title)}</b>${found}<small>${meta}</small></span><span class="has">${has}${has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="${sub?'Убрать из проекта':'Удалить'}: ${esc(x.title)}">${sub?'Убрать':'Удалить'}</button></div>`;
+ };
+ // Looking for something shows recordings one by one, with the project they belong to.
+ const looking=q||filter&&filter!=='Проект';
+ const html=records.map(x=>!x.items?one(x):looking?(q&&!filter?one(x):'')+x.items.map(y=>one(y,x)).join(''):one(x)+(x.open?x.items.map(y=>one(y,x,true)).join(''):'')).join('');
  $('records').innerHTML=html||(records.some(x=>!x.gone)?'<div class="empty"><b>Ничего не нашлось</b>Попробуйте другое слово или уберите отбор.</div>':'<div class="empty"><b>Здесь появятся записи</b>Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.</div>');
+ $('filters').querySelector('[data-f="Проект"]').hidden=!records.some(x=>x.items&&!x.gone);
+ const picked=records.filter(x=>x.picked&&!x.gone),fresh=gathered?.filter(x=>records.includes(x));
+ $('shelf').classList.toggle('picking',!!picked.length);
+ $('gather').hidden=!picked.length&&!(fresh?.length>1);
+ $('gather').innerHTML=picked.length?`<span>Выбрано: ${picked.length}</span><button data-do="clear">Снять</button><button class="primary" data-do="project"${picked.length<2?' disabled':''}>Собрать в проект</button>`
+  :`<span>Добавлено: ${fresh?.length} ${plural(fresh?.length??0,'файл','файла','файлов')}. Распознаем по очереди${refused?`. Не подошёл: ${refused}`:''}</span><button data-do="apart">Оставить отдельно</button><button class="primary" data-do="project">Собрать в проект</button>`;
  signs();
 }
+// Common beginning of the names, or the first name.
+function projectName(list){
+ const words=list.map(x=>x.title.split(/[\s,.]+/));let n=0;
+ while(words.every(w=>w[n]&&w[n]===words[0][n]))n++;
+ return n?words[0].slice(0,n).join(' '):list[0].title;
+}
+function makeProject(list){
+ const from=list.map(x=>{const c=document.querySelector(`#records .rec[data-i="${x.id}"] canvas`);return c&&{c,box:c.getBoundingClientRect()}}).filter(Boolean);
+ const ghosts=plain()?[]:from.map(({c,box})=>{const g=document.createElement('canvas');g.width=c.width;g.height=c.height;g.getContext('2d').drawImage(c,0,0);g.className='ghost';g.style.cssText=`left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;document.body.append(g);return g});
+ const place=records.indexOf(list[0]),project={day:list[0].day,time:list[0].time,type:'Проект',title:projectName(list),items:list,made:0,open:true};
+ for(const x of list){x.picked=false;records.splice(records.indexOf(x),1);delete kinds['r'+x.id]}
+ records.splice(place,0,project);gathered=null;filter='';$('find').value='';shelf();
+ const row=document.querySelector(`#records .rec[data-i="${project.id}"]`),to=row.querySelector('canvas').getBoundingClientRect();
+ ghosts.forEach((g,i)=>{
+  const box=from[i].box;
+  g.animate([{transform:'none',opacity:1},{transform:`translate(${to.left-box.left+(to.width-box.width)/2}px,${to.top-box.top+(to.height-box.height)/2}px)`,opacity:1,offset:.85},{transform:`translate(${to.left-box.left+(to.width-box.width)/2}px,${to.top-box.top+(to.height-box.height)/2}px)`,opacity:0}],{duration:(slow?3:1)*(380+60*i),easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).onfinish=()=>g.remove();
+ });
+ row.querySelector('.go').focus({preventScroll:true});
+ return project;
+}
+$('gather').onclick=e=>{
+ const act=e.target.dataset.do;if(!act)return;
+ if(act==='project'){const picked=records.filter(x=>x.picked&&!x.gone);makeProject(picked.length?picked:gathered.filter(x=>records.includes(x)))}
+ else{for(const x of records)x.picked=false;gathered=null;shelf()}
+};
+
+// --- inside a project
+const project=()=>openedRow&&(openedRow.items?openedRow:ownerOf(openedRow));
+function hideParts(){$('partList').hidden=true;$('parts').setAttribute('aria-expanded','false')}
+function openRecord(x,at=null){keepDraft();openedRow=x;show(kindOf(x));if(at!==null){pos=at;voice={from:null,to:speakerNow(),p:1};time()}}
+function trouble(){
+ const x=openedRow,bad=x?.note?.startsWith('Файл переехал');
+ $('alert').hidden=!bad;
+ $('alert').innerHTML=bad?'Исходный файл переехал. Текст на месте, послушать пока нельзя<button data-do="locate">Указать файл</button>':'';
+}
+$('alert').onclick=e=>{if(e.target.dataset.do){delete openedRow.note;trouble();shelf();say('Файл найден, можно слушать')}};
+$('parts').onclick=e=>{
+ e.stopPropagation();const on=$('partList').hidden,x=project();hideParts();if(!on)return;
+ $('partList').innerHTML=`<button data-go="0" aria-current="${openedRow===x}"><span>Весь проект</span></button>`+x.items.map((y,i)=>`<button data-go="${y.id}" aria-current="${openedRow===y}"><span>${i+1}. ${esc(y.title)}</span><small>${said(lengthOf(y))}</small></button>`).join('')+'<hr><button data-go="order">Порядок и состав…</button>';
+ $('partList').hidden=false;$('parts').setAttribute('aria-expanded','true');$('partList').querySelector('button').focus({preventScroll:true});
+};
+$('partList').onclick=e=>{
+ const to=e.target.closest('button')?.dataset.go,x=project();if(to===undefined)return;hideParts();
+ if(to==='order')orderSheet(x);
+ else if(to==='0')openRecord(x,openedRow===x?pos:(kinds[kindOf(x)].parts.find(y=>y.rec===openedRow)?.start??0)+pos);
+ else{const y=recAt(to);if(y.progress!==undefined||y.error){const part=kinds[kindOf(x)].parts.find(z=>z.rec===y);openRecord(x,part.start);bring()}else openRecord(y,0)}
+};
+document.addEventListener('click',e=>{if(!e.target.closest('.parts'))hideParts()});
+// Keep the place in the same recording when the project changes.
+function rebuild(x){
+ if(opened&&openedRow===x){
+  const part=partOf(pos),inside=pos-(part?.start??0),rec=part?.rec;openRecord(x);
+  const now=d.parts.find(y=>y.rec===rec);if(now)go(now.start+Math.min(inside,now.end-now.start));
+ }else if(openedRow&&!x.items.includes(openedRow)&&ownerOf(openedRow)===undefined&&opened)openRecord(openedRow);
+ shelf();
+}
+function takeOut(x,y){
+ const i=x.items.indexOf(y),spot=records.indexOf(x);x.items.splice(i,1);if(i<x.made)x.made--;delete kinds['r'+y.id];
+ y.day??=x.day;y.time??=x.time;records.splice(spot+1,0,y);
+ if(x.items.length<2){takeApart(x);return}
+ rebuild(x);say(`«${y.title}» теперь отдельно`);
+}
+function takeApart(x){
+ const i=records.indexOf(x);for(const y of x.items){y.day??=x.day;delete kinds['r'+y.id]}
+ records.splice(i,1,...x.items);closeSheet();
+ if(opened&&project()===undefined||openedRow===x){openedRow=x.items[0];if(opened)openRecord(openedRow)}
+ shelf();say('Проект разобран, записи на месте');
+}
+function closeSheet(){if($('sheet').hidden)return;$('sheet').hidden=true;(opened?$('parts').hidden?$('more'):$('parts'):$('openFile')).focus({preventScroll:true})}
+function sheet(html,act){$('sheetBody').innerHTML=html;$('sheet').hidden=false;$('sheet').onclick=e=>{if(e.target===$('sheet')||e.target.dataset.do==='close')closeSheet();else if(e.target.dataset.do)act(e.target.dataset.do,e.target.dataset.i,e)};($('sheetBody').querySelector('.primary')||$('sheetBody').querySelector('button')).focus({preventScroll:true})}
+function orderSheet(x){
+ const draw=()=>sheet(`<h2>Порядок и состав</h2><p>${esc(x.title)}</p><ol>${x.items.map((y,i)=>`<li><i>${i+1}</i><span>${esc(y.title)}</span><small>${said(lengthOf(y))}</small><button data-do="up" data-i="${i}" aria-label="Выше"${i?'':' disabled'}>↑</button><button data-do="down" data-i="${i}" aria-label="Ниже"${i<x.items.length-1?'':' disabled'}>↓</button><button data-do="out" data-i="${i}">Убрать</button></li>`).join('')}</ol><div class="acts"><button data-do="apart">Разобрать проект</button><button data-do="add">Добавить запись</button><button class="primary" data-do="close">Готово</button></div>`,(act,i)=>{
+  if(act==='up'||act==='down'){const to=+i+(act==='up'?-1:1);[x.items[i],x.items[to]]=[x.items[to],x.items[i]];rebuild(x);draw();$('sheetBody').querySelector(`[data-do="${act}"][data-i="${to}"]:not(:disabled)`)?.focus()}
+  else if(act==='out'){takeOut(x,x.items[i]);if(records.includes(x))draw()}
+  else if(act==='apart')takeApart(x);
+  else if(act==='add')addSheet(x,draw);
+ });
+ draw();
+}
+function addSheet(x,back){
+ const free=records.filter(y=>!y.items&&!y.gone);
+ sheet(`<h2>Добавить в проект</h2><p>Запись можно держать в одном проекте</p><ol>${free.map(y=>`<li><label><input type="checkbox" value="${y.id}"><span>${esc(y.title)}</span></label><small>${y.type.toLowerCase()}, ${said(lengthOf(y))}</small></li>`).join('')}</ol><div class="acts"><button data-do="back">Отмена</button><button class="primary" data-do="add">Добавить</button></div>`,act=>{
+  if(act==='add')join(x,[...$('sheetBody').querySelectorAll(':checked')].map(b=>recAt(b.value)));
+  back();
+ });
+}
+function join(x,list){for(const y of list){records.splice(records.indexOf(y),1);delete kinds['r'+y.id];x.items.push(y)}if(list.length){rebuild(x);say(`Добавлено в проект: ${list.length}`)}}
+// What exactly leaves the computer is seen before it does.
+function collectSheet(x,what){
+ const ready=x.items.filter(y=>y.progress===undefined&&!y.error);
+ sheet(`<h2>Собрать ${what==='Статья'?'общую статью':what==='Протокол'?'общий протокол':'общий конспект'}</h2><p>В Gemini уйдёт текст отмеченных записей. Видео и звук останутся на компьютере</p><ol>${x.items.map((y,i)=>`<li><label><input type="checkbox" value="${y.id}"${ready.includes(y)?' checked':' disabled'}><span>${i+1}. ${esc(y.title)}</span></label><small>${ready.includes(y)?said(lengthOf(y)):y.error?'не распозналось':'ещё не готова'}</small></li>`).join('')}</ol><div class="acts"><button data-do="close">Отмена</button><button class="primary" data-do="collect">Собрать</button></div>`,()=>{
+  const taken=[...$('sheetBody').querySelectorAll(':checked')].map(b=>recAt(b.value));if(!taken.length)return;
+  closeSheet();say('Собираем. Текст отправлен в Gemini');
+  // The mock-up keeps the first ones in the row as collected.
+  setTimeout(()=>{x.made=x.items.findLastIndex(y=>taken.includes(y))+1;rebuild(x);if(openedRow===x&&opened){tab=Math.max(0,d.tabs.indexOf(what));result();refresh()}say('Готово')},slow?4000:1600);
+ });
+}
+$('make').onclick=e=>{
+ const what=e.target.dataset.v,x=openedRow;if(!what)return;
+ if(x?.items){collectSheet(x,what);return}
+ const key=kind;say('Собираем. Текст отправлен в Gemini');
+ setTimeout(()=>{if(x)x.has=what;kinds[key]={...kinds[key],tabs:[what],bare:false};if(kind===key&&opened){d=kinds[key];tab=0;look();result();refresh()}shelf();say('Готово')},slow?4000:1600);
+};
+$('result').addEventListener('click',e=>{if(e.target.id==='renew')collectSheet(openedRow,d.tabs[tab])});
+function panes(){
+ $('panes').innerHTML=`<button data-p="talk" aria-pressed="${pane==='talk'}">Разговор</button>`+d.tabs.map((x,i)=>`<button data-p="${i}" aria-pressed="${pane!=='talk'&&i===tab}">${x}</button>`).join('');
+ win.dataset.pane=pane;
+}
+$('panes').onclick=e=>{const to=e.target.dataset.p;if(to===undefined)return;pane=to==='talk'?'talk':'result';if(to!=='talk'){tab=+to;result();$('result').scrollTop=0}panes();shown=-2;light();refresh()};
+// Find inside the conversation.
+let hitAt=-1;
+function seekWords(step){
+ const marks=[...$('feed').querySelectorAll('mark')],n=marks.length;
+ if(!$('seekText').value.trim()){$('hits').textContent='';return}
+ if(!n){$('hits').textContent='Нет';return}
+ hitAt=step?(hitAt+step+n)%n:0;$('hits').textContent=`${hitAt+1} из ${n}`;
+ const i=+marks[hitAt].closest('.msg').dataset.i;if(ready())go(at(d.lines[i][0]));
+}
+$('seekText').oninput=()=>{feed();seekWords(0)};
+$('seekText').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();seekWords(e.shiftKey?-1:1)}else if(e.key==='Escape'&&$('seekText').value){e.stopPropagation();$('seekText').value='';feed();seekWords(0)}else e.stopPropagation()};
+
 // The sign with more rays while it works; gather pulls them back into its usual 24.
 const RAY_WIDTH={24:.10,48:.062,72:.040};
 function denseRays(count,gather=0){
@@ -817,13 +1094,24 @@ const signLayout={count:LOGO_BARS,x:0,cy:0,start:0,span:100,y:1000,h:2000,thin:2
 function signs(){
  if(!colors)return;
  document.querySelectorAll('#records .rec').forEach(row=>{
-  const x=records[row.dataset.i],canvas=row.querySelector('canvas');
-  if(canvas.colors===colors&&canvas.progress===x.progress)return;
+  const x=recAt(row.dataset.i),canvas=row.querySelector('canvas'),state=x.items?x.items.map(y=>(y.error?'e':'')+Math.round((y.progress??1)*24)).join():x.progress;
+  if(canvas.colors===colors&&canvas.progress===state)return;
   const frame=canvasFrame(canvas);if(!frame)return;
-  canvas.colors=colors;canvas.progress=x.progress;
+  canvas.colors=colors;canvas.progress=state;
   const {g,w}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,.4);
   const count=x.progress===undefined?LOGO_BARS:48,rays=denseRays(count);
   g.translate(w/2,w/2);g.scale(w*SIGN/R,w*SIGN/R);
+  const own=x.items&&kinds[kindOf(x)];
+  if(own){
+   for(const ray of rays){
+    if(seamAt(own.parts,ray.u,LOGO_BARS,own.end))continue;
+    const t=ray.u*own.end,at=own.parts.findLast(y=>y.start<=t),n=speakerAtShare(x.parts,ray.u);
+    const ready=at.rec.error?0:at.rec.progress===undefined?1:+((t-at.start)/(at.end-at.start)<at.rec.progress);
+    strokeRay(g,ray,ink(mix(pale,n===null&&at.rec.progress!==undefined?gradient(colors.accent,colors.they,ray.a0):speakerColor(n),ready)));
+   }
+   strokeRay(g,tail,ink(speakerColor(speakerAtShare(x.parts,.6))));
+   return;
+  }
   rays.forEach((ray,i)=>{
    const done=x.progress===undefined?1:ease(clamp(x.progress*count-i));
    const own=x.progress===undefined?speakerColor(speakerAtShare(x.parts,ray.u)):gradient(colors.accent,colors.they,ray.a0);
@@ -833,25 +1121,27 @@ function signs(){
  });
 }
 // The sign leaves its row and grows to full size before it unrolls.
-const rowIndex=()=>records.indexOf(openedRow?.k===kind?openedRow:records.find(x=>x.k===kind));
+const rowOf=()=>{const x=openedRow??records.find(y=>y.k===kind),owner=x&&ownerOf(x);return document.querySelector(`#records .rec[data-i="${x?.id}"]`)??document.querySelector(`#records .rec[data-i="${owner?.id}"]`)};
 function rowSign(){
  if(page){
   const canvas=$('intakeRays'),box=canvas.getBoundingClientRect();
   return {canvas,r:INTAKE_R,x:box.left+box.width/2,y:box.top+box.height/2};
  }
- const i=rowIndex(),canvas=document.querySelector(`#records .rec[data-i="${i}"] canvas`);
+ const canvas=rowOf()?.querySelector('canvas');
  if(!canvas)return null;
  const box=canvas.getBoundingClientRect(),view=$('records').getBoundingClientRect();
  return box.bottom<view.top||box.top>view.bottom?null:{canvas,r:box.width*SIGN,x:box.left+box.width/2,y:box.top+box.height/2};
 }
 function heading(){
- const list=listed&&!opened,own=openedRow?.k===kind?openedRow:null;
+ const list=listed&&!opened,own=openedRow,x=!list&&project();
+ $('parts').hidden=!x;if(x)$('parts').textContent=(openedRow===x?'Весь проект':`${x.items.indexOf(openedRow)+1}. ${openedRow.title}`)+' ▾';
  win.dataset.list=list?page?'file':'on':'off';
- $('title').textContent=list?page?.title??'Записи':own?.title??d.title;
- $('when').textContent=list?page?`${page.type}, ${page.length}`:'':own?.file?`${own.type}, ${own.length}`:d.when;
+ $('title').textContent=list?page?.title??'Записи':x?x.title:own?.title??d.title;
+ $('when').textContent=list?page?`${page.type}, ${page.length}`:'':d.when;
  document.querySelectorAll('#kinds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(list?'list':kind)));
 }
 function toList(){
+ keepDraft();
  const from=opened,left=!opened&&page;
  if(left){leavePage();return}
  page=null;
@@ -860,25 +1150,26 @@ function toList(){
  restoreRow=true;refresh();
 }
 setInterval(()=>{
- const waiting=records.filter(x=>x.progress!==undefined&&!x.gone&&!x.halted);
+ const waiting=everything().filter(x=>x.progress!==undefined&&!x.gone&&!x.halted&&!x.error);
  const x=waiting.find(x=>x.progress>0)??waiting[0];
  if(!x||!win.isConnected||!listed)return;
  // A fresh file takes a quarter of a minute here instead of several.
  x.progress+=x.file?.034/(slow?3:1):.002;
  if(x.progress>=1)finishFile(x);
- const row=document.querySelector(`#records .rec[data-i="${records.indexOf(x)}"] .state`);
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"] .state`);
  if(row&&x.progress!==undefined)row.textContent=recordState(x);
+ const owner=ownerOf(x);
+ if(opened&&owner&&openedRow===owner&&x.progress!==undefined){const part=d.parts.findIndex(y=>y.rec===x),i=d.lines.findIndex(l=>at(l[0])===d.parts[part]?.start),wait=$('feed').querySelector(`.wait[data-i="${i}"]`);if(wait)wait.textContent=recordState(x)}
  if(!opened){signs();pageText()}
 },500);
 function finishFile(x){
  delete x.progress;x.ended=seconds();
- if(x.file){x.k=x.type==='Видео'?'lecture':'audio';x.parts=speech(x.k);x.has=[...x.then].join(', ').replace(/, (.)/g,(_,c)=>', '+c.toLowerCase())}
+ if(x.file){x.k=x.type==='Видео'?'lecture':undefined;x.parts=x.k?speech(x.k):[[1,.5],[2,.2],[1,.3]];x.has=[...x.then].join(', ').replace(/, (.)/g,(_,c)=>', '+c.toLowerCase())}
  else x.parts=[[1,.5],[2,.2],[1,.3]];
- shelf();
- if(page===x&&!opened){
-  if(x.k){openedRow=x;setTimeout(()=>{if(page===x&&!opened){show(x.k);pos=0;time();setOpen(true)}},450)}
-  else{page=null;heading();refresh()}
- }else if(x.file)say(`Готово: «${x.title}»`);
+ const owner=ownerOf(x);
+ if(owner)rebuild(owner);else shelf();
+ if(page===x&&!opened)setTimeout(()=>{if(page===x&&!opened){openRecord(x,0);setOpen(true)}},450);
+ else if(x.file&&!owner)say(`Готово: «${x.title}»`);
 }
 // The big sign fills up while the file is being recognised, then unrolls into its timeline.
 const INTAKE_R=76;
@@ -888,7 +1179,7 @@ function drawIntake(now=seconds()){
  const goal=page.error?0:page.progress??1,live=!plain()&&goal<1&&!page.halted&&shownProgress>0;
  shownProgress=plain()?goal:shownProgress+(goal-shownProgress)*.08;
  // Once the speakers are known, the sign takes their colours and only then unrolls.
- const known=page.k?ease(clamp((now-page.ended)/.4)):0,said=u=>known?speakerColor(speakerAtShare(page.parts,u)):pale;
+ const known=page.progress===undefined&&!page.error?ease(clamp((now-page.ended)/.4)):0,said=u=>known?speakerColor(speakerAtShare(page.parts,u)):pale;
  g.translate(w/2,h/2);g.scale(INTAKE_R/R,INTAKE_R/R);
  const count=page.error?LOGO_BARS:72;
  denseRays(count,count===72?ease(clamp((now-page.ended-.12)/.3||0))*+(page.progress===undefined):0).forEach((ray,i)=>{
@@ -910,17 +1201,18 @@ function pageText(){
  if(!page||opened)return;
  const x=page,p=x.progress??1,wait=x.progress===0&&!x.halted;
  const put=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text};
- put('percent',x.error?'':wait?'':Math.floor(p*100)+'%');
+ put('percent',x.error||wait||p>=.9&&p<1?'':Math.floor(p*100)+'%');
  put('stageName',x.error||(x.halted?'Остановлено':wait?'Ждёт очереди':p<.05?'Читаем файл':p<.9?'Распознаём речь':p<1?'Разбираемся, кто говорит':'Готово'));
  const minutes=Math.ceil((1-p)*(x.file?6:9));
  put('leftTime',x.error?x.advice:x.halted?'Готовое сохранено, можно продолжить с этого места':wait?'Начнём, как только закончим предыдущий файл':p<.05||p>=1?'':`Осталось около ${minutes} ${minutes===1?'минуты':'минут'}`);
  const said=x.file&&!x.error?lecture.lines.filter(([t,n])=>n!==null&&at(t)/lecture.end<(p-.05)/.85).slice(-3).map(l=>l[2]):[];
  const html=said.map(t=>`<p>${esc(t)}</p>`).join('');if($('heard').innerHTML!==html)$('heard').innerHTML=html;
- $('heard').style.display=x.error?'none':''; $('after').hidden=$('goes').hidden=!!x.error;$('after').style.display=x.error?'none':'';
+ $('heard').style.display=x.error?'none':''; $('goes').hidden=!!x.error;$('after').style.display=x.error?'none':'';$('voices').style.display=x.error||p>=.9?'none':'';
+ document.querySelectorAll('#voices button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===(x.voices??'')));
  document.querySelectorAll('#after button').forEach(b=>b.setAttribute('aria-pressed',!!x.then?.has(b.dataset.v)));
  put('goes',x.then?.size?'Для этого текст уйдёт в Gemini. Видео и звук останутся на компьютере':'');
  $('halt').style.display=x.error||p>=1?'none':'';put('halt',x.halted?'Продолжить':'Остановить');
- $('another').style.display=x.error?'':'none';
+ $('another').style.display=x.error?'':'none';put('another',x.same?'Открыть прежнюю запись':'Выбрать другой файл');
  if(!intakeFrame&&intakeMoves())intakeFrame=requestAnimationFrame(intakeLoop);
  else if(plain())drawIntake();
 }
@@ -929,29 +1221,37 @@ function openPage(x,from=null){
  page=x;x.then??=new Set();listed=true;shownProgress=plain()||from?x.progress??0:0;
  heading();refresh();pageText();drawIntake();
  if(from)flight($('intakeRays'),from);
- $(x.error?'another':'halt').focus({preventScroll:true});
+ $(x.error?'another':'stageName').focus({preventScroll:true});
 }
 function leavePage(){
  const x=page,from=$('intakeRays').getBoundingClientRect();
  page=null;shelf();heading();refresh();
- const row=document.querySelector(`#records .rec[data-i="${records.indexOf(x)}"]`);
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"]`);
  if(row){flight(row.querySelector('canvas'),from);row.querySelector('.go').focus({preventScroll:true})}else $('openFile').focus({preventScroll:true});
 }
 function take(what){
  $('picker').hidden=true;
- if(opened){playing=false;buttons();listed=true;opened=false;age=-FADE;schedule(seconds())}
+ const within=opened&&project();
+ if(opened&&!within){playing=false;buttons();listed=true;opened=false;age=-FADE;schedule(seconds())}
  if(what==='silent'||what==='wrong'){
   openPage(what==='silent'?{title:'Заставка.mp4',type:'Видео',length:'12 секунд',error:'В этом файле нет звука',advice:'Распознавать нечего. Проверьте, тот ли файл выбран'}
    :{title:'Смета.xlsx',type:'Файл',length:'не запись',error:'Такой файл программа не читает',advice:'Подойдут видео и звук: MP4, MKV, MOV, MP3, M4A, WAV и другие'});
   return;
  }
+ if(what==='again'){
+  const same=records.find(x=>x.k==='lecture'&&!x.file);
+  openPage({title:'Лекция 3.mp4',type:'Видео',length:'33 минуты',same,error:'Этот файл уже открывали',advice:'Запись от сегодня, 10:05, с конспектом и статьёй. Распознать заново можно в ней, в меню «Ещё»'});
+  return;
+ }
+ const into=within;
  const file=(title,type,length)=>({day:'Сегодня',time:'Сейчас',type,title,length,parts:[[1,1]],progress:0,file:true,then:new Set(),frame:type==='Видео'?frameAt(1400):undefined});
- const fresh=what==='many'?[file('Занятие про карту','Видео','33 минуты'),file('Голосовая заметка','Звук','4 минуты'),file('Вопросы после занятия','Звук','12 минут')]:[what==='sound'?file('Голосовая заметка','Звук','33 минуты'):file('Занятие про карту','Видео','33 минуты')];
+ const fresh=what==='many'?[file('Выставка, осмотр площадки','Видео','33 минуты'),file('Выставка, голосовая заметка','Звук','4 минуты'),file('Выставка, вопросы','Звук','12 минут')]:[what==='sound'?file('Голосовая заметка','Звук','33 минуты'):file('Занятие про карту','Видео','33 минуты')];
  // The mock-up lets the newcomer go first.
  for(const x of records)if(x.progress>0)finishFile(x);
+ if(into){number();for(const x of fresh){x.id=++nextId;into.items.push(x)}rebuild(into);say(`Добавлено в проект: ${fresh.length}. Распознаем по очереди`);return}
  records.unshift(...fresh);$('find').value='';filter='';document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',!b.dataset.f));
  page=null;shelf();heading();refresh();$('records').scrollTop=0;
- if(fresh.length>1)say('Добавлено три файла, распознаем по очереди');else openPage(fresh[0]);
+ if(fresh.length>1){gathered=fresh;refused='Смета.xlsx';shelf()}else openPage(fresh[0]);
 }
 function hint(on){
  if($('hint').hidden===!on)return;
@@ -964,7 +1264,8 @@ function hint(on){
  // The ring opens wide to let the file in.
  if(!plain())$('hintRays').animate([{transform:'scale(.7)',opacity:0},{transform:'none',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.3,1)'});
 }
-$('openFile').onclick=$('another').onclick=e=>{e.stopPropagation();if(page){page=null;heading();refresh()}$('picker').hidden=!$('picker').hidden;if(!$('picker').hidden)$('picker').querySelector('button').focus({preventScroll:true})};
+$('voices').onclick=e=>{const n=e.target.dataset.n;if(n===undefined)return;page.voices=n;pageText()};
+$('openFile').onclick=$('another').onclick=e=>{e.stopPropagation();if(page?.same){openRecord(page.same);setOpen(true);return}if(page){page=null;heading();refresh()}$('picker').hidden=!$('picker').hidden;if(!$('picker').hidden)$('picker').querySelector('button').focus({preventScroll:true})};
 $('picker').onclick=e=>{if(e.target.dataset.pick)take(e.target.dataset.pick)};
 document.addEventListener('click',e=>{if(!e.target.closest('#picker'))$('picker').hidden=true});
 $('after').onclick=e=>{const v=e.target.dataset.v;if(!v)return;page.then.has(v)?page.then.delete(v):page.then.add(v);pageText()};
@@ -974,11 +1275,21 @@ $('find').oninput=shelf;
 $('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf();const sign=b.querySelector('canvas');moveTypes(sign?[sign]:[],true)};
 $('records').onclick=e=>{
  const row=e.target.closest('.rec');if(!row)return;
- const x=records[row.dataset.i];
- if(e.target.closest('.del')){x.gone=true;removed=x;shelf();say('Запись удалена',true)}
+ const x=recAt(row.dataset.i),q=$('find').value.trim().toLowerCase();
+ if(e.target.closest('.fold')){x.open=!x.open;shelf();document.querySelector(`.rec[data-i="${x.id}"] .fold`).focus();return}
+ if(e.target.closest('.pick')||!x.items&&!ownerOf(x)&&(e.ctrlKey||e.shiftKey)){x.picked=!x.picked;shelf();document.querySelector(`.rec[data-i="${x.id}"] .pick`).focus();return}
+ if(e.target.closest('.del')){
+  if(row.classList.contains('sub'))takeOut(ownerOf(x),x);
+  else if(x.items)sheet(`<h2>Что сделать с проектом?</h2><p>${esc(x.title)}. Исходные файлы в любом случае останутся на своих местах</p><div class="acts"><button data-do="close">Отмена</button><button data-do="all">Удалить вместе с записями (${x.items.length})</button><button class="primary" data-do="apart">Разобрать, записи оставить</button></div>`,act=>{if(act==='apart')takeApart(x);else{x.gone=true;removed=x;closeSheet();shelf();say('Запись удалена',true)}});
+  else{x.gone=true;removed=x;shelf();say('Запись удалена',true)}
+ }
  else if(x.progress!==undefined)openPage(x,row.querySelector('canvas').getBoundingClientRect());
- else if(!x.k)say('В макете открываются лекции и «Подготовка стенда»');
- else{openedRow=x;show(x.k);setOpen(true)}
+ else if(x.error){delete x.error;x.progress=0;const owner=ownerOf(x);if(owner)rebuild(owner);else shelf()}
+ else{
+  const line=q&&!x.items&&kinds[kindOf(x)].lines.find(l=>l[1]!==null&&l[2].toLowerCase().includes(q));
+  openRecord(x);if(line){$('seekText').value=$('find').value.trim();pos=at(line[0]);time();feed();hitAt=0;$('hits').textContent=`1 из ${$('feed').querySelectorAll('mark').length}`}
+  setOpen(true);
+ }
 };
 $('toList').onclick=toList;
 // The mock-up never looks inside the dropped file.
@@ -986,7 +1297,7 @@ win.ondragover=e=>{e.preventDefault();hint(true)};
 win.ondragleave=e=>{if(!win.contains(e.relatedTarget))hint(false)};
 win.ondrop=e=>{e.preventDefault();hint(false);take(e.dataTransfer.files.length>1?'many':'video')};
 // The picture moves between its place in the window and a window of its own.
-const popped=()=>video==='pop'&&kind==='lecture'&&opened;
+const popped=()=>video==='pop'&&!!d.video&&opened;
 let popDrag=null,popPlace=null;
 function movePop(x,y){
  const box=$('pop').getBoundingClientRect();
@@ -1016,7 +1327,7 @@ function popView(){
  const pop=$('pop'),on=popped();
  if(pop.hidden===on)pop.hidden=!on;
  if(!on)return;
- const line=d.lines[current()],says=line&&line[1]!==null?fixes[kind+current()]||line[2]:'';
+ const line=d.lines[current()],says=line&&line[1]!==null?fixes[fixKey(current())]||line[2]:'';
  if($('says').textContent!==says)$('says').textContent=says;
  $('popTitle').textContent=d.title;$('popNow').textContent=clock(pos);$('popTotal').textContent=clock(d.end);
  $('popGlyph').setAttribute('d',playing?'M8 5v14M16 5v14':'M8 5l11 7-11 7z');
@@ -1071,7 +1382,7 @@ function resume(){
 }
 
 $('open').onclick=()=>setOpen(true);
-$('close').onclick=()=>{listed=false;page=null;heading();if(opened)setOpen(false);else{refresh();$('open').focus({preventScroll:true})}};
+$('close').onclick=()=>{keepDraft();listed=false;page=null;heading();if(opened)setOpen(false);else{refresh();$('open').focus({preventScroll:true})}};
 $('slow').onclick=e=>{
  const now=seconds();advance(now);
  slow=!slow;e.currentTarget.setAttribute('aria-pressed',slow);refresh(now);
@@ -1090,7 +1401,7 @@ $('tabs').onclick=e=>{
  result(false);$('result').scrollTop=0;refresh();
 };
 $('result').onclick=e=>{const b=e.target.closest('[data-at]');if(b){side=true;look();go(+b.dataset.at)}};
-$('feed').onclick=e=>{const m=e.target.closest('.msg'),b=e.target.closest('button'),act=b?.dataset.do;if(!m)return;if(b?.classList.contains('rename')){say('Здесь можно переименовать собеседника');return}const i=+m.dataset.i,start=at(d.lines[i][0]);
+$('feed').onclick=e=>{const b=e.target.closest('button'),act=b?.dataset.do;if(act==='again'){const x=recAt(b.dataset.id);delete x.error;x.progress=0;rebuild(ownerOf(x));return}const m=e.target.closest('.msg:not(.wait)');if(!m)return;if(b?.classList.contains('rename')){say('Здесь можно переименовать собеседника');return}const i=+m.dataset.i,start=at(d.lines[i][0]);
  if(act==='edit')edit(i);else if(act==='save'||act==='cancel')finish(act==='save');
  else if(act==='reset'){change(i,'');editing=-1;feed();say('Вернули распознанный текст',true)}
  else if(act==='hear'){go(start);resume()}else if(b||e.target.tagName==='P')go(start)};
@@ -1129,9 +1440,9 @@ $('track').onpointermove=e=>{
  const {x,width,s,hover}=pointerTime(e),part=d.notes.findLast(([t])=>at(t)<=s);
  if(e.pointerId===heldPointer){hoverThumb=true;go(s)}
  else if(hoverThumb!==hover){hoverThumb=hover;refresh()}
- const margin=Math.min(kind==='lecture'?100:80,width/2);
- $('tip').hidden=false;$('tip').style.left=clamp(x,margin,width-margin)+'px';const text=clock(s)+(part?' · '+part[1]:'');
- $('tip').innerHTML=(kind==='lecture'&&video!=='off'?`<svg viewBox="0 0 640 360" aria-hidden="true">${frameAt(s)}</svg>`:'')+esc(text);
+ const margin=Math.min(d.video?100:80,width/2);
+ $('tip').hidden=false;$('tip').style.left=clamp(x,margin,width-margin)+'px';const own=partOf(s),text=own?`${own.index+1}. ${own.rec.title}, ${clock(s-own.start)}`:clock(s)+(part?' · '+part[1]:'');
+ $('tip').innerHTML=(d.video&&video!=='off'?`<svg viewBox="0 0 640 360" aria-hidden="true">${pictureAt(s)}</svg>`:'')+esc(text);
 };
 $('track').onpointerleave=()=>{
  $('tip').hidden=true;
@@ -1148,6 +1459,8 @@ $('undo').onclick=undo;
 document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  if(e.key==='Escape'&&e.target.closest?.('#pop')){if(!document.fullscreenElement)attach();e.preventDefault();return}
  if(e.key==='Escape'){
+  if(!e.repeat&&!$('sheet').hidden){closeSheet();return}
+  if(!e.repeat&&!$('partList').hidden){hideParts();$('parts').focus();return}
   if(!e.repeat&&!$('picker').hidden){$('picker').hidden=true;$('openFile').focus();return}
   if(!e.repeat&&!opened&&page){leavePage();return}
   if(e.repeat||!opened)return;
@@ -1159,7 +1472,9 @@ document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  }
  else if(!ready())return;
  else if(typing&&e.key==='Enter'&&e.ctrlKey)finish(true);
- else if(typing||e.target.tagName==='SELECT')return;
+ else if(e.ctrlKey&&e.code==='KeyF'){e.preventDefault();$('seekText').focus();$('seekText').select()}
+ else if(typing||e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+ else if(e.ctrlKey&&(e.key==='PageDown'||e.key==='PageUp')&&d.parts){e.preventDefault();const i=partOf(pos).index+(e.key==='PageDown'?1:pos-partOf(pos).start>3?0:-1);if(d.parts[i])go(d.parts[i].start)}
  else if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undo()}
  else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
@@ -1186,6 +1501,7 @@ shelf();
 if(listed&&!opened&&!ask.has('still'))moveTypes(typeSigns());else drawTypes();
 if(ask.has('file')){take(ask.get('file'));if(page&&ask.has('done')){page.progress=shownProgress=parameter('done');pageText();drawIntake()}}
 if(ask.has('hint'))hint(true);
+if(ask.has('project')){const x=records.find(y=>y.items);if(ask.get('project')==='new'){x.made=0}if(ask.get('project')==='busy'){Object.assign(x,{made:2});x.items.push({id:++nextId,day:x.day,time:'Сейчас',type:'Звук',title:'Домашнее задание',length:'9 минут',parts:[[1,1]],progress:.3},{id:++nextId,day:x.day,time:'Сейчас',type:'Видео',title:'Обрыв',length:'14 минут',parts:[[1,1]],error:'Файл повреждён, прочитать его не удалось',frame:shots.stand})}if(ask.get('project')==='list')x.open=true;shelf();if(ask.get('project')!=='list'){openRecord(x,ask.has('t')?+ask.get('t'):0);opened=true;age=OPEN;heading();refresh();if(ask.get('project')==='order')orderSheet(x);if(ask.get('project')==='collect')collectSheet(x,'Конспект')}}
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
 for(const id of ['rays','result','track','popRays'])resized.observe($(id));
 window.addEventListener('resize',()=>{refresh();drawTypes()});
