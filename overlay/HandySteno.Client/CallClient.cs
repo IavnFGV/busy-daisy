@@ -20,6 +20,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     /// <summary>Raised just before rows change, so a design can keep the reading position.</summary>
     public event Action? FeedChanging;
+    public event Action<FileWork>? FileLinked;
 
     /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
     public event Action<double, double>? Metered;
@@ -36,6 +37,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) ? started : null;
     /// <summary>A saved call was opened, nothing has been recorded just now.</summary>
     public bool Past { get; private set; }
+    /// <summary>Not null when the shown call was made from a file.</summary>
+    public FileWork? File { get; private set; }
+    /// <summary>The last file given to this core and how far it is. It goes on whatever call is shown.</summary>
+    public FileWork? FileJob { get; private set; }
     /// <summary>Where the recording is, when it is on this computer.</summary>
     public string? Folder { get; private set; }
     public TimeSpan Elapsed { get; private set; }
@@ -149,6 +154,16 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <param name="usd">Dollars a month for all clouds together, null removes the limit.</param>
     public Task<bool> LimitSpendingAsync(double? usd) => Command("limit_spending", new { usd });
 
+    /// <summary>Makes a new call out of an audio or video file. The file itself is only read.</summary>
+    public Task<bool> ImportFileAsync(string path) => Command("import_file", new { path });
+    public Task<bool> PauseFileAsync(string call) => Command("pause_file", new { call });
+    /// <summary>Goes on from the saved place. A shown part of this recording is closed.</summary>
+    public Task<bool> ResumeFileAsync(string call) => Command("resume_file", new { call });
+    /// <summary>The same file is in another place now.</summary>
+    public Task<bool> RelinkFileAsync(string call, string path) => Command("relink_file", new { call, path });
+    /// <summary>In a recording from a file nobody is known to be the user until the user says so.</summary>
+    public Task<bool> MarkMeAsync(int speaker) => Command("mark_file_me", new { speaker });
+
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
     public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
@@ -200,6 +215,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 MinutesOptions = state.TryGetProperty("minutes_options", out var options) ? options.Deserialize<MinutesOptions?>(Json) : null;
+                FileJob = state.TryGetProperty("file_job", out var job) ? job.Deserialize<FileWork?>(Json) : null;
                 if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
                     Open(current);
                 break;
@@ -220,6 +236,15 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
+            case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
+            case "file_linked":
+                var link = message.GetProperty("file_linked");
+                var call = link.GetProperty("call").GetString();
+                var file = Read<FileWork>(link, "file") with { Call = call };
+                if (Calls != null)
+                    Calls = Calls.Select(item => item.Id == call ? item with { File = file, FromFile = true } : item).ToArray();
+                FileLinked?.Invoke(file);
+                break;
             case "reply": Answer(message); return;
             case "meter":
                 var levels = message.GetProperty("levels");
@@ -254,6 +279,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     {
         FeedChanging?.Invoke();
         Feed.Clear();
+        File = null; // Only a recording from a file has it.
         ReadSession(session);
         foreach (var utterance in Read<Utterance[]>(session, "utterances"))
             Place(utterance);
@@ -264,7 +290,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         FeedChanging?.Invoke();
         Feed.Clear();
         (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
-        (Speakers, Minutes, MinuteItems) = ([], null, []);
+        (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
     }
 
     private void ReadSession(JsonElement session)
@@ -274,6 +300,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             {
                 case "id": Id = field.Value.GetString(); break;
                 case "past": Past = field.Value.GetBoolean(); break;
+                case "file": File = field.Value.Deserialize<FileWork?>(Json); break;
                 case "folder": Folder = field.Value.GetString(); break;
                 case "phase": Phase = Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
                 case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;

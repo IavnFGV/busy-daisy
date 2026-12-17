@@ -22,16 +22,26 @@ internal static class CallsText
         _ => $"{seconds / 3600} ч {seconds % 3600 / 60:00} мин",
     };
 
-    public static string Facts(SavedCall call, bool shown)
+    /// <summary>A recording from a file is known by the name of the file, a call by its day.</summary>
+    public static string Name(SavedCall call, DateTime now) => call.File?.Source?.Name ?? Title(call.Started, now);
+
+    public static string Facts(SavedCall call, bool shown, DateTime now)
     {
-        var facts = new List<string> { Length(call.LengthS) };
+        var facts = new List<string>();
+        if (call.Imported) facts.AddRange(["Из файла", Title(call.Started, now).ToLower(Russian)]);
+        if (!call.Imported || call.LengthS > 0) facts.Add(Length(call.LengthS));
         if (call.Sound > 0) facts.Add(Size(call.Bytes));
         if (call.Minutes) facts.Add("есть протокол");
-        if (call.Sound == 0) facts.Add("звука уже нет");
-        if (call.Away) facts.Add("файлы в OneDrive, сначала скачаются");
+        if (call.Sound == 0 && !call.Imported) facts.Add("звука уже нет");
+        if (call.Away) facts.Add(call.Imported ? "часть данных в облаке" : "файлы в OneDrive, сначала скачаются");
         if (shown) facts.Add("открыт сейчас");
         return string.Join(", ", facts);
     }
+
+    /// <summary>What goes with a call that is thrown away.</summary>
+    public static string Deleting(SavedCall call) => (call.Imported ? "Текст и протокол" : "Звук, текст и протокол") +
+        " уйдут в корзину Windows. Пока она не очищена, их можно вернуть." +
+        (call.Imported ? " Сам исходный файл останется на своём месте." : "");
 
     public static string Days(int? days) => days switch
     {

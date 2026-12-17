@@ -73,7 +73,25 @@ public sealed record MinutePlace(int? Utterance);
 
 /// <summary>A call in the folder. Topic and Words help to recognise it. Away: its files are only in the cloud.</summary>
 public sealed record SavedCall(
-    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0);
+    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0,
+    FileWork? File = null, bool FromFile = false)
+{
+    public bool Imported => FromFile || File != null;
+}
+
+/// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: speech, speakers, done.</summary>
+/// <param name="Call">Comes with the progress only, which in turn has no source.</param>
+public sealed record FileWork(
+    string State, string Stage, double ProcessedS, double? DurationS, FileError? Error, FileSource? Source = null, string? Call = null,
+    string? Name = null)
+{
+    /// <summary>It is being transcribed or will be as soon as the call ends.</summary>
+    public bool Active => State is "waiting" or "running";
+}
+
+/// <summary>Path is null when the file has gone, has changed or is only in the cloud: then there is an error.</summary>
+public sealed record FileSource(string Name, string? Path, FileError? Error, long? Size = null, long? MtimeNs = null);
+public sealed record FileError(string Code, string Message);
 
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 

@@ -99,13 +99,14 @@ public partial class FeedView : UserControl
 
     /// <summary>Only after the call: the sound of the computer is being recorded until then.</summary>
     internal static bool CanPlay(CallClient client) =>
-        client is { Phase: Phase.Done, Folder: { } folder } && Soundtrack.Files(folder).Any();
+        client is { Phase: Phase.Done, Folder: { } folder } &&
+        (client.File is { } file ? Soundtrack.Problem(file) == null : Soundtrack.Files(folder).Any());
 
     private void PlayRow(object sender, RoutedEventArgs e)
     {
         var row = (FeedRow)((Button)sender).DataContext;
         if (heard >= 0 && heard < client.Feed.Count && client.Feed[heard] == row) player.Stop();
-        else if (client.Folder is { } folder) player.Toggle(folder, row.Part.Start, $"row {row.Utterance} {row.Part.Offset}");
+        else if (client.Folder is { } folder) player.Toggle(folder, client.File, row.Part.Start, $"row {row.Utterance} {row.Part.Offset}");
     }
 
     private void StopSound(object sender, RoutedEventArgs e) => player.Stop();
@@ -252,6 +253,12 @@ public partial class FeedView : UserControl
         var others = client.Speakers.Select((speaker, i) => (speaker, key: i < 9 ? $"{i + 1}" : ""))
             .Where(item => item.speaker != current).ToList();
         MenuItems.Children.Clear();
+        if (client.File is { State: not "done" })
+        {
+            AddTitle("Собеседников можно будет назвать, когда файл распознается целиком.");
+            OpenMenuAt(button, null);
+            return;
+        }
         Control? first = null;
         if (current != null)
         {
@@ -269,6 +276,8 @@ public partial class FeedView : UserControl
             AddTitle("Enter изменит имя во всех репликах");
             first = name;
         }
+        if (client.File != null && current is { Id: not 0 })
+            AddChoice("Это я", 0, () => client.MarkMeAsync(current.Id));
         AddTitle("Только эта реплика");
         foreach (var (speaker, key) in others)
             AddChoice(speaker.Name, speaker.Id, () => client.AssignAsync(row, speaker.Id), key);
@@ -280,12 +289,16 @@ public partial class FeedView : UserControl
             foreach (var (speaker, _) in others)
                 AddChoice(speaker.Name, speaker.Id, () => client.MergeAsync(current.Id, speaker.Id));
         }
+        OpenMenuAt(button, first ?? MenuItems.Children.OfType<Button>().First());
+    }
+
+    private void OpenMenuAt(Button button, Control? first)
+    {
         // Rows are redrawn during the call, so the menu is tied to a place and not to the button.
         SpeakerPopup.PlacementTarget = this;
         SpeakerPopup.PlacementRectangle = new Rect(button.TranslatePoint(default, this), button.RenderSize);
         SpeakerPopup.IsOpen = true;
-        first ??= MenuItems.Children.OfType<Button>().First();
-        Dispatcher.BeginInvoke(() => { first.Focus(); (first as TextBox)?.SelectAll(); }, DispatcherPriority.Input);
+        if (first != null) Dispatcher.BeginInvoke(() => { first.Focus(); (first as TextBox)?.SelectAll(); }, DispatcherPriority.Input);
     }
 
     private void Choose(Func<Task> command)

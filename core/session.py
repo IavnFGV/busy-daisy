@@ -304,6 +304,13 @@ def write_transcript(folder, rows):
                 stage.rmdir()
 
 
+def new_recording_folder(root):
+    stamp = time.strftime('%Y%m%d-%H%M%S') + f'-{time.time_ns() % 1_000_000_000:09d}'
+    folder = root / stamp
+    folder.mkdir(parents=True)
+    return folder
+
+
 class Session:
     def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None, recorder=None):
         self.settings = settings
@@ -357,9 +364,7 @@ class Session:
         self.device = None
         self.recording = True
         self.text_finalized = False
-        stamp = time.strftime('%Y%m%d-%H%M%S') + f'-{time.time_ns() % 1_000_000_000:09d}'
-        self.folder = settings['recordings'] / stamp
-        self.folder.mkdir(parents=True)
+        self.folder = new_recording_folder(settings['recordings'])
         self.process = psutil.Process()
         self.initial_available = psutil.virtual_memory().available
         self.clock = Clock(duration)

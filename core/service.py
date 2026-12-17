@@ -3,7 +3,7 @@
 The contract is described in docs/architecture.md. Everything published is plain JSON.
 """
 
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from inspect import signature
 from pathlib import Path
 import json
@@ -14,14 +14,17 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, find_call, list_calls, old_calls, recycle
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle
 from audio import LABEL, TRACKS
+from file_audio import MediaError
+from file_jobs import FileJobs, STORAGE as FILE_STORAGE
+from file_transcription import has_import
 from minutes import Rejected
 from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
-from session import recover_recordings
+from session import recording_lock, recover_recordings
 
 
 PROTOCOL = 1
@@ -83,7 +86,7 @@ class CallService:
     """
 
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
-                 microphone=None, remove=recycle):
+                 microphone=None, remove=recycle, file_settings=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
@@ -110,7 +113,7 @@ class CallService:
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recordings=recordings and recordings.state(),
-                          minutes_models=self.connections.state(),
+                          minutes_models=self.connections.state(), file_job=None,
                           minutes_options=self.connections.options.state(), microphone=microphone and microphone.state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
                              keep_sound=self.keep_sound, stop=self.stop, refresh_devices=self.refresh_devices,
@@ -121,7 +124,9 @@ class CallService:
                              list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
-                             limit_spending=self.limit_spending)
+                             limit_spending=self.limit_spending, import_file=self.import_file, pause_file=self.pause_file,
+                             resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
+        self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress) if file_settings and recordings else None
         self.tidying, self.closed = threading.Event(), False
         self.tidy_thread = None
         if recordings is not None:
@@ -314,7 +319,8 @@ class CallService:
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
         try:
-            session = self.open_session(chosen)
+            with self.file_jobs.live_start() if self.file_jobs else nullcontext():
+                session = self.open_session(chosen)
         except OSError as error:
             raise CommandError('storage', f'Не удалось создать папку записи ({type(error).__name__}).') from error
         with self.lock:
@@ -340,6 +346,60 @@ class CallService:
 
     # Saved calls
 
+    def file_progress(self, job):
+        self.state['file_job'] = job
+        self.send(type='file_job', file_job=job)
+
+    def file_action(self, action, callback):
+        if self.file_jobs is None:
+            raise CommandError('unavailable', 'Здесь нельзя обрабатывать файлы.')
+        try:
+            return callback(getattr(self.file_jobs, action))
+        except MediaError as error:
+            raise CommandError(error.code, str(error)) from error
+        except FILE_STORAGE as error:
+            raise CommandError('storage', 'Не удалось прочитать или сохранить данные файла.') from error
+
+    def import_file(self, path):
+        return self.file_action('add', lambda add: add(self.recordings.folder, path))
+
+    def pause_file(self, call):
+        return self.file_action('pause', lambda pause: pause(self.call_folder(call)))
+
+    def resume_file(self, call):
+        def resume_file(resume):
+            folder = self.call_folder(call)
+            changed = resume(folder)
+            with self.lock:
+                if changed and self.session is not None and self.session.folder == folder:
+                    self.leave()
+                    self.send(type='notices', notices=[])
+                    self.send(type='session_closed')
+            return changed
+
+        return self.file_action('resume', resume_file)
+
+    def relink_file(self, call, path):
+        def relink_file(relink):
+            folder = self.call_folder(call)
+            changed, data = relink(folder, path)
+            details = file_view(data)
+            with self.lock:
+                if self.session is not None and self.session.folder == folder:
+                    self.session.file = details
+                    self.update(self.session, file=details)
+                if (self.state['file_job'] or {}).get('call') == call:
+                    self.file_progress(None)
+                self.send(type='file_linked', file_linked=dict(call=call, file=details))
+            return changed
+
+        return self.file_action('relink', relink_file)
+
+    def mark_file_me(self, speaker):
+        if getattr(self.session, 'file', None) is None:
+            raise CommandError('not_file', 'Назначить «Я» вручную можно для записи из файла.')
+        return self.edit(speaker=self.known(speaker), into=0)
+
     def call_folder(self, call):
         if self.recordings is None:
             raise CommandError('unavailable', 'Здесь прошлых звонков нет.')
@@ -358,6 +418,11 @@ class CallService:
             raise CommandError('storage', f'Не удалось прочитать папку записей ({type(error).__name__}).') from error
         with self.lock:
             running = self.state['session']['id'] if self.active else None
+            job = self.state['file_job']
+            if job and job['state'] in ('waiting', 'running'):
+                for call in calls:
+                    if call['id'] == job['call'] and call.get('file'):
+                        call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
             self.send(type='calls', calls=[call for call in calls if call['id'] != running])
         return True
 
@@ -386,15 +451,31 @@ class CallService:
         if self.active:
             raise CommandError('busy', 'Сначала остановите запись.')
         folder = self.call_folder(call)
-        if self.session is not None and self.session.folder == folder:
-            return False
-        self.settle(folder)
-        minutes = None
+        if self.file_jobs is not None and self.file_jobs.busy(folder):
+            raise CommandError('busy', 'Сначала остановите обработку файла.')
         try:
-            session = PastSession(folder)
-            if (folder / 'minutes.json').is_file():
-                minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
-        except (OSError, ValueError, KeyError, TypeError) as error:
+            with recording_lock(folder) if has_import(folder) else nullcontext(True) as free:
+                if not free:
+                    raise CommandError('busy', 'Этот файл обрабатывает другая копия программы.')
+                shown = self.session
+                if shown is not None and shown.folder == folder:
+                    prior = getattr(shown, 'file', None)
+                    if prior is None:
+                        return False
+                    details = file_details(folder)
+                    if details and all(details[key] == prior[key] for key in ('stage', 'processed_s')):
+                        with self.lock:
+                            shown.file = details
+                            self.update(shown, file=details)
+                        return details != prior
+                self.settle(folder)
+                session = PastSession(folder)
+                minutes = None
+                if (folder / 'minutes.json').is_file():
+                    minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
+        except MediaError as error:
+            raise CommandError(error.code, str(error)) from error
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
             raise CommandError('storage', f'Не удалось прочитать эту запись ({type(error).__name__}).') from error
         self.publish_options()
         with self.lock:
@@ -408,6 +489,8 @@ class CallService:
                 lag_s=0, queue=0, speakers_state=session.diar_state, can_undo=can_undo, drafts=dict.fromkeys(TRACKS, ''), stages=[],
                 speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
+            if session.file:
+                self.state['session']['file'] = session.file
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
             if minutes is not None:
@@ -434,6 +517,8 @@ class CallService:
         """The whole folder: sound, text and minutes."""
         folder = self.call_folder(call)
         with self.lock:
+            if self.file_jobs is not None and self.file_jobs.busy(folder):
+                raise CommandError('busy', 'Сначала остановите обработку файла.')
             shown = self.session is not None and self.session.folder == folder
             if shown and self.active:
                 raise CommandError('busy', 'Сначала остановите запись.')
@@ -448,6 +533,9 @@ class CallService:
             raise CommandError('busy', 'Эту запись сейчас пишет другая копия программы.') from None
         except OSError as error:
             raise CommandError('storage', f'Не удалось удалить запись ({type(error).__name__}). Возможно, её файлы открыты.') from error
+        with self.lock:
+            if (self.state['file_job'] or {}).get('call') == call:
+                self.file_progress(None)
         return True
 
     # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
@@ -749,6 +837,8 @@ class CallService:
         session = self.session
         if session is None:
             raise CommandError('no_session', 'Записи ещё нет.')
+        if (getattr(session, 'file', None) or {}).get('state') in ('paused', 'failed'):
+            raise CommandError('busy', 'Сначала завершите распознавание файла.')
         try:
             changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
@@ -855,9 +945,11 @@ class CallService:
                 self.draft(track, '')
         self.publish_speakers(session)
         self.look_at_microphone(True)
-        self.update(session, phase='done', speakers_state=session.diar_state, lag_s=0, queue=0, memory=None,
-                    written_bytes=sum(session.written.values()))
         with self.lock:
+            self.update(session, phase='done', speakers_state=session.diar_state, lag_s=0, queue=0, memory=None,
+                        written_bytes=sum(session.written.values()))
+            if self.session is session and self.file_jobs is not None:
+                self.file_jobs.live = False
             if self.session is session and self.keeper is not None:
                 self.keeper.finish()
 
@@ -922,6 +1014,8 @@ class CallService:
                 request.stop()
         self.tidying.set()
         try:
+            if self.file_jobs is not None:
+                self.file_jobs.close()
             self.stop()
             if self.session is not None and self.session.worker is not None:
                 self.session.worker.join()

@@ -56,6 +56,93 @@ public sealed class SavedCallTests : IDisposable
     }
 
     [Fact]
+    public void OnlyTheSameKindOfFileCanBeHeard()
+    {
+        Write("good.wav", Soundtrack.Rate, 1, 10);
+        Write("other.wav", 48000, 1, 10);
+        Write("sound.mp3", Soundtrack.Rate, 1, 10);
+        File.WriteAllBytes(Path.Combine(folder, "cut.wav"), [1, 2]);
+        bool Plays(string name)
+        {
+            var path = Path.Combine(folder, name);
+            return Soundtrack.Problem(Work(File.Exists(path) ? Source(name) : new(name, path, null, 0, 0))) == null;
+        }
+        Assert.Equal((true, false, false, false, false), (Plays("good.wav"), Plays("other.wav"), Plays("sound.mp3"), Plays("cut.wav"), Plays("none.wav")));
+        Assert.NotNull(Soundtrack.Problem(Work(null)));
+        File.Delete(Path.Combine(folder, "good.wav"));
+        Assert.False(Plays("good.wav"));
+    }
+
+    private FileSource Source(string name)
+    {
+        var path = Path.Combine(folder, name);
+        File.SetLastWriteTimeUtc(path, DateTime.UnixEpoch.AddDays(10000));
+        var info = new FileInfo(path);
+        return new(name, path, null, info.Length, (info.LastWriteTimeUtc.Ticks - DateTime.UnixEpoch.Ticks) * 100);
+    }
+
+    private static FileWork Work(FileSource? source) => new("done", "done", 1, 1, null, source);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ReplacedSourceIsRefusedEvenAfterAValidProbe(bool sameSize)
+    {
+        Write("input.wav", Soundtrack.Rate, 1, 10);
+        var source = Source("input.wav");
+        Assert.Null(Soundtrack.Problem(Work(source)));
+        Write("input.wav", Soundtrack.Rate, 2, sameSize ? 10 : 9);
+        File.SetLastWriteTimeUtc(source.Path!, DateTime.UnixEpoch.AddDays(sameSize ? 10001 : 10000));
+        Assert.Equal("different_file", Soundtrack.Problem(Work(source))?.Code);
+        var error = Assert.ThrowsAny<IOException>(() => new Soundtrack(source));
+        Assert.Equal("different_file", Soundtrack.Explain(error).Code);
+    }
+
+    [Fact]
+    public void CloudDirectoryBehindALinkIsCheckedBeforeItsChildren()
+    {
+        var link = Path.Combine(folder, "link");
+        var cloud = Path.Combine(folder, "cloud");
+        var error = Assert.ThrowsAny<IOException>(() => Soundtrack.LocalPath(Path.Combine(link, "input.wav"), path =>
+        {
+            Assert.False(path.EndsWith(".wav", StringComparison.Ordinal));
+            if (path == cloud) return FileAttributes.Directory | FileAttributes.Offline;
+            return path == link ? FileAttributes.Directory | FileAttributes.ReparsePoint : FileAttributes.Directory;
+        }, (path, _) =>
+        {
+            Assert.Equal(link, path);
+            return cloud;
+        }));
+        Assert.Equal("offline", Soundtrack.Explain(error).Code);
+    }
+
+    [Fact]
+    public void ImportedWaveNeverReadsTheListChunk()
+    {
+        const string name = "input.wav";
+        Write(name, Soundtrack.Rate, 123, 10);
+        using (var stream = File.OpenWrite(Path.Combine(folder, name)))
+        using (var writer = new BinaryWriter(stream))
+        {
+            stream.Seek(0, SeekOrigin.End);
+            writer.Write("LIST"u8);
+            writer.Write(4);
+            writer.Write("INFO"u8);
+            stream.Position = 4;
+            writer.Write((int)stream.Length - 8);
+        }
+        using var sound = new Soundtrack(Source(name));
+        var samples = new short[20];
+        Assert.Equal(10, sound.Read(samples));
+        Assert.Equal(0, sound.Read(samples));
+        sound.Seek(9.0 / Soundtrack.Rate);
+        Assert.Equal(1, sound.Read(samples));
+        Assert.Equal(123, samples[0]);
+        sound.Seek(100);
+        Assert.Equal(0, sound.Read(samples));
+    }
+
+    [Fact]
     public void CallsAreNamedByTheirDay()
     {
         var now = new DateTime(2026, 12, 16, 0, 5, 0);
@@ -64,8 +151,8 @@ public sealed class SavedCallTests : IDisposable
         Assert.Equal("14 декабря, 9:30", CallsText.Title(new(2026, 12, 14, 9, 30, 0), now));
         Assert.Equal("31 декабря 2025, 9:30", CallsText.Title(new(2025, 12, 31, 9, 30, 0), now));
         Assert.Equal(("59 с", "59 мин", "1 ч 05 мин"), (CallsText.Length(59), CallsText.Length(3599), CallsText.Length(3900)));
-        Assert.Equal("2 мин, 4,0 МБ, есть протокол", CallsText.Facts(new("a", now, 125, 4 << 20, true, false, null, null, 9), false));
-        Assert.Equal("2 мин, звука уже нет", CallsText.Facts(new("a", now, 125, 4 << 20, false, false, null, null), false));
+        Assert.Equal("2 мин, 4,0 МБ, есть протокол", CallsText.Facts(new("a", now, 125, 4 << 20, true, false, null, null, 9), false, now));
+        Assert.Equal("2 мин, звука уже нет", CallsText.Facts(new("a", now, 125, 4 << 20, false, false, null, null), false, now));
     }
 
     [Fact]

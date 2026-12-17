@@ -18,27 +18,38 @@ public partial class MinutesWindow : Window
     private readonly App app = (App)Application.Current;
     private readonly CallClient client;
     private readonly CallPlayer player;
+    private readonly Func<bool> starting;
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private string failure = "";
     private string? shown;
     private bool calls, talk = true, ending;
 
-    internal MinutesWindow(CallClient client, CallPlayer player, Action<Button> connect)
+    internal MinutesWindow(CallClient client, CallPlayer player, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
         (this.client, this.player) = (client, player);
+        this.starting = starting;
         InitializeComponent();
         Feed.Use(client, Run, player);
         MinutesList.Use(client, Run, player);
         MinutesList.Chosen += ShowWords;
-        CallsPage.Use(client, Run, player);
+        CallsPage.Use(client, Run, player, files);
         CallsPage.Opened += () => ShowPage(false);
+        files.Changed += Draw;
+        FileStrip.Use(client, files, Run, reads: true);
+        FileStrip.Opening += CallsPage.Open;
+        FilePicker.AcceptDrops(Frame, path => Run(() => files.ImportAsync(path)), Fail);
         Strip.Use(client, Run);
         Strip.Connect += connect;
         player.Failed += message => { if (IsVisible) Fail(message); };
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
-        StateChanged += (_, _) => DrawSize();
+        IsVisibleChanged += (_, _) => RefreshArchive();
+        StateChanged += (_, _) =>
+        {
+            DrawSize();
+            RefreshArchive();
+        };
         if (app.Options.MinutesWindow is { } place)
         {
             (Width, Height, talk) = (Math.Max(MinWidth, place.Width), Math.Max(MinHeight, place.Height), place.Talk);
@@ -84,6 +95,9 @@ public partial class MinutesWindow : Window
         Draw();
     }
 
+    internal void RefreshArchive() =>
+        CallsPage.Refresh(calls && IsVisible && WindowState != WindowState.Minimized, starting());
+
     private void Draw()
     {
         if (shown != client.Id)
@@ -98,9 +112,9 @@ public partial class MinutesWindow : Window
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
         TitleText.Text = calls ? "Звонки" : "Протокол";
         WhenText.Text = client.Busy ? CallTime.Format(client.Elapsed.TotalSeconds)
-            : (client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
+            : (client.File?.Source is { } source ? source.Name + ", " : client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
         Show(WhenText, !calls);
-        CallsButton.Content = calls ? "Вернуться к звонку" : "Все звонки";
+        CallsButton.Content = calls ? client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все звонки";
         Show(CallsButton, calls ? present : client.Recordings != null);
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls);
@@ -117,12 +131,14 @@ public partial class MinutesWindow : Window
         Feed.Draw();
         MinutesList.Draw();
         Strip.Draw();
+        FileStrip.Draw(!calls);
         if (calls) CallsPage.Draw();
         var problem = failure != "" ? failure
             : client.CoreLost && !ending ? "Обработка остановилась. Перезапустите программу."
             : string.Join("\n", client.Past ? client.Notices.Select(notice => notice.Message) : []);
         ProblemText.Text = problem;
         Show(Problems, problem != "");
+        RefreshArchive();
     }
 
     private void DrawSize()
@@ -206,7 +222,7 @@ public partial class MinutesWindow : Window
     private void CopyTalk(object sender, RoutedEventArgs e) => CopyFromMenu(MinutesText.Copy(client.Feed));
 
     private void CopyForAi(object sender, RoutedEventArgs e) => CopyFromMenu(
-        MinutesText.ForAi(client.Started, client.Elapsed.TotalSeconds, client.Speakers, client.MinuteItems, client.Feed));
+        MinutesText.ForAi(client.File == null ? client.Started : null, client.Elapsed.TotalSeconds, client.Speakers, client.MinuteItems, client.Feed));
 
     private void CopyFromMenu(string text)
     {

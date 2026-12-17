@@ -38,6 +38,7 @@
                 <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Assertive"/>
             </Border>
             <local:MinutesBar x:Name="Strip" DockPanel.Dock="Bottom"/>
+            <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <Grid>
                 <Grid x:Name="CallPage">
                     <Grid.ColumnDefinitions>
