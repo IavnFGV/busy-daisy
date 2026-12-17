@@ -178,7 +178,8 @@ class MicrophoneTests(unittest.TestCase):
         service.command('mute_mic', dict(muted=True))
         service.command('stop', {})
         self.assertTrue(mirror.wait(lambda m: m.state['session']['phase'] == 'done'))
-        self.assertEqual(mirror.state['microphone'], dict(muted=None, left_off=True))
+        self.assertEqual(mirror.state['microphone'], dict(muted=None, left_off=True, doubt=None, unreliable=False,
+                                                          ask=None, check=None))
         self.assertTrue(self.windows.muted[name])
         service.close()
         self.assertFalse(self.windows.muted[name])
@@ -310,7 +311,8 @@ class HeadsetLogTests(unittest.TestCase):
     def test_service_caps_the_log_and_logs_loud_sound_once(self):
         sent = []
         service = CallService(None, None, sent.append)
-        service.state.update(session=dict(phase='live'), microphone=dict(muted=True))
+        service.state.update(session=dict(phase='live'))
+        service.mic_check.look(True, 0)
         for now, level in ((0, .3), (0.4, .3), (0.5, 0), (1, .3), (1.5, .3)):
             service.hint(dict(mic=level), now)
         self.assertFalse(sent)

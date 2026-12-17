@@ -159,8 +159,8 @@ class Microphone:
         in_headset = self.headset_state(endpoint)
         return in_windows if in_headset is None else in_headset
 
-    def switch(self, endpoint, muted):
-        if self.read(endpoint) == muted != self.off(endpoint):
+    def switch(self, endpoint, muted, again=False):
+        if self.read(endpoint) == muted and (again or self.off(endpoint) != muted):
             self.write(endpoint, not muted)  # Windows tells the headset only about changes.
         self.write(endpoint, muted)
         deadline = time.monotonic() + ANSWER_S
@@ -193,7 +193,8 @@ class Microphone:
                 muted = None
             return dict(muted=muted, left_off=bool(self.ours - set(self.current)))
 
-    def mute(self, muted):
+    def mute(self, muted, again=False):
+        """`again`: Windows may already say so, but the microphone does not."""
         with self.lock:
             monitor = self.monitor
             if monitor is not None:
@@ -202,7 +203,7 @@ class Microphone:
                 monitor.writes += 1
             succeeded = False
             try:
-                self.set_muted(muted)
+                self.set_muted(muted, again)
                 succeeded = True
             finally:
                 if monitor is not None:
@@ -211,17 +212,17 @@ class Microphone:
                                  headset_before=headset, headset_after=monitor.answer, succeeded=succeeded)
                     monitor.writes += 1
 
-    def set_muted(self, muted):
+    def set_muted(self, muted, again):
         if muted:
             if not self.current:
                 raise OSError('no microphone')
-            off = {endpoint for endpoint in self.current if not self.off(endpoint)}
+            off = {endpoint for endpoint in self.current if again or not self.off(endpoint)}
             self.remember(self.ours | off)
             for endpoint in off:
-                self.switch(endpoint, True)
+                self.switch(endpoint, True, again)
         else:
             for endpoint in self.current:
-                self.switch(endpoint, False)
+                self.switch(endpoint, False, again)
             self.release()
 
     def release(self):
