@@ -16,7 +16,7 @@ import wave
 
 import numpy as np
 
-from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, capture, prepare_com
+from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, PCM, WaveOutput, WasapiInput, capture, prepare_com
 from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
 from session import Jobs, Session, uncovered
@@ -326,15 +326,15 @@ class StreamTests(unittest.TestCase):
                     self.assertEqual((len(attempts), len(seen)), (1, 1))
 
     def test_wave_write_failure_does_not_stop_recognition(self):
-        write = wave.Wave_write.writeframes
+        write = WaveOutput.write
 
         def disk_full(wav, data):
-            if Path(wav._file.name).name == 'mic.wav' and wav.getnframes() > 0:
+            if wav.path.name == 'mic.wav' and wav.frames > 0:
                 raise OSError('private')
             return write(wav, data)
 
         model = SimpleNamespace(decode=lambda pcm, origin: [Word(str(len(pcm)), origin, None)])
-        with workspace_temp() as folder, patch.object(wave.Wave_write, 'writeframes', new=disk_full):
+        with workspace_temp() as folder, patch.object(WaveOutput, 'write', new=disk_full):
             session = Session({'recordings': folder}, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)},
                               duration=3 * BLOCK, models=(TestVAD(), model))
             session.worker.join(5)
@@ -345,6 +345,105 @@ class StreamTests(unittest.TestCase):
             row, = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances']
             self.assertEqual(row['text'], str(3 * BLOCK))
             self.assertIn(('wave_error', ('mic', 'Я: не удалось записать WAV (OSError)')), self.events(session))
+
+    def test_wave_reopens_after_partial_write_at_the_same_position(self):
+        write = WaveOutput.write
+        failed = False
+
+        def partial(wav, data):
+            nonlocal failed
+            if wav.frames == BLOCK and not failed:
+                wav.handle.seek(WaveOutput.header.size + 2 * wav.frames)
+                wav.handle.write(data[:len(data) // 2])
+                failed = True
+                raise OSError('disk full')
+            write(wav, data)
+
+        class Ramp(Signal):
+            def read(self, start, end):
+                return np.arange(start + 1, end + 1, dtype=np.int16), end - start
+
+        with workspace_temp() as folder, patch.object(WaveOutput, 'write', partial), patch('audio.RETRY_S', .01):
+            packets, events, stats = SimpleQueue(), SimpleQueue(), {}
+            capture('mic', Ramp, Clock(4 * BLOCK), folder, packets, events, stats)
+            samples = wave_data(folder / 'mic.wav')
+        expected = np.arange(1, 4 * BLOCK + 1, dtype=np.int16)
+        expected[BLOCK:2 * BLOCK] = 0
+        np.testing.assert_array_equal(samples, expected)
+        self.assertEqual(stats['mic']['write_missing_samples'], BLOCK)
+        self.assertEqual(events.get_nowait()[0], 'wave_error')
+        self.assertIn('запись WAV продолжилась', events.get_nowait()[1][1])
+        self.assertTrue(events.empty())
+
+    @staticmethod
+    def callback_source(chunks, unplug=False):
+        class Source(WasapiInput):
+            def check(self):
+                if unplug:
+                    raise OSError()
+
+            def close(self):
+                pass
+
+        source = Source.__new__(Source)
+        source.incoming = SimpleQueue()
+        source.chunks, source.cursor = [], None
+        source.pcm = PCM(RATE, 1)
+        source.overflows = source.late = source.gaps = source.gap_samples = 0
+        for start, count in chunks:
+            source.incoming.put((start, np.ones(count, dtype='<i2').tobytes(), 0))
+        return source
+
+    def test_statusless_tenth_second_gap_is_in_metrics_for_both_tracks(self):
+        gap = RATE // 10
+        with workspace_temp() as folder:
+            session = Session({'recordings': folder}, {
+                track: lambda _: self.callback_source([(0, BLOCK), (BLOCK + gap, BLOCK)]) for track in ('mic', 'system')
+            }, duration=3 * BLOCK, models=(None, None))
+            session.worker.join(5)
+            metrics = json.loads((session.folder / 'metrics.json').read_text(encoding='utf-8'))
+            for track in ('mic', 'system'):
+                data = wave_data(session.folder / f'{track}.wav')
+                self.assertEqual(data[BLOCK:BLOCK + gap].tolist(), [0] * gap)
+                self.assertEqual((metrics['tracks'][track]['gaps'], metrics['tracks'][track]['gap_samples']), (1, gap))
+                self.assertEqual(metrics['tracks'][track]['overflows'], 0)
+
+    def test_gap_counters_include_disconnect_and_keep_earlier_gaps(self):
+        gap = RATE // 10
+        instances = iter([self.callback_source([(0, gap), (2 * gap, gap)], unplug=True),
+                          self.callback_source([(8 * gap, gap), (10 * gap, gap)])])
+        with workspace_temp() as folder, patch('audio.RETRY_S', 0):
+            stats = {}
+            capture('system', lambda: next(instances), Clock(8 * BLOCK), folder, SimpleQueue(), SimpleQueue(), stats)
+        self.assertEqual(stats['system']['source_losses'], 1)
+        self.assertEqual((stats['system']['gaps'], stats['system']['gap_samples']), (3, 7 * gap))
+
+    def test_clock_jump_keeps_small_blocks_at_the_same_position(self):
+        with workspace_temp() as folder:
+            jump = 120
+            stats = {}
+            for track, hold in [('mic', .3), ('system', 0)]:
+                now = 0.
+                packets, events = SimpleQueue(), SimpleQueue()
+
+                def sleep(seconds):
+                    nonlocal now
+                    now += jump if now >= 1 and now < jump else seconds
+
+                class Marker(Signal):
+                    def read(self, start, end):
+                        self.assert_block(end - start)
+                        return (np.arange(start, end) // RATE == jump).astype(np.int16), end - start
+
+                source = Marker()
+                source.hold, source.assert_block = hold, lambda size: self.assertLessEqual(size, BLOCK)
+                with patch('audio.time', SimpleNamespace(perf_counter=lambda: now, sleep=sleep)):
+                    capture(track, lambda: source, Clock((jump + 2) * RATE), folder, packets, events, stats)
+                self.assertTrue(events.empty())
+            expected = np.zeros((jump + 2) * RATE, dtype=np.int16)
+            expected[jump * RATE:(jump + 1) * RATE] = 1
+            for track in ('mic', 'system'):
+                np.testing.assert_array_equal(wave_data(folder / f'{track}.wav'), expected)
 
     def test_vad_thread_failure_closes_decoder_queue_and_saves(self):
         class BrokenVAD:
@@ -426,6 +525,86 @@ class StreamTests(unittest.TestCase):
                 self.assertTrue(row['incomplete'])
                 self.assertEqual(row['words'], [dict(text=word.text, start=word.start / RATE, end=word.end / RATE)])
                 self.assertEqual((row['failed_chunks'], row['empty_chunks']), (int(failing), int(not failing)))
+
+    def test_hung_recognition_saves_pending_speech_and_ignores_late_reply(self):
+        release, entered, returned = (threading.Event() for _ in range(3))
+
+        def decode(pcm, origin):
+            entered.set()
+            release.wait(5)
+            returned.set()
+            return [Word('поздно', origin, None)]
+
+        with workspace_temp() as folder, patch('session.MODEL_IDLE_S', .15):
+            session = Session({'recordings': folder}, {track: lambda _: Signal() for track in ('mic', 'system')},
+                              models=(TestVAD(), SimpleNamespace(decode=decode)))
+            try:
+                self.assertTrue(entered.wait(4))
+                self.assertTrue(session.recording)
+                session.stop()
+                session.worker.join(3)
+                self.assertFalse(session.worker.is_alive())
+                data = (session.folder / 'session.json').read_bytes()
+                rows = json.loads(data)['utterances']
+                self.assertEqual({row['track'] for row in rows}, {'mic', 'system'})
+                self.assertTrue(all(row['status'] == 'unrecognized' and row['incomplete'] for row in rows))
+                self.assertIn('не распознано', (session.folder / 'session.txt').read_text(encoding='utf-8'))
+            finally:
+                release.set()
+                session.stop()
+                session.worker.join(6)
+            self.assertTrue(returned.wait(1))
+            self.assertEqual((session.folder / 'session.json').read_bytes(), data)
+
+    def test_slow_recognition_with_progress_is_not_timed_out(self):
+        word = Word('сохранено', 123, 456)
+
+        def decode(pcm, origin, progress):
+            for _ in range(15):
+                time.sleep(.025)
+                progress()
+            return [word]
+
+        model = Parakeet.__new__(Parakeet)
+        model.decode = decode
+        with workspace_temp() as folder, patch('session.MODEL_IDLE_S', .15):
+            session = Session({'recordings': folder}, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)},
+                              duration=2 * BLOCK, models=(TestVAD(), model))
+            session.worker.join(4)
+            self.assertFalse(session.worker.is_alive())
+            row, = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+            self.assertEqual(row['words'], [dict(text=word.text, start=word.start / RATE, end=word.end / RATE)])
+            self.assertFalse(row['incomplete'])
+
+    def test_silent_loading_has_more_time_than_a_hung_call(self):
+        def slow_model(*_):
+            time.sleep(.6)  # Says nothing, like the first compilation for an NPU.
+            return SimpleNamespace(device='NPU', decode=lambda pcm, origin: [Word('сохранено', origin, None)])
+
+        with workspace_temp() as folder, patch('session.MODEL_IDLE_S', .15), patch(
+                'session.GigaVAD', lambda *_: TestVAD()), patch('session.Parakeet', type('Slow', (), {'__new__': slow_model})):
+            settings = {'recordings': folder, 'gigaam_vad_assets': None, 'vad_threads': 1}
+            session = Session(settings, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)}, duration=2 * BLOCK)
+            session.worker.join(5)
+            self.assertFalse(session.worker.is_alive())
+            self.assertIn('сохранено', (session.folder / 'session.txt').read_text(encoding='utf-8'))
+
+    def test_hung_vad_marks_the_unprocessed_tail(self):
+        release = threading.Event()
+        vad = TestVAD()
+        vad.probabilities = lambda _: release.wait(5)
+        with workspace_temp() as folder, patch('session.MODEL_IDLE_S', .15):
+            session = Session({'recordings': folder}, {track: lambda _: Signal() for track in ('mic', 'system')},
+                              duration=2 * BLOCK, models=(vad, None))
+            try:
+                session.worker.join(3)
+                self.assertFalse(session.worker.is_alive())
+                rows = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+                self.assertEqual({row['track'] for row in rows}, {'mic', 'system'})
+                self.assertTrue(all(row['status'] == 'unrecognized' and row['speech_end'] == .4 for row in rows))
+            finally:
+                release.set()
+                session.worker.join(6)
 
     @staticmethod
     def events(session):

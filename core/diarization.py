@@ -245,6 +245,7 @@ class SpeakerTimeline:
         self.names = {}
         self.aliases = {}
         self.manual = set()
+        self.revision = 0
 
     def extend(self, spans):
         self.spans.extend(spans)
@@ -253,6 +254,7 @@ class SpeakerTimeline:
     def replace(self, spans):
         self.spans = spans
         self.starts = [span.start for span in spans]
+        self.revision += 1
 
     def resolve(self, speaker):
         while speaker in self.aliases:

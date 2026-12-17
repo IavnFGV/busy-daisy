@@ -1,13 +1,14 @@
 """Independent WAV writers, a sample clock, and file / WASAPI sources."""
 
 import audioop
-from contextlib import ExitStack, suppress
+from contextlib import suppress
 import ctypes
 from functools import cache
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
 import re
+import struct
 import threading
 import time
 import wave
@@ -24,6 +25,52 @@ PORTAUDIO_LOCK = threading.Lock()
 TRACKS = ('mic', 'system')
 LABEL = dict(zip(TRACKS, ('Я', 'Собеседники')))
 EMPTY_PCM = np.empty(0, dtype=np.int16)
+GAP_TOLERANCE = round(0.06 * RATE)
+SOURCE_COUNTERS = ('overflows', 'late', 'gaps', 'gap_samples')
+
+
+class WaveOutput:
+    # The recorder owns this canonical PCM layout. Commit the header after the payload.
+    header = struct.Struct('<4sI4s4sIHHIIHH4sI')
+
+    def __init__(self, path, resume):
+        self.path = path
+        self.frames = 0
+        self.handle = None
+        if resume and path.exists():
+            with path.open('rb') as old:
+                data = old.read(self.header.size)
+                if len(data) == self.header.size:
+                    riff, size, kind, fmt, _, pcm, channels, rate, _, _, bits, chunk, length = self.header.unpack(data)
+                    if (riff, kind, fmt, pcm, channels, rate, bits, chunk) == (
+                            b'RIFF', b'WAVE', b'fmt ', 1, 1, RATE, 16, b'data'):
+                        self.frames = max(0, min(size - 36, length,
+                                                os.fstat(old.fileno()).st_size - self.header.size)) // 2
+
+    def open(self):
+        self.handle = self.path.open('r+b' if self.path.exists() else 'w+b', buffering=0)
+        self.commit(self.frames)
+        self.handle.truncate(self.header.size + 2 * self.frames)
+
+    def write(self, data):
+        self.handle.seek(self.header.size + 2 * self.frames)
+        if self.handle.write(data) != len(data):
+            raise OSError('short WAV payload')
+        self.commit(self.frames + len(data) // 2)
+
+    def commit(self, frames):
+        size = 2 * frames
+        data = self.header.pack(b'RIFF', 36 + size, b'WAVE', b'fmt ', 16,
+                                1, 1, RATE, 2 * RATE, 2, 16, b'data', size)
+        self.handle.seek(0)
+        if self.handle.write(data) != len(data):
+            raise OSError('short WAV header')
+        self.frames = frames
+
+    def close(self):
+        if self.handle is not None:
+            handle, self.handle = self.handle, None
+            handle.close()
 
 
 class Clock:
@@ -170,6 +217,7 @@ class WasapiInput:
         self.incoming = SimpleQueue()
         self.chunks = []
         self.cursor = None
+        self.previous_end = None
         self.overflows = 0
         self.late = 0
         self.gaps = 0
@@ -222,12 +270,13 @@ class WasapiInput:
                 break
             self.overflows += bool(status)
             # Keep adjacent callbacks sample-contiguous; re-anchor on a real gap.
-            if self.cursor is not None and abs(begin - self.cursor) <= 0.06 * RATE and not status:
+            previous = self.cursor if self.cursor is not None else self.previous_end
+            if self.cursor is not None and abs(begin - self.cursor) <= GAP_TOLERANCE and not status:
                 begin = self.cursor
             else:
-                if self.cursor is not None and begin > self.cursor:
+                if previous is not None and begin > previous + (0 if status else GAP_TOLERANCE):
                     self.gaps += 1
-                    self.gap_samples += begin - self.cursor
+                    self.gap_samples += begin - previous
                 self.pcm.state = None
             block = self.pcm.convert(raw)
             self.cursor = begin + len(block)
@@ -286,17 +335,24 @@ def cause(error):
     return f"устройство звука недоступно{f', код {code}' if isinstance(code, int) else ''} ({type(error).__name__})"
 
 
-def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None, resume=None):
+def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None, resume=None,
+            previous_stats=None, checkpoint=None):
     path = Path(folder) / f'{track}.wav'
-    position = present = 0
+    position = 0
     source = None
-    loss = {}
-    first = last = None
+    previous_stats = dict(previous_stats or {})
+    present = previous_stats.pop('source_samples', 0)
+    first = previous_stats.pop('first_source_sample', None)
+    last = previous_stats.pop('last_source_sample_exclusive', None)
+    write_down = previous_stats.pop('write_down', False)
+    loss = previous_stats
+    for key in SOURCE_COUNTERS:
+        loss.setdefault(key, 0)
     drain_to = None
     retry_at = refusal = None
     lost = False
-    storage = ExitStack()
     wav = None
+    write_retry = 0
 
     def disconnected(error):
         loss['source_failed_s'] = round(time.perf_counter() - clock.started, 3)
@@ -327,6 +383,8 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                 events.put(('source', (track, refusal, True)))
         else:
             retry_at = None
+            if isinstance(source, WasapiInput):
+                source.previous_end = last
             loss['source_open_s'] = round(time.perf_counter() - clock.started, 3)
             if lost:
                 lost = False
@@ -338,29 +396,35 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     def close_source():
         nonlocal source
         if source is not None:
-            for key in ('overflows', 'late', 'gaps', 'gap_samples'):
+            for key in SOURCE_COUNTERS:
                 loss[key] = loss.get(key, 0) + getattr(source, key, 0)
             with suppress(Exception):
                 source.close()
             source = None
 
     def write_failed(error):
-        nonlocal wav
-        wav = None
+        nonlocal write_retry, write_down
+        write_retry = time.perf_counter() + RETRY_S
         loss['write_error'] = True
-        events.put(('wave_error', (track, f'{LABEL[track]}: не удалось записать WAV ({type(error).__name__})')))
-        with suppress(Exception):
-            storage.close()
+        if not write_down:
+            write_down = True
+            events.put(('wave_error', (track, f'{LABEL[track]}: не удалось записать WAV ({type(error).__name__})')))
+        if wav is not None:
+            with suppress(OSError):
+                wav.close()
 
-    def replay(samples):
-        """Pass on what the previous process saved but had no time to send."""
-        nonlocal position
-        for at in range(0, len(samples), BLOCK):
-            block = samples[at:at + BLOCK]
-            deliver(block, block.nbytes)
-            position += len(block)
+    def snapshot():
+        counts = loss.copy()
+        if source is not None:
+            for key in SOURCE_COUNTERS:
+                counts[key] += getattr(source, key, 0)
+        if write_down:
+            counts['write_down'] = True
+        return dict(source_samples=present, first_source_sample=first, last_source_sample_exclusive=last, **counts)
 
     def deliver(block, written):
+        if checkpoint is not None:
+            checkpoint(track, snapshot())
         if meter is not None:
             meter(track, block, written)
         audio.put((track, block))
@@ -371,17 +435,18 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         position = resume or 0
         connect()
         try:
-            earlier = b''
-            if resume is not None and path.exists():
-                with suppress(EOFError, wave.Error), wave.open(str(path), 'rb') as old:
-                    earlier = old.readframes(old.getnframes())
-            handle = storage.enter_context(path.open('r+b' if earlier else 'w+b'))
-            wav = storage.enter_context(wave.open(handle, 'wb'))
-            wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
-            if resume is not None:
-                # Same bytes in the same place, then whatever the listener had but the file did not.
-                wav.writeframes(earlier.ljust(resume * 2, b'\0'))
-                replay(np.frombuffer(earlier, '<i2')[resume:])
+            wav = WaveOutput(path, resume is not None)
+            if wav.frames > position:
+                with path.open('rb') as old:
+                    old.seek(WaveOutput.header.size + 2 * position)
+                    while position < wav.frames:
+                        raw = old.read(2 * min(BLOCK, wav.frames - position))
+                        if not raw:
+                            raise OSError('short WAV replay')
+                        block = np.frombuffer(raw, '<i2')
+                        deliver(block, block.nbytes)
+                        position += len(block)
+            wav.open()
         except Exception as error:
             write_failed(error)
         last_sync = time.perf_counter()
@@ -424,42 +489,52 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                             lose(error)
                             # The normal capture clock trails queued WASAPI samples.
                             drain_to = clock.target()[0] if source.hold else end
-            written = 0
-            if wav is not None:
+            before = wav.frames if wav is not None else 0
+            if time.perf_counter() >= write_retry:
                 try:
-                    wav.writeframes(block.astype('<i2', copy=False).tobytes())
-                    handle.flush()
-                    written = block.nbytes
+                    if wav is None:
+                        wav = WaveOutput(path, resume is not None)
+                    if wav.frames > position:
+                        raise OSError('WAV ahead of capture position')
+                    if wav.handle is None:
+                        wav.open()
+                    while wav.frames < position:
+                        wav.write(bytes(2 * min(BLOCK, position - wav.frames)))
+                    wav.write(block.astype('<i2', copy=False).tobytes())
                     if time.perf_counter() - last_sync >= 1:
-                        os.fsync(handle.fileno())
+                        os.fsync(wav.handle.fileno())
                         last_sync = time.perf_counter()
+                    if write_down:
+                        write_down = False
+                        gap = ' На месте пропуска в файле тишина.' if loss.get('write_missing_samples') else ''
+                        events.put(('wave_error', (track, f'{LABEL[track]}: запись WAV продолжилась.{gap}')))
                 except Exception as error:
                     write_failed(error)
-            deliver(block, written)
+            if wav is None or wav.frames < end:
+                loss['write_missing_samples'] = loss.get('write_missing_samples', 0) + len(block)
+            deliver(block, 2 * (wav.frames - before) if wav is not None else 0)
             position = end
             if drain_to is not None and position >= min(drain_to, clock.target()[0]):
                 close_source()
                 drain_to = None
                 retry_at = time.perf_counter() + RETRY_S
-        if wav is not None:
+        if wav is not None and wav.handle is not None:
             try:
-                wav.writeframes(b'')
-                handle.flush()
-                os.fsync(handle.fileno())
+                os.fsync(wav.handle.fileno())
             except Exception as error:
                 write_failed(error)
     except Exception as error:
         events.put(('error', f'{LABEL[track]}: захват дорожки остановился ({type(error).__name__})'))
     finally:
         try:
-            storage.close()
+            if wav is not None:
+                wav.close()
         except Exception as error:
             write_failed(error)
         close_source()
         if refusal is not None:
             events.put(('source', (track, refusal, False)))
-        stats[track] = dict(samples=position, source_samples=present, first_source_sample=first,
-                            last_source_sample_exclusive=last, **loss)
+        stats[track] = dict(samples=position, **snapshot())
         audio.put((track, None))
         if diar_feed is not None:
             diar_feed(None)
