@@ -93,14 +93,20 @@
   }
   .status[data-offline="true"] { color: var(--warning); background: var(--warning-tint); }
   .heroes, .samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .heroes { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
-  .hero { display: grid; align-content: start; text-align: center; padding: 22px 8px 8px; }
+  .hero {
+    display: grid;
+    grid-template-rows: subgrid;
+    grid-row: span 2;
+    text-align: center;
+    padding: 22px 8px 8px;
+  }
   .hero + .hero { border-left: 1px solid var(--line); }
   .hero h2 { font-size: clamp(22px, 4vw, 40px); font-weight: 650; line-height: 1.1; }
   .hero header { min-height: 68px; }
   .recommended { color: var(--accent-text); font-size: 13px; margin-top: 5px; }
-  .hero-ring { width: min(100%, 264px); height: auto; margin: auto; }
-  .hero:first-child .hero-ring { width: min(100%, 380px); }
+  .hero-ring { width: min(100%, 380px); height: auto; margin: auto; }
+  .legacy-heroes { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+  .legacy-heroes .hero + .hero .hero-ring { max-width: 264px; }
   .contexts, .variants { display: grid; border-top: 1px solid var(--line); }
   .contexts { grid-template-columns: 1fr minmax(0, 2.3fr); }
   .context { min-width: 0; padding: 16px 12px; text-align: center; }
@@ -196,16 +202,16 @@
       <span id="status" role="status">На паузе</span> · <span id="update-amount">0 из 300 МБ</span>
     </div>
     <div class="heroes">
-      <article class="hero" aria-labelledby="into-many-title">
+      <article class="hero" aria-labelledby="pale-title">
         <header>
-          <h2 id="into-many-title">В многое</h2>
+          <h2 id="pale-title">Бледная стрелка</h2>
           <p class="recommended">Рекомендуемый вариант</p>
         </header>
-        <canvas class="hero-ring" data-kind="intoMany" width="760" height="760" aria-hidden="true"></canvas>
+        <canvas class="hero-ring" data-kind="pale" width="760" height="760" aria-hidden="true"></canvas>
       </article>
-      <article class="hero" aria-labelledby="from-many-title">
-        <header><h2 id="from-many-title">Из многого</h2></header>
-        <canvas class="hero-ring" data-kind="fromMany" width="528" height="528" aria-hidden="true"></canvas>
+      <article class="hero" aria-labelledby="outline-title">
+        <header><h2 id="outline-title">Контур</h2></header>
+        <canvas class="hero-ring" data-kind="outline" width="760" height="760" aria-hidden="true"></canvas>
       </article>
     </div>
     <div class="contexts">
@@ -214,12 +220,12 @@
         <p>Скачиваем обновление</p>
         <div class="screen samples">
           <figure>
-            <canvas class="small" data-kind="intoMany" width="192" height="192" aria-hidden="true"></canvas>
-            <figcaption>В многое</figcaption>
+            <canvas class="small" data-kind="pale" width="192" height="192" aria-hidden="true"></canvas>
+            <figcaption>Бледная стрелка</figcaption>
           </figure>
           <figure>
-            <canvas class="small" data-kind="fromMany" width="192" height="192" aria-hidden="true"></canvas>
-            <figcaption>Из многого</figcaption>
+            <canvas class="small" data-kind="outline" width="192" height="192" aria-hidden="true"></canvas>
+            <figcaption>Контур</figcaption>
           </figure>
         </div>
       </article>
@@ -228,12 +234,12 @@
         <p>Скачиваем модели</p>
         <div class="screen samples">
           <figure>
-            <canvas class="preparation" data-kind="intoMany" width="500" height="500" aria-hidden="true"></canvas>
-            <figcaption>В многое</figcaption>
+            <canvas class="preparation" data-kind="pale" width="500" height="500" aria-hidden="true"></canvas>
+            <figcaption>Бледная стрелка</figcaption>
           </figure>
           <figure>
-            <canvas class="preparation" data-kind="fromMany" width="500" height="500" aria-hidden="true"></canvas>
-            <figcaption>Из многого</figcaption>
+            <canvas class="preparation" data-kind="outline" width="500" height="500" aria-hidden="true"></canvas>
+            <figcaption>Контур</figcaption>
           </figure>
         </div>
         <p class="percent">0 %</p>
@@ -241,6 +247,16 @@
     </div>
     <details id="previous">
       <summary>Прежние варианты</summary>
+      <div class="heroes legacy-heroes">
+        <article class="hero" aria-labelledby="into-many-title">
+          <h3 id="into-many-title">В многое · тающая стрелка</h3>
+          <canvas class="hero-ring" data-kind="intoMany" width="760" height="760" aria-hidden="true"></canvas>
+        </article>
+        <article class="hero" aria-labelledby="from-many-title">
+          <h3 id="from-many-title">Из многого</h3>
+          <canvas class="hero-ring" data-kind="fromMany" width="528" height="528" aria-hidden="true"></canvas>
+        </article>
+      </div>
       <div class="variants">
         <article class="variant">
           <canvas class="comparison" data-kind="assembly" width="256" height="256" aria-hidden="true"></canvas>
@@ -646,6 +662,111 @@ const MANY_TAIL_IN = .48;
 const MANY_FUSE = .032;
 const MANY_TAIL_FLIGHT = .17;
 const MANY_GAP = .09;
+const TIP_Y = MANY_TIP.y + MANY_TIP.h;
+const STEM_TOP = TIP_Y + MANY_ARMS[0].dy;
+const WING_X = MANY_ARMS[2].x;
+const WING_Y = TIP_Y + MANY_ARMS[2].dy;
+const ARROW_RADIUS = MANY_TIP.width / 2;
+const FILL_TOP = STEM_TOP - ARROW_RADIUS;
+const FILL_END = TIP_Y + ARROW_RADIUS / Math.SQRT2;
+
+function capHalfWidth(y, center) {
+  return Math.sqrt(Math.max(0, ARROW_RADIUS ** 2 - (y - center) ** 2));
+}
+
+function wingSection(y) {
+  const slant = ARROW_RADIUS * Math.SQRT2;
+  let inner = Math.max(TIP_Y - y - slant, y - TIP_Y);
+  let outer = Math.min(TIP_Y - y + slant, y - TIP_Y + 2 * WING_X);
+  if (inner > outer) [inner, outer] = [Infinity, -Infinity];
+  for (const [x, center] of [[WING_X, WING_Y], [0, TIP_Y]]) {
+    if (Math.abs(y - center) > ARROW_RADIUS) continue;
+    const half = capHalfWidth(y, center);
+    inner = Math.min(inner, x - half);
+    outer = Math.max(outer, x + half);
+  }
+  return [inner, outer];
+}
+
+function arrowSlice(y) {
+  const stem = capHalfWidth(y, Math.max(STEM_TOP, Math.min(TIP_Y, y)));
+  const [inner, outer] = wingSection(y);
+  return 2 * (stem + Math.max(0, outer - Math.max(stem, inner)));
+}
+
+// Integrate the visible stroke area above the last cap.
+const FILL_SLICES = 2048;
+const FILL_STEP = (FILL_END - FILL_TOP) / FILL_SLICES;
+const fillAreas = new Float64Array(FILL_SLICES + 1);
+for (let i = 1, left = 0; i <= FILL_SLICES; i++) {
+  const right = arrowSlice(FILL_TOP + i * FILL_STEP);
+  fillAreas[i] = fillAreas[i - 1] + (left + right) * FILL_STEP / 2;
+  left = right;
+}
+
+function fillEdge(share) {
+  if (share <= 0) return FILL_TOP;
+  if (share >= 1) return FILL_END;
+  const area = share * fillAreas[FILL_SLICES];
+  let low = 0;
+  let high = FILL_SLICES;
+  while (high - low > 1) {
+    const mid = (low + high) >> 1;
+    if (fillAreas[mid] <= area) low = mid;
+    else high = mid;
+  }
+  const fraction = (area - fillAreas[low]) / (fillAreas[high] - fillAreas[low]);
+  return FILL_TOP + (low + fraction) * FILL_STEP;
+}
+
+const OUTLINE_WIDTH = .028;
+const outlinePoints = (() => {
+  const r = ARROW_RADIUS + .025 + OUTLINE_WIDTH / 2;
+  const round = .022;
+  const side = [];
+  function arc(x, y, radius, from, to, steps) {
+    for (let i = 0; i <= steps; i++) {
+      const a = lerp(from, to, i / steps);
+      side.push([x + radius * Math.cos(a), y + radius * Math.sin(a)]);
+    }
+  }
+  // Follow the offset capsules and round the stem-to-wing corner.
+  arc(0, STEM_TOP, r, -Math.PI / 2, 0, 5);
+  arc(r + round, TIP_Y - (1 + Math.SQRT2) * (r + round), round, Math.PI, Math.PI / 4, 5);
+  arc(WING_X, WING_Y, r, -3 * Math.PI / 4, Math.PI / 4, 10);
+  arc(0, TIP_Y, r, Math.PI / 4, Math.PI / 2, 3);
+  return [...side, ...side.slice(1, -1).reverse().map(([x, y]) => [-x, y])];
+})();
+
+function drawArrowBase(g, colors, kind, extent, y, opacity) {
+  if (opacity <= 0) return;
+  g.beginPath();
+  g.strokeStyle = colors.rest;
+  if (kind === 'outline') {
+    g.globalAlpha = .55 * opacity;
+    g.lineWidth = OUTLINE_WIDTH;
+    outlinePoints.forEach(([x, p], i) => {
+      const height = lerp(TIP_Y, p, extent) + y;
+      if (i === 0) g.moveTo(x * extent, height);
+      else g.lineTo(x * extent, height);
+    });
+    g.closePath();
+  } else {
+    g.globalAlpha = .35 * opacity;
+    g.lineWidth = MANY_TIP.width;
+    for (const arm of MANY_ARMS) {
+      g.moveTo(0, TIP_Y + y);
+      g.lineTo(arm.x * extent, TIP_Y + arm.dy * extent + y);
+    }
+  }
+  g.stroke();
+}
+
+function clipBelow(g, y) {
+  g.beginPath();
+  g.rect(-2, y, 4, 4);
+  g.clip();
+}
 
 function manyArmRay(arm, from, to) {
   const mid = (from + to) / 2;
@@ -661,10 +782,10 @@ function manyArrowPose(motion, extent) {
   return { ...motion, y: motion.y - .22 * (1 - extent) };
 }
 
-function drawManyArrow(g, colors, extent, motion) {
+function drawManyArrow(g, colors, extent, motion, tipLast = false) {
   const pose = manyArrowPose(motion, extent);
   const draw = ray => stroke(g, { ...ray, y: ray.y + pose.y }, arrowInk(colors, ray, pose));
-  draw(MANY_TIP);
+  if (!tipLast) draw(MANY_TIP);
   for (const arm of MANY_ARMS) {
     const end = manyArmCut(arm, extent);
     for (let from = 0; from < end; from += .09) {
@@ -672,6 +793,7 @@ function drawManyArrow(g, colors, extent, motion) {
     }
     if (extent > 0) draw(manyArmRay(arm, end, extent));
   }
+  if (tipLast) draw(MANY_TIP);
 }
 
 function manyMelt(state, count) {
@@ -680,7 +802,7 @@ function manyMelt(state, count) {
   return (Math.min(count, state.sent) - cutting) / count;
 }
 
-function startManyDrop(state, design, motion, duration) {
+function startManyDrop(state, design, motion, duration, share) {
   const i = state.sent;
   const piece = design.pieces[i];
   const a = piece ? piece.parent + piece.offset : ringAngles[TAIL];
@@ -689,7 +811,18 @@ function startManyDrop(state, design, motion, duration) {
   const ray = arm ? manyArmRay(arm, manyArmCut(arm, extent), extent) : MANY_TIP;
   const start = state.clock;
   const end = Math.max(start + duration, (state.flights.at(-1)?.end ?? -Infinity) + state.gap);
-  state.flights.push({ i, ray, a, motion: manyArrowPose(motion, extent), start, end });
+  let fixedRay = MANY_TIP;
+  if (piece) {
+    const y = fillEdge(share);
+    const [inner, outer] = wingSection(y);
+    const wing = outer > 0;
+    if (wing) state.wingSide = -state.wingSide;
+    const lane = wing ? (state.wingSide < 0 ? 1 : 2) : 0;
+    fixedRay = { x: wing ? state.wingSide * (Math.max(0, inner) + outer) / 2 : 0,
+      y, a: MANY_ARMS[lane].a, h: .046, width: MANY_TIP.width };
+  }
+  state.flights.push({ i, ray, a, motion: manyArrowPose(motion, extent), start, end,
+    fixed: { ray: fixedRay, motion, a } });
   state.sent++;
   state.next = start + state.gap;
 }
@@ -697,7 +830,7 @@ function startManyDrop(state, design, motion, duration) {
 function newManyState(share = 0, count = 72) {
   const landed = manyQuota(share, count);
   return { clock: 0, sent: landed + Number(share === 1), landed, flights: [], fusing: [],
-    goal: landed, gap: MANY_GAP, next: 0, shakeAt: share === 1 ? -SETTLE : Infinity };
+    goal: landed, gap: MANY_GAP, next: 0, wingSide: 1, shakeAt: share === 1 ? -SETTLE : Infinity };
 }
 
 function manyQuota(share, count) {
@@ -738,7 +871,7 @@ function advanceMany(state, design, dt, share, canLaunch, motionAt) {
         state.fusing.push(drop);
       }
     } else {
-      startManyDrop(state, design, motionAt(event - start), tail ? MANY_TAIL_FLIGHT : 3 * state.gap);
+      startManyDrop(state, design, motionAt(event - start), tail ? MANY_TAIL_FLIGHT : 3 * state.gap, share);
     }
   }
   state.clock = until;
@@ -749,14 +882,20 @@ function manyTipFlight(tip, tail, p) {
   return fly(tip, tail, p, .26);
 }
 
-function manyDropRay(drop, target, progress, minWidth) {
+function manyDropRay(drop, target, progress, minWidth, fixed = false) {
   const p = ease(progress);
   const { ray, motion, a } = drop;
   const from = { ...ray, y: ray.y + motion.y };
   const dx = Math.sin(a);
   const dy = -Math.cos(a);
-  const h = Math.min(.058, target.h);
-  const inset = target.h + h + Math.max(minWidth, target.width);
+  const width = Math.max(minWidth, target.width);
+  let h = Math.min(.058, target.h);
+  if (fixed && dy > .85) {
+    const tipBottom = TIP_Y + ARROW_RADIUS + ARROW_DIP;
+    const room = (target.y - tipBottom - width / 2 - .012) / dy - target.h - width;
+    h = Math.min(h, Math.max(.012, room / 2));
+  }
+  const inset = target.h + h + width;
   const dock = { ...target, x: target.x - dx * inset, y: target.y - dy * inset, h };
   const shape = ease(clamp((p - .18) / .82));
   const flying = morph(from, dock, shape);
@@ -766,11 +905,25 @@ function manyDropRay(drop, target, progress, minWidth) {
   const leadX = wing ? Math.sign(Math.cos(ray.a)) * lead : 0;
   const leadY = wing ? 1.5 * lead * (clamp(.5 + (dock.y - from.y) / .36) - .5) : -lead;
   const approach = Math.min(dy > .7 ? .055 : .13, .65 * distance);
+  let firstX = from.x + leadX;
+  let firstY = from.y + leadY;
+  let secondX = dock.x - approach * dx;
+  let secondY = dock.y - approach * dy;
+  if (fixed) {
+    // Swing down around the side when the seat lies below the cut.
+    const [, outer] = wingSection(Math.max(WING_Y, ray.y));
+    const side = Math.sign(dx);
+    const clear = side * (Math.max(ARROW_RADIUS, outer) + .27);
+    const around = ease(clamp((dock.y - from.y + .05) / .26));
+    firstX = lerp(firstX, clear, around);
+    firstY = lerp(firstY, from.y - .30, around);
+    secondX = lerp(secondX, clear, around);
+    const belowTip = .22 * ease(clamp((dy - .89) / .11));
+    secondY = lerp(secondY, dock.y, around) + belowTip;
+  }
   const u = 1 - p;
-  flying.x = from.x * u ** 3 + 3 * u ** 2 * p * (from.x + leadX)
-    + 3 * u * p ** 2 * (dock.x - approach * dx) + p ** 3 * dock.x;
-  flying.y = from.y * u ** 3 + 3 * u ** 2 * p * (from.y + leadY)
-    + 3 * u * p ** 2 * (dock.y - approach * dy) + p ** 3 * dock.y;
+  flying.x = from.x * u ** 3 + 3 * u ** 2 * p * firstX + 3 * u * p ** 2 * secondX + p ** 3 * dock.x;
+  flying.y = from.y * u ** 3 + 3 * u ** 2 * p * firstY + 3 * u * p ** 2 * secondY + p ** 3 * dock.y;
   flying.width += .012 * Math.sin(Math.PI * shape);
   flying.h += .014 * Math.sin(Math.PI * shape);
   // Keep the rounded cap inside the contact plane until it docks.
@@ -783,7 +936,43 @@ function manyDropRay(drop, target, progress, minWidth) {
   return flying;
 }
 
-function drawManyIntro(g, colors, design, introTime) {
+function fixedDropRay(drop, home, p, minWidth, edge, y) {
+  const ray = manyDropRay(drop.fixed, home, p, minWidth, true);
+  const grow = ease(clamp(p / .23));
+  ray.h *= grow;
+  ray.width *= grow;
+  const radius = Math.max(ray.width, minWidth) / 2;
+  const left = Math.abs(ray.x) - Math.abs(Math.cos(ray.a)) * ray.h - radius;
+  const vertical = Math.abs(Math.sin(ray.a)) * ray.h + radius;
+  const top = ray.y - vertical - y;
+  const [, side] = wingSection(Math.max(WING_Y, edge, top));
+  const stem = capHalfWidth(Math.max(TIP_Y, top), TIP_Y);
+  const over = ease(clamp((Math.max(stem, side) + .009 - left) / .009));
+  const aboveTip = ease(clamp((TIP_Y + ARROW_RADIUS + .009 - top) / .009));
+  ray.y -= over * aboveTip * Math.max(0, ray.y + vertical - edge - y);
+  return ray;
+}
+
+function drawFixedTail(g, colors, drop, p) {
+  const { ray: tip, motion } = drop.fixed;
+  const ray = manyTipFlight({ ...tip, y: tip.y + motion.y }, seats[TAIL], ease(p));
+  const tint = mixInk(arrowInk(colors, tip, motion), colors.at(drop.a), ease(p));
+  // Carry the cap's trim into the first part of the flight.
+  const trim = ease(clamp(p / .4));
+  if (trim < 1) {
+    g.save();
+    const turn = ray.a - tip.a;
+    g.translate(ray.x, ray.y);
+    g.rotate(turn);
+    clipBelow(g, lerp(FILL_END - tip.y, -tip.h - ARROW_RADIUS, trim));
+    g.rotate(-turn);
+    g.translate(-ray.x, -ray.y);
+  }
+  stroke(g, ray, tint);
+  if (trim < 1) g.restore();
+}
+
+function drawManyIntro(g, colors, design, introTime, kind, share) {
   const { count, width, pieces } = design;
   const split = ease(clamp((introTime - TAIL_PICKUP) / WATER_MERGE));
   const pickup = ease(clamp(introTime / TAIL_PICKUP));
@@ -809,18 +998,26 @@ function drawManyIntro(g, colors, design, introTime) {
     stroke(g, manyTipFlight(tip, tail, 1 - depart), mixInk(tint, arrowInk(colors, MANY_TIP, motion), depart));
   } else {
     const tipArrives = TAIL_PICKUP + MANY_TAIL_IN;
-    drawManyArrow(g, colors, ease(clamp((introTime - tipArrives) / (MANY_INTRO - tipArrives))), motion);
+    const extent = ease(clamp((introTime - tipArrives) / (MANY_INTRO - tipArrives)));
+    if (kind) {
+      const { y } = manyArrowPose(motion, extent);
+      drawArrowBase(g, colors, kind, extent, y, ease(extent));
+      g.save();
+      clipBelow(g, lerp(FILL_TOP, fillEdge(share), ease(extent)) + y);
+    }
+    drawManyArrow(g, colors, extent, motion, Boolean(kind));
+    if (kind) g.restore();
   }
 }
 
-function intoMany(g, colors, design, state, share, introTime, time, motion, still) {
+function intoMany(g, colors, design, state, share, introTime, time, motion, still, kind) {
   const { count, width, pieces } = design;
   if (still ? share === 1 : state.clock >= state.shakeAt) {
     manyShake(g, colors, design, still ? SETTLE : Math.min(SETTLE, state.clock - state.shakeAt));
     return;
   }
   if (!still && introTime < MANY_INTRO) {
-    drawManyIntro(g, colors, design, introTime);
+    drawManyIntro(g, colors, design, introTime, kind, share);
     return;
   }
   const landed = still ? manyQuota(share, count) : state.landed;
@@ -831,19 +1028,41 @@ function intoMany(g, colors, design, state, share, introTime, time, motion, stil
     const a = pieces[i].parent + pieces[i].offset;
     stroke(g, homes[i], i < landed ? colors.at(a) : colors.rest, i < landed ? 1 : .35);
   }
-  if (still || state.sent <= count) drawManyArrow(g, colors, 1 - melt, motion);
+  const edge = kind ? fillEdge(share) : 0;
+  if (kind) {
+    const tail = state.sent > count ? state.flights.at(-1) : null;
+    const opacity = tail ? 1 - ease(clamp((state.clock - tail.start) / (tail.end - tail.start))) : 1;
+    drawArrowBase(g, colors, kind, 1, motion.y, opacity);
+    if (!tail) {
+      g.save();
+      clipBelow(g, edge + motion.y);
+      drawManyArrow(g, colors, 1, motion, true);
+      g.restore();
+    }
+  } else if (still || state.sent <= count) {
+    drawManyArrow(g, colors, 1 - melt, motion);
+  }
   if (still) return;
   for (const drop of state.flights) {
     const p = clamp((state.clock - drop.start) / (drop.end - drop.start));
+    if (kind && drop.i === count) {
+      drawFixedTail(g, colors, drop, p);
+      continue;
+    }
     const ray = drop.i === count
       ? manyTipFlight({ ...drop.ray, y: drop.ray.y + drop.motion.y }, seats[TAIL], ease(p))
-      : manyDropRay(drop, homes[drop.i], p, g.minWidth);
-    stroke(g, ray, mixInk(arrowInk(colors, drop.ray, drop.motion), colors.at(drop.a), ease(p)));
+      : kind ? fixedDropRay(drop, homes[drop.i], p, g.minWidth, edge, motion.y)
+        : manyDropRay(drop, homes[drop.i], p, g.minWidth);
+    const source = kind ? drop.fixed : drop;
+    const opacity = kind ? ease(clamp(p / .23)) : 1;
+    stroke(g, ray, mixInk(arrowInk(colors, source.ray, source.motion), colors.at(drop.a), ease(p)), opacity);
   }
   for (const drop of state.fusing) {
     const home = homes[drop.i];
     const p = ease(clamp((state.clock - drop.end) / MANY_FUSE));
-    stroke(g, morph(manyDropRay(drop, home, 1, g.minWidth), home, p), colors.at(drop.a));
+    const dock = kind ? fixedDropRay(drop, home, 1, g.minWidth, edge, motion.y)
+      : manyDropRay(drop, home, 1, g.minWidth);
+    stroke(g, morph(dock, home, p), colors.at(drop.a));
   }
 }
 
@@ -1082,7 +1301,7 @@ function freezeManyLive() {
   many = newManyState((quota - flying) / design.count, design.count);
   for (let i = 0; i < flying; i++) {
     many.clock = i * MANY_GAP;
-    startManyDrop(many, design, arrowMotion(frozenLive), 3 * MANY_GAP);
+    startManyDrop(many, design, arrowMotion(frozenLive), 3 * MANY_GAP, downloaded);
   }
   many.clock += .08;
   many.goal = quota;
@@ -1176,11 +1395,11 @@ function paint() {
       const intro = kind === 'assembly' ? elapsed : elapsed - WATER_INTRO;
       const motion = kind === 'fromMany' ? arrowMotion(intro < INTRO ? 0 : arrowClock(mergedLive)) : null;
       assembly(g, palette, state.stage, intro, state.spring, time, motionOff, motion);
-    } else if (kind === 'intoMany') {
+    } else if (kind === 'intoMany' || kind === 'pale' || kind === 'outline') {
       const motion = arrowMotion(elapsed < MANY_INTRO ? 0 : arrowClock(manyLive));
       const manyTime = elapsed < MANY_INTRO ? elapsed : (MANY_INTRO + many.clock) % 1000000;
       intoMany(g, palette, design, many, downloaded, elapsed, manyTime, motion,
-        reduced.matches || motionOff && frozenLive === null);
+        reduced.matches || motionOff && frozenLive === null, kind === 'intoMany' ? null : kind);
     } else if (kind === 'endless') {
       const step = reduced.matches ? 0 : seats.length * (.5 - .5 * Math.cos(TAU * cycleTime / 9));
       assembly(g, palette, step, INTRO, 0, cycleTime, reduced.matches);
