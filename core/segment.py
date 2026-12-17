@@ -75,9 +75,9 @@ def stitch(left, right, seam):
 
 
 class Segmenter:
-    def __init__(self, vad, emit):
-        self.vad = vad
+    def __init__(self, vad, emit, probabilities=None):
         self.emit = emit
+        self.probabilities = probabilities or vad.probabilities
         self.step = round(vad.step * RATE)
         self.audio = np.empty(0, dtype=np.int16)
         self.offset = self.edge = 0
@@ -95,7 +95,7 @@ class Segmenter:
             window = np.pad(window, (0, max(0, last + RIGHT - end)))
             skip = (self.edge - first) // self.step
             count = (last - self.edge + self.step - 1) // self.step
-            probs = self.vad.probabilities(window)[skip:skip + count]
+            probs = self.probabilities(window)[skip:skip + count]
             for offset, probability in enumerate(probs):
                 stamp = self.edge + offset * self.step
                 self.frame(stamp, min(stamp + self.step, end), probability)

@@ -27,6 +27,8 @@ import recorder
 
 class Ramp:
     hold = 0
+    gaps = 1
+    gap_samples = 1600
     def read(self, start, end):
         return (np.arange(start, end) % 30000 + 1).astype(np.int16), end - start
     def check(self):
@@ -149,6 +151,7 @@ class RecorderTests(unittest.TestCase):
             self.assertComplete(pcm)
             np.testing.assert_array_equal(wave_data(Path(folder) / 'system.wav'), pcm)
             self.assertEqual(self.stats['system']['recorder_restarts'], 1)
+            self.assertEqual((self.stats['system']['gaps'], self.stats['system']['gap_samples']), (2, 3200))
             lost = [item for kind, item in self.seen() if kind == 'lost']
             self.assertEqual(lost, [('system', 'процесс записи остановился'), ('system', None)])
 

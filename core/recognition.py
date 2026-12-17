@@ -82,17 +82,19 @@ class Parakeet:
                 model, device, params if device == 'CPU' else cache).create_infer_request()
             progress(len(self.encoders) + 1, total)
 
-    def decode(self, samples, origin):
+    def decode(self, samples, origin, progress=lambda: None):
         if not len(samples):
             return []
         audio = (samples.astype(np.float32) / 32768)[None]
         features, length = self.pre.run(None, dict(zip(self.inputs, (audio, np.array([len(samples)], np.int64)))))
+        progress()
         bucket = 0
         if self.buckets:
             bucket = next(b for b in self.buckets if b >= features.shape[2])
             features = np.pad(features, ((0, 0), (0, 0), (0, bucket - features.shape[2])))
         encoder = self.encoders[bucket]
         encoder.infer([np.ascontiguousarray(features), length.astype(np.int64)])
+        progress()
         encoded = encoder.get_output_tensor(0).data
         frames = min(int(encoder.get_output_tensor(1).data[0]), encoded.shape[2])
         states = [np.zeros((2, 1, 640), np.float32) for _ in range(2)]
@@ -123,6 +125,7 @@ class Parakeet:
             if duration or token == self.blank or emissions == 10:
                 frame += duration or 1
                 emissions = 0
+            progress()
         if group:
             words.append(self.word(group))
         return [word for word in words if word.text]

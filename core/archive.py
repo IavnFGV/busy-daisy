@@ -191,6 +191,8 @@ class PastSession(Session):
         self.clock = End(max([length(folder, info)] + [row['end'] or row['start'] for row in rows]))
         self.timeline = SpeakerTimeline()
         self.labels, self.part_ends, self.assignments, self.pins = {}, {}, {}, {}
+        self.named_spans = {}
+        self.pending_labels = {}
         self.speaker_history = []
         self.results = []
         self.groups = {}
