@@ -6,13 +6,21 @@ using System.Windows.Threading;
 
 namespace HandySteno.Overlay;
 
+/// <summary>
+/// Loudness of one side of the call. The color flows around the ring while there is sound and stands still in silence.
+/// </summary>
 public sealed class SoundRing : FrameworkElement
 {
-    public static readonly DependencyProperty FillProperty = DependencyProperty.Register(
-        nameof(Fill), typeof(Brush), typeof(SoundRing),
-        new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
+    public static readonly DependencyProperty FromProperty = Colored(nameof(From));
+    public static readonly DependencyProperty ToProperty = Colored(nameof(To));
 
     private const double Dim = 0.38, Floor = 0.03;
+    private const double Farthest = 0.75; // Of the way to the second color: the two rings must stay different.
+    private const double TurnSeconds = 8;
+    private const int Shades = 32;
+    private readonly Brush[] shades = new Brush[Shades + 1];
+    private (Color From, Color To)? made;
+    private double flow;
     private static readonly Ray[] Large = MakeRays(48), Small = MakeRays(24);
     private readonly double[] history = new double[6];
     private readonly DispatcherTimer timer = new(DispatcherPriority.Render)
@@ -36,7 +44,10 @@ public sealed class SoundRing : FrameworkElement
         };
     }
 
-    public Brush Fill { get => (Brush)GetValue(FillProperty); set => SetValue(FillProperty, value); }
+    /// <summary>The ring's own color and the one it flows towards.</summary>
+    public SolidColorBrush From { get => (SolidColorBrush)GetValue(FromProperty); set => SetValue(FromProperty, value); }
+    public SolidColorBrush To { get => (SolidColorBrush)GetValue(ToProperty); set => SetValue(ToProperty, value); }
+
     /// <summary>The line that crosses the microphone out.</summary>
     public static readonly DependencyProperty CutProperty = DependencyProperty.Register(
         nameof(Cut), typeof(Brush), typeof(SoundRing),
@@ -126,6 +137,7 @@ public sealed class SoundRing : FrameworkElement
         var changed = Array.Exists(history, value => value != next);
         head = (head + 1) % history.Length;
         history[head] = next;
+        if (next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
         var turning = Turned() < MicShape.Seconds + 0.1; // One more frame draws the end of the way.
         if (changed || turning) InvalidateVisual();
         if (!turning && next == 0 && !Array.Exists(history, value => value > 0)) timer.Stop();
@@ -138,13 +150,13 @@ public sealed class SoundRing : FrameworkElement
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         var thickness = Compact ? 0.085 : Math.Max(0.036, 0.1 * Math.Pow(24.0 / 48, 0.85));
         var rays = Compact ? Small : Large;
-        var pen = RoundPen(thickness * radius);
+        MakeShades();
         var still = !SystemParameters.ClientAreaAnimation;
         var turned = Turned();
         var turning = muted || turned < MicShape.Seconds;
         var strokes = Compact ? MicShape.Small : MicShape.Large;
-        var cuts = new List<(Point From, Point To, double Share)>();
-        var lines = new List<(Point From, Point To, double Opacity)>();
+        var cuts = new List<(Point From, Point To, double Share, Brush Color)>();
+        var lines = new List<(Point From, Point To, double Opacity, Brush Color)>();
         for (var i = 0; i < rays.Length; i++)
         {
             var ray = rays[i];
@@ -157,14 +169,15 @@ public sealed class SoundRing : FrameworkElement
             var half = (0.01 + (0.15 + 0.19 * ray.Crest) * 1.5 * level) / 2;
             if (!turning)
             {
-                Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, pen, level);
+                Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, thickness * radius, level);
                 continue;
             }
             var share = MicShape.Share(i, rays.Length, turned, muted);
             var stroke = strokes[i].From(new((float)ray.Direction.X, (float)ray.Direction.Y), 0.86 - half * 0.25, half, share);
             var (from, to) = (Place(stroke.Start), Place(stroke.End));
-            if (strokes[i].Cut) cuts.Add((from, to, share));
-            else lines.Add((from, to, (level > Floor ? 1 : Dim) * (1 - share) + share));
+            var color = ColorAt(ray.Direction);
+            if (strokes[i].Cut) cuts.Add((from, to, share, color));
+            else lines.Add((from, to, (level > Floor ? 1 : Dim) * (1 - share) + share, color));
         }
         if (turning) DrawTurning();
         var tailOpacity = turning ? 1 - MicShape.Ease(muted ? turned / 0.35 : 1 - turned / 0.35) : 1;
@@ -173,7 +186,7 @@ public sealed class SoundRing : FrameworkElement
             context.PushOpacity(tailOpacity);
             var tail = Small[Others ? 9 : 15].Direction;
             Draw(tail, 1.1, 1.16 + 0.15 * history[head],
-                RoundPen(radius * (Compact ? 0.11 : Math.Max(0.06, thickness))), history[head] * 0.5);
+                radius * (Compact ? 0.11 : Math.Max(0.06, thickness)), history[head] * 0.5);
             context.Pop();
         }
 
@@ -181,36 +194,62 @@ public sealed class SoundRing : FrameworkElement
 
         void DrawTurning()
         {
-            var thick = RoundPen(thickness * radius * 1.15);
             // Keep a gap around the crossing line, so that it stays readable over the microphone.
             var gap = new GeometryGroup { FillRule = FillRule.Nonzero };
-            foreach (var (from, to, share) in cuts)
+            foreach (var (from, to, share, _) in cuts)
                 if (share > 0.6)
-                    gap.Children.Add(new LineGeometry(from, to).GetWidenedPathGeometry(RoundPen(thickness * radius * 3.4 * share)));
+                    gap.Children.Add(new LineGeometry(from, to).GetWidenedPathGeometry(RoundPen(Cut, thickness * radius * 3.4 * share)));
             var whole = new RectangleGeometry(new Rect(-radius, -radius, ActualWidth + 2 * radius, ActualHeight + 2 * radius));
             context.PushClip(gap.Children.Count == 0 ? whole : new CombinedGeometry(GeometryCombineMode.Exclude, whole, gap));
-            foreach (var (from, to, opacity) in lines)
+            foreach (var (from, to, opacity, color) in lines)
             {
                 context.PushOpacity(opacity);
-                context.DrawLine(thick, from, to);
+                context.DrawLine(RoundPen(color, thickness * radius * 1.15), from, to);
                 context.Pop();
             }
             context.Pop();
-            foreach (var (from, to, share) in cuts)
-                context.DrawLine(new Pen(share > 0.5 ? Cut : Fill, thickness * radius * (1 + 0.35 * share))
-                    { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, from, to);
+            foreach (var (from, to, share, color) in cuts)
+                context.DrawLine(RoundPen(share > 0.5 ? Cut : color, thickness * radius * (1 + 0.35 * share)), from, to);
         }
 
-        void Draw(Vector direction, double inner, double outer, Pen stroke, double level)
+        void Draw(Vector direction, double inner, double outer, double width, double level)
         {
             var dim = level <= Floor;
             if (dim) context.PushOpacity(Dim);
-            context.DrawLine(stroke, center + direction * (inner * radius), center + direction * (outer * radius));
+            context.DrawLine(RoundPen(ColorAt(direction), width), center + direction * (inner * radius), center + direction * (outer * radius));
             if (dim) context.Pop();
         }
     }
 
-    private Pen RoundPen(double width) => new(Fill, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+    private static DependencyProperty Colored(string name) => DependencyProperty.Register(
+        name, typeof(SolidColorBrush), typeof(SoundRing),
+        new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
+
+    private void MakeShades()
+    {
+        if (made == (From.Color, To.Color)) return;
+        made = (From.Color, To.Color);
+        for (var i = 0; i <= Shades; i++)
+        {
+            var part = (float)(Farthest * i / Shades);
+            shades[i] = new SolidColorBrush(Color.Add(Color.Multiply(From.Color, 1 - part), Color.Multiply(To.Color, part)));
+            shades[i].Freeze();
+        }
+    }
+
+    /// <summary>The same even change around the ring as in <see cref="VoiceRing"/>, only moving.</summary>
+    private Brush ColorAt(Vector direction)
+    {
+        var angle = Math.Atan2(direction.X, -direction.Y) - 2 * Math.PI * flow;
+        return shades[(int)Math.Round(Shades * (0.5 + 0.5 * Math.Sin(angle)))];
+    }
+
+    private static Pen RoundPen(Brush brush, double width)
+    {
+        var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        pen.Freeze();
+        return pen;
+    }
 
     private static Ray[] MakeRays(int count) => Enumerable.Range(0, count).Select(i =>
     {

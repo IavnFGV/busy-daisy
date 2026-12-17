@@ -32,14 +32,19 @@ internal static class Native
 
     /// <summary>A message that does not need the window to work and does not hold it up.</summary>
     /// <param name="hide">Keep it out of screen sharing, like the windows of the program.</param>
-    public static void Warn(bool hide, string text, string title)
+    public static void Warn(bool hide, string text, string title) => Notice(hide, text, title, warning: true);
+
+    public static void Notice(bool hide, string text, string title, bool warning = false, Action? yes = null, Action? closed = null)
     {
-        const uint warning = 0x30, topmost = 0x40000;
+        const uint information = 0x40, caution = 0x30, topmost = 0x40000, yesNoDefaultNo = 0x104;
         new Thread(() =>
         {
             using var privacy = new ScreenPrivacy(); // Works for the windows of its own thread.
             if (hide) privacy.Set(true);
-            MessageBox(IntPtr.Zero, text, title, warning | topmost);
+            var answer = MessageBox(IntPtr.Zero, text, title,
+                (warning ? caution : information) | topmost | (yes == null ? 0 : yesNoDefaultNo));
+            if (answer == 6) yes?.Invoke();
+            closed?.Invoke();
         }) { IsBackground = true }.Start();
     }
 

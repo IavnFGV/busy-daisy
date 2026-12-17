@@ -62,11 +62,11 @@
                     </StackPanel>
                     <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Button x:Name="BarMicButton" Click="SwitchMic" Style="{StaticResource Plain}">
-                            <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" Fill="{DynamicResource Accent}"
+                            <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
                                              Cut="{DynamicResource Record}"/>
                         </Button>
                         <local:SoundRing x:Name="BarSystemRing" Width="32" Height="32" Compact="True" Others="True"
-                                         Fill="{DynamicResource SoundOthers}"/>
+                                         From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
                     </StackPanel>
                     <local:MicMark x:Name="BarMicMark" DockPanel.Dock="Left" Width="32" Height="32" Compact="True"
                                    Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -141,7 +141,7 @@
                                         <ColumnDefinition Width="80"/>
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="MicButton" Click="SwitchMic" Style="{StaticResource Plain}">
-                                        <local:SoundRing x:Name="MicRing" Width="80" Height="80" Fill="{DynamicResource Accent}"
+                                        <local:SoundRing x:Name="MicRing" Width="80" Height="80" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
                                                          Cut="{DynamicResource Record}"/>
                                     </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -154,7 +154,7 @@
                                         <TextBlock x:Name="SystemState" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" Fill="{DynamicResource SoundOthers}"/>
+                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
                                 </Grid>
                                 <DockPanel>
                                     <StackPanel x:Name="MemoryPanel" DockPanel.Dock="Right" Orientation="Horizontal">

@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Media;
+using AppSupport;
 using HandySteno.Client;
 using Microsoft.Win32;
 
@@ -34,7 +35,8 @@ public partial class App : Application
         privacy.Set(Options.HideFromCapture);
         SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyTheme());
         // An invented call must not get into the journal of real ones.
-        var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, e.Args.Contains("--demo") ? "support-demo" : "support");
+        var demo = e.Args.Contains("--demo");
+        var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {
@@ -50,12 +52,24 @@ public partial class App : Application
         };
         ProcessChannel channel;
         Preparation? preparation = null;
+        UpdateInstall update;
         try
         {
             // Arguments such as --demo belong to the core.
-            var root = ProcessChannel.FindRoot();
-            channel = ProcessChannel.Start(root, e.Args);
-            if (!e.Args.Contains("--demo")) preparation = new Preparation(root);
+            var folder = new DirectoryInfo(AppContext.BaseDirectory);
+            var root = folder is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
+            update = new UpdateInstall(support.App, support.Journal, root, demo);
+            if (update.TakeResult(e.Args.Contains("--updated")) is { } result)
+            {
+                if (result.Error is { } message)
+                    Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Стенограф",
+                        warning: true, yes: () => Dispatcher.BeginInvoke(() => Guard(() =>
+                            UpdatePage.Open(UpdateChecker.DownloadAddress(support.App, result.Version)))));
+                else
+                    Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
+            }
+            channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated").ToArray());
+            if (!demo) preparation = new Preparation(root);
         }
         catch (Exception error)
         {
@@ -63,7 +77,7 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        var first = new OverlayWindow(new CallClient(channel), channel, support, preparation);
+        var first = new OverlayWindow(new CallClient(channel), channel, support, preparation, update);
         first.Show();
         window = first;
     }

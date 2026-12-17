@@ -15,12 +15,14 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     private static readonly PropertyChangedEventArgs Everything = new(null);
     private readonly Dictionary<int, TaskCompletionSource<bool>> waiting = [];
     private int lastRequest;
+    private bool installing;
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
     /// <summary>Raised just before rows change, so a design can keep the reading position.</summary>
     public event Action? FeedChanging;
     public event Action<FileWork>? FileLinked;
+    public event Action? UpdateWorkChanged;
     public event Action<string, JsonElement>? MicrophoneLogged;
 
     /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
@@ -73,6 +75,18 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
     public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
+    public bool UpdateBusy => Busy || FileJob is { Active: true } ||
+        Minutes is { State: "updating" or "finishing" or "retrying" } || waiting.Count > 0;
+    public bool Installing => installing;
+
+    public bool TryBeginUpdate()
+    {
+        if (UpdateBusy || installing) return false;
+        installing = true;
+        return true;
+    }
+
+    public void CancelUpdate() => installing = false;
 
     /// <summary>Reads the core until it exits.</summary>
     public async Task RunAsync()
@@ -195,10 +209,13 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     private async Task<bool> Command(string command, object args)
     {
+        if (installing)
+            throw new CoreException("Стенограф готовится к обновлению.");
         if (CoreLost)
             throw new CoreException("Обработка остановилась. Перезапустите программу.");
         var id = ++lastRequest;
         var reply = waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        UpdateWorkChanged?.Invoke();
         try
         {
             await channel.SendAsync(JsonSerializer.Serialize(new { id, command, args }, Json));
@@ -206,6 +223,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         catch (Exception error) when (error is IOException or InvalidOperationException)
         {
             waiting.Remove(id);
+            UpdateWorkChanged?.Invoke();
             throw new CoreException("Обработка остановилась. Перезапустите программу.");
         }
         return await reply.Task;
@@ -275,6 +293,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         if (message.GetProperty("id") is not { ValueKind: JsonValueKind.Number } id ||
             !waiting.Remove(id.GetInt32(), out var request))
             return;
+        UpdateWorkChanged?.Invoke();
         try
         {
             if (message.GetProperty("ok").GetBoolean())
