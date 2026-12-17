@@ -198,6 +198,22 @@ public sealed class CallSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task MicrophoneEventsAndFutureFieldsAreIncludedInTheReport()
+    {
+        var events = await Events(null,
+            """{"type":"microphone_log","event":"chosen","details":{"vid":"047f","product":"Blackwire 3220"}}""",
+            """{"type":"microphone_log","event":"future","details":{"extra":{"value":true}},"added":42}""");
+        Assert.Equal(2, events.Count);
+        Assert.All(events, item => Assert.Equal("microphone", item.GetProperty("operation").GetString()));
+        Assert.Equal("047f", events[0].GetProperty("attributes").GetProperty("vid").GetString());
+        var future = events[1].GetProperty("attributes");
+        Assert.Equal("future", future.GetProperty("event").GetString());
+        Assert.True(future.GetProperty("extra").GetProperty("value").GetBoolean());
+        var support = new HandySteno.Client.CallSupport(typeof(CallSupportTests).Assembly, folder, null);
+        Assert.Contains("Blackwire 3220", Feedback.Describe(support.Feedback.Build(true, "Кнопка", null)));
+    }
+
+    [Fact]
     public async Task CallWithASilentTrackIsNotASuccess()
     {
         const string done = """{"type":"session","session":{"phase":"done"}}""";

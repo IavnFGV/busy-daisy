@@ -21,6 +21,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>Raised just before rows change, so a design can keep the reading position.</summary>
     public event Action? FeedChanging;
     public event Action<FileWork>? FileLinked;
+    public event Action<string, JsonElement>? MicrophoneLogged;
 
     /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
     public event Action<double, double>? Metered;
@@ -234,6 +235,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
+            case "microphone_log":
+                if (message.TryGetProperty("event", out var name) && name.ValueKind == JsonValueKind.String &&
+                    message.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
+                    MicrophoneLogged?.Invoke(name.GetString()!, details.Clone());
+                return;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;

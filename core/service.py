@@ -8,7 +8,7 @@ from inspect import signature
 from pathlib import Path
 import json
 import re
-from queue import Empty
+from queue import Empty, Full, Queue
 import threading
 import time
 
@@ -30,6 +30,7 @@ from session import recording_lock, recover_recordings
 PROTOCOL = 1
 BUSY = ('loading', 'live', 'saving')
 METER_S = 0.1
+MIC_LOG_LIMIT, LOUD_MIC, LOUD_FOR = 40, 0.1, 0.5
 DAY, RETRY_TIDY = 24 * 3600, 600
 
 
@@ -92,6 +93,8 @@ class CallService:
         self.recordings = recordings
         self.remove = remove
         self.microphone = microphone
+        self.mic_events = Queue(MIC_LOG_LIMIT)
+        self.mic_logged, self.heard_off, self.loud_since = 0, False, None
         self.switching = threading.Lock()
         self.publish = publish
         self.lock = threading.RLock()
@@ -183,14 +186,34 @@ class CallService:
         if self.microphone is None:
             return
         # Read and publish together, or an older reading could be published last.
-        with self.switching:
+        if not self.switching.acquire(blocking=choose):
+            return
+        try:
             if choose:
-                self.microphone.choose(device)
+                events = self.mic_events
+
+                def emit(event, details):
+                    with suppress(Full):
+                        events.put_nowait((event, details))
+
+                self.microphone.choose(device, emit)
             state = self.microphone.state()
             with self.lock:
                 if state != self.state['microphone']:
                     self.state['microphone'] = state
                     self.send(type='microphone', microphone=state)
+                with suppress(Empty):
+                    while True:
+                        self.microphone_log(*self.mic_events.get_nowait())
+        finally:
+            self.switching.release()
+
+    def microphone_log(self, event, details):
+        if self.mic_logged < MIC_LOG_LIMIT:
+            self.mic_logged += 1
+            if self.mic_logged == MIC_LOG_LIMIT:
+                event, details = 'limit', {}
+            self.send(type='microphone_log', event=event, details=details)
 
     # Commands
 
@@ -330,6 +353,8 @@ class CallService:
                 self.keeper.retire()
                 self.keeper = None
             self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
+            self.mic_events = Queue(MIC_LOG_LIMIT)
+            self.mic_logged, self.heard_off, self.loud_since = 0, False, None
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
@@ -337,7 +362,8 @@ class CallService:
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': []})
-            self.look_at_microphone(True, chosen['mic'])
+        self.look_at_microphone(True, chosen['mic'])
+        with self.lock:
             if model is not None:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
@@ -830,6 +856,8 @@ class CallService:
                 return False
             session = self.session
             self.update(session, phase='saving')
+            if self.microphone is not None:
+                self.microphone.stop_watch()
         session.stop()
         return True
 
@@ -972,7 +1000,7 @@ class CallService:
             if changed:
                 self.publish_speakers(session)
             now = time.perf_counter()
-            if now >= meter_at:
+            if now >= meter_at and self.active_for(session):
                 meter_at = now + METER_S
                 self.look_at_microphone()
                 with self.lock:
@@ -993,9 +1021,18 @@ class CallService:
     def hint(self, levels, now):
         if self.state['session']['phase'] != 'live':
             return
+        muted = (self.state['microphone'] or {}).get('muted')
+        if muted and levels.get('mic', 0) >= LOUD_MIC:
+            if self.loud_since is None:
+                self.loud_since = now
+            if not self.heard_off and now - self.loud_since > LOUD_FOR:
+                self.heard_off = True
+                self.microphone_log('heard_while_off', {})
+        else:
+            self.loud_since = None
         spoke = {u['track'] for u in self.utterances.values()}
         for track, hearing in self.hearing.items():
-            if track == 'mic' and (self.state['microphone'] or {}).get('muted'):
+            if track == 'mic' and muted:
                 hearing.started = now  # Nothing to hear while it is off.
                 self.notice('quiet_mic', None)
                 continue
@@ -1006,6 +1043,8 @@ class CallService:
 
     def close(self):
         """Stop recording and wait until it is saved. Requests for the minutes are broken off."""
+        if self.microphone is not None:
+            self.microphone.stop_watch()
         with self.lock:
             self.closed = True
             for keeper in self.keepers:

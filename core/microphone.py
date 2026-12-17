@@ -23,7 +23,7 @@ IENUMERATOR = 'A95664D2-9614-4F35-A746-DE8DB63617E6'
 IVOLUME = '5CDF2C82-841E-4546-9722-0CF74078229A'
 CLSCTX_ALL = 23
 ANSWER_S = 0.5  # The headset follows Windows in less than 0.1 s.
-RELEASE, ACTIVATE, GET_DEVICE, SET_MUTE, GET_MUTE = 2, 3, 5, 14, 15
+RELEASE, ACTIVATE, GET_DEVICE, SET_MUTE, GET_MUTE, QUERY_HARDWARE = 2, 3, 5, 14, 15, 19
 
 
 def guid(text):
@@ -73,15 +73,25 @@ def write_mute(endpoint, muted):
     with_volume(endpoint, lambda volume: call(volume, SET_MUTE, wintypes.BOOL(muted), None))
 
 
+def hardware_mute(endpoint):
+    def read(volume):
+        support = wintypes.DWORD()
+        call(volume, QUERY_HARDWARE, ctypes.byref(support))
+        return bool(support.value & 2)
+    return with_volume(endpoint, read)
+
+
 def endpoints(device):
     return ['{0.0.1.00000000}.' + key.rsplit('\\', 1)[1] for key in endpoint_keys(device)]
 
 
 class Microphone:
-    def __init__(self, folder, find=endpoints, read=read_mute, write=write_mute, headset=lambda endpoint: None):
+    def __init__(self, folder, find=endpoints, read=read_mute, write=write_mute, headset=lambda endpoint: None,
+                 watch=None, hardware=hardware_mute):
         self.folder = folder
         self.find, self.read, self.write = find, read, write
         self.headset = headset
+        self.watch, self.hardware, self.monitor = watch, hardware, None
         self.lock = threading.RLock()
         self.current = []
         self.ours = set()
@@ -123,14 +133,30 @@ class Microphone:
             part.replace(self.note)
         self.ours = set(endpoints)
 
-    def choose(self, device):
+    def choose(self, device, emit=None):
         """The microphone of the call, or None after it."""
         with self.lock:
+            self.stop_watch()
+            self.monitor = None
             self.current = self.find(device) if device is not None else []
+            if device is not None and emit is not None and self.watch is not None:
+                # Identical endpoint names can make the physical device ambiguous.
+                endpoint = self.current[0] if len(self.current) == 1 else None
+                self.monitor = self.watch(endpoint, self.read, self.hardware, emit)
+                self.monitor.thread.start()
+
+    def stop_watch(self):
+        if (monitor := self.monitor) is not None:
+            monitor.stop.set()
+
+    def headset_state(self, endpoint):
+        if (monitor := self.monitor) is not None and endpoint == monitor.endpoint and not monitor.stop.is_set():
+            return monitor.answer
+        return self.headset(endpoint)
 
     def off(self, endpoint):
         in_windows = self.read(endpoint)  # Also fails when the microphone is unplugged.
-        in_headset = self.headset(endpoint)
+        in_headset = self.headset_state(endpoint)
         return in_windows if in_headset is None else in_headset
 
     def switch(self, endpoint, muted):
@@ -150,10 +176,18 @@ class Microphone:
             try:
                 if self.current:
                     muted = all([self.off(endpoint) for endpoint in self.current])
-                    if not muted and (back := self.ours & set(self.current)):  # Switched on somewhere else.
+                    monitor = self.monitor
+                    if not muted and not (monitor and monitor.pressing) and (back := self.ours & set(self.current)):
                         for endpoint in back:
                             if self.read(endpoint) and not self.off(endpoint):
-                                self.write(endpoint, False)  # By the button of the headset, Windows missed it.
+                                # Correct Windows after taking the button's after-sample.
+                                if monitor:
+                                    monitor.writes += 1
+                                try:
+                                    self.write(endpoint, False)
+                                finally:
+                                    if monitor:
+                                        monitor.writes += 1
                         self.remember(self.ours - back)
             except OSError:
                 muted = None
@@ -161,17 +195,34 @@ class Microphone:
 
     def mute(self, muted):
         with self.lock:
-            if muted:
-                if not self.current:
-                    raise OSError('no microphone')
-                off = {endpoint for endpoint in self.current if not self.off(endpoint)}
-                self.remember(self.ours | off)
-                for endpoint in off:
-                    self.switch(endpoint, True)
-            else:
-                for endpoint in self.current:
-                    self.switch(endpoint, False)
-                self.release()
+            monitor = self.monitor
+            if monitor is not None:
+                before = monitor.windows() if monitor.endpoint is not None else None
+                headset = monitor.answer
+                monitor.writes += 1
+            succeeded = False
+            try:
+                self.set_muted(muted)
+                succeeded = True
+            finally:
+                if monitor is not None:
+                    after = monitor.windows() if monitor.endpoint is not None else None
+                    monitor.tell('switched', requested=muted, windows_before=before, windows_after=after,
+                                 headset_before=headset, headset_after=monitor.answer, succeeded=succeeded)
+                    monitor.writes += 1
+
+    def set_muted(self, muted):
+        if muted:
+            if not self.current:
+                raise OSError('no microphone')
+            off = {endpoint for endpoint in self.current if not self.off(endpoint)}
+            self.remember(self.ours | off)
+            for endpoint in off:
+                self.switch(endpoint, True)
+        else:
+            for endpoint in self.current:
+                self.switch(endpoint, False)
+            self.release()
 
     def release(self):
         with self.lock:
