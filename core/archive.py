@@ -8,19 +8,21 @@ import os
 from queue import SimpleQueue
 import re
 import shutil
+import sqlite3
 import stat
 import threading
 import time
 
 from audio import TRACKS
 from diarization import SpeakerTimeline
+from file_audio import AWAY
+from file_transcription import DATABASE, has_import, imported, rows_of, source_view, state_of, status, store
 from segment import RATE
 from session import JOURNAL, Session, load_utterances, recording_lock
 
 
 NAME = re.compile(r'\d{8}-\d{6}-\d{9}')
 HEADER = 44  # Of our own WAV files.
-AWAY = 0x1000 | 0x40000 | 0x400000  # The file is only in the cloud: offline, recall on open, recall on data access.
 PREVIEW = 600
 MINUTES_MAX = 4 << 20
 SOUND = [f'{track}.wav' for track in TRACKS]
@@ -66,16 +68,30 @@ def first_words(folder):
     return words[:200] or None
 
 
+def file_details(folder):
+    data = imported(folder)
+    return file_view(data) if data is not None else None
+
+
+def file_view(data):
+    state = 'done' if data['stage'] == 'done' else 'failed' if data['error'] else 'paused'
+    return dict(state=state, source=source_view(data['source']), **status(data))
+
+
 def describe(folder):
     """One line of the list, or None. A file that is only in the cloud is not touched: reading would download it."""
-    with suppress(OSError, ValueError):
+    with suppress(OSError, ValueError, sqlite3.Error):
         info = files(folder)
         sizes = {name: item.st_size for name, item in info.items()}
-        if not {'session.json', *SOUND} & set(info):
+        if not {'session.json', DATABASE, *SOUND} & set(info):
             return None
         call = dict(id=folder.name, started=started(folder.name), length_s=int(length(folder, info)), bytes=sum(sizes.values()),
                     sound=sum(sizes.get(name, 0) for name in SOUND),
                     minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None)
+        if DATABASE in info and not is_away(info[DATABASE]):
+            call['file'] = file_details(folder)
+            if call['file']:
+                call['length_s'] = int(call['file']['duration_s'] or call['file']['processed_s'])
         for field, name, read in (('topic', 'minutes.json', topic), ('words', 'session.txt', first_words)):
             if name in info and not is_away(info[name]) and (name != 'minutes.json' or sizes[name] < MINUTES_MAX):
                 with suppress(OSError, ValueError, KeyError, TypeError):
@@ -177,7 +193,18 @@ class PastSession(Session):
     def __init__(self, folder):
         info = files(folder)
         sizes = {name: item.st_size for name, item in info.items()}
-        rows = load_utterances(folder / 'session.json') if 'session.json' in info else []
+        data, rows = None, None
+        if has_import(folder):
+            with store(folder) as db:
+                db.execute('BEGIN')
+                data = state_of(db)
+                if data['stage'] != 'done':
+                    rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
+        self.file = file_view(data) if data is not None else None
+        if self.file and rows is None:
+            rows = load_utterances(folder / 'session.json')
+        elif rows is None:
+            rows = load_utterances(folder / 'session.json') if 'session.json' in info else []
         self.folder = folder
         self.worker = None
         self.events = SimpleQueue()
@@ -188,8 +215,11 @@ class PastSession(Session):
         self.stages = {}
         self.device = None
         self.written = {track: sizes.get(f'{track}.wav', 0) for track in TRACKS}
-        self.clock = End(max([length(folder, info)] + [row['end'] or row['start'] for row in rows]))
+        duration = self.file and (self.file['duration_s'] if self.file['state'] == 'done' else self.file['processed_s'])
+        self.clock = End(max([duration or length(folder, info)] + [row['end'] or row['start'] for row in rows]))
         self.timeline = SpeakerTimeline()
+        if self.file:
+            self.timeline.names[0] = 'Я'
         self.labels, self.part_ends, self.assignments, self.pins = {}, {}, {}, {}
         self.named_spans = {}
         self.pending_labels = {}

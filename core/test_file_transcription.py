@@ -1,0 +1,536 @@
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import nullcontext
+import os
+from pathlib import Path
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from unittest.mock import Mock, patch
+
+import numpy as np
+import psutil
+import soundfile
+
+from archive import PastSession, drop_sound, erase, list_calls
+from diarization import Span
+from file_audio import identify
+from file_jobs import KILLED
+from file_transcription import checkpoint, imported, rows_of, store, transcribe
+from segment import OVERLAP, RATE, Word
+from service import CallService, CommandError
+from session import load_utterances, recording_lock, write_transcript
+from settings import Recordings
+from test_service import Mirror
+from test_session import workspace_temp
+
+
+class Speech:
+    step = 0.01
+
+    def probabilities(self, samples):
+        return np.ones(len(samples) // 160 + 1)
+
+
+class Words:
+    def __init__(self, fail_at=None, interruption=None):
+        self.fail_at = fail_at
+        self.interruption = interruption
+        self.origins = []
+
+    def decode(self, samples, origin):
+        self.origins.append(origin)
+        if self.fail_at == len(self.origins):
+            raise self.interruption
+        starts = [at * RATE for at in range(1, 39)]
+        # This word is only recognized in the left reading of the first join.
+        if not origin:
+            starts.append(15 * RATE - OVERLAP + 320)
+        return [Word(f'слово{start}', start, start + 300) for start in sorted(starts)
+                if origin <= start < origin + len(samples)]
+
+
+class Speakers:
+    def __init__(self):
+        self.offset = 0
+
+    def push(self, block, final=False):
+        end = self.offset + len(block)
+        if len(block):
+            yield end, [Span(self.offset, end, 1 + (self.offset >= 20 * RATE))]
+        self.offset = end
+
+
+class Interrupted(BaseException):
+    pass
+
+
+class FileTranscriptionTests(unittest.TestCase):
+    def setUp(self):
+        self.folder = self.enterContext(workspace_temp())
+        self.root = self.folder / 'archive'
+        self.path = self.folder / 'Тест.wav'
+        soundfile.write(self.path, np.ones(39 * RATE, dtype=np.int16), RATE)
+        self.settings = dict(diarization_models=True)
+        self.events = Mirror()
+        self.calls = Recordings(self.root, self.folder / 'settings.json')
+        self.call_number = 0
+
+    def service(self, live=None):
+        from demo import DemoConnections
+
+        service = CallService(live or Mock(side_effect=AssertionError('live capture')), lambda: {}, self.events,
+                              recordings=self.calls, file_settings=lambda: {}, remove=erase,
+                              connections=DemoConnections(pace=0.01))
+        self.addCleanup(service.close)
+        service.snapshot()
+        return service
+
+    def work(self, folder, model):
+        return transcribe(folder, self.settings, models=lambda _: (Speech(), model), diarizer=lambda _: Speakers())
+
+    def make_import(self):
+        from file_transcription import create_import
+        folder = self.call_folder(self.root)
+        create_import(folder, identify(str(self.path)))
+        return folder
+
+    def call_folder(self, root):
+        self.call_number += 1
+        folder = root / f'20261217-120000-{self.call_number:09d}'
+        folder.mkdir(parents=True)
+        return folder
+
+    def test_interruption_restores_split_and_final_diarization(self):
+        folder = self.make_import()
+        reference = self.make_import()
+        before = self.path.read_bytes()
+        child = """
+import os
+from pathlib import Path
+import sys
+from file_transcription import transcribe
+from test_file_transcription import Speech, Words
+
+class BreakOnSecondPiece(Words):
+    def decode(self, samples, origin):
+        if self.origins:
+            os._exit(27)
+        return super().decode(samples, origin)
+
+transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece()))
+"""
+        result = subprocess.run([sys.executable, '-B', '-c', child, str(folder)], cwd=Path(__file__).parent, timeout=15)
+        self.assertEqual(result.returncode, 27)
+        partial = PastSession(folder)
+        checkpoint = imported(folder)
+        self.assertGreater(checkpoint['done'], 0)
+        self.assertEqual(partial.file['state'], 'paused')
+        self.assertGreater(len(partial.rows()), 0)
+        resumed = Words()
+        self.assertEqual(self.work(folder, resumed), 0)
+        self.assertNotIn(0, resumed.origins)
+        self.assertEqual(self.work(reference, Words()), 0)
+        rows = load_utterances(folder / 'session.json')
+        self.assertEqual(rows, load_utterances(reference / 'session.json'))
+        words = [word['text'] for row in rows for word in row['words']]
+        self.assertEqual(len(words), 39)
+        self.assertEqual(len(words), len(set(words)))
+        self.assertIn(f'слово{15 * RATE - OVERLAP + 320}', words)
+        self.assertEqual({row['track'] for row in rows}, {'system'})
+        self.assertEqual({row['speaker_id'] for row in rows}, {1, 2})
+        self.assertTrue((folder / 'session.txt').is_file())
+        self.assertFalse((folder / 'mic.wav').exists())
+        self.assertFalse((folder / 'system.wav').exists())
+        self.assertEqual(self.path.read_bytes(), before)
+
+    def test_recognition_retries_once_without_losing_speech(self):
+        folder = self.make_import()
+        reference = self.make_import()
+        model = Words(fail_at=1, interruption=ValueError())
+        self.assertEqual(self.work(folder, model), 0)
+        self.assertEqual(model.origins[:2], [0, 0])
+        self.assertEqual(self.work(reference, Words()), 0)
+        self.assertEqual(load_utterances(folder / 'session.json'), load_utterances(reference / 'session.json'))
+
+    def test_repeated_model_failure_preserves_the_checkpoint_for_resume(self):
+        class Broken(Words):
+            def decode(self, samples, origin):
+                if origin:
+                    self.origins.append(origin)
+                    raise ValueError()
+                return super().decode(samples, origin)
+
+        folder, reference = self.make_import(), self.make_import()
+        model = Broken()
+        self.assertEqual(self.work(folder, model), 1)
+        self.assertEqual(len(model.origins), 3)
+        self.assertEqual(model.origins[-2], model.origins[-1])
+        saved = imported(folder)
+        self.assertEqual(saved['error']['code'], 'processing')
+        self.assertEqual(saved['stage'], 'speech')
+        self.assertGreater(saved['done'], 0)
+        self.assertFalse((folder / 'session.json').exists())
+        self.assertEqual(PastSession(folder).file['state'], 'failed')
+        resumed = Words()
+        self.assertEqual(self.work(folder, resumed), 0)
+        self.assertEqual(resumed.origins[0], model.origins[-1])
+        self.assertEqual(self.work(reference, Words()), 0)
+        self.assertEqual(load_utterances(folder / 'session.json'), load_utterances(reference / 'session.json'))
+
+    def test_empty_model_output_stays_visible_as_unrecognized_speech(self):
+        folder = self.make_import()
+        model = Mock()
+        model.decode.return_value = []
+        self.assertEqual(self.work(folder, model), 0)
+        self.assertTrue(any(row['status'] == 'unrecognized' and row['empty_chunks']
+                            for row in load_utterances(folder / 'session.json')))
+
+    def test_shifted_word_at_left_edge_of_overlap_survives_without_duplication(self):
+        left = Word('стык', round(13.60 * RATE), round(13.68 * RATE))
+        right = Word(left.text, round(13.74 * RATE), round(13.82 * RATE))
+
+        class Shifted(Words):
+            def decode(self, samples, origin):
+                words = super().decode(samples, origin)
+                edge = {0: left, 15 * RATE - 2 * OVERLAP: right}.get(origin)
+                return sorted(words + ([edge] if edge else []), key=lambda word: word.start)
+
+        for mode in ('continuous', 'resumed', 'old_checkpoint'):
+            with self.subTest(mode=mode):
+                folder = self.make_import()
+                if mode != 'continuous':
+                    old_cut = patch('file_transcription.SHIFT', 0) if mode == 'old_checkpoint' else nullcontext()
+                    with old_cut, self.assertRaises(Interrupted):
+                        self.work(folder, Shifted(fail_at=2, interruption=Interrupted()))
+                    if mode == 'resumed':
+                        self.assertIn([left.text, left.start, left.end], imported(folder)['pending'])
+                self.assertEqual(self.work(folder, Shifted()), 0)
+                words = [word for row in load_utterances(folder / 'session.json') for word in row['words']
+                         if word['text'] == left.text]
+                self.assertEqual(words, [dict(text=left.text, start=left.start / RATE, end=left.end / RATE)])
+
+    def test_archive_relink_and_mark_me_without_a_mic_track(self):
+        service = self.service()
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        metadata = self.path.stat()
+        moved = self.path.rename(self.folder / 'Перенесён.wav')
+        self.assertTrue(service.command('list_calls', {}))
+        self.assertEqual(self.events.state['calls'][0]['file']['source']['error']['code'], 'missing')
+        self.assertTrue(service.command('open_call', dict(call=folder.name)))
+        self.assertIsNone(self.events.state['session']['file']['source']['path'])
+        other = self.folder / 'Другой.wav'
+        other.touch()
+        os.utime(other, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+        with self.assertRaises(CommandError) as error:
+            service.command('relink_file', dict(call=folder.name, path=str(other)))
+        self.assertEqual(error.exception.code, 'different_file')
+        self.assertTrue(service.command('relink_file', dict(call=folder.name, path=str(moved))))
+        self.assertEqual(self.events.state['session']['file']['source']['path'], str(moved))
+        self.assertTrue(service.command('mark_file_me', dict(speaker=1)))
+        self.assertTrue(any(p['speaker_id'] == 0 and p['speaker'] == 'Я' and p['track'] == 'system'
+                            for _, parts in PastSession(folder).rows() for p in parts))
+        self.assertTrue(service.command('undo_speaker', {}))
+        self.assertNotIn('Я', self.events.labels())
+        self.assertTrue(service.command('mark_file_me', dict(speaker=1)))
+        self.assertFalse(drop_sound(folder, erase))
+        self.assertTrue(service.command('delete_call', dict(call=folder.name)))
+        self.assertTrue(moved.is_file())
+        self.assertEqual(list_calls(self.root), [])
+
+    def test_completed_file_uses_the_normal_minutes_commands(self):
+        service = self.service()
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        service.command('open_call', dict(call=folder.name))
+        service.command('mark_file_me', dict(speaker=1))
+        self.assertTrue(service.command('start_minutes', dict(provider='ollama', earlier=True)))
+        self.assertTrue(self.events.wait(lambda m: (m.state['session']['minutes'] or {}).get('complete')))
+        service.keeper.save()
+        self.assertTrue((folder / 'minutes.json').is_file())
+        self.assertTrue(self.events.state['session']['minutes_items'])
+
+    def test_rejects_audio_in_a_managed_call_folder(self):
+        service = self.service()
+        folder = self.call_folder(self.root)
+        internal = self.path.rename(folder / 'system.wav')
+        with self.assertRaises(CommandError) as error:
+            service.command('import_file', dict(path=str(internal)))
+        self.assertEqual(error.exception.code, 'managed_file')
+
+    def test_import_and_relink_reject_sources_in_an_old_archive(self):
+        service = self.service()
+        imported_call = self.make_import()
+        for marker in ('session.json', 'mic.wav', 'file-import.sqlite3'):
+            with self.subTest(marker=marker):
+                old_call = self.call_folder(self.folder / 'old archive')
+                (old_call / marker).touch()
+                nested = old_call / 'media'
+                nested.mkdir()
+                internal = nested / self.path.name
+                internal.write_bytes(self.path.read_bytes())
+                stamp = self.path.stat().st_mtime_ns
+                os.utime(internal, ns=(stamp, stamp))
+                for command, args in (('import_file', {}), ('relink_file', {'call': imported_call.name})):
+                    with self.assertRaises(CommandError) as error:
+                        service.command(command, dict(path=str(internal), **args))
+                    self.assertEqual(error.exception.code, 'managed_file')
+        self.assertEqual(imported(imported_call)['source']['path'], str(self.path))
+
+    def test_timestamp_like_folder_without_call_files_is_allowed(self):
+        service = self.service()
+        folder = self.call_folder(self.root)
+        ordinary = self.path.rename(folder / 'ordinary.wav')
+        self.assertTrue(service.command('import_file', dict(path=str(ordinary))))
+
+    def test_live_start_terminates_file_before_opening_live_session_and_queues_it(self):
+        from demo import DEVICES, DemoSession
+
+        process = Mock()
+        process.poll.return_value = None
+        process.kill.side_effect = lambda: setattr(process.poll, 'return_value', KILLED)
+
+        def live(_):
+            process.kill.assert_called_once()
+            process.wait.assert_called_once()
+            return DemoSession(self.root, pace=0.1)
+
+        service = self.service(live)
+        service.list_devices = lambda: DEVICES
+        service.refresh_devices()
+        launched = threading.Event()
+        process.send.side_effect = launched.set
+
+        def launch_file(*_):
+            return process
+
+        start = Mock(side_effect=launch_file)
+        service.file_jobs.start = start
+        self.assertTrue(service.command('import_file', dict(path=str(self.path))))
+        self.assertTrue(launched.wait(5))
+        job = self.events.state['file_job']['call']
+        self.assertTrue(service.command('start', dict(mic='1')))
+        self.assertTrue(self.events.wait(lambda m: m.state['file_job']['state'] == 'waiting'))
+        self.assertTrue(service.command('pause_file', dict(call=job)))
+        self.assertEqual(self.events.state['file_job']['state'], 'paused')
+        self.assertTrue(service.command('resume_file', dict(call=job)))
+        self.assertEqual(start.call_count, 1)
+        self.assertEqual(self.events.state['file_job']['state'], 'waiting')
+        service.stop()
+        self.assertTrue(self.events.wait(lambda m: m.state['file_job']['state'] == 'running'))
+        self.assertEqual(start.call_count, 2)
+
+    def test_live_start_does_not_wait_for_import_checkpoint_read(self):
+        from demo import DEVICES, DemoSession
+
+        entered, release = threading.Event(), threading.Event()
+
+        def read_checkpoint(folder):
+            if threading.current_thread() is service.file_jobs.thread:
+                entered.set()
+                release.wait(5)
+            return imported(folder)
+
+        service = self.service(lambda _: DemoSession(self.root, pace=0.1))
+        service.list_devices = lambda: DEVICES
+        service.refresh_devices()
+        service.file_jobs.start = Mock()
+        with patch('file_jobs.imported', side_effect=read_checkpoint), ThreadPoolExecutor() as pool:
+            try:
+                self.assertTrue(service.command('import_file', dict(path=str(self.path))))
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(pool.submit(service.command, 'start', dict(mic='1')).result(timeout=1))
+                service.file_jobs.start.assert_not_called()
+            finally:
+                release.set()
+
+    def test_live_start_interrupts_a_worker_whose_stdin_write_is_blocked(self):
+        from demo import DEVICES, DemoSession
+
+        sending, release, killed = (threading.Event() for _ in range(3))
+        process = Mock(poll=lambda: None)
+
+        def send():
+            sending.set()
+            release.wait(5)
+
+        process.send.side_effect = send
+        process.kill.side_effect = killed.set
+        service = self.service(lambda _: DemoSession(self.root, pace=0.1))
+        service.list_devices = lambda: DEVICES
+        service.refresh_devices()
+        service.file_jobs.start = Mock(return_value=process)
+        with ThreadPoolExecutor() as pool:
+            try:
+                self.assertTrue(service.command('import_file', dict(path=str(self.path))))
+                self.assertTrue(sending.wait(5))
+                self.assertTrue(pool.submit(service.command, 'start', dict(mic='1')).result(timeout=1))
+                self.assertTrue(killed.wait(1))
+            finally:
+                release.set()
+
+    def test_live_start_continues_when_the_file_process_has_not_exited(self):
+        from demo import DEVICES, DemoSession
+
+        process = Mock()
+        stopping, allow_exit, sent, restarted = (threading.Event() for _ in range(4))
+        process.poll.side_effect = lambda: KILLED if allow_exit.is_set() else None
+        process.send.side_effect = sent.set
+
+        def wait(**_):
+            stopping.set()
+            allow_exit.wait(5)
+
+        process.wait.side_effect = wait
+        service = self.service(lambda _: DemoSession(self.root, pace=0.1))
+        service.list_devices = lambda: DEVICES
+        service.refresh_devices()
+        successor = Mock(poll=lambda: None)
+        successor.send.side_effect = restarted.set
+        service.file_jobs.start = Mock(side_effect=[process, successor])
+        try:
+            self.assertTrue(service.command('import_file', dict(path=str(self.path))))
+            self.assertTrue(sent.wait(5))
+            started = threading.Event()
+            with ThreadPoolExecutor() as pool:
+                try:
+                    task = pool.submit(service.command, 'start', dict(mic='1'))
+                    self.assertTrue(stopping.wait(1))
+                    self.assertTrue(task.result(timeout=1))
+                    started.set()
+                finally:
+                    if not started.is_set():
+                        allow_exit.set()
+            service.stop()
+            self.assertTrue(self.events.wait(lambda m: m.state['session']['phase'] == 'done'))
+            for _ in range(2):
+                self.assertIsNone(process.poll())
+                self.assertEqual(service.file_jobs.start.call_count, 1)
+                time.sleep(0.25)
+        finally:
+            allow_exit.set()
+        self.assertTrue(restarted.wait(5))
+        self.assertEqual(service.file_jobs.start.call_count, 2)
+
+    def test_paused_import_is_discoverable_after_a_new_service_starts(self):
+        folder = self.make_import()
+        with self.assertRaises(Interrupted):
+            self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+        service = self.service()
+        service.file_jobs.start = Mock(return_value=Mock(poll=lambda: None))
+        self.assertTrue(service.command('list_calls', {}))
+        item = self.events.state['calls'][0]
+        self.assertEqual(item['id'], folder.name)
+        self.assertEqual(item['file']['state'], 'paused')
+        self.assertTrue(service.command('open_call', dict(call=folder.name)))
+        self.assertTrue(self.events.state['session']['utterances'])
+        self.assertTrue(service.command('resume_file', dict(call=folder.name)))
+        self.assertIsNone(self.events.state['session'])
+        self.assertTrue(service.command('pause_file', dict(call=folder.name)))
+
+    def test_subprocess_failure_is_reported_without_models(self):
+        service = self.service()
+        self.assertTrue(service.command('import_file', dict(path=str(self.path))))
+        self.assertTrue(self.events.wait(lambda m: m.state['file_job']['state'] == 'failed'))
+        self.assertEqual(self.events.state['file_job']['error']['code'], 'processing')
+        folder = self.root / self.events.state['file_job']['call']
+        data = imported(folder)
+        self.assertEqual(data['error']['code'], 'processing')
+        self.assertEqual(data['total'], 39)
+        self.assertTrue(self.path.is_file())
+
+    def test_native_worker_exit_is_saved_and_visible_in_the_archive(self):
+        folder = self.make_import()
+        with self.assertRaises(Interrupted):
+            self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+        before = imported(folder)
+        service = self.service()
+        service.file_jobs.start = Mock(return_value=Mock(poll=lambda: 27))
+        self.assertTrue(service.command('resume_file', dict(call=folder.name)))
+        self.assertTrue(self.events.wait(lambda m: m.state['file_job']['state'] == 'failed'))
+        after = imported(folder)
+        self.assertEqual(after['error'], self.events.state['file_job']['error'])
+        self.assertIn('27', after['error']['message'])
+        self.assertEqual({**after, 'error': None}, before)
+        self.assertTrue(service.command('list_calls', {}))
+        self.assertEqual(self.events.state['calls'][0]['file']['state'], 'failed')
+        self.assertEqual(self.events.state['calls'][0]['file']['error'], after['error'])
+
+    def test_open_call_rejects_an_import_locked_by_another_worker(self):
+        folder = self.make_import()
+        service = self.service()
+        with recording_lock(folder) as free:
+            self.assertTrue(free)
+            with self.assertRaises(CommandError) as error:
+                service.command('open_call', dict(call=folder.name))
+            self.assertEqual(error.exception.code, 'busy')
+        self.assertTrue(service.command('open_call', dict(call=folder.name)))
+
+    def test_partial_session_reads_stage_and_rows_from_the_same_snapshot(self):
+        folder = self.make_import()
+        with self.assertRaises(Interrupted):
+            self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+        with store(folder) as db:
+            self.assertEqual(db.execute('PRAGMA journal_mode=WAL').fetchone()[0], 'wal')
+            partial = rows_of(db)
+        state = imported(folder)
+        state['stage'] = 'speakers'
+        with store(folder) as db:
+            checkpoint(db, state)
+
+        def read_during_completion(db):
+            write_transcript(folder, partial)
+            with store(folder) as writer, writer:
+                writer.execute('DELETE FROM transcript')
+                checkpoint(writer, {**state, 'stage': 'done'})
+            return rows_of(db)
+
+        with patch('archive.rows_of', side_effect=read_during_completion):
+            session = PastSession(folder)
+        self.assertEqual(session.file['stage'], 'speakers')
+        self.assertTrue(session.rows())
+        self.assertEqual(PastSession(folder).file['stage'], 'done')
+
+    @unittest.skipUnless(os.name == 'nt', 'Windows Job Objects required')
+    def test_windows_reaps_worker_on_parent_exit_before_worker_reads_stdin(self):
+        script = self.folder / 'blocked_worker.py'
+        ready = script.with_suffix('.ready')
+        (self.folder / 'local_helper.py').write_text('READY = True\n', encoding='utf-8')
+        script.write_text(
+            "from pathlib import Path\nimport time\nfrom local_helper import READY\n"
+            "if READY:\n    Path(__file__).with_suffix('.ready').touch()\ntime.sleep(30)\n",
+            encoding='utf-8')
+        harness = """
+import os
+from pathlib import Path
+import sys
+import time
+from file_process import Worker
+
+script = Path(sys.argv[1])
+worker = Worker(script.parent, {}, script)
+ready = script.with_suffix('.ready')
+assert not ready.exists()
+worker.send()
+deadline = time.monotonic() + 5
+while not ready.exists() and time.monotonic() < deadline:
+    time.sleep(0.02)
+assert ready.exists()
+print(worker.pid, flush=True)
+os._exit(0)
+"""
+        parent = subprocess.run([sys.executable, '-B', '-c', harness, str(script)], cwd=Path(__file__).parent,
+                                capture_output=True, timeout=15, check=True)
+        pid = int(parent.stdout)
+        try:
+            worker = psutil.Process(pid)
+            try:
+                worker.wait(timeout=3)
+            except psutil.TimeoutExpired:
+                worker.kill()
+                worker.wait(timeout=3)
+                self.fail('worker survived the core')
+        except psutil.NoSuchProcess:
+            pass

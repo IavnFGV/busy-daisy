@@ -95,7 +95,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
                                recorder=lambda *args: Recorder(devices, *args).run())
             service = CallService(open_session, wasapi_devices, output, recordings=recordings,
                                   connections=Connections(Keys(personal_settings().with_name('keys.json'))),
-                                  microphone=Microphone(personal_settings().parent))
+                                  microphone=Microphone(personal_settings().parent), file_settings=reload or (lambda: settings))
         try:
             serve(service, output, commands)
         finally:
