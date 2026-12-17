@@ -16,6 +16,8 @@
         </StackPanel>
         <Button x:Name="CheckButton" DockPanel.Dock="Bottom" Click="Check" Content="Проверить ещё раз" Style="{StaticResource Quiet}"
                 HorizontalAlignment="Left" Margin="-10,6,0,0"/>
+        <TextBlock DockPanel.Dock="Bottom" Text="Аудио и видео читает FFmpeg, лицензия LGPL. Все библиотеки и лицензии перечислены в файле THIRD-PARTY.md в папке программы."
+                   FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,8,0,0"/>
 
         <ScrollViewer x:Name="Notes" VerticalScrollBarVisibility="Auto" Margin="0,16,0,0" Focusable="True"
                       FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Что нового">

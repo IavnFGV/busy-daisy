@@ -16,6 +16,8 @@ omegaconf==2.3.1
 sentencepiece==0.2.3
 soundfile==0.14.0
 safetensors==0.8.0
+# FFmpeg: reads every audio and video file.
+av==19.1.0
 tqdm==4.70.1
 # Microsoft C++ libraries next to python.exe, for computers that do not have them.
 msvc-runtime==14.51.36231

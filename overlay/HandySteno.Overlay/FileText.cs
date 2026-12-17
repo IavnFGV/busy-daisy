@@ -9,7 +9,8 @@ internal enum FileAction { None, Stop, Continue, Find }
 internal static class FileText
 {
     /// <summary>What the core reads, in the order shown to the user.</summary>
-    internal static readonly string[] Formats = ["MP4", "MKV", "MOV", "WebM", "WAV", "MP3", "M4A", "FLAC", "OGG"];
+    internal static readonly string[] Formats = ["MP4", "MKV", "MOV", "WebM", "AVI", "WMV", "M4V", "3GP", "TS", "MPG",
+        "WAV", "MP3", "M4A", "AAC", "FLAC", "OGG", "OPUS", "WMA", "AIFF", "AMR"];
 
     public static string Filter => $"Аудио и видео|{string.Join(";", Formats.Select(format => "*." + format.ToLowerInvariant()))}";
 

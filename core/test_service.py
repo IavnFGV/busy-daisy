@@ -394,8 +394,7 @@ os._exit(0)
 class Boundaries(unittest.TestCase):
     def test_engine_and_service_do_not_know_the_interface(self):
         engine = ('audio', 'clustering', 'pipes', 'recorder', 'segment', 'recognition', 'diarization', 'diarization_models', 'microphone', 'session',
-                  'keys', 'minutes', 'minutes_models', 'minutes_keeper', 'file_audio', 'file_transcription',
-                  'media_foundation')
+                  'keys', 'minutes', 'minutes_models', 'minutes_keeper', 'file_audio', 'file_transcription')
         for name in (*engine, 'service'):
             tree = ast.parse((ROOT / f'{name}.py').read_text(encoding='utf-8-sig'))
             used = {alias.name.split('.')[0] for node in ast.walk(tree) if isinstance(node, ast.Import)
