@@ -248,6 +248,14 @@
     <details id="previous">
       <summary>Прежние варианты</summary>
       <div class="heroes legacy-heroes">
+        <article class="hero" aria-labelledby="pale-edge-title">
+          <h3 id="pale-edge-title">Бледная стрелка · капли от края</h3>
+          <canvas class="hero-ring" data-kind="paleEdge" width="760" height="760" aria-hidden="true"></canvas>
+        </article>
+        <article class="hero" aria-labelledby="outline-edge-title">
+          <h3 id="outline-edge-title">Контур · капли от края</h3>
+          <canvas class="hero-ring" data-kind="outlineEdge" width="760" height="760" aria-hidden="true"></canvas>
+        </article>
         <article class="hero" aria-labelledby="into-many-title">
           <h3 id="into-many-title">В многое · тающая стрелка</h3>
           <canvas class="hero-ring" data-kind="intoMany" width="760" height="760" aria-hidden="true"></canvas>
@@ -359,14 +367,14 @@ function morph(ray, target, p, arc = 0) {
   };
 }
 
-function stroke(g, ray, color, opacity = 1, from = 0, to = 1) {
+function stroke(g, ray, color, opacity = 1, from = 0, to = 1, minWidth = g.minWidth) {
   if (opacity <= .01 || to <= from) return;
   const { x, y, a, h, width } = ray;
   const dx = Math.cos(a) * h;
   const dy = Math.sin(a) * h;
   g.globalAlpha = opacity;
   g.strokeStyle = color;
-  g.lineWidth = Math.max(width, g.minWidth);
+  g.lineWidth = Math.max(width, minWidth);
   g.beginPath();
   g.moveTo(x + dx * (2 * from - 1), y + dy * (2 * from - 1));
   if (ray.bow) g.lineTo(x - Math.sin(a) * ray.bow, y + Math.cos(a) * ray.bow);
@@ -694,31 +702,32 @@ function arrowSlice(y) {
   return 2 * (stem + Math.max(0, outer - Math.max(stem, inner)));
 }
 
-// Integrate the visible stroke area above the last cap.
-const FILL_SLICES = 2048;
-const FILL_STEP = (FILL_END - FILL_TOP) / FILL_SLICES;
-const fillAreas = new Float64Array(FILL_SLICES + 1);
-for (let i = 1, left = 0; i <= FILL_SLICES; i++) {
-  const right = arrowSlice(FILL_TOP + i * FILL_STEP);
-  fillAreas[i] = fillAreas[i - 1] + (left + right) * FILL_STEP / 2;
-  left = right;
-}
-
-function fillEdge(share) {
-  if (share <= 0) return FILL_TOP;
-  if (share >= 1) return FILL_END;
-  const area = share * fillAreas[FILL_SLICES];
-  let low = 0;
-  let high = FILL_SLICES;
-  while (high - low > 1) {
-    const mid = (low + high) >> 1;
-    if (fillAreas[mid] <= area) low = mid;
-    else high = mid;
+function arrowFill(end) {
+  const slices = 2048;
+  const step = (end - FILL_TOP) / slices;
+  const areas = new Float64Array(slices + 1);
+  for (let i = 1, left = 0; i <= slices; i++) {
+    const right = arrowSlice(FILL_TOP + i * step);
+    areas[i] = areas[i - 1] + (left + right) * step / 2;
+    left = right;
   }
-  const fraction = (area - fillAreas[low]) / (fillAreas[high] - fillAreas[low]);
-  return FILL_TOP + (low + fraction) * FILL_STEP;
+  return share => {
+    if (share <= 0) return FILL_TOP;
+    if (share >= 1) return end;
+    const area = share * areas[slices];
+    let low = 0;
+    let high = slices;
+    while (high - low > 1) {
+      const mid = (low + high) >> 1;
+      if (areas[mid] <= area) low = mid;
+      else high = mid;
+    }
+    const fraction = (area - areas[low]) / (areas[high] - areas[low]);
+    return FILL_TOP + (low + fraction) * step;
+  };
 }
 
+const fillEdge = arrowFill(FILL_END);
 const OUTLINE_WIDTH = .028;
 const outlinePoints = (() => {
   const r = ARROW_RADIUS + .025 + OUTLINE_WIDTH / 2;
@@ -782,9 +791,9 @@ function manyArrowPose(motion, extent) {
   return { ...motion, y: motion.y - .22 * (1 - extent) };
 }
 
-function drawManyArrow(g, colors, extent, motion, tipLast = false) {
+function drawManyArrow(g, colors, extent, motion, tipLast = false, drawRay = null) {
   const pose = manyArrowPose(motion, extent);
-  const draw = ray => stroke(g, { ...ray, y: ray.y + pose.y }, arrowInk(colors, ray, pose));
+  const draw = drawRay ?? (ray => stroke(g, { ...ray, y: ray.y + pose.y }, arrowInk(colors, ray, pose)));
   if (!tipLast) draw(MANY_TIP);
   for (const arm of MANY_ARMS) {
     const end = manyArmCut(arm, extent);
@@ -1066,6 +1075,306 @@ function intoMany(g, colors, design, state, share, introTime, time, motion, stil
   }
 }
 
+const VESSEL_INTRO = 2.8;
+const NOZZLE_Y = TIP_Y + ARROW_RADIUS;
+const vesselFillEdge = arrowFill(NOZZLE_Y);
+const STICK_SHARE = 1 / 6;
+const STICK_LENGTH = TIP_Y - ARROW_RADIUS - vesselFillEdge(1 - STICK_SHARE);
+const VESSEL_STICK = { ...MANY_TIP, y: TIP_Y - STICK_LENGTH / 2, h: STICK_LENGTH / 2 };
+const STICK_CORE = { ...VESSEL_STICK, y: TIP_Y - STICK_LENGTH / 4, h: STICK_LENGTH / 4 };
+const STICK_ARRIVES = 1.40;
+const FOLD_TIME = .30;
+const STICK_FILL = .08;
+const STICK_FLIGHT = .24;
+const VESSEL_FINISH = FOLD_TIME + STICK_FILL + STICK_FLIGHT;
+const POUR_TIME = .035;
+const DROP_WIDTH = .060;
+const DROP_HALF = .001;
+
+const vesselOutline = (() => {
+  const top = outlinePoints[0][1];
+  const rim = TIP_Y + (ARROW_RADIUS + .025 + OUTLINE_WIDTH / 2) / Math.SQRT2;
+  const gap = outlinePoints.findIndex(([, y]) => y > rim + 1e-9);
+  const left = outlinePoints.findIndex(([, y], i) => i > gap && y <= rim + 1e-9);
+  return [...outlinePoints.slice(left), ...outlinePoints.slice(0, gap)].map(([x, y]) =>
+    ({ x, y, axisY: lerp(STEM_TOP, TIP_Y, clamp((y - top) / (rim - top))) }));
+})();
+
+function vesselShape(fold) {
+  return {
+    wings: 1 - ease(clamp(fold / .52)),
+    axis: 1 - ease(clamp((fold - .52) / .48))
+  };
+}
+
+function drawVessel(g, colors, kind, motion, fold, drained) {
+  const { wings, axis } = vesselShape(fold);
+  const height = lerp(STICK_LENGTH / (TIP_Y - STEM_TOP), 1, axis);
+  const y = TIP_Y + motion.y;
+  const tint = colors.at(ringAngles[TAIL]);
+  g.beginPath();
+  g.strokeStyle = colors.rest;
+  g.globalAlpha = .35;
+  g.lineWidth = MANY_TIP.width;
+  if (kind === 'outline' && wings > 0) {
+    g.globalAlpha += .20 * wings;
+    g.lineWidth = lerp(MANY_TIP.width, OUTLINE_WIDTH, wings);
+    for (const [i, point] of vesselOutline.entries()) {
+      const px = point.x * wings;
+      const py = lerp(point.axisY, point.y, wings) + motion.y;
+      if (i === 0) g.moveTo(px, py);
+      else g.lineTo(px, py);
+    }
+  } else {
+    g.moveTo(0, y);
+    g.lineTo(0, y + MANY_ARMS[0].dy * height);
+    if (wings > 0) {
+      for (const arm of MANY_ARMS.slice(1)) {
+        g.moveTo(0, y);
+        g.lineTo(arm.x * wings, y + arm.dy * height);
+      }
+    }
+  }
+  g.stroke();
+  if (drained === 1) return;
+  g.save();
+  clipBelow(g, vesselFillEdge(drained) + motion.y);
+  if (wings === 0) {
+    stroke(g, { ...VESSEL_STICK, y: y + MANY_ARMS[0].dy * height / 2,
+      h: -MANY_ARMS[0].dy * height / 2 }, tint);
+  } else {
+    drawManyArrow(g, colors, 1, motion, true, ray => {
+      const dx = Math.cos(ray.a) * ray.h * wings;
+      const dy = Math.sin(ray.a) * ray.h * height;
+      const ink = arrowInk(colors, ray, motion);
+      stroke(g, { x: ray.x * wings, y: y + (ray.y - TIP_Y) * height,
+        a: Math.atan2(dy, dx), h: Math.hypot(dx, dy), width: ray.width }, mixInk(tint, ink, wings));
+    });
+  }
+  g.restore();
+}
+
+function vesselRoute(a, ringWidth) {
+  const sweep = ((a % TAU + TAU) % TAU) - Math.PI;
+  const start = NOZZLE_Y + DROP_WIDTH / 2 + DROP_HALF;
+  function point(p) {
+    // Clear the rim before turning toward the side.
+    const turn = Math.PI + sweep * ease(clamp((p - .23) / .77));
+    const top = ease(clamp((.36 - Math.min(turn, TAU - turn)) / .36));
+    const width = lerp(DROP_WIDTH, .018, top);
+    const lane = lerp(lerp(start, .671, ease(clamp(p / .40))), .718, top);
+    const dock = .76 - (ringWidth + width) / 2 - DROP_HALF;
+    const r = lerp(lane, dock, ease(clamp((p - .69) / .31)));
+    return { x: r * Math.sin(turn), y: -r * Math.cos(turn), width,
+      h: DROP_HALF, a: turn - Math.PI / 2 };
+  }
+  // Sample arc length so longer routes can use a higher speed.
+  const points = [point(0)];
+  points[0].distance = 0;
+  for (let i = 1; i <= 96; i++) {
+    const next = point(i / 96);
+    const last = points[i - 1];
+    next.distance = last.distance + Math.hypot(next.x - last.x, next.y - last.y);
+    points.push(next);
+  }
+  const length = points.at(-1).distance;
+  return { points, length, ringWidth };
+}
+
+function vesselFlightRay(route, p, dip = 0, minWidth = 0) {
+  const distance = route.length * lerp(p, ease(p), .32);
+  const { points } = route;
+  let low = 0;
+  let high = points.length - 1;
+  while (high - low > 1) {
+    const mid = (high + low) >> 1;
+    if (points[mid].distance <= distance) low = mid;
+    else high = mid;
+  }
+  const a = points[low];
+  const b = points[high];
+  const step = clamp((distance - a.distance) / (b.distance - a.distance));
+  const hold = Math.min(.055, route.length * .30);
+  const settle = Math.min(.17, route.length * .68);
+  const lift = dip * (1 - ease(clamp((distance - hold) / (settle - hold))));
+  const x = lerp(a.x, b.x, step);
+  const y = lerp(a.y, b.y, step);
+  const inset = Math.max(0, minWidth - route.ringWidth) / 2 * ease(clamp((p - .8) / .2));
+  const scale = 1 - inset / Math.hypot(x, y);
+  return { x: x * scale, y: y * scale + lift,
+    a: lerp(a.a, b.a, step), width: lerp(a.width, b.width, step), h: DROP_HALF };
+}
+
+function makeVesselDesign({ pieces, width, count }) {
+  let last = 0;
+  const drops = pieces.map((piece, i) => {
+    const a = piece.parent + piece.offset;
+    const home = manyRingRay(piece, width, 1, 0, 0, 0);
+    const route = vesselRoute(a, width);
+    const leave = MANY_SPLIT + 1.32 * i / (count - 1);
+    const arrive = Math.max(last + .009, STICK_ARRIVES, leave + .15 + .09 * route.length);
+    last = arrive;
+    return { a, home, route, leave, arrive };
+  });
+  return { drops, unfoldAt: drops[count * STICK_SHARE - 1].arrive + POUR_TIME };
+}
+
+function vesselIntroDrop({ home, route, leave, arrive }, time, minWidth) {
+  const p = clamp((time - leave) / (arrive - leave));
+  const dock = vesselFlightRay(route, 1, 0, minWidth);
+  if (p < .24) return morph({ ...home, width: Math.max(home.width, minWidth) }, dock, ease(p / .24));
+  const inFlight = vesselFlightRay(route, 1 - (p - .24) / .76, 0, minWidth);
+  const pour = ease(clamp((time - arrive) / POUR_TIME));
+  return { ...inFlight, y: lerp(inFlight.y, NOZZLE_Y - .015, pour),
+    width: inFlight.width * (1 - pour), h: inFlight.h * (1 - pour) };
+}
+
+function drawVesselIntro(g, colors, design, vesselDesign, time, kind) {
+  const { drops, unfoldAt } = vesselDesign;
+  const split = ease(clamp((time - TAIL_PICKUP) / WATER_MERGE));
+  const received = drops.reduce((sum, drop) => sum + ease(clamp((time - drop.arrive) / POUR_TIME)), 0);
+  for (const [i, drop] of drops.entries()) {
+    const { parent, offset } = design.pieces[i];
+    const a = parent + offset * split;
+    const departed = time >= drop.leave;
+    const home = split === 1 ? drop.home
+      : manyRingRay(design.pieces[i], branchWidth(design.width, split), split, 1 - split, 0, time);
+    stroke(g, home, departed ? colors.rest : colors.at(a),
+      departed ? .35 : branchOpacity(offset, split));
+  }
+  const tint = colors.at(ringAngles[TAIL]);
+  if (time < STICK_ARRIVES) {
+    const lift = ease(clamp((time - MANY_SPLIT) / (STICK_ARRIVES - MANY_SPLIT)));
+    stroke(g, manyTipFlight(STICK_CORE, seats[TAIL], 1 - lift), tint);
+  } else if (time <= unfoldAt) {
+    stroke(g, morph(STICK_CORE, VESSEL_STICK, clamp(received / (design.count * STICK_SHARE))), tint);
+  } else {
+    const fold = 1 - clamp((time - unfoldAt) / .26);
+    drawVessel(g, colors, kind, { y: 0, band: lerp(-2, arrowMotion(0).band, ease(clamp((time - 2.55) / .25))) },
+      fold, 1 - received / design.count);
+  }
+  for (const drop of drops) {
+    if (time < drop.leave || time >= drop.arrive + POUR_TIME) continue;
+    const tintProgress = ease(clamp((time - drop.leave) / (drop.arrive - drop.leave)));
+    stroke(g, vesselIntroDrop(drop, time, g.minWidth), mixInk(colors.at(drop.a), tint, tintProgress), 1, 0, 1, 0);
+  }
+}
+
+function newVesselState(share = 0, count = 72) {
+  const landed = manyQuota(share, count);
+  return { clock: share > 0 ? .15 : 0, sent: landed, landed, flights: [], fusing: [], next: 0,
+    goal: landed, gap: MANY_GAP, foldAt: share === 1 ? -VESSEL_FINISH - SETTLE : Infinity, foldDip: 0 };
+}
+
+function advanceVessel(state, vesselDesign, dt, share, canLaunch, motionAt) {
+  const { drops } = vesselDesign;
+  const goal = manyQuota(share, drops.length);
+  if (canLaunch && goal !== state.goal) {
+    state.goal = goal;
+    state.gap = Math.min(MANY_GAP, .53 / (Math.max(1, goal - state.sent) + 2));
+    state.next = Math.min(state.next, state.clock + state.gap);
+  }
+  const until = state.clock + dt;
+  const from = state.clock;
+  while (true) {
+    const contact = state.flights[0]?.end ?? Infinity;
+    const bud = state.flights.find(drop => !drop.motion);
+    const release = bud?.release ?? Infinity;
+    const launch = canLaunch && state.sent < goal && state.flights.length < 3
+      ? Math.max(state.clock, state.next) : Infinity;
+    const event = Math.min(contact, release, launch);
+    if (event > until) break;
+    state.clock = event;
+    if (event === contact) {
+      state.landed++;
+      state.fusing.push(state.flights.shift());
+    } else if (event === release) {
+      bud.motion = motionAt(event - from);
+      if (bud.i === drops.length - 1) {
+        state.foldAt = event;
+        state.foldDip = bud.motion.y;
+      }
+    } else {
+      const gap = state.gap;
+      const duration = gap * (1.63 + .90 * clamp(drops[state.sent].route.length / 2.4));
+      const start = event;
+      const end = Math.max(start + duration, (state.flights.at(-1)?.end ?? -Infinity) + .001);
+      state.flights.push({ i: state.sent++, start, release: start + .43 * gap, end });
+      state.next = start + gap;
+    }
+  }
+  state.clock = until;
+  state.fusing = state.fusing.filter(drop => drop.end + MANY_FUSE > until);
+}
+
+function vesselBud(motion, p) {
+  const grow = ease(p);
+  const width = DROP_WIDTH * grow;
+  const h = DROP_HALF * grow + .020 * Math.sin(Math.PI * grow);
+  const neck = .014 * Math.sin(Math.PI * grow);
+  return { x: 0, y: NOZZLE_Y + motion.y + h + width / 2 - neck, a: Math.PI / 2, h, width };
+}
+
+function drawVesselDownload(g, colors, design, vesselDesign, state, share, time, motion, still, kind) {
+  if (still ? share === 1 : state.clock >= state.foldAt + VESSEL_FINISH) {
+    manyShake(g, colors, design, still ? SETTLE : Math.min(SETTLE, state.clock - state.foldAt - VESSEL_FINISH));
+    return;
+  }
+  if (!still && time < VESSEL_INTRO) {
+    drawVesselIntro(g, colors, design, vesselDesign, time, kind);
+    return;
+  }
+  const age = Math.max(0, state.clock - state.foldAt);
+  const flight = clamp((age - FOLD_TIME - STICK_FILL) / STICK_FLIGHT);
+  const profile = ease(flight);
+  const landed = still ? manyQuota(share, design.count) : state.landed;
+  for (const [i, drop] of vesselDesign.drops.entries()) {
+    const home = profile === 0 ? drop.home : manyRingRay(design.pieces[i], design.width, 1, profile, 0, 0);
+    stroke(g, home, i < landed ? colors.at(drop.a) : colors.rest, i < landed ? 1 : .35);
+  }
+  const folded = clamp(age / FOLD_TIME);
+  if (age >= FOLD_TIME + STICK_FILL) {
+    stroke(g, manyTipFlight(VESSEL_STICK, seats[TAIL], profile), colors.at(ringAngles[TAIL]));
+  } else if (age >= FOLD_TIME) {
+    const tint = colors.at(ringAngles[TAIL]);
+    const level = VESSEL_STICK.h + ARROW_RADIUS;
+    const edge = VESSEL_STICK.y + lerp(level, -level, ease(clamp((age - FOLD_TIME) / STICK_FILL)));
+    g.save();
+    g.beginPath();
+    g.rect(-2, -2, 4, edge + 2);
+    g.clip();
+    stroke(g, VESSEL_STICK, colors.rest, .35);
+    g.restore();
+    g.save();
+    clipBelow(g, edge);
+    stroke(g, VESSEL_STICK, tint);
+    g.restore();
+  } else {
+    const pose = age > 0 ? { ...motion, y: state.foldDip * (1 - ease(folded)) } : motion;
+    const drained = still ? share : share * ease(clamp(state.clock / .15));
+    drawVessel(g, colors, kind, pose, folded, drained);
+  }
+  for (const drop of state.flights) {
+    const { a, route } = vesselDesign.drops[drop.i];
+    if (!drop.motion) {
+      const p = clamp((state.clock - drop.start) / (drop.release - drop.start));
+      if (p > 0) stroke(g, vesselBud(motion, p), arrowInk(colors, MANY_TIP, motion), 1, 0, 1, 0);
+    } else {
+      const p = clamp((state.clock - drop.release) / (drop.end - drop.release));
+      const dip = lerp(motion.y, drop.motion.y, ease(clamp(p / .3)));
+      const ray = vesselFlightRay(route, p, dip, g.minWidth);
+      stroke(g, ray, mixInk(arrowInk(colors, MANY_TIP, drop.motion), colors.at(a), ease(p)), 1, 0, 1, 0);
+    }
+  }
+  for (const drop of state.fusing) {
+    const { a, home, route } = vesselDesign.drops[drop.i];
+    const p = ease(clamp((state.clock - drop.end) / MANY_FUSE));
+    const dock = vesselFlightRay(route, 1, 0, g.minWidth);
+    const ray = morph(dock, { ...dock, x: home.x, y: home.y }, p);
+    stroke(g, ray, colors.at(a), 1 - p, 0, 1, 0);
+  }
+}
+
 function drops(g, colors, share, finish) {
   const count = 2 * LOGO_BARS;
   const filled = share * count;
@@ -1250,6 +1559,7 @@ let still = params.get('still') === '1';
 const noMotion = () => reduced.matches || still;
 const stageFor = share => Math.floor(LOGO_BARS * share) + Number(share === 1);
 let design = thinDesign(params.get('count') === '48' ? 48 : 72);
+let vesselDesign = makeVesselDesign(design);
 let downloaded = hasShare ? clamp(requestedShare / 100) : 0;
 let elapsed = 0;
 const original = { stage: 0, spring: 0 };
@@ -1257,6 +1567,10 @@ const merged = { stage: 0, spring: 0 };
 let many = newManyState();
 let manyLive = 0;
 let manyScrub = hasShare;
+let vessel = newVesselState();
+let vesselLive = 0;
+let vesselElapsed = 0;
+let vesselScrub = hasShare;
 let mergedLive = 0;
 let finish = 0;
 let playing = !hasShare && !still && frozenTime === null && frozenLive === null;
@@ -1292,6 +1606,8 @@ function setStatic() {
   original.stage = merged.stage = stageFor(downloaded);
   original.spring = merged.spring = downloaded === 1 ? SETTLE : 0;
   many = newManyState(downloaded, design.count);
+  vessel = newVesselState(downloaded, design.count);
+  vesselElapsed = VESSEL_INTRO;
   finish = Number(downloaded === 1);
 }
 
@@ -1305,6 +1621,8 @@ function freezeManyLive() {
   }
   many.clock += .08;
   many.goal = quota;
+  vessel = newVesselState((quota - flying) / design.count, design.count);
+  advanceVessel(vessel, vesselDesign, .11, downloaded, true, () => arrowMotion(frozenLive));
 }
 
 function advance(dt, downloading = false, launchMany = downloading) {
@@ -1324,26 +1642,43 @@ function advance(dt, downloading = false, launchMany = downloading) {
   finish = downloaded === 1 ? Math.min(1, finish + dt / FINISH) : 0;
 }
 
+function advanceVesselFrame(dt, downloading, launch) {
+  vesselElapsed += dt;
+  if (vesselElapsed <= VESSEL_INTRO) return;
+  const passed = Math.min(dt, vesselElapsed - VESSEL_INTRO);
+  const liveFrom = frozenLive ?? vesselLive;
+  advanceVessel(vessel, vesselDesign, passed, downloaded, launch,
+    offset => arrowMotion(liveFrom + (downloading && frozenLive === null ? offset : 0)));
+  if (downloading) vesselLive += passed;
+}
+
 function freezeAt(time) {
   if (downloaded === 1) {
     setStatic();
     elapsed += time;
     original.spring = merged.spring = Math.min(SETTLE, time);
     many.shakeAt = -merged.spring;
+    vessel.clock = time;
+    vessel.foldAt = 0;
     finish = Math.min(1, time / FINISH);
     return;
   }
   resetAnimation();
   // The chosen share is held throughout the intro and catch-up.
   const run = Math.min(time, 9);
-  for (let i = 0; i * SIM_STEP < run; i++) advance(Math.min(SIM_STEP, run - i * SIM_STEP), false, true);
-  elapsed = time;
+  for (let i = 0; i * SIM_STEP < run; i++) {
+    const dt = Math.min(SIM_STEP, run - i * SIM_STEP);
+    advance(dt, false, true);
+    advanceVesselFrame(dt, false, true);
+  }
+  elapsed = vesselElapsed = time;
 }
 
 function resetAnimation() {
-  elapsed = manyLive = mergedLive = finish = 0;
+  elapsed = vesselElapsed = manyLive = vesselLive = mergedLive = finish = 0;
   many = newManyState();
-  manyScrub = false;
+  vessel = newVesselState();
+  manyScrub = vesselScrub = false;
   original.stage = original.spring = merged.stage = merged.spring = 0;
 }
 
@@ -1352,13 +1687,27 @@ function manyInMotion() {
     || (Number.isFinite(many.shakeAt) && many.clock < many.shakeAt + SETTLE);
 }
 
-function animationPending() {
+function vesselInMotion() {
+  return vessel.flights.length > 0 || vessel.fusing.length > 0
+    || (Number.isFinite(vessel.foldAt) && vessel.clock < vessel.foldAt + VESSEL_FINISH + SETTLE);
+}
+
+function legacyPending() {
   const target = stageFor(downloaded);
   const complete = downloaded === 1;
   const queued = (playing || manyScrub || complete)
     && many.sent < manyQuota(downloaded, design.count) + Number(complete);
   return elapsed < WATER_INTRO + INTRO || original.stage !== target || merged.stage !== target
     || manyInMotion() || queued || complete && merged.spring < SETTLE;
+}
+
+function vesselPending() {
+  return vesselElapsed < VESSEL_INTRO || vesselInMotion()
+    || (playing || vesselScrub || downloaded === 1) && vessel.sent < manyQuota(downloaded, design.count);
+}
+
+function animationPending() {
+  return legacyPending() || vesselPending();
 }
 
 function paint() {
@@ -1395,11 +1744,16 @@ function paint() {
       const intro = kind === 'assembly' ? elapsed : elapsed - WATER_INTRO;
       const motion = kind === 'fromMany' ? arrowMotion(intro < INTRO ? 0 : arrowClock(mergedLive)) : null;
       assembly(g, palette, state.stage, intro, state.spring, time, motionOff, motion);
-    } else if (kind === 'intoMany' || kind === 'pale' || kind === 'outline') {
+    } else if (kind === 'pale' || kind === 'outline') {
+      const live = arrowClock(vesselLive);
+      const motion = arrowMotion(vesselElapsed < VESSEL_INTRO ? 0 : live);
+      drawVesselDownload(g, palette, design, vesselDesign, vessel, downloaded, vesselElapsed, motion,
+        reduced.matches || motionOff && frozenLive === null, kind);
+    } else if (kind === 'intoMany' || kind === 'paleEdge' || kind === 'outlineEdge') {
       const motion = arrowMotion(elapsed < MANY_INTRO ? 0 : arrowClock(manyLive));
       const manyTime = elapsed < MANY_INTRO ? elapsed : (MANY_INTRO + many.clock) % 1000000;
       intoMany(g, palette, design, many, downloaded, elapsed, manyTime, motion,
-        reduced.matches || motionOff && frozenLive === null, kind === 'intoMany' ? null : kind);
+        reduced.matches || motionOff && frozenLive === null, kind === 'intoMany' ? null : kind.slice(0, -4));
     } else if (kind === 'endless') {
       const step = reduced.matches ? 0 : seats.length * (.5 - .5 * Math.cos(TAU * cycleTime / 9));
       assembly(g, palette, step, INTRO, 0, cycleTime, reduced.matches);
@@ -1438,8 +1792,9 @@ function frame(ms) {
   const dt = Math.min(.05, Math.max(0, (ms - lastFrame) / 1000));
   pendingFrame = null;
   if (offline && ms < reconnectAt) {
-    if (frozenTime === null && frozenLive === null && !noMotion() && manyInMotion()) {
-      advanceMany(many, design, dt, downloaded, false);
+    if (frozenTime === null && frozenLive === null && !noMotion() && (manyInMotion() || vesselInMotion())) {
+      if (manyInMotion()) advanceMany(many, design, dt, downloaded, false);
+      if (vesselInMotion()) advanceVessel(vessel, vesselDesign, dt, downloaded, false, () => arrowMotion(vesselLive));
       paint();
     }
     lastFrame = ms;
@@ -1452,8 +1807,12 @@ function frame(ms) {
   if (downloaded === 1) playing = false;
   if (frozenTime === null && frozenLive === null) {
     if (noMotion()) setStatic();
-    else if (playing || animationPending()) advance(dt, playing, playing || manyScrub || downloaded === 1);
+    else {
+      if (playing || legacyPending()) advance(dt, playing, playing || manyScrub || downloaded === 1);
+      if (playing || vesselPending()) advanceVesselFrame(dt, playing, playing || vesselScrub || downloaded === 1);
+    }
     if (many.sent >= manyQuota(downloaded, design.count)) manyScrub = false;
+    if (vessel.sent >= manyQuota(downloaded, design.count)) vesselScrub = false;
   }
   update(ms);
 }
@@ -1470,11 +1829,11 @@ function restyle() {
 }
 
 play.addEventListener('click', () => {
-  if (frozenLive !== null) manyLive = mergedLive = frozenLive;
+  if (frozenLive !== null) manyLive = mergedLive = vesselLive = frozenLive;
   frozenTime = null;
   frozenLive = null;
   still = false;
-  manyScrub = false;
+  manyScrub = vesselScrub = false;
   playing = !playing;
   update();
 });
@@ -1500,7 +1859,7 @@ disconnect.addEventListener('click', () => {
 });
 slider.addEventListener('input', () => {
   frozenTime = null;
-  if (frozenLive !== null) manyLive = mergedLive = frozenLive;
+  if (frozenLive !== null) manyLive = mergedLive = vesselLive = frozenLive;
   frozenLive = null;
   downloaded = Number(slider.value) / 100;
   playing = false;
@@ -1509,7 +1868,8 @@ slider.addEventListener('input', () => {
     if (manyQuota(downloaded, design.count) < many.sent) {
       many = newManyState(downloaded, design.count);
     }
-    manyScrub = true;
+    if (manyQuota(downloaded, design.count) < vessel.sent) vessel = newVesselState(downloaded, design.count);
+    manyScrub = vesselScrub = true;
   }
   update();
 });
@@ -1521,9 +1881,13 @@ $('palette').addEventListener('change', restyle);
 $('theme').addEventListener('change', restyle);
 $('count').addEventListener('change', () => {
   design = thinDesign(Number($('count').value));
+  vesselDesign = makeVesselDesign(design);
   if (frozenTime !== null) freezeAt(frozenTime);
   else if (frozenLive !== null && downloaded < 1 && !reduced.matches) freezeManyLive();
-  else many = newManyState(downloaded, design.count);
+  else {
+    many = newManyState(downloaded, design.count);
+    vessel = newVesselState(downloaded, design.count);
+  }
   update();
 });
 previous.addEventListener('toggle', () => update());
