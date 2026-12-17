@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — все анимации с ромашкой</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light dark}
+main{max-width:1180px;margin:auto;padding:0 16px 64px;display:flex;flex-wrap:wrap;gap:44px 56px;align-items:flex-start}
+h2{margin:0;font-size:22px;line-height:28px;font-weight:600}section p{margin:2px 0 12px;max-width:60ch;color:light-dark(#55504b,#b3aba3)}
+section{max-width:100%}.narrow{width:422px}.narrow p{min-height:72px}
+.crop{position:relative;overflow:hidden;width:var(--w);height:var(--h);max-width:100%;border-radius:14px}
+iframe{position:absolute;left:calc(-1*var(--x));top:calc(-1*var(--y));width:1200px;height:1500px;border:0}
+a{color:light-dark(#2b46c4,#9db0ff)}
+</style>
+</head>
+<body>
+<header class="top"><div><h1>Все анимации с ромашкой</h1><p>Здесь живые куски настоящих макетов: их можно нажимать. Тема берётся из Windows.</p></div></header>
+<main></main>
+<script>
+// Pieces of the real mock-ups, so the gallery cannot drift away from them: file, title, what it means, crop x, y, w, h.
+const theme=matchMedia('(prefers-color-scheme:dark)').matches?'dark':'light';
+const parts=[
+ [`loading.html?theme=${theme}`,'1. Загрузка перед распознаванием','Лучи колышутся, как вода. Пипирка идёт по кругу и закрашивает пройденное. Загрузилось — всё собирается в знак. Уже в программе.',0,0,900,414],
+ ['window.html','2. Голос в звонке','Кольцо дышит под голос: «Я» слева, собеседники справа. Ниже то же в узкой полосе и в значке. Уже в программе.',390,244,422,790],
+ ['mic.html','3. Микрофон выключен','Ромашка рассыпается, и из тех же лучей складывается перечёркнутый микрофон. Потом обратно. Уже в программе.',20,212,276,484],
+ [`download.html?theme=${theme}`,'4. Скачивание','Знак превращается в стрелку, капли из неё наполняют кольцо, в конце оно встряхивается и снова становится ромашкой. Уже в программе.',68,130,1064,606],
+ [`mic-check.html?theme=${theme}`,'5. Сверка микрофона','Черта падает или расходится, нажатия заполняют кольцо по четверти, итог собирает знак. Уже в программе.',80,124,1040,428],
+ [`recording-window.html?theme=${theme}&kind=audio`,'6. Окно записи','Макет. Ромашка разворачивается в полосу времени одним из трёх способов, хвостик становится ползунком. Крестик собирает её обратно.',40,240,1180,762],
+];
+document.querySelector('main').innerHTML=parts.map(([file,title,text,x,y,w,h])=>`<section class="${w<500?'narrow':''}"><h2>${title}</h2><p>${text} <a href="${file}" target="_blank">Открыть целиком</a></p><div class="crop" style="--x:${x}px;--y:${y}px;--w:${w}px;--h:${h}px"><iframe src="${file}" title="${title}"${x===40?' style="width:1260px"':''}></iframe></div></section>`).join('');
+</script>
+</body>
+</html>

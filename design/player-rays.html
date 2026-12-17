@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Плеер записи · Стенограф</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24)}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+.top,main{max-width:940px;margin:auto;padding-inline:20px}
+.top{display:block;padding-block:28px 20px}
+.top h1{font-size:clamp(26px,4vw,36px);line-height:1.15}
+.tools,.scene-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
+.tools{margin-top:16px}
+label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+button,select{min-height:36px;border-radius:9px;font:inherit;color:var(--ink)}
+button{border:0;background:none;padding:0 10px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--line)}
+.primary{min-height:44px;background:var(--accent);color:var(--on-accent);font-weight:600;padding-inline:14px}
+.primary:hover{background:var(--accent);filter:brightness(.93)}
+button:disabled{opacity:.55;cursor:default}
+select{border:1px solid var(--line);background:var(--raised);padding:0 8px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding-bottom:44px}
+article+article{margin-top:28px}
+.scene-head{justify-content:space-between;margin-bottom:8px}
+h2{margin:0;font-size:17px;font-weight:600}
+.scene-head p{margin:2px 0 0;color:var(--muted);font-size:13px}
+.window{height:420px;position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 14px 40px #0002;color:var(--ink);font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.titlebar{padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.rays{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.player{position:absolute;inset:auto 0 0;display:grid;grid-template-columns:auto 34px minmax(0,1fr) 34px;gap:8px;align-items:center;height:64px;padding:0 12px;border-top:1px solid var(--line)}
+.play{height:44px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;text-align:left;font-size:13px}
+.play canvas{width:44px;height:44px}
+.play span{width:54px}
+time{position:relative;text-align:center;background:var(--surface);color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.track{position:relative;height:60px}
+.track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+.track:has(:focus-visible)::after{content:"";position:absolute;left:var(--thumb);top:calc(50% + 1px);width:26px;height:38px;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:7px;pointer-events:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Плеер записи</h1>
+  <div class="tools" role="group" aria-label="Управление всеми вариантами">
+    <button class="primary" id="open" type="button">Открыть запись</button>
+    <button id="close" type="button">Закрыть запись</button>
+    <button id="play" type="button">Слушать</button>
+    <button id="slow" type="button" aria-pressed="false" title="В три раза медленнее">Медленно</button>
+    <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
+    <label>Тема <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  </div>
+</header>
+<main id="scenes"></main>
+<p class="sr" id="shortcuts">Пробел запускает или ставит на паузу. Стрелки влево и вправо перематывают на пять секунд.</p>
+<script>
+const TAU=2*Math.PI, LOGO=24, COUNT=96, TAIL=TAU*15/LOGO, R=76;
+const OPEN=2.03, HOLD=.40, FADE=.16, GLYPH=.35, TOTAL=94;
+const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
+const lerp=(a,b,p)=>a+(b-a)*p;
+const ease=p=>p*p*(3-2*p);
+const crest=a=>(.5+.5*Math.cos(3*a))**1.3;
+const turn=(a,b)=>(b-a+9*Math.PI/2)%Math.PI-Math.PI/2;
+const ray=(x,y,a,h,w)=>({x,y,a,h,w});
+const ends=({x,y,a,h})=>{
+  const dx=h*Math.cos(a),dy=h*Math.sin(a);
+  return [[x-dx,y-dy],[x+dx,y+dy]];
+};
+function fly(a,b,p,bow=0){
+  return ray(lerp(a.x,b.x,p),lerp(a.y,b.y,p)-bow*4*p*(1-p),
+    a.a+turn(a.a,b.a)*p,lerp(a.h,b.h,p),lerp(a.w,b.w,p));
+}
+function radial(x,y,a,inner,outer,w){
+  const mid=(inner+outer)/2;
+  return ray(x+Math.sin(a)*mid,y-Math.cos(a)*mid,a-Math.PI/2,(outer-inner)/2,w);
+}
+const pieces=Array.from({length:COUNT},(_,i)=>({
+  group:(Math.floor(i/(COUNT/LOGO))+.5)/LOGO, slot:(i+.5)/COUNT, lead:i%(COUNT/LOGO)===1
+}));
+const logoAngle=(u,sign)=>TAIL+sign*TAU*(u-.5/LOGO);
+function strip(l,u,pos,breath){
+  const syllable=.48+.23*Math.sin(pos*TOTAL*8.9+u*30)+.16*Math.sin(pos*TOTAL*15.3-u*20);
+  const voice=breath*syllable*(1-ease(clamp(Math.abs(u-pos)*13)));
+  return ray(l.start+l.span*u,l.y,Math.PI/2,4.2+5*voice,l.thin);
+}
+function layout(w,h,start,span){
+  return {x:w/2,cy:h/2-2,y:h-40,h,start,span,thin:Math.min(2.2,span/COUNT*.49)};
+}
+function unroll(l,u,p,h,w){
+  const angle0=logoAngle(.5,1)-TAU, base=angle0*(1-p)**2;
+  const a=TAU*(1-p)*(u-.5);
+  const length=lerp(TAU*R,l.span,p), t=length*(u-.5);
+  const dx=t*(a===0?1:Math.sin(a)/a), dy=t*(a===0?0:2*Math.sin(a/2)**2/a);
+  const x=lerp(l.x+R*Math.sin(angle0),l.start+l.span/2,p);
+  const y=lerp(l.cy-R*Math.cos(angle0),l.y,p**1.22)-36*Math.sin(Math.PI*p);
+  return ray(x+dx*Math.cos(base)-dy*Math.sin(base),y+dx*Math.sin(base)+dy*Math.cos(base),base+a-Math.PI/2,h,w);
+}
+function pace(t){
+  if(t>.5)return 1-pace(1-t);
+  return (t<.20?t*t/.40:t-.10)/.80;
+}
+function roll(l,u,raw,h,w){
+  const approach=ease(clamp(raw/.33)), f=pace(clamp((raw-.33)/.67));
+  if(u<=f) return ray(l.start+l.span*u,l.y,Math.PI/2,h,w);
+  const left=u-f, spin=lerp(logoAngle(0,-1),Math.PI,approach)-TAU*left;
+  const r=R*(1-.12*f);
+  const x=lerp(l.x,l.start+l.span*f,approach), y=lerp(l.cy,l.y-r,approach);
+  const lift=36*approach*left**2;
+  return ray(x+Math.sin(spin)*r,y-Math.cos(spin)*r-lift,spin-Math.PI/2,h,w);
+}
+function raysAt(kind,l,age,pos,breath=0){
+  const raw=clamp((age-HOLD)/(OPEN-HOLD)), p=ease(raw);
+  const sign=kind==='roll'?-1:1;
+  const spread=ease(clamp(raw/.32));
+  const rays=pieces.map(({group,slot,lead})=>{
+    const u=lerp(group,slot,spread), a=logoAngle(group,sign);
+    const dest=strip(l,slot,pos,breath), homeH=R*(.15+.19*crest(a))/2;
+    const width=lerp(.10*R,dest.w,ease(clamp(raw/.15)));
+    let q, landing=p;
+    if(kind==='roll'){
+      const size=ease(clamp(raw/.33)), h=lerp(homeH,dest.h,size);
+      q=roll(l,u,raw,h,width);
+      // The path is anchored at the outer edge only in the circle.
+      q.x-=Math.sin(q.a+Math.PI/2)*homeH*(1-size);
+      q.y+=Math.cos(q.a+Math.PI/2)*homeH*(1-size);
+    }else{
+      const wave=kind==='wave', step=wave?ease(clamp((raw-.38*(u-.5/LOGO))/.62)):p;
+      const bend=wave?4*step*(1-step):0;
+      landing=step;
+      q=unroll(l,u,step,lerp(homeH,dest.h,step)*(1-.30*bend),width);
+      q.x-=Math.sin(q.a+Math.PI/2)*homeH*(1-step);
+      q.y+=Math.cos(q.a+Math.PI/2)*homeH*(1-step)-42*bend;
+    }
+    return {...q,a0:a,u:slot,landing,alpha:lead?1:ease(clamp((spread-.30)/.45))};
+  });
+  const bottom=r=>r.y+Math.abs(Math.sin(r.a))*r.h+r.w/2;
+  if(kind!=='roll'){
+    const edge=Math.max(...rays.map(bottom));
+    const lift=Math.max(0,edge-l.y-6+22*(1-p));
+    for(const r of rays)r.y-=lift*(1-ease(clamp((r.landing-.85)/.15)));
+  }
+  const home=radial(l.x,l.cy,TAIL,R*1.12,R*1.26,R*.10);
+  const dest=ray(l.start+l.span*pos,l.y+1,Math.PI/2,15,8.5);
+  const travel=ease(clamp((raw-.12)/.70));
+  const tail=fly(home,dest,travel);
+  const lowest=Math.max(...rays.map(bottom));
+  const dip=ease(clamp(raw/(kind==='roll'?.20:.29))), settle=ease(clamp((raw-.76)/.24));
+  if(kind==='roll'){
+    const carry=ease(clamp(raw/.33))*(1-ease(clamp((raw-.13)/.28)));
+    tail.x+=.92*(l.start-l.x)*carry;
+  }
+  tail.h=lerp(home.h,dest.h,ease(clamp((raw-.42)/.58)));
+  const reach=tail.h*Math.abs(Math.sin(tail.a))+tail.w/2;
+  const lane=Math.min(l.h-reach-1,Math.max(lowest+reach+tail.w+1,l.cy+105));
+  tail.y=lerp(lerp(home.y,lane,dip),dest.y,settle);
+  // The line lands level with the button once the tail no longer needs the room below.
+  for(const r of [...rays,tail])r.y+=8*settle;
+  return {rays,tail,p};
+}
+
+function along(n,points){
+  const edges=points.slice(1).map(([x,y],i)=>{
+    const [a,b]=points[i], d=Math.hypot(x-a,y-b);
+    return {x:a,y:b,a:Math.atan2(y-b,x-a),d};
+  });
+  const step=edges.reduce((sum,e)=>sum+e.d,0)/n;
+  return Array.from({length:n},(_,i)=>{
+    let s=(i+.5)*step;
+    for(const e of edges){
+      if(s<=e.d)return ray(e.x+Math.cos(e.a)*s,e.y+Math.sin(e.a)*s,e.a,step*.29,1.8);
+      s-=e.d;
+    }
+  });
+}
+const triangle=[[13,11],[34,22],[13,33],[13,11]];
+const contour=along(14,triangle).sort((a,b)=>a.x-b.x);
+const byAngle=x=>(a,b)=>Math.atan2(a.y-22,a.x-x)-Math.atan2(b.y-22,b.x-x);
+const capsule=x=>along(7,[[x-2.7,12],[x+2.7,12],[x+2.7,32],[x-2.7,32],[x-2.7,12]]).sort(byAngle(x));
+const glyphs=[
+  [[...contour.slice(0,7).sort(byAngle(14)),...contour.slice(7).sort(byAngle(24))],[...capsule(15),...capsule(29)]],
+  [triangle.slice(1).map(([x,y],i)=>{
+    const [a,b]=triangle[i];
+    return ray((a+x)/2,(b+y)/2,Math.atan2(y-b,x-a),Math.hypot(x-a,y-b)/2-1.2,3.8);
+  }),[ray(29,22,Math.PI/2,9,4),ray(29,23,Math.PI/2,2.4,2),ray(15,22,Math.PI/2,9,4)]],
+  [Array.from({length:6},(_,i)=>ray(13.5+3.45*i,22,Math.PI/2,10.5-1.85*i,2.45)),
+   Array.from({length:6},(_,i)=>ray((i<3?15:29)+(i%3-1)*1.48,22,Math.PI/2,9,1.7))]
+];
+function glyphAt(kind,p){
+  const [from,to]=glyphs[kind];
+  return from.map((a,i)=>fly(a,to[i],ease(p),kind===0?(i%2?3:-3):0));
+}
+</script>
+<script>
+const $=id=>document.getElementById(id), root=document.documentElement;
+const query=new URLSearchParams(location.search), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const palettes={
+  ink:[['#2b46c4','#00808c','#fff'],['#9db0ff','#63d6d6','#0c1433']],
+  sea:[['#006d66','#46821e','#fff'],['#5fd6c5','#b2dc6e','#04211e']],
+  berry:[['#ad1457','#6e32aa','#fff'],['#ff8fb8','#c8aaff','#33071a']],
+  old:[['#d63f00','#ad1f69','#fff','#b53700'],['#ff7a3d','#ff9ccb','#1d0d04']]
+};
+const kinds=[
+  ['unroll','Размыкается','Обруч раскрывается у хвостика и распрямляется в полосу.'],
+  ['roll','Катится','Кольцо катится вправо и оставляет лучи на линии.'],
+  ['wave','Волной','Лучи по очереди перелетают на свои места, начиная от хвостика.']
+];
+$('scenes').innerHTML=kinds.map(([kind,name,description],i)=>`
+  <article aria-labelledby="name-${i}">
+    <header class="scene-head"><div><h2 id="name-${i}">${name}</h2><p>${description}</p></div>
+      <label>Значок <select class="choice" aria-label="Значок плеера в варианте «${name}»">
+        ${['Контур','Три луча','Веер'].map((x,j)=>`<option value="${j}"${i===j?' selected':''}>${x}</option>`).join('')}
+      </select></label>
+    </header>
+    <div class="window" style="opacity:0" role="group" aria-label="Окно записи, вариант «${name}»">
+      <div class="titlebar">Запись · Репетиция доклада</div>
+      <canvas class="rays" aria-hidden="true"></canvas>
+      <div class="player" aria-label="Плеер" inert>
+        <button class="play" type="button"><canvas aria-hidden="true"></canvas><span>Слушать</span></button>
+        <time class="now" aria-label="Текущее время"></time>
+        <div class="track"><input type="range" min="0" max="${TOTAL}" step="any" aria-label="Место записи" aria-describedby="shortcuts"></div>
+        <time aria-label="Длительность записи">1:34</time>
+      </div>
+    </div>
+  </article>`).join('');
+const scenes=[...$('scenes').children].map((el,i)=>{
+  const get=s=>el.querySelector(s);
+  return {kind:kinds[i][0],win:get('.window'),canvas:get('.rays'),player:get('.player'),button:get('.play'),
+    icon:get('.play canvas'),label:get('.play span'),now:get('.now'),track:get('.track'),seek:get('input'),
+    choice:get('.choice'),hover:false};
+});
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+const param=(key,fallback)=>query.has(key)&&Number.isFinite(+query.get(key))?+query.get(key):fallback;
+let frozen=['at','close','glyph','pos'].some(key=>query.has(key));
+let age=frozen?clamp(query.has('close')?OPEN-param('close',0):param('at',OPEN),-FADE,OPEN):reduced.matches?OPEN:0;
+let glyph=clamp(param('glyph',0)), pos=clamp(param('pos',.32)), breath=0;
+let opened=!(frozen&&query.has('close')), playing=frozen&&opened&&age===OPEN&&glyph>0, slow=false;
+let pending=0, last=performance.now(), drag=null, colors;
+
+const decode=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)).map(v=>v<=10?v/(255*12.92):((v/255+.055)/1.055)**2.4);
+const encode=v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055));
+const mix=(a,b,p)=>a.map((v,i)=>lerp(v,b[i],p));
+const ink=c=>'rgb('+c.map(encode).join(',')+')';
+function restyle(){
+  const dark=$('theme').value==='dark';
+  const [accent,to,on,button=accent]=palettes[$('palette').value][+dark];
+  root.dataset.theme=$('theme').value;
+  root.style.setProperty('--accent',button);
+  root.style.setProperty('--on-accent',on);
+  colors={accent,a:decode(accent),b:decode(to),rest:decode(dark?'#b3aba3':'#635d57'),paper:dark?'#1d1c1b':'#fbfaf8'};
+  render();
+}
+function canvasFrame(canvas){
+  const w=canvas.clientWidth,h=canvas.clientHeight,r=devicePixelRatio||1;
+  const width=Math.round(w*r),height=Math.round(h*r);
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  const g=canvas.getContext('2d');
+  g.setTransform(width/w,0,0,height/h,0,0);g.clearRect(0,0,w,h);g.lineCap='round';
+  return {g,w,h};
+}
+function stroke(g,r,color,alpha=1,width=r.w){
+  if(alpha<=0)return;
+  const [a,b]=ends(r);
+  g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke();
+}
+function render(){
+  const playText=playing?'Пауза':'Слушать', ready=age===OPEN&&opened;
+  $('play').textContent=playText;
+  $('play').disabled=!ready&&!playing;
+  for(const s of scenes){
+    s.win.style.opacity=ease(clamp((age+FADE)/FADE));
+    s.win.inert=age<=-FADE;
+    s.player.style.opacity=ease(clamp((age-1.38)/(OPEN-1.38)));
+    s.player.inert=!ready;
+    s.label.textContent=playText;
+    const second=Math.floor(pos*TOTAL), time=clock(second);
+    if(s.now.textContent!==time){
+      s.now.textContent=time;
+      s.seek.setAttribute('aria-valuetext',`${Math.floor(second/60)} мин ${second%60} с из 1 мин 34 с`);
+    }
+    s.seek.value=pos*TOTAL;
+    const {g,w,h}=canvasFrame(s.canvas);
+    const offset=s.track.offsetLeft+10, span=Math.max(1,s.track.clientWidth-20);
+    const l=layout(w,h,offset,span);
+    s.track.style.setProperty('--thumb',10+span*pos+'px');
+    const {rays,tail,p}=raysAt(s.kind,l,age,pos,breath);
+    for(const r of rays){
+      const logo=mix(colors.a,colors.b,.5+.5*Math.sin(r.a0));
+      const played=ease(clamp((pos-r.u)*COUNT+.5));
+      const opacity=lerp(1,lerp(.35,1,played),p);
+      const bar=mix(colors.rest,mix(colors.a,colors.b,r.u),played);
+      stroke(g,r,ink(mix(logo,bar,p)),r.alpha*opacity);
+    }
+    const end=ease(clamp((p-.85)/.15)), color=ink(mix(colors.a,colors.b,lerp(.5+.5*Math.sin(TAIL),pos,p)));
+    stroke(g,tail,colors.paper,end,tail.w+4);
+    stroke(g,tail,color,1,tail.w+(s.hover&&ready?1.8:0));
+    const icon=canvasFrame(s.icon).g;
+    for(const r of glyphAt(+s.choice.value,glyph))stroke(icon,r,colors.accent);
+  }
+}
+function advance(now){
+  const dt=Math.max(0,(now-last)/1000)/(slow?3:1);
+  last=now;
+  if(frozen)return;
+  age=reduced.matches?(opened?OPEN:-FADE):clamp(age+(opened?dt:-dt),-FADE,OPEN);
+  if(playing&&!drag){
+    pos=clamp(pos+dt/TOTAL);
+    if(!reduced.matches)breath=Math.min(1,breath+dt*5);
+    if(pos===1)playing=false;
+  }
+  glyph=reduced.matches?+playing:clamp(glyph+(playing?dt:-dt)/GLYPH);
+}
+function refresh(){
+  render();
+  const active=!frozen&&(age!==(opened?OPEN:-FADE)||glyph!==+playing||playing&&!drag);
+  if(active&&!pending)pending=requestAnimationFrame(frame);
+  if(!active&&pending){cancelAnimationFrame(pending);pending=0}
+}
+function frame(now){pending=0;advance(now);refresh()}
+function change(action){
+  advance(performance.now());
+  action();
+  if(!frozen&&reduced.matches){age=opened?OPEN:-FADE;glyph=+playing;breath=0}
+  refresh();
+}
+function setOpen(value){
+  change(()=>{
+    frozen=false;opened=value;
+    if(!value){playing=false;drag=null}
+  });
+}
+function togglePlay(){
+  if(age!==OPEN||!opened)return;
+  change(()=>{
+    frozen=false;
+    if(!playing&&pos===1){pos=0;breath=0}
+    playing=!playing;
+  });
+}
+function seek(s){change(()=>{pos=clamp(s/TOTAL);if(!playing)breath=0})}
+$('open').onclick=()=>setOpen(true);
+$('close').onclick=()=>setOpen(false);
+$('play').onclick=togglePlay;
+$('slow').onclick=e=>change(()=>{
+  slow=!slow;e.currentTarget.setAttribute('aria-pressed',slow);
+});
+for(const s of scenes){
+  const pointer=e=>{
+    const box=s.track.getBoundingClientRect();
+    return (e.clientX-box.left-10)/Math.max(1,box.width-20)*TOTAL;
+  };
+  s.button.onclick=togglePlay;
+  s.choice.onchange=render;
+  s.seek.oninput=()=>seek(+s.seek.value);
+  s.seek.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||drag)return;
+    e.preventDefault();s.seek.focus({preventScroll:true});s.seek.setPointerCapture(e.pointerId);
+    change(()=>{drag=s;pos=clamp(pointer(e)/TOTAL);if(!playing)breath=0});
+  };
+  s.seek.onpointermove=e=>{
+    if(drag===s&&s.seek.hasPointerCapture(e.pointerId))seek(pointer(e));
+    const hover=Math.abs((pointer(e)/TOTAL-pos)*(s.track.clientWidth-20))<=13;
+    if(hover!==s.hover){s.hover=hover;render()}
+  };
+  s.seek.onpointerup=e=>{if(drag===s&&s.seek.hasPointerCapture(e.pointerId))seek(pointer(e))};
+  s.seek.onpointerleave=()=>{if(s.hover){s.hover=false;render()}};
+  s.seek.onlostpointercapture=()=>{if(drag===s)change(()=>{drag=null})};
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('select')||e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+  if(e.code==='Space'&&!e.target.matches('button')&&age===OPEN&&opened){e.preventDefault();if(!e.repeat)togglePlay()}
+  if(age===OPEN&&opened&&(e.key==='ArrowLeft'||e.key==='ArrowRight')){
+    e.preventDefault();seek(pos*TOTAL+(e.key==='ArrowLeft'?-5:5));
+  }
+});
+if(Object.hasOwn(palettes,query.get('palette')))$('palette').value=query.get('palette');
+if(['light','dark'].includes(query.get('theme')))$('theme').value=query.get('theme');
+$('theme').onchange=$('palette').onchange=restyle;
+reduced.addEventListener('change',()=>change(()=>{}));
+const resized=new ResizeObserver(render);
+for(const s of scenes)resized.observe(s.win);
+window.addEventListener('resize',render);
+restyle();
+refresh();
+</script>
+</body>
+</html>

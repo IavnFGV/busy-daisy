@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кто сейчас говорит · Стенограф</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24)}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+.top,main{max-width:1160px;margin:auto;padding-inline:16px}
+.top{display:block;padding-block:28px 20px}
+.top h1{font-size:clamp(28px,4vw,36px);line-height:1.15}
+.top p{font-size:14px;color:var(--muted)}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin-top:16px}
+button,select{min-height:36px;font:inherit;color:var(--ink);border-radius:8px}
+button{border:0;background:none;padding:0 10px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--line)}
+.primary{min-width:92px;min-height:44px;background:var(--accent);color:var(--on-accent);font-weight:600}
+.primary:hover{background:var(--accent);filter:brightness(.93)}
+select{border:1px solid var(--line);background:var(--raised);padding:0 7px}
+label{display:inline-flex;align-items:center;gap:6px;color:var(--muted);font-size:13px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding-bottom:36px}
+section+section{margin-top:24px}
+h2{font-size:18px;margin:0 0 8px;font-weight:650}
+h3{font-size:14px;font-weight:600;margin:0;padding:9px 12px;border-bottom:1px solid var(--line)}
+.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}
+.sample{min-width:0;background:var(--surface);border:1px solid var(--line);border-radius:10px}
+.ring{position:relative;width:min(240px,100%);aspect-ratio:1;margin:4px auto}
+.ring canvas,.ring span{position:absolute;inset:0;width:100%;height:100%}
+.ring span{display:grid;place-items:center;text-align:center;font-size:16px;font-weight:650}
+.lines{list-style:none;padding:0;margin:0}
+.lines li+li{border-top:1px solid var(--line)}
+.line{display:grid;width:100%;grid-template-columns:24px minmax(0,1fr) auto;gap:2px 6px;align-items:center;padding:8px 10px;border-radius:0;text-align:left;font-size:13px;line-height:19px}
+.line:focus-visible{outline-offset:-2px}
+.line[aria-current=true]{background:var(--tint);box-shadow:inset 2px 0 var(--accent)}
+.line canvas{width:24px;height:24px;display:block}
+.line strong{color:var(--speaker,var(--muted));font-weight:600}
+.words{grid-column:2/-1}
+time{color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.quiet{font-style:italic}
+#tracks{display:grid;gap:8px}
+.player{display:grid;grid-template-columns:40px minmax(0,1fr) 40px;gap:8px;align-items:center;height:64px;padding:0 12px;text-align:center}
+.track{position:relative;height:60px}
+.track canvas,.track input{position:absolute;inset:0;width:100%;height:100%}
+.track input{margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+.track:has(:focus-visible)::after{content:"";position:absolute;left:var(--thumb);top:50%;width:26px;height:38px;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:7px;pointer-events:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media(max-width:620px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Кто сейчас говорит</h1>
+  <p>Репетиция показа · выдуманный разговор, 40 с</p>
+  <div class="tools" role="group" aria-label="Управление всеми вариантами">
+    <button class="primary" id="play" type="button">Пауза</button>
+    <button id="restart" type="button">Сначала</button>
+    <button id="slow" type="button" aria-pressed="false" title="В три раза медленнее">Медленно</button>
+    <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
+    <label>Тема <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+    <label>Анимация <select id="motion"><option value="all">Вся</option><option value="needed">Только нужная</option><option value="off">Выключена</option></select></label>
+  </div>
+</header>
+<main>
+  <section aria-labelledby="rings-title"><h2 id="rings-title">На месте видео</h2><div class="grid" id="rings"></div></section>
+  <section aria-labelledby="flowers-title"><h2 id="flowers-title">Возле имени</h2><div class="grid" id="flowers"></div></section>
+  <section aria-labelledby="tracks-title"><h2 id="tracks-title">Полоса времени</h2><div id="tracks"></div></section>
+</main>
+<p class="sr" id="keys">Пробел запускает или ставит на паузу. Стрелки влево и вправо перематывают на пять секунд.</p>
+<script>
+const TOTAL=40, TAU=2*Math.PI, TAIL=TAU*15/24, RAYS=72, PETALS=12;
+const names=['Пауза','Лида','Миша','Нина','Не распознано'];
+const spans=[
+  [0,4.2,1,'Так, начнём с экрана записи. Всем видно?','47586 06495 0785'],
+  [4.2,4.8,2,'Угу.','47'],
+  [4.8,16.8,3,'Видно. Сначала покажи, кто сейчас говорит. Потом перетащи ползунок к началу вопроса, чтобы было понятно, как вернуться к нужной реплике. И оставь секунду на ответ.','75 057695 047691 008645459756 08631463 0086456'],
+  [16.8,18.45,0],
+  [18.45,22.1,1,'Вот вопрос. Сейчас отмотаю чуть назад.','7984 05977452'],
+  [22.1,23.6,4],
+  [23.6,27.5,2,'Прости, последнее слово пропало. Повтори?','374576536 00585'],
+  [27.5,32,1,'Чуть назад. Смотри, ползунок снова у вопроса.','6873 007865675489'],
+  [32,35,3,'Да. Теперь видно, кто ответил.','8 04760957'],
+  [35,39.4,2,'Тогда оставляем так. На показе я задам вопрос.','3568575 00694653784'],
+  [39.4,TOTAL,0]
+].map(([start,end,who,text,pattern],i)=>{
+  let syllables=[], length=0;
+  for(const [j,digit] of [...(pattern||'')].entries()){
+    const level=+digit/9, width=level ? .80+((j*7+i*3)%9)/17 : 1.10;
+    syllables.push({start:length,end:length+width,level});
+    length+=width;
+  }
+  return {i,start,end,who,text,syllables,length,spoken:!!text};
+});
+const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
+const lerp=(a,b,p)=>a+(b-a)*p;
+const ease=p=>p*p*(3-2*p);
+const crest=a=>(.5+.5*Math.cos(3*a))**1.3;
+const at=t=>spans.findLast(s=>s.start<=t)||spans[0];
+const previous=s=>spans[(s.i+spans.length-1)%spans.length];
+const share=(s,t)=>clamp((t-s.start)/(s.end-s.start));
+const fade=(s,t,duration)=>ease(clamp((t-s.start)/duration));
+function syllableAt(t,s){
+  const u=share(s,t)*s.length, syllable=s.syllables.find(x=>u<x.end);
+  if(!syllable)return 0;
+  const p=(u-syllable.start)/(syllable.end-syllable.start);
+  return syllable.level*ease(clamp(p/.33))*ease(clamp((1-p)/.55));
+}
+function volumeAt(t,s=at(t)){
+  if(!s.spoken||t<=s.start||t>=s.end)return 0;
+  const edge=ease(clamp(Math.min(t-s.start,s.end-t)/.07));
+  // Soften the attacks without filling the gaps between phrases.
+  return edge*clamp((syllableAt(t-.06,s)+2*syllableAt(t-.03,s)+3*syllableAt(t,s)
+    +2*syllableAt(t+.03,s)+syllableAt(t+.06,s))/8);
+}
+function playbackAt(t){
+  const s=at(t), before=previous(s);
+  const carry=before.spoken?1-fade(s,t,.15):0;
+  const gathering=s.spoken?ease(clamp((t-s.end+.22)/.19)):0;
+  return {t,s,p:s.spoken?share(s,t):0,level:volumeAt(t,s),carry,
+    gathered:Math.max(carry,gathering),
+    gate:s.spoken?ease(clamp(Math.min(t-s.start,s.end-t)/.10)):0,
+    talking:lerp(+before.spoken,+s.spoken,fade(s,t,.15))};
+}
+const radial=(a,inner,outer,width,alpha=1,fill=1)=>({a,inner,outer,width,alpha,fill});
+function ringAt(kind,frame,motion){
+  const {t,s,p,level,gate,carry,gathered,talking}=frame;
+  const round=kind===1, petals=kind===2, full=motion==='all', off=motion==='off';
+  const sign=round&&full?gathered:0;
+  function edges(a){
+    const peak=crest(a), logo=1-(.15+.19*peak);
+    if(off)return [s.spoken?(kind===0 ? .85 : logo):.98,1];
+    if(!full)return [petals?lerp(.80,logo,.55):.74,.94];
+    if(petals){
+      const spread=(.5+.5*Math.cos(3*a))**lerp(2.4,.75,level);
+      return [1-(.03+gate*(.07+.10*spread)+level*(.03+.30*spread)),1+.07*level*spread];
+    }
+    const wave=.5+.22*Math.sin(3*a+1.3*t)+.16*Math.sin(5*a-1.9*t)+.12*Math.sin(2*a+.7*t);
+    const ripple=.6+.4*Math.sin(11*a+6*t);
+    const inner=.72+level*(-.10+.05*Math.sin(2*a-1.1*t)+.035*Math.sin(3*a+.8*t));
+    const outer=Math.min(1.08,inner+.05+level*(.10+.62*wave**2+.16*ripple));
+    return [lerp(inner,logo,sign),lerp(outer,1,sign)];
+  }
+  const active=full?talking:+s.spoken;
+  const rays=Array.from({length:RAYS},(_,i)=>{
+    const a=TAIL+TAU*i/RAYS, [inner,outer]=edges(a);
+    // Fade the last sweep while the next one starts.
+    const swept=ease(clamp(p*RAYS-i));
+    const fill=round&&!off?Math.max(swept,full?carry:0):active;
+    return radial(a,inner,outer,2.9+sign*.8,.22+.70*fill,fill);
+  });
+  const a=TAIL+(round&&!off?TAU*p:0), [,edge]=edges(a);
+  const tail=radial(a,edge+.09,edge+.205,5,.24+.73*active,active);
+  return {rays,tail};
+}
+function flowerProgress(s,t,motion){
+  if(t<s.start)return 0;
+  if(t>=s.end||motion==='off')return 1;
+  const p=share(s,t), steps=Math.max(1,Math.floor((s.end-s.start)*4+1e-8));
+  return motion==='needed'?Math.floor(p*steps)/steps:p;
+}
+function flowerAt(kind,p){
+  const rays=Array.from({length:PETALS+1},(_,i)=>{
+    const tail=i===PETALS, a=TAIL+TAU*i/PETALS;
+    const step=ease(clamp(p*(PETALS+1)-i));
+    const growth=kind===1?ease(p):ease(clamp(p/.18));
+    const inner=tail?1.15:1-(.28+.24*crest(a));
+    const outer=tail?1.29:1, width=tail?2.2:1.8;
+    if(kind===0)return radial(a,inner,lerp(inner,outer,step),width,step);
+    return radial(a,growth*inner,growth*outer,width*lerp(.35,1,growth),
+      kind===1?ease(clamp(p/.18)):growth,kind===2?step:1);
+  });
+  return {rays,dot:1-ease(clamp(p*(kind===0?PETALS+1:6)))};
+}
+function trackSpan(width){
+  const space=Math.max(1,width-20);
+  const count=24*Math.max(1,Math.min(Math.floor(space/120),Math.round(space/144)));
+  const span=Math.min(space,count*7);
+  return {inset:(width-span)/2,span,count};
+}
+const seconds=t=>Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0');
+</script>
+<script>
+const $=id=>document.getElementById(id), root=document.documentElement;
+const query=new URLSearchParams(location.search), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const paletteOptions={
+  ink:[['#2b46c4','#00808c','#fff'],['#9db0ff','#63d6d6','#0c1433']],
+  sea:[['#006d66','#46821e','#fff'],['#5fd6c5','#b2dc6e','#04211e']],
+  berry:[['#ad1457','#6e32aa','#fff'],['#ff8fb8','#c8aaff','#33071a']],
+  old:[['#d63f00','#ad1f69','#fff','#b53700'],['#ff7a3d','#ff9ccb','#1d0d04']]
+};
+const ringNames=['Вода','Реплика по кругу','Лепестки'];
+const flowerNames=['Раскрывается','Бутон','Закрашивается'];
+const trackNames=['Цветной ползунок','Цветная полоса'];
+function samples(id,titles,content){
+  const box=$(id);
+  box.innerHTML=titles.map((title,i)=>`<article class="sample" aria-labelledby="${id}-${i}">
+    <h3 id="${id}-${i}">${title}</h3>${content(i,title)}</article>`).join('');
+  return [...box.children];
+}
+const rings=samples('rings',ringNames,i=>`<div class="ring"><canvas aria-hidden="true"></canvas>
+  <span ${i===0?'role="status"':'aria-hidden="true"'}></span></div>`).map(el=>({
+  canvas:el.querySelector('canvas'), name:el.querySelector('.ring span')
+}));
+const flowers=samples('flowers',flowerNames,()=>`<ol class="lines">${spans.map(s=>`
+  <li><button type="button" class="line${s.spoken?'':' quiet'}" data-row="${s.i}"${s.spoken?` style="--speaker:var(--s${s.who})"`:''}>
+    ${s.spoken?'<canvas aria-hidden="true"></canvas>':'<span aria-hidden="true"></span>'}
+    <strong>${names[s.who]}</strong><time>${seconds(s.start)}</time>
+    ${s.text?`<span class="words">${s.text}</span>`:''}</button></li>`).join('')}</ol>`).map((el,kind)=>
+  [...el.querySelectorAll('.line')].map((button,i)=>({
+    kind,button,span:spans[i],canvas:button.querySelector('canvas'),key:''
+  })));
+const tracks=samples('tracks',trackNames,(_,title)=>`<div class="player">
+  <time class="now" aria-label="Текущее время"></time>
+  <div class="track"><canvas aria-hidden="true"></canvas>
+  <input type="range" min="0" max="${TOTAL}" step="any" aria-label="${title}, место записи" aria-describedby="keys"></div>
+  <time aria-label="Длительность записи">${seconds(TOTAL)}</time></div>`).map(el=>({
+  box:el.querySelector('.track'),canvas:el.querySelector('canvas'),input:el.querySelector('input'),now:el.querySelector('.now')
+}));
+
+const decode=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(v=>v<=.04045?v/12.92:((v+.055)/1.055)**2.4);
+const mix=(a,b,p)=>a.map((v,i)=>lerp(v,b[i],p));
+const css=c=>'rgb('+c.map(v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055))).join(',')+')';
+let colors, revision=0, activeRow=-1;
+let motion='all', slow=false, drag=null, pending=null, snap=-1;
+const frozen=query.has('t')&&query.get('t').trim()!==''&&Number.isFinite(+query.get('t'));
+let time=frozen?clamp(+query.get('t'),0,TOTAL):0, playing=!frozen, last=performance.now();
+const visible=new Map();
+const pixelRatio=()=>window.devicePixelRatio||1;
+
+function canvasFrame(canvas,w=canvas.clientWidth,h=canvas.clientHeight){
+  if(!w||!h)return null;
+  const width=Math.round(w*pixelRatio()),height=Math.round(h*pixelRatio());
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  const g=canvas.getContext('2d');
+  g.setTransform(width/w,0,0,height/h,0,0);g.clearRect(0,0,w,h);g.lineCap='round';
+  return {g,w,h};
+}
+function stroke(g,x,y,toX,toY,width,color,alpha=1){
+  if(alpha<=0)return;
+  g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=width;g.beginPath();
+  g.moveTo(x,y);g.lineTo(toX,toY);g.stroke();
+}
+function drawRadial(g,x,y,r,ray,color){
+  const dx=r*Math.sin(ray.a),dy=-r*Math.cos(ray.a);
+  stroke(g,x+dx*ray.inner,y+dy*ray.inner,x+dx*ray.outer,y+dy*ray.outer,ray.width,color,ray.alpha);
+}
+function currentColor(frame,get,duration){
+  const {s,t}=frame, color=get(s.who);
+  return motion==='off'||snap===s.i?color:mix(get(previous(s).who),color,fade(s,t,duration));
+}
+function drawRings(frame){
+  const speaker=motion==='all'?currentColor(frame,n=>colors.speaker[n],.25):colors.speaker[frame.s.who];
+  const name=names[frame.s.who], labelColor=css(speaker);
+  for(const [kind,ring] of rings.entries()){
+    if(ring.name.textContent!==name)ring.name.textContent=name;
+    ring.name.style.color=labelColor;
+    const key=`${revision}/${motion}/${pixelRatio()}/${ring.canvas.clientWidth}/${motion==='all'||motion==='needed'&&kind===1?time:frame.s.who}`;
+    if(key===ring.key)continue;
+    ring.key=key;
+    const canvas=canvasFrame(ring.canvas);
+    if(!canvas)continue;
+    const {g,w,h}=canvas, radius=Math.min(w,h)*.38;
+    const {rays,tail}=ringAt(kind,frame,motion);
+    for(const ray of [...rays,tail]){
+      const shade=.10*(.5+.5*Math.sin(ray.a));
+      drawRadial(g,w/2,h/2,radius,ray,css(mix(colors.muted,speaker,(1-shade)*ray.fill)));
+    }
+  }
+}
+function drawFlower(item){
+  const {canvas,span,kind}=item, p=flowerProgress(span,time,motion);
+  const key=`${revision}/${pixelRatio()}/${p}`;
+  if(key===item.key)return;
+  item.key=key;
+  const {g}=canvasFrame(canvas,24,24), {rays,dot}=flowerAt(kind,p);
+  g.globalAlpha=.7*dot;g.fillStyle=css(colors.muted);g.beginPath();g.arc(12,12,2,0,TAU);g.fill();
+  for(const ray of rays){
+    const color=css(mix(colors.pale,colors.speaker[span.who],ray.fill));
+    drawRadial(g,12,12,8.2,ray,color);
+  }
+}
+function trackRays(width){
+  const layout=trackSpan(width);
+  const rays=Array.from({length:layout.count},(_,i)=>{
+    const u=(i+.5)/layout.count,t=u*TOTAL,s=at(t),dt=TOTAL/layout.count/3;
+    const level=Math.max(volumeAt(t),volumeAt(t-dt,s),volumeAt(t+dt,s));
+    return {u,who:s.who,h:s.spoken?2.1+6.6*level:.65,
+      palette:mix(colors.accent,colors.to,u)};
+  });
+  return {...layout,rays};
+}
+function drawTracks(frame){
+  const thumb=currentColor(frame,n=>n?colors.speaker[n]:colors.accent,.25);
+  const position=time/TOTAL, label=`${seconds(time)} из ${seconds(TOTAL)}. ${names[frame.s.who]}`;
+  for(const [kind,track] of tracks.entries()){
+    const {canvas,input,now,box}=track, stamp=seconds(time);
+    if(now.textContent!==stamp)now.textContent=stamp;
+    if(input.getAttribute('aria-valuetext')!==label)input.setAttribute('aria-valuetext',label);
+    input.value=time;
+    const size=canvasFrame(canvas);
+    if(!size)continue;
+    const {g,w,h}=size;
+    if(w!==track.width||track.revision!==revision){
+      track.layout=trackRays(w);
+      track.width=w;
+      track.revision=revision;
+    }
+    const {inset,span,count,rays}=track.layout, y=h/2;
+    const x=inset+span*position;
+    for(const ray of rays){
+      const px=inset+span*ray.u;
+      const p=motion==='off'?Number(position>=ray.u):ease(clamp((position-ray.u)*count+.5));
+      const target=kind?colors.speaker[ray.who]:ray.palette;
+      stroke(g,px,y-ray.h,px,y+ray.h,Math.min(2.2,span/count*.49),
+        css(mix(colors.muted,target,p)),.35+.65*p);
+    }
+    stroke(g,x,h/2-15,x,h/2+15,12.5,colors.surface);
+    stroke(g,x,h/2-15,x,h/2+15,8.5,css(thumb));
+    box.style.setProperty('--thumb',x+'px');
+  }
+}
+function paint(){
+  const frame=playbackAt(time);
+  drawRings(frame);
+  drawTracks(frame);
+  if(frame.s.i!==activeRow){
+    for(const column of flowers){
+      column[activeRow]?.button.removeAttribute('aria-current');
+      column[frame.s.i].button.setAttribute('aria-current','true');
+    }
+    activeRow=frame.s.i;
+  }
+  for(const item of visible.values())drawFlower(item);
+}
+function restyle(){
+  const dark=$('theme').value==='dark';
+  const [accent,to,on,button=accent]=paletteOptions[$('palette').value][+dark];
+  root.dataset.theme=$('theme').value;
+  root.style.setProperty('--accent',button);
+  root.style.setProperty('--on-accent',on);
+  root.style.setProperty('--tint',`color-mix(in srgb,${button} ${dark?14:8}%,transparent)`);
+  const surface=dark?'#1d1c1b':'#fbfaf8', muted=decode(dark?'#b3aba3':'#635d57');
+  const speaker=dark?['#8fb8ff','#63d6c6','#ff9ccb']:['#1f5fd0','#00736a','#ad1f69'];
+  speaker.forEach((value,i)=>root.style.setProperty('--s'+(i+1),value));
+  colors={surface,muted,accent:decode(accent),to:decode(to),speaker:[muted,...speaker.map(decode),muted],
+    pale:mix(decode(surface),muted,dark?.22:.42)};
+  revision++;
+  paint();
+}
+function syncFrame(){
+  const running=playing&&drag===null;
+  if(running&&pending===null)pending=requestAnimationFrame(tick);
+  if(!running&&pending!==null){cancelAnimationFrame(pending);pending=null}
+}
+function advance(now){
+  if(playing&&drag===null){
+    time+=Math.max(0,now-last)/(slow?3000:1000);
+    if(time>=TOTAL){time%=TOTAL;snap=-1}
+    if(at(time).i!==snap)snap=-1;
+  }
+  last=Math.max(last,now);
+}
+function tick(now){
+  pending=null;
+  if(!playing||drag!==null)return;
+  advance(now);
+  paint();
+  syncFrame();
+}
+function seek(t){
+  time=clamp(t,0,TOTAL);
+  snap=at(time).i;
+  last=performance.now();
+  paint();
+}
+function togglePlay(){
+  if(!playing&&time===TOTAL)seek(0);
+  playing=!playing;
+  last=performance.now();
+  $('play').textContent=playing?'Пауза':'Слушать';
+  syncFrame();
+}
+$('play').onclick=togglePlay;
+$('restart').onclick=()=>seek(0);
+$('slow').onclick=()=>{
+  advance(performance.now());
+  slow=!slow;
+  $('slow').setAttribute('aria-pressed',String(slow));
+};
+const rowCanvases=new Map();
+for(const column of flowers)for(const item of column){
+  item.button.onclick=()=>seek(item.span.start);
+  if(item.canvas)rowCanvases.set(item.canvas,item);
+}
+const observer=new IntersectionObserver(entries=>{
+  for(const {target,isIntersecting,intersectionRatio} of entries){
+    if(isIntersecting&&intersectionRatio>0){
+      const item=rowCanvases.get(target);
+      visible.set(target,item);
+      drawFlower(item);
+    }else visible.delete(target);
+  }
+});
+for(const canvas of rowCanvases.keys())observer.observe(canvas);
+for(const {input,box} of tracks){
+  const pointerTime=e=>{
+    const bounds=box.getBoundingClientRect(), {inset,span}=trackSpan(box.clientWidth);
+    return (e.clientX-bounds.left-inset)/span*TOTAL;
+  };
+  input.oninput=()=>seek(+input.value);
+  input.onpointerdown=e=>{
+    if(!e.isPrimary||e.button!==0||drag!==null)return;
+    e.preventDefault();
+    input.focus({preventScroll:true});
+    input.setPointerCapture(e.pointerId);
+    drag=input;
+    syncFrame();
+    seek(pointerTime(e));
+  };
+  const dragTo=e=>{if(drag===input&&input.hasPointerCapture(e.pointerId))seek(pointerTime(e))};
+  input.onpointermove=input.onpointerup=dragTo;
+  input.onlostpointercapture=()=>{
+    if(drag!==input)return;
+    drag=null;
+    last=performance.now();
+    syncFrame();
+  };
+}
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('select')||e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+  if(e.code==='Space'&&!e.target.matches('button')){
+    e.preventDefault();
+    if(!e.repeat)togglePlay();
+  }
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault();
+    seek(time+(e.key==='ArrowLeft'?-5:5));
+  }
+});
+if(Object.hasOwn(paletteOptions,query.get('palette')))$('palette').value=query.get('palette');
+if(['light','dark'].includes(query.get('theme')))$('theme').value=query.get('theme');
+const requestedMotion=['all','needed','off'].includes(query.get('motion'))?query.get('motion'):'all';
+let motionChoice=requestedMotion;
+function setMotion(){
+  motion=reduced.matches?'off':motionChoice;
+  $('motion').value=motion;
+  $('motion').disabled=reduced.matches;
+}
+function changeMotion(){setMotion();paint()}
+$('theme').onchange=$('palette').onchange=restyle;
+$('motion').onchange=()=>{motionChoice=$('motion').value;changeMotion()};
+reduced.addEventListener('change',changeMotion);
+const resize=new ResizeObserver(paint);
+for(const {canvas} of [...rings,...tracks])resize.observe(canvas);
+window.addEventListener('resize',paint);
+$('play').textContent=playing?'Пауза':'Слушать';
+setMotion();
+restyle();
+syncFrame();
+</script>
+</body>
+</html>

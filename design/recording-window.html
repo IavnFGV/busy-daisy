@@ -1,0 +1,1528 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — макет: окно записи</title>
+<style>
+:root{color-scheme:light dark;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433);--tint:light-dark(#2b46c414,#9db0ff24);--s1:light-dark(#1f5fd0,#8fb8ff);--s2:light-dark(#00736a,#63d6c6);--s3:light-dark(#ad1f69,#ff9ccb);--s0:var(--muted)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+[hidden]{display:none!important}
+body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;overflow-x:clip}
+.top{display:flex;flex-wrap:wrap;align-items:end;gap:16px 32px;max-width:1240px;margin:auto;padding:28px 16px 20px}
+.top h1{margin:0;font-size:clamp(30px,4vw,44px);line-height:1.05;font-weight:650}.top p{margin:6px 0 0;max-width:60ch}
+.states{display:flex;flex-wrap:wrap;gap:6px}.states button{min-height:44px;padding:0 16px;font:inherit;color:inherit;background:light-dark(#fff,#2a2827);border:1px solid #8886;border-radius:10px;cursor:pointer}
+.states button[aria-pressed=true]{background:light-dark(#171513,#f6f3ef);color:light-dark(#fff,#171513)}
+.stage{display:flex;justify-content:center;padding:8px 20px 48px}
+.win{position:relative;display:flex;flex-direction:column;overflow:hidden;width:1180px;height:760px;min-width:min(640px,calc(100% - 2px));min-height:480px;max-width:min(1180px,calc(100% - 2px));resize:both;container-type:inline-size;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;box-shadow:0 14px 40px #0003;font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif;opacity:0}
+#rays{display:block;position:absolute;inset:0;width:100%;height:100%;z-index:4;pointer-events:none}
+.body,.player,.note,.head-actions{opacity:var(--reveal,0)}
+.win button{font:inherit;color:inherit;background:none;border:0;border-radius:9px;min-height:36px;padding:0 10px;cursor:pointer;white-space:nowrap}
+.win button:hover{background:var(--line)}.win :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.win button.primary{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 14px}.win button.quiet{color:var(--muted);font-size:13px}
+.win svg.i{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.head{flex:none;display:flex;align-items:center;gap:4px;height:52px;padding:0 8px 0 18px;border-bottom:1px solid var(--line)}
+.head-actions{display:flex;gap:4px}
+.head b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.head .when{color:var(--muted);margin-left:8px;white-space:nowrap}.gap{flex:1}
+
+/* Result on the left, picture and words on the right. */
+.body{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.45fr) minmax(300px,1fr);grid-template-rows:auto minmax(0,1fr)}
+.body::before{content:"";grid-column:2;grid-row:1/3;border-left:1px solid var(--line);pointer-events:none}
+.left{grid-column:1;grid-row:1/3;min-width:0;min-height:0;display:flex;flex-direction:column}
+.video{grid-column:2;grid-row:1;position:relative;margin:14px 14px 0;border-radius:9px;overflow:hidden;background:#20302c;aspect-ratio:16/9}
+.video>svg{display:block;width:100%;height:100%}
+.vbar{position:absolute;right:6px;top:6px;display:flex;gap:4px}.video button{min-height:32px;font-size:13px;background:#000a;color:#fff}.video button:hover{background:#000}
+.talk{grid-column:2;grid-row:2;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
+.scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
+.win[data-video=off] .video{display:none}
+.win[data-video=big] .video{grid-column:1;grid-row:1/3;align-self:center;margin:14px}.win[data-video=big] .left{display:none}
+.win[data-talk=off] .body{grid-template-columns:1fr}.win[data-talk=off] .talk,.win[data-talk=off] .body::before,.win[data-talk=off][data-video=on] .video{display:none}
+
+.tabs{flex:none;display:flex;align-items:center;gap:2px;padding:10px 14px 0 18px}.tabs [role=tab]{color:var(--muted)}.tabs [aria-selected=true]{color:var(--ink);font-weight:600;background:var(--tint)}
+.tabs .made{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+#result{overflow-x:hidden;padding:14px 24px 28px 28px}#result>*{max-width:720px}
+#result h1{margin:4px 0 6px;font-size:20px;line-height:27px;font-weight:600;text-wrap:balance}
+#result h2{margin:24px 0 4px;font-size:17px;line-height:24px;font-weight:600}
+#result .line{display:flex;gap:12px;width:calc(100% + 20px);margin-left:-10px;padding:7px 10px;text-align:left;white-space:normal}
+.line .w{flex:1}.line small{display:block;font-size:13px;color:var(--muted)}.line .who{width:118px}.line .due{width:92px;font-size:13px;color:var(--muted)}
+.mark{flex:none;width:10px;height:10px;margin-top:6px;border:2px solid var(--muted);border-radius:50%;background:var(--muted)}.mark.open{border-color:var(--accent);background:none}
+#result .sec{display:block;width:calc(100% + 20px);margin:18px 0 0 -10px;padding:6px 10px;text-align:left;white-space:normal;font-size:17px;font-weight:600}.sec time{font-size:13px;font-weight:400;color:var(--accent);margin-left:8px}
+#result .on{background:var(--tint)}
+.prose p{margin:4px 0 10px;line-height:24px;max-width:66ch}.prose ul{margin:4px 0 10px;padding-left:20px}.prose li{margin:3px 0}.empty{color:var(--muted);max-width:52ch}
+.name{font-weight:600;font-size:13px}
+.article-build{position:relative;min-height:210px}
+.article-build canvas{display:block;position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.article-build .word,.article-build .sec time{opacity:0}
+#result .article-build .sec{background:none}
+.build-status{position:absolute;inset:150px 0 auto;margin:0;text-align:center;color:var(--muted);pointer-events:none}
+#tabs{display:flex;gap:2px;margin-right:auto}
+
+.bar{flex:none;display:flex;align-items:center;padding:10px 12px 4px 20px}.bar b{flex:1;font-size:17px;font-weight:600}
+#feed{position:relative;padding:4px 12px 24px}
+.flower{width:26px;height:26px}
+.msg .t{display:inline-flex;align-items:center;gap:5px;margin-left:-4px}.msg .t time{min-width:30px;text-align:left;font-variant-numeric:tabular-nums}.msg .rename{min-height:26px;padding:0 6px;vertical-align:middle}
+.msg{position:relative;margin:0 0 8px;padding:6px 8px;border-radius:9px}.msg p{margin:0;cursor:pointer}
+.msg .t{min-height:26px;padding:0 4px;vertical-align:middle;font-size:13px;color:var(--muted)}.msg .was{font-size:13px;color:var(--muted)}
+.msg .fix{position:absolute;right:4px;top:2px;min-height:28px;padding:0 8px;font-size:13px;color:var(--muted);opacity:0}.msg:hover .fix,.msg .fix:focus-visible,.msg.lost .fix{opacity:1}
+.msg.me{margin-left:36px;border:1px solid var(--line);background:var(--raised)}.msg.on{background:var(--tint)}.msg.lost p{color:var(--muted);font-style:italic}
+.msg textarea{box-sizing:border-box;display:block;width:100%;margin:4px 0 6px;padding:8px 10px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--accent);border-radius:9px;resize:none;field-sizing:content}
+.acts{display:flex;flex-wrap:wrap;gap:4px}
+#back{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);box-shadow:0 4px 14px #0003}
+
+.away{display:flex;align-items:center;margin:8px 8px 0 14px;padding-left:8px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--muted)}.away[hidden]{display:none}
+.win .away button{margin-left:auto;font-size:13px;color:var(--accent)}
+
+/* The video in a window of its own: the picture fills it, everything else comes with the pointer. */
+.pop{position:fixed;z-index:20;box-sizing:border-box;width:480px;aspect-ratio:16/9;min-width:300px;max-width:96vw;overflow:hidden;resize:horizontal;border-radius:12px;background:#20302c;color:#fff;box-shadow:0 18px 60px #0008,0 0 0 1px #fff3;font-size:14px;touch-action:none;cursor:grab;container-type:inline-size}
+.pop[hidden]{display:none}.pop:active{cursor:grabbing}
+.pop>svg{display:block;width:100%;height:100%;pointer-events:none}
+.pop button{display:grid;place-items:center;min-width:36px;height:36px;padding:0 8px;font:inherit;color:#fff;background:none;border:0;border-radius:9px;cursor:pointer;white-space:nowrap}
+.pop button:hover{background:#fff3}.pop button[aria-pressed=true]{background:#fff3}.pop :focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.pop svg.i{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pop .over{position:absolute;left:0;right:0;display:flex;align-items:center;gap:4px;padding:6px;opacity:0;transition:opacity .15s}
+.pop:hover .over,.pop:focus-within .over,.pop.show .over{opacity:1}
+.pop .upper{top:0;background:linear-gradient(#000e 55%,#0000);padding-bottom:20px}.pop .upper b{flex:1;min-width:0;padding-left:8px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .lower{bottom:0;background:linear-gradient(#0000,#000c);padding:22px 12px 6px 6px}
+.pop .lower canvas{flex:1;min-width:0;height:36px;cursor:pointer}.pop .lower time{min-width:38px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.pop .says{position:absolute;left:50%;bottom:14px;box-sizing:border-box;width:max-content;max-width:88%;transform:translateX(-50%);margin:0;padding:5px 12px;border-radius:9px;background:#000b;text-align:center;line-height:1.35;pointer-events:none;transition:bottom .15s}
+.pop .says:empty,.pop.mute .says{display:none}.pop:hover .says,.pop:focus-within .says,.pop.show .says{bottom:58px}
+.pop:fullscreen{width:100vw;border-radius:0;font-size:22px}
+@container (max-width:400px){.pop .upper .pin{display:none}}
+
+/* No summary yet: the words take the window, what can be made of them waits beside. */
+.make{display:none;grid-column:2;grid-row:2;flex-direction:column;gap:8px;padding:18px 20px;min-width:0}.make b{font-size:15px}.make p{margin:0 0 4px;font-size:13px;color:var(--muted)}.win .make button{border:1px solid var(--line);text-align:left}
+.win[data-bare=on] .make{display:flex}.win[data-bare=on] .left{display:none}.win[data-bare=on] .body{grid-template-columns:minmax(0,1fr) minmax(240px,320px)}
+.win[data-bare=on] .talk{grid-column:1;grid-row:1/3}.win[data-bare=on] #feed>*{max-width:760px}.win[data-bare=on][data-talk=off] .talk{display:flex}
+#feed .part{display:flex;align-items:center;gap:10px;margin:18px 0 8px;font-size:13px;font-weight:600;color:var(--muted)}#feed .part:first-child{margin-top:4px}#feed .part::after{content:"";flex:1;border-top:1px solid var(--line)}#feed .part small{font-weight:400}
+.win .part button{min-height:28px;font-size:13px;color:var(--accent)}
+.wait{display:flex;align-items:center;gap:12px;margin:0 8px 8px;color:var(--muted);font-style:italic}.wait canvas{flex:none;width:56px;height:56px}
+.parts{position:relative}.win #parts{color:var(--muted);margin-left:6px}#parts[hidden]{display:none}
+.pop-list{position:absolute;z-index:5;top:46px;left:0;width:300px;max-height:420px;overflow:auto;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}.pop-list[hidden]{display:none}
+.win .pop-list button{display:flex;gap:8px;width:100%;text-align:left}.pop-list button span{flex:1;overflow:hidden;text-overflow:ellipsis}.pop-list button small{color:var(--muted)}.pop-list button[aria-current=true]{background:var(--tint);font-weight:600}.pop-list hr{border:0;border-top:1px solid var(--line);margin:6px 4px}
+.stale{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:4px 4px 4px 12px;border:1px solid var(--line);border-radius:9px;font-size:13px}.win .stale button{margin-left:auto;color:var(--accent);font-size:13px}
+.alert{display:flex;align-items:center;gap:8px;margin:8px 14px 0;padding:4px 4px 4px 12px;background:var(--tint);border-radius:9px;font-size:13px}.alert[hidden]{display:none}.win .alert button{margin-left:auto;color:var(--accent);font-size:13px}
+.seek-text{flex:0 1 190px;min-width:60px;height:30px;box-sizing:border-box;margin-left:auto;padding:0 10px;font:inherit;font-size:13px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px}.bar #hits{font-size:13px;color:var(--muted);white-space:nowrap}
+#feed mark{color:inherit;background:color-mix(in srgb,var(--accent) 24%,transparent);border-radius:3px}
+/* Projects in the list. */
+.gather{flex:none;display:flex;align-items:center;gap:8px;margin:0 18px 4px;padding:6px 6px 6px 14px;background:var(--tint);border-radius:9px}.gather[hidden]{display:none}.gather span{flex:1}
+.cover .many{font-size:17px;font-weight:600;color:var(--muted)}
+.win .rec .fold,.win .rec .pick{position:absolute;left:2px;top:24px;z-index:1;min-height:28px;width:28px;padding:0;display:grid;place-items:center;color:var(--muted)}.rec .fold svg{transition:rotate .15s}.rec .fold[aria-expanded=true] svg{rotate:90deg}
+.rec .pick{opacity:0}.rec:hover .pick,.rec .pick:focus-visible,.rec .pick[aria-pressed=true],.picking .rec .pick{opacity:1}.rec .pick i{display:grid;place-items:center;width:16px;height:16px;border:1.5px solid currentColor;border-radius:5px;background:var(--surface)}.rec .pick[aria-pressed=true] i{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}.rec .pick svg{width:12px;height:12px;stroke-width:3;opacity:0}.rec .pick[aria-pressed=true] svg{opacity:1}
+.rec.sub{margin-left:44px}.rec.sub .pick{display:none}.rec.picked{background:var(--tint)}
+.ghost{position:fixed;z-index:30;pointer-events:none}
+.sheet{position:absolute;inset:0;z-index:7;display:grid;place-items:center;background:#0005}.sheet[hidden]{display:none}.sheet>div{box-sizing:border-box;width:min(560px,92%);max-height:86%;overflow:auto;padding:18px 20px;background:var(--surface);border-radius:14px;box-shadow:0 18px 60px #0006}
+.sheet h2{margin:0 0 4px;font-size:17px}.sheet p{margin:0 0 12px;color:var(--muted)}.sheet ol{list-style:none;margin:0 0 12px;padding:0}.sheet li{display:flex;align-items:center;gap:8px;min-height:42px;border-bottom:1px solid var(--line)}.sheet li span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.sheet li small{color:var(--muted)}.sheet li i{width:18px;color:var(--muted);font-style:normal}
+.win .sheet li button{min-width:34px}.sheet button:disabled{opacity:.3}.sheet .acts{justify-content:flex-end}.sheet label{display:flex;align-items:center;gap:10px;flex:1;min-width:0}
+.sheet input[type=checkbox]{width:17px;height:17px;accent-color:var(--accent)}
+.panes{display:none}
+@container (max-width:760px){
+ .panes{grid-column:1;grid-row:1;display:flex;gap:2px;padding:8px 12px 0}.win .panes button[aria-pressed=true]{background:var(--tint);font-weight:600}
+ .win .body,.win[data-bare=on] .body{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr)}.body::before{display:none}
+ .win .video{grid-column:1;grid-row:2;justify-self:center;width:auto;height:min(200px,28cqh);height:190px;margin:10px 14px 0}
+ .win .left,.win .talk,.win[data-bare=on] .talk{grid-column:1;grid-row:3}.win:not([data-pane=talk]):not([data-bare=on]) .talk{display:none}.win[data-pane=talk] .left{display:none}
+ .win #tabs{display:none}.win .tabs .made{display:inline}
+ .win[data-bare=on] .body{grid-template-rows:auto auto minmax(0,1fr) auto}.win[data-bare=on] .panes{display:none}.win .make{grid-column:1;grid-row:4;flex-flow:row wrap;align-items:center;padding:8px 14px;border-top:1px solid var(--line)}.win .make p{display:none}
+}
+
+/* The list lies in the same window, under its title. */
+.shelf{position:absolute;inset:53px 0 0;z-index:2;display:flex;flex-direction:column}
+.finder{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px;padding:12px 18px}
+.finder input{box-sizing:border-box;flex:1 1 150px;max-width:340px;height:36px;padding:0 12px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px}
+#filters{display:flex;gap:2px}#filters button{color:var(--muted)}#filters button[aria-pressed=true]{background:var(--tint);color:inherit;font-weight:600}
+#records{flex:1;min-height:0;overflow:auto;padding:0 10px 18px}
+.rec:hover .still~canvas{background:color-mix(in srgb,var(--surface),var(--accent) 8%)}
+#records h3{margin:14px 8px 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.rec{position:relative;border-radius:9px}.rec:hover,.rec:focus-within{background:var(--tint)}
+.win .rec .go{box-sizing:border-box;display:grid;grid-template-columns:112px minmax(0,1fr) auto;align-items:center;gap:0 14px;width:100%;min-height:76px;padding:8px 110px 8px 8px;text-align:left;white-space:normal}
+.win .rec .go:hover{background:none}
+.cover{position:relative;display:grid;place-items:center;width:104px;height:60px}.cover>*{grid-area:1/1}.cover .still{width:104px;height:59px;border-radius:7px}.cover canvas{width:60px;height:60px}
+.type{width:22px;height:22px;fill:none;stroke:currentColor;stroke-linecap:round}.cover .type{width:22px;height:22px;color:var(--muted)}
+.cover .still+.type{box-sizing:border-box;width:32px;height:32px;padding:7px;border-radius:50%;background:#000a;color:#fff}
+.cover .still~canvas{position:absolute;right:-9px;bottom:-5px;width:34px;height:34px;border-radius:50%;background:var(--surface)}
+.cover.working .still~canvas{width:48px;height:48px;right:-12px;bottom:-7px}.cover.working .still+.type{translate:-14px -3px}
+#filters button{display:flex;align-items:center;gap:6px}
+.rec small{display:block;font-size:13px;color:var(--muted)}.rec .found{color:inherit}.rec mark{color:inherit;background:var(--tint);font-weight:600}
+.rec .has{font-size:13px;color:var(--muted);text-align:right}
+.win .rec .del{position:absolute;right:10px;top:20px;font-size:13px;color:var(--muted);opacity:0}.rec:hover .del,.rec .del:focus-visible{opacity:1}
+.empty{max-width:44ch;margin:80px auto;text-align:center;color:var(--muted)}.empty b{display:block;margin-bottom:6px;color:var(--ink,inherit);font-size:17px}
+.win:is([data-list=on],[data-list=file]) .note{opacity:1}.win[data-list=file] .back{opacity:1}
+/* A file on its way to becoming a recording. */
+.intake{position:absolute;inset:53px 0 0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0 24px 20px;text-align:center}
+.intake .ring{position:relative;display:grid;place-items:center;width:210px;height:210px}.intake .ring canvas{position:absolute;inset:0;width:100%;height:100%}
+.intake .ring b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.intake .stage-name{font-size:17px;font-weight:600}.intake .left-time{min-height:22px;color:var(--muted)}
+.intake .heard{display:flex;flex-direction:column;justify-content:flex-end;width:min(560px,100%);height:72px;margin:8px 0 12px;overflow:hidden;color:var(--muted);mask:linear-gradient(#0000,#000 60%)}.intake .heard p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.intake .heard p:last-child{color:var(--text,inherit)}
+.win .stage-name:focus{outline:none}
+.after{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}.after span{color:var(--muted);margin-right:4px}
+.win .after button{border:1px solid var(--line);border-radius:18px;padding:0 14px}.win .after button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+.intake .goes{min-height:20px;font-size:13px;color:var(--muted)}.intake .act{display:flex;gap:8px;margin-top:8px}
+.hint{position:absolute;inset:0;z-index:6;display:grid;place-content:center;justify-items:center;gap:2px;background:color-mix(in srgb,var(--surface) 94%,transparent);text-align:center;pointer-events:none}.hint[hidden]{display:none}
+.hint canvas{width:260px;height:260px}.hint b{font-size:20px}.hint small{font-size:13px;color:var(--muted)}
+.picker{position:absolute;z-index:3;right:18px;top:102px;width:290px;padding:8px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}.picker[hidden]{display:none}.picker p{margin:2px 10px 6px;font-size:13px;color:var(--muted)}.picker button{display:block;width:100%;text-align:left}
+.win[data-list=on] .back{display:none}
+.win .back{display:flex;align-items:center;gap:2px;margin-left:-10px;padding:0 10px 0 4px;color:var(--muted);opacity:var(--reveal,0)}
+@container (max-width:860px){.back span,#filters .type{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:112px minmax(0,1fr)}.rec .cover{grid-row:1/3}}
+
+.player{box-sizing:border-box;position:relative;flex:none;display:flex;align-items:center;gap:8px;height:64px;padding:0 12px;border-top:1px solid var(--line)}
+.win .player .play{flex:none;height:44px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;text-align:left;font-size:13px}
+.play canvas{width:44px;height:44px}.play span{width:54px}
+.player time{min-width:40px;background:var(--surface);font-size:13px;text-align:center;font-variant-numeric:tabular-nums}#speed{min-width:58px}
+.track{position:relative;flex:1;min-width:0;height:60px}.track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+.track:has(:focus-visible)::after{content:"";position:absolute;left:var(--thumb);top:calc(50% + 1px);width:26px;height:38px;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:7px;pointer-events:none}
+.tip{position:absolute;bottom:44px;transform:translateX(-50%);padding:4px 8px;font-size:13px;line-height:18px;white-space:nowrap;pointer-events:none}
+.tip svg{display:block;width:176px;height:99px;margin:2px -2px 5px;border-radius:6px}
+.tip,.menu,.note{background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}
+.menu{position:absolute;z-index:3;right:130px;top:48px;width:230px;padding:6px}.menu button{display:block;width:100%;text-align:left}
+.note{position:absolute;z-index:3;left:18px;bottom:72px;display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 14px}
+@container (max-width:860px){.body{grid-template-columns:minmax(0,1.1fr) minmax(280px,1fr)}.head .when,.tabs .made,.hide{display:none}.tabs{flex-wrap:wrap}#result .line{flex-wrap:wrap;gap:0 10px}.line .todo{flex-basis:100%}.line .who,.line .due{width:auto}#result{padding-left:20px;padding-right:14px}}
+.top .states{margin-left:0}.top h1{font-size:22px;line-height:28px}.top p{font-size:13px}.top{gap:10px 16px;padding-block:12px}.top label{display:flex;align-items:center;gap:8px}.top select{min-height:38px;max-width:132px;font:inherit}
+.top .primary{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+@media(max-width:680px){.stage{padding-inline:0}}
+@media(prefers-reduced-motion:no-preference){.line,.msg,.sec{transition:background .2s}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Окно записи</h1><p>Всё выдумано, звука в макете нет.</p></div>
+  <div class="states" id="kinds"><button data-v="list">Список</button><button data-v="lecture">Видео</button><button data-v="call">Звонок</button><button data-v="audio">Только звук</button></div>
+  <div class="states" id="sizes"><button data-v="1180">Широкое</button><button data-v="760">Узкое</button></div>
+  <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
+  <label>Анимация открытия <select id="turn"><option value="">Случайная</option><option value="open">Размыкается</option><option value="roll">Катится</option><option value="wave">Волной</option><option value="off">Без анимации</option></select></label>
+  <label>Ромашки у реплик <select id="flowers"><option value="">Случайные</option><option value="ray">Раскрываются</option><option value="bud">Бутон</option><option value="paint">Закрашиваются</option><option value="off">Без ромашек</option></select></label>
+  <div class="states"><button id="slow" aria-pressed="false" title="В три раза медленнее">Медленно</button><button class="primary" id="open" hidden>Открыть запись</button></div>
+</header>
+<main class="stage"><section class="win" id="win" aria-label="Окно записи">
+  <div class="head"><button class="back" id="toList" aria-label="Все записи" inert><svg class="i" viewBox="0 0 24 24"><path d="M14 6l-6 6 6 6"/></svg><span>Все записи</span></button><b id="title"></b><span class="when" id="when"></span><span class="parts head-actions"><button id="parts" aria-expanded="false" hidden></button><span class="pop-list" id="partList" hidden></span></span><i class="gap"></i>
+    <div class="head-actions" id="headActions" inert><button id="more" aria-expanded="false">Ещё</button></div>
+    <button aria-label="Свернуть"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button id="close" aria-label="Закрыть запись"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button id="isCall" title="Переложить запись в «Звонки» или обратно"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
+  <div class="body" id="content" inert>
+    <div class="panes" id="panes"></div>
+    <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
+    <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><div class="vbar"><button id="detach" title="Видео в отдельном окне">Открепить</button><button id="big"></button></div></div>
+    <div class="talk"><div class="away" id="away" hidden>Видео в отдельном окне<button id="attach">Вернуть сюда</button></div><div class="bar"><b>Разговор</b><input type="search" class="seek-text" id="seekText" placeholder="Найти" aria-label="Найти в разговоре"><span id="hits" role="status"></span><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="alert" id="alert" hidden></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
+    <div class="make" id="make"><b></b><p>Текст уйдёт в Gemini. Видео и звук останутся на компьютере</p><button data-v="Конспект">Собрать конспект</button><button data-v="Статья">Собрать статью</button><button data-v="Протокол">Собрать протокол</button></div>
+  </div>
+  <div class="shelf" id="shelf">
+    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок" title="Звонки, которые записал Стенограф, и те, что вы отметили сами">Звонки</button><button data-f="Видео" title="Открытые видеофайлы">Видео</button><button data-f="Звук" title="Открытые звуковые файлы">Звук</button><button data-f="Проект" hidden>Проекты</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
+    <div class="gather" id="gather" hidden></div>
+    <div id="records"></div>
+  </div>
+  <div class="intake" id="intake" aria-label="Распознавание файла">
+    <div class="ring"><canvas id="intakeRays" aria-hidden="true"></canvas><b id="percent"></b></div>
+    <div class="stage-name" id="stageName" role="status" tabindex="-1"></div><div class="left-time" id="leftTime"></div>
+    <div class="heard" id="heard" aria-hidden="true"></div>
+    <div class="after" id="voices"><span>Сколько человек говорит:</span><button data-n="">Само</button><button data-n="1">1</button><button data-n="2">2</button><button data-n="3">3</button><button data-n="4">4</button><button data-n="5">Больше</button></div>
+    <div class="after" id="after"><span>Когда закончим, сделать:</span><button data-v="Конспект" aria-pressed="false">Конспект</button><button data-v="Статья" aria-pressed="false">Статью</button><button data-v="Протокол" aria-pressed="false">Протокол</button></div>
+    <div class="goes" id="goes"></div>
+    <div class="act"><button id="halt"></button><button class="primary" id="another">Выбрать другой файл</button></div>
+  </div>
+  <div class="picker" id="picker" hidden><p>В программе здесь окно Windows. Для макета выберите:</p><button data-pick="video">Видео</button><button data-pick="sound">Звук</button><button data-pick="many">Несколько файлов, один не подходит</button><button data-pick="again">Файл, который уже открывали</button><button data-pick="silent">Видео без звука</button><button data-pick="wrong">Не тот файл</button></div>
+  <div class="sheet" id="sheet" hidden><div role="dialog" aria-modal="true" id="sheetBody"></div></div>
+  <div class="hint" id="hint" hidden><canvas id="hintRays" aria-hidden="true"></canvas><b>Отпустите, и начнём</b><small>Видео или звук, можно несколько сразу. Файл останется на своём месте</small></div>
+  <div class="note" id="note" role="status" hidden><span id="noteText"></span><button id="undo">Отменить</button></div>
+  <div class="player" id="player" inert><button class="play" id="play"><canvas id="glyphRays" aria-hidden="true"></canvas><span id="playText">Слушать</span></button><time id="now" aria-label="Текущее время"></time><div class="track" id="track"><input type="range" id="seek" min="0" step="any" aria-label="Место записи"><div class="tip" id="tip" hidden></div></div><time id="total" aria-label="Длительность записи"></time><button id="speed" title="Скорость"></button></div>
+  <canvas id="rays" aria-hidden="true"></canvas>
+  <i id="probe" hidden></i>
+</section></main>
+<section class="pop" id="pop" aria-label="Видео" hidden>
+  <svg viewBox="0 0 640 360" id="popFrame" aria-hidden="true"></svg>
+  <p class="says" id="says"></p>
+  <div class="over upper"><b id="popTitle"></b><button class="pin" id="pin" aria-pressed="true" title="Держать поверх всех окон">Поверх окон</button><button id="subs" aria-pressed="true" title="Слова под видео">Слова</button><button id="full" aria-label="На весь экран" title="На весь экран"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button><button id="popClose" aria-label="Вернуть видео в окно записи" title="Вернуть в окно записи"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="over lower"><button id="popPlay" aria-label="Слушать"><svg class="i" viewBox="0 0 24 24"><path id="popGlyph"/></svg></button><time id="popNow"></time><canvas id="popRays" aria-hidden="true"></canvas><time id="popTotal"></time></div>
+</section>
+<script>
+const $=id=>document.getElementById(id),ask=new URLSearchParams(location.search),win=$('win'),root=document.documentElement;
+const at=s=>s.split(':').reduce((a,b)=>a*60+ +b,0),clock=s=>{const h=Math.floor(s/3600),m=Math.floor(s/60)%60,x=String(Math.floor(s%60)).padStart(2,'0');return h?`${h}:${String(m).padStart(2,'0')}:${x}`:`${m}:${x}`};
+// Time, speaker (null: nothing was recognised), words.
+const lecture={video:true,heading:'Как читать топографическую карту',title:'Лекция 3. Как читать карту',when:'Видео, 33 минуты',end:at('33:00'),names:['Я','Лектор','Вопрос из зала'],tabs:['Конспект','Статья','Протокол'],
+ lines:[['0:04',1,'Сегодня научимся читать топографическую карту: видеть по линиям, где подъём, а где овраг.'],['1:30',1,'Горизонталь соединяет точки одной высоты. Если идти вдоль неё, не поднимаешься и не спускаешься.'],['4:12',1,'Число на линии — это высота. Обычно подписана каждая пятая, она толще.'],['7:40',1,'Чем ближе линии, тем круче склон. Редкие линии — почти ровное место.'],['10:05',2,'А если линии слились в одну?'],['10:14',1,'Это обрыв. На карте его ещё рисуют зубцами.'],['13:20',null,'Не распознано, 12 секунд'],['13:32',1,'Теперь условные знаки. Синим — вода, зелёным — лес, чёрным — то, что построили люди.'],['18:50',1,'Пунктир с точками — это тропа, её может уже не быть.'],['22:10',1,'Проложим маршрут. Не по прямой, а так, чтобы линии пересекались пореже.'],['26:45',2,'Как понять, сколько займёт подъём?'],['26:58',1,'Час на четыре километра и ещё час на каждые шестьсот метров набора.'],['31:20',1,'Дома возьмите карту своей местности и найдите самый пологий подъём.']],
+ notes:[['1:30','Горизонтали',['Линия соединяет точки одной высоты.','Подписана каждая пятая линия, она толще.']],['7:40','Крутизна склона',['Линии близко — круто, редко — полого.','Слились в одну — обрыв, его отмечают зубцами.']],['13:32','Условные знаки',['Синее — вода, зелёное — лес, чёрное — постройки.','Тропы на карте может уже не быть.']],['22:10','Маршрут',['Вести так, чтобы реже пересекать линии.','Час на 4 км и ещё час на каждые 600 м подъёма.']]],
+ story:[['1:30','Линия, по которой не устаёшь','Представьте, что вы идёте по склону и не поднимаетесь ни на шаг. Ваш след и есть горизонталь: все её точки лежат на одной высоте. Каждая пятая линия на карте толще остальных, на ней подписана высота.'],['7:40','Где начинается крутизна','Смотрите на расстояние между линиями. Редкие говорят о ровном месте, частые — о крутом склоне. Если линии слились, впереди обрыв.'],['22:10','Маршрут без лишних подъёмов','Короткий путь редко бывает лёгким. Ведите маршрут так, чтобы он реже пересекал горизонтали. Для расчёта времени возьмите час на четыре километра и добавьте час на каждые шестьсот метров набора.']],
+ items:[['Кто что делает',[['todo','Взять карту своей местности и найти пологий подъём',12]]],['Вопросы с ответом',[['told','Если линии слились в одну?',4,'Это обрыв'],['told','Сколько займёт подъём?',10,'Час на 4 км и час на каждые 600 м набора']]]]};
+const call={title:'Подготовка стенда к выставке',when:'Вчера, 11:30',end:at('1:34'),names:['Я','Марта','Собеседник 2','Собеседник 3'],tabs:['Протокол','Конспект','Статья'],story:null,
+ lines:[['0:06',1,'Давайте начнём с выставки. Стенд привезут в среду или в четверг?'],['0:13',2,'В четверг утром. Я вчера звонил перевозчику, он подтвердил.'],['0:21',0,'Хорошо, тогда монтаж ставим на четверг, на два часа.'],['0:30',1,'А кто встречает машину? Мне в это время забирать каталоги.'],['0:44',3,'Могу я, только пришлите номер водителя.'],['0:52',2,'Пришлю после звонка. И ещё: хватит ли нам розеток у стены?'],['1:01',0,'Не знаю, надо спросить у площадки.'],['1:10',1,'Я напишу им сегодня. Заодно спрошу про свет.'],['1:17',null,'Не распознано, 8 секунд'],['1:25',2,'Тогда каталоги печатаем двести штук, как в том году?']],
+ notes:[['0:06','Стенд',['Привезут в четверг утром, монтаж в два часа.']],['0:52','Площадка',['Нужно узнать про розетки и свет.']]],
+ items:[['Ждут ответа',[['ask','Хватит ли розеток у стены?',5],['ask','Печатаем двести каталогов, как в прошлом году?',9]]],['Кто что делает',[['todo','Встретить машину со стендом',4,3,'четверг'],['todo','Прислать номер водителя',5,2,'после звонка'],['todo','Написать площадке про розетки и свет',7,1,'сегодня']]],['Решения',[['fact','Монтаж в четверг в два часа',2]]]]};
+const kinds={lecture,call,audio:{...lecture,video:false,when:'Звук, 33 минуты'}};
+const callStory=[
+ ['0:06','Стенд привезут в четверг','Перевозчик подтвердил доставку на четверг утром. Монтаж назначили на два часа. Машину встретит Собеседник 3, а Собеседник 2 пришлёт ему номер водителя после звонка.'],
+ ['0:52','Розетки и свет','Пока неизвестно, хватит ли розеток у стены. Марта сегодня напишет площадке и заодно спросит про освещение.'],
+ ['1:25','Сколько печатать каталогов','В прошлом году напечатали двести каталогов. На звонке предложили повторить этот тираж. Сколько печатать в этот раз, ещё не решили.']
+];
+let kind,d,tab=0,pos=0,playing=false,speed=1,follow=true,editing=-1,past=null,shown=-2;
+let video=ask.get('video')||'on',side=ask.get('talk')!=='off';
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const snapshot=['at','close','glyph','pos','build'].some(key=>ask.has(key))||ask.get('play')==='1'||ask.get('end')==='1';
+const seconds=()=>performance.now()/1000;
+const parameter=(id,fallback=0)=>ask.has(id)&&Number.isFinite(+ask.get(id))?Math.max(0,+ask.get(id)):fallback;
+const fixes={};
+// A correction belongs to its recording, also when it is made inside a project.
+function fixKey(i){
+ const part=d.parts&&partOf(at(d.lines[i][0])),rec=part?part.rec:openedRow??records.find(x=>x.k===kind);
+ return rec.id+':'+(part?i-d.lines.findIndex(([t])=>at(t)>=part.start):i);
+}
+// Leaving keeps what was being typed; the note offers to take it back.
+function keepDraft(){if(editing>=0&&$('feed').querySelector('textarea'))finish(true)}
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt(0)+';'),person=n=>`<span class="name" style="color:var(--s${hue(n)})">${d.names[n]}</span>`;
+// Four colours for any number of people.
+const hue=n=>n>3?(n-1)%3+1:n;
+const partOf=t=>d.parts?.findLast(x=>x.start<=t);
+// In a project a place is the recording and the time inside it.
+const spot=t=>{const s=at(t),x=partOf(s);return x?`${x.index+1} · ${clock(s-x.start)}`:t};
+const current=()=>d.lines.findLastIndex(([t])=>at(t)<=pos);
+
+function contours(x,y,r,n){let s='';for(let i=0;i<n;i++){const k=r*(1-i/n);s+=`<path d="M${x-k} ${y}C${x-k} ${y-k*.8} ${x-k*.2} ${y-k*.75} ${x+k*.3} ${y-k*.6}S${x+k*1.1} ${y-k*.2} ${x+k} ${y+k*.25}S${x+k*.1} ${y+k*.75} ${x-k*.3} ${y+k*.62}S${x-k} ${y+k*.4} ${x-k} ${y}Z" stroke-width="${i%5?1.4:3}"/>`}return s}
+function frameAt(t){const n=[0,90,460,812,1330,1880].filter(x=>x<=t).length-1,words=['Как читать карту','Горизонтали','Крутизна склона','Условные знаки','Маршрут','Домашнее задание'][n];
+ const art=n===2?contours(300,215,100,12)+contours(520,215,90,3):n===3?'<path d="M300 130C380 90 420 190 600 140" stroke="#7cc4e8" stroke-width="7"/><path d="M300 210h300" stroke-width="4" stroke-dasharray="16 10 1 10"/><path d="M320 290v-30h36v30zM420 290l18-40 18 40zM500 290l18-40 18 40z" stroke-width="3"/>':contours(430,205,150,n===1?7:11)+(n>3?'<path d="M300 310C350 330 400 320 460 280S540 220 450 190" stroke="#ffb27a" stroke-width="5" stroke-dasharray="12 10"/>':'');
+ return `<rect width="640" height="360" fill="#20302c"/><g fill="none" stroke="#b9d6c6" stroke-linecap="round" stroke-linejoin="round">${art}</g><text x="32" y="60" fill="#f3f7f4" font-size="28" font-weight="600" font-family="Segoe UI">${words}</text>`}
+const pictureAt=t=>{
+ const x=partOf(t);
+ if(!x)return d.frame||frameAt(t);
+ if(!hasPicture(x.rec))return `<rect width="640" height="360" fill="#23262b"/><g fill="none" stroke="#8fa3b5" stroke-width="10" stroke-linecap="round">${[18,44,66,40,22].map((h,i)=>`<path d="M${272+24*i} ${150-h}v${2*h}"/>`).join('')}</g><text x="320" y="270" text-anchor="middle" fill="#e8ecef" font-size="26" font-weight="600" font-family="Segoe UI">${esc(x.rec.title)}</text><text x="320" y="304" text-anchor="middle" fill="#9fb0bd" font-size="19" font-family="Segoe UI">Здесь только звук</text>`;
+ return x.rec.k?frameAt(t-x.start):x.rec.frame||frameAt(t-x.start);
+};
+const slide=()=>{$('frame').innerHTML=$('popFrame').innerHTML=pictureAt(pos)};
+// Frames of the other invented videos.
+const shots={
+ shop:'<rect width="640" height="360" fill="#3a2f2a"/><path d="M0 290h640v70H0z" fill="#241c19"/><path d="M70 70h500v200H70z" fill="#f0c98a"/><path d="M70 70h500v26H70z" fill="#c9573c"/><g fill="#6b4a3a"><path d="M120 270v-70h70v70zM450 270v-100h60v100z"/><circle cx="320" cy="205" r="42"/><path d="M300 247h40v23h-40z"/></g>',
+ stand:'<rect width="640" height="360" fill="#26323d"/><path d="M0 280h640v80H0z" fill="#18212a"/><path d="M130 80h250v200H130z" fill="#d9e2e8"/><path d="M400 130h120v150H400z" fill="#8fb3c9"/><path d="M160 115h150M160 145h190M160 175h110" stroke="#5c7385" stroke-width="12"/><path d="M470 280V90M440 90h60" stroke="#f1b24a" stroke-width="10"/>'
+};
+
+function row([k,x,i,a,b]){const [t,n]=d.lines[i];
+ return `<button class="line" data-at="${at(t)}">`+(k==='todo'?`<span class="w todo">${x}</span>${a==null?'':`<span class="who">${person(a)}</span><span class="due">${b}</span>`}`
+  :`<i class="mark ${k==='ask'?'open':''}"></i><span class="w">${x}${k==='told'?`<br>— ${a}`:''}<small>${person(n)}, ${spot(t)}</small></span>`)+'</button>'}
+function prose(sections,building=false){
+ const words=text=>building?text.split(' ').map(word=>`<span class="word">${word}</span>`).join(' '):text;
+ return '<div class="prose"'+(building?' inert aria-hidden="true"':'')+'>'+sections.map(([t,x,y])=>
+  `<button class="sec" data-at="${at(t)}">${words(x)}<time>${spot(t)}</time></button>`+
+  (Array.isArray(y)?`<ul>${y.map(z=>`<li>${z}</li>`).join('')}</ul>`:`<p>${words(y)}</p>`)).join('')+'</div>';
+}
+function result(tabsChanged=true){
+ const what=d.tabs[tab],article=what==='Статья',story=d.story||(kind==='call'&&buildDone()?callStory:null);
+ const none=article&&!story,building=none&&build!==null;
+ if(tabsChanged)$('tabs').innerHTML=d.tabs.map((x,i)=>`<button role="tab" aria-selected="${i===tab}" data-i="${i}">${x}</button>`).join('');
+ $('made').textContent=none?'':(article?'Готова':'Готов')+', Gemini';
+ $('copy').textContent='Скопировать '+(article?'статью':what.toLowerCase());
+ $('copy').hidden=none;
+ $('result').innerHTML=(d.stale?`<div class="stale">${d.stale}<button id="renew">Обновить</button></div>`:'')+`<h1>${what==='Протокол'?d.title:d.heading||d.title}</h1>`+(building
+  ?'<div class="article-build">'+prose(callStory,true)+'<canvas id="buildRays" aria-hidden="true"></canvas><p class="build-status" role="status">Собираем статью. Текст записи отправлен в Gemini</p></div>'
+  :none?'<p class="empty">Статьи пока нет. Чтобы её собрать, текст записи уйдёт в Gemini. Звук останется на компьютере.</p><button class="primary" id="build">Собрать статью</button>'
+  :what==='Протокол'?d.items.map(([t,l])=>`<h2>${t}</h2>`+l.map(row).join('')).join('')
+  :prose(article?story:d.notes));
+ articleLayout=null;
+ light();
+}
+function feed(){const q=$('seekText').value.trim().toLowerCase(),hit=x=>{const text=esc(x);if(!q)return text;let out='',from=0,n;const low=x.toLowerCase();while((n=low.indexOf(q,from))>=0){out+=esc(x.slice(from,n))+'<mark>'+esc(x.slice(n,n+q.length))+'</mark>';from=n+q.length}return out+esc(x.slice(from))};
+ let part=null;const headed=(i,t)=>{const x=partOf(at(t));if(!x||x===part)return '';part=x;return `<div class="part">${x.index+1}. ${esc(x.rec.title)} <small>${x.rec.type.toLowerCase()}, ${x.rec.length}</small>${x.rec.error?`<button data-do="again" data-id="${x.rec.id}">Повторить</button>`:''}</div>`};
+ $('feed').innerHTML=d.lines.map(([t,n,x,pending],i)=>{const head=headed(i,t);if(pending)return head+`<p class="wait msg" data-i="${i}"><canvas data-id="${part.rec.id}" aria-hidden="true"></canvas><span>${esc(pending)}</span></p>`;return head+reply([t,n,x],i,hit)}).join('');shown=-2;light();if(colors){flowers();waits()}}
+function reply([t,n,x],i,hit){const fixed=fixes[fixKey(i)],lost=n===null&&!fixed;
+ const top=`<button class="t" data-at="${at(t)}" title="Слушать отсюда">${n===null||$('flowers').value==='off'?'':'<canvas class="flower" aria-hidden="true"></canvas>'}<time>${d.parts?spot(t).split(' · ')[1]:t}</time></button>`+(n?`<button class="rename" title="Переименовать">${person(n)}</button>`:'')+(fixed?'<span class="was">исправлено</span>':'');
+ if(i===editing)return `<div class="msg on" data-i="${i}">${top}<textarea aria-label="Текст реплики">${esc(fixed||(n===null?'':x))}</textarea><div class="acts"><button class="primary" data-do="save">Сохранить</button><button data-do="cancel">Отмена</button><button data-do="hear">Послушать</button>${fixed?'<button data-do="reset">Вернуть распознанное</button>':''}</div></div>`;
+ return `<div class="msg${n===0?' me':''}${lost?' lost':''}" data-i="${i}">${top}<button class="fix" data-do="edit">${lost?'Вписать':'Исправить'}</button><p>${hit(fixed||x)}</p></div>`}
+function light(){const k=current();
+ document.querySelectorAll('#feed .msg').forEach(m=>m.classList.toggle('on',+m.dataset.i===k||+m.dataset.i===editing));
+ const marks=[...document.querySelectorAll('#result [data-at]')],times=marks.map(b=>+b.dataset.at);
+ const best=d.tabs[tab]==='Протокол'?(k<0?-1:at(d.lines[k][0])):Math.max(-1,...times.filter(t=>t<=pos));
+ marks.forEach((b,i)=>b.classList.toggle('on',times[i]===best));
+ if(k!==shown){shown=k;if(follow&&editing<0)bring()}}
+function bring(){const f=$('feed'),m=f.querySelector(`.msg[data-i="${Math.max(0,current())}"]`);if(m)f.scrollTop=m.offsetTop-f.clientHeight*.3}
+const TAU=2*Math.PI,LOGO_BARS=24,TAIL_ANGLE=TAU*15/LOGO_BARS;
+const OPEN=2.03,PACE=2.2,HOLD=.40,FADE=.16,GLYPH=.35,RING=76,FLYING=70;
+let R=RING;
+const clamp=(x,min=0,max=1)=>Math.max(min,Math.min(max,x));
+const lerp=(a,b,p)=>a+(b-a)*p;
+const ease=p=>p*p*(3-2*p);
+const crest=a=>(.5+.5*Math.cos(3*a))**1.3;
+
+function radial(a,inner,outer,width){
+ const mid=(inner+outer)/2;
+ return {x:Math.sin(a)*mid,y:-Math.cos(a)*mid,a:a-Math.PI/2,h:(outer-inner)/2,width};
+}
+const tailRay=radial(TAIL_ANGLE,1.12,1.26,.10);
+const place=(ray,x,y,r)=>({...ray,x:x+ray.x*r,y:y+ray.y*r,h:ray.h*r,width:ray.width*r});
+function fly(from,to,p,arc=0){
+ let turn=(to.a-from.a)%Math.PI;
+ if(turn>Math.PI/2)turn-=Math.PI;
+ if(turn<-Math.PI/2)turn+=Math.PI;
+ const dx=to.x-from.x,dy=to.y-from.y;
+ const bend=Math.sin(Math.PI*p)*clamp(arc,-.24,.24)*Math.min(1,72/Math.max(1,Math.hypot(dx,dy)));
+ return {x:lerp(from.x,to.x,p)-dy*bend,y:lerp(from.y,to.y,p)+dx*bend,
+  a:from.a+turn*p,h:lerp(from.h,to.h,p),width:lerp(from.width,to.width,p)};
+}
+function strokeRay(g,ray,color,opacity=1){
+ if(opacity<=0||ray.width<=0)return;
+ const dx=Math.cos(ray.a)*ray.h,dy=Math.sin(ray.a)*ray.h;
+ g.globalAlpha=opacity;g.strokeStyle=color;g.lineWidth=ray.width;
+ g.beginPath();g.moveTo(ray.x-dx,ray.y-dy);g.lineTo(ray.x+dx,ray.y+dy);g.stroke();
+}
+function canvasFrame(canvas){
+ const {width:w,height:h}=canvas.getBoundingClientRect();
+ if(!w||!h)return null;
+ const r=devicePixelRatio||1,width=Math.round(w*r),height=Math.round(h*r);
+ if(canvas.width!==width)canvas.width=width;
+ if(canvas.height!==height)canvas.height=height;
+ const g=canvas.getContext('2d');
+ g.setTransform(width/w,0,0,height/h,0,0);g.clearRect(0,0,w,h);g.lineCap='round';
+ return {g,w,h};
+}
+
+const palettes={
+ ink:[['#2b46c4','#00808c','#fff'],['#9db0ff','#63d6d6','#0c1433']],
+ sea:[['#006d66','#46821e','#fff'],['#5fd6c5','#b2dc6e','#04211e']],
+ berry:[['#ad1457','#6e32aa','#fff'],['#ff8fb8','#c8aaff','#33071a']],
+ old:[['#d63f00','#ad1f69','#fff','#b53700'],['#ff7a3d','#ff9ccb','#1d0d04']]
+};
+let colors;
+const linear=v=>v<=10?v/(255*12.92):((v/255+.055)/1.055)**2.4;
+const srgb=v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055));
+const decode=hex=>[1,3,5].map(i=>linear(parseInt(hex.slice(i,i+2),16)));
+const darkMode=matchMedia('(prefers-color-scheme: dark)');
+function palette(){
+ const theme=$('theme').value,dark=theme?theme==='dark':darkMode.matches;
+ const [accent,they,on,button=accent]=palettes[$('palette').value][+dark];
+ root.dataset.theme=theme;
+ root.style.setProperty('--accent',button);
+ root.style.setProperty('--on-accent',on);
+ root.style.setProperty('--tint',`color-mix(in srgb, ${button} ${dark?14:8}%, transparent)`);
+ const probe=$('probe');
+ colors=Object.fromEntries(['surface','muted','s0','s1','s2','s3'].map(name=>{
+  probe.style.color=`var(--${name})`;
+  const color=getComputedStyle(probe).color;
+  return [name,name==='surface'?color:color.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v))];
+ }));
+ Object.assign(colors,{accent:decode(accent),they:decode(they),glyph:accent,surfaceInk:colors.surface.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v))});
+}
+const mix=(from,to,p)=>from.map((v,i)=>lerp(v,to[i],p));
+const ink=color=>'rgb('+color.map(srgb).join(',')+')';
+// Match the scRGB ramp in the download sign.
+const gradient=(from,to,a)=>mix(from,to,.5+.5*Math.sin(a));
+
+const turns=['open','roll','wave'];
+function chooseTurn(previous){
+ const choices=turns.filter(turn=>turn!==previous);
+ const chosen=$('turn').value;
+ return chosen==='off'?'open':chosen||choices[Math.floor(Math.random()*choices.length)];
+}
+let segments=[],mode,age=0,opened=true,frozen=snapshot,slow=false,last=seconds();
+let glyph=0,breathing=0,lastSecond=-1,heldPointer=null,hoverThumb=false,restoreFocus=false;
+const ready=()=>opened&&age===OPEN;
+const ray=(x,y,a,h,width)=>({x,y,a,h,width});
+const logoAngle=(u,sign)=>TAIL_ANGLE+sign*TAU*(u-.5/LOGO_BARS);
+function trackSpan(width){
+ // Fit whole groups of 24, trimming symmetrically between valid spacings.
+ const span=Math.max(1,width-20);
+ const count=LOGO_BARS*Math.max(1,Math.min(Math.floor(span/(5*LOGO_BARS)),Math.round(span/(6*LOGO_BARS))));
+ const length=Math.min(span,count*7);
+ return {inset:(width-length)/2,span:length,count};
+}
+function layout(w,h,left,center,width){
+ const {inset,span,count}=trackSpan(width);
+ return {x:w/2,cy:h/2-2,y:center-8,h,start:left+inset,span,count,thin:Math.min(2.2,span/count*.49)};
+}
+const turnAngle=(a,b)=>(b-a+9*Math.PI/2)%Math.PI-Math.PI/2;
+function playerFly(a,b,p,bow=0){
+ return ray(lerp(a.x,b.x,p),lerp(a.y,b.y,p)-bow*4*p*(1-p),
+  a.a+turnAngle(a.a,b.a)*p,lerp(a.h,b.h,p),lerp(a.width,b.width,p));
+}
+// Invented: words of different strength, quiet at both ends of a reply.
+function loudness(u,total){
+ const t=u*total,span=segments[speakerIndex(t)];
+ if(!span)return .55;
+ const part=(t-span.start)/(span.end-span.start),ends=ease(clamp(Math.min(part,1-part)*7));
+ const words=.52+.30*Math.sin(u*173)*Math.cos(u*61)+.24*Math.sin(u*419+1);
+ return 1.4+9.6*clamp(words)*(.25+.75*ends);
+}
+function stripHeight(u,pos,total,breath,missing){
+ if(missing)return .42+8.8*.015;
+ const syllable=.48+.23*Math.sin(pos*total*8.9+u*30)+.16*Math.sin(pos*total*15.3-u*20);
+ return loudness(u,total)+4*breath*syllable*(1-ease(clamp(Math.abs(u-pos)*13)));
+}
+function unroll(l,u,p,h,width){
+ const angle0=logoAngle(.5,1)-TAU,base=angle0*(1-p)**2;
+ const a=TAU*(1-p)*(u-.5),t=lerp(TAU*R,l.span,p)*(u-.5);
+ const dx=t*(a===0?1:Math.sin(a)/a),dy=t*(a===0?0:2*Math.sin(a/2)**2/a);
+ const x=lerp(l.x+R*Math.sin(angle0),l.start+l.span/2,p);
+ const y=lerp(l.cy-R*Math.cos(angle0),l.y,p**1.22)-36*Math.sin(Math.PI*p);
+ return ray(x+dx*Math.cos(base)-dy*Math.sin(base),y+dx*Math.sin(base)+dy*Math.cos(base),base+a-Math.PI/2,h,width);
+}
+function pace(t){
+ if(t>.5)return 1-pace(1-t);
+ return (t<.20?t*t/.40:t-.10)/.80;
+}
+function roll(l,u,raw,h,width){
+ const approach=ease(clamp(raw/.33)),f=pace(clamp((raw-.33)/.67));
+ if(u<=f)return ray(l.start+l.span*u,l.y,Math.PI/2,h,width);
+ const left=u-f,spin=lerp(logoAngle(0,-1),Math.PI,approach)-TAU*left;
+ const r=R*(1-.12*f);
+ const x=lerp(l.x,l.start+l.span*f,approach),y=lerp(l.cy,l.y-r,approach);
+ return ray(x+Math.sin(spin)*r,y-Math.cos(spin)*r-36*approach*left**2,spin-Math.PI/2,h,width);
+}
+function raysAt(mode,l,age,pos,total,breath,missing){
+ const raw=l.from?clamp((age+FADE)/(OPEN+FADE)):clamp((age-HOLD)/(OPEN-HOLD)),p=ease(raw),rolling=mode==='roll';
+ const spread=ease(clamp(raw/.32)),groupSize=l.count/LOGO_BARS;
+ const lead=Math.min(1,groupSize-1);
+ const rays=Array.from({length:l.count},(_,i)=>{
+  const group=(Math.floor(i/groupSize)+.5)/LOGO_BARS,slot=(i+.5)/l.count;
+  const u=lerp(group,slot,spread),a=logoAngle(group,rolling?-1:1);
+  const homeH=R*(.15+.19*crest(a))/2,targetH=stripHeight(slot,pos,total,breath,missing.has(i));
+  const width=lerp(.10*R,l.thin,ease(clamp(raw/.15)));
+  const landing=mode==='wave'?ease(clamp((raw-.38*(u-.5/LOGO_BARS))/.62)):p;
+  const size=rolling?ease(clamp(raw/.33)):landing;
+  const bend=mode==='wave'?4*landing*(1-landing):0;
+  const h=lerp(homeH,targetH,size)*(1-.30*bend);
+  const q=rolling?roll(l,u,raw,h,width):unroll(l,u,landing,h,width);
+  q.x-=Math.sin(q.a+Math.PI/2)*homeH*(1-size);
+  q.y+=Math.cos(q.a+Math.PI/2)*homeH*(1-size)-42*bend;
+  return {...q,a0:a,u:slot,landing,alpha:i%groupSize===lead?1:ease(clamp((spread-.30)/.45))};
+ });
+ const bottom=r=>r.y+Math.abs(Math.sin(r.a))*r.h+r.width/2;
+ if(!rolling){
+  const edge=Math.max(...rays.map(bottom));
+  const lift=Math.max(0,edge-l.y-6+22*(1-p));
+  for(const r of rays)r.y-=lift*(1-ease(clamp((r.landing-.85)/.15)));
+ }
+ const home=place(tailRay,l.x,l.cy,R);
+ const dest=ray(l.start+l.span*pos,l.y+1,Math.PI/2,15,8.5);
+ const tail=playerFly(home,dest,ease(clamp((raw-.12)/.70)));
+ const lowest=Math.max(...rays.map(bottom));
+ const dip=ease(clamp(raw/(rolling?.20:.29))),settle=ease(clamp((raw-.76)/.24));
+ if(rolling){
+  const carry=ease(clamp(raw/.33))*(1-ease(clamp((raw-.13)/.28)));
+  tail.x+=.92*(l.start-l.x)*carry;
+ }
+ tail.h=lerp(home.h,dest.h,ease(clamp((raw-.42)/.58)));
+ const reach=tail.h*Math.abs(Math.sin(tail.a))+tail.width/2;
+ const lane=Math.min(l.h-reach-1,Math.max(lowest+reach+tail.width+1,l.cy+105));
+ tail.y=lerp(lerp(home.y,lane,dip),dest.y,settle);
+ // Lift the line into alignment with the button at the end.
+ for(const r of rays)r.y+=8*settle;
+ tail.y+=8*settle;
+ return {rays,tail,p};
+}
+const fan=Array.from({length:6},(_,i)=>ray(13.5+3.45*i,22,Math.PI/2,10.5-1.85*i,2.45));
+const pause=fan.map((_,i)=>ray((i<3?15:29)+(i%3-1)*1.48,22,Math.PI/2,9,1.7));
+const glyphAt=p=>fan.map((r,i)=>playerFly(r,pause[i],ease(p)));
+// The ray that falls on a seam between two recordings is left out.
+function seamAt(parts,u,count,total){
+ if(parts.length>6)return false;
+ const i=Math.floor(u*count);
+ return parts.some(x=>x.start>0&&Math.floor(x.start/total*count)===i);
+}
+function playerRays(){
+ const canvas=$('rays'),frame=canvasFrame(canvas);
+ if(!frame)return;
+ const {g,w,h}=frame,box=canvas.getBoundingClientRect(),track=$('track');
+ const rect=track.getBoundingClientRect(),share=pos/d.end;
+ const l=layout(w,h,rect.left-box.left,rect.top-box.top+rect.height/2,rect.width);
+ const missing=new Set();
+ for(const {start,end,speaker} of segments){
+  if(speaker!==null)continue;
+  const first=Math.ceil(start/d.end*l.count-.5),last=Math.ceil(end/d.end*l.count-.5);
+  for(let i=first;i<last;i++)missing.add(i);
+  missing.add(Math.floor((start+end)/2/d.end*l.count));
+ }
+ // From the list the sign goes straight to the timeline, growing on its way.
+ const from=listed&&age<OPEN?rowSign():null;
+ if(from){
+  l.from=true;l.x=from.x-box.left;l.cy=from.y-box.top;
+  R=lerp(from.r,FLYING,ease(clamp((age+FADE)/.8)));
+  if(mode==='wave'){
+   // Its ends land at different times, so the whole ring drifts along or it would fold.
+   const f=ease(clamp((age+FADE)/1.25));
+   l.x=lerp(l.x,w/2,f);l.cy=lerp(l.cy,h/2+20,f);
+  }
+ }
+ const {rays,tail,p}=raysAt(mode,l,age,share,d.end,reduced.matches?0:breathing*5,missing);
+ R=RING;
+ document.querySelectorAll('#records canvas,#intakeRays').forEach(x=>x.style.opacity=from?.canvas===x&&age>-FADE?0:'');
+ if(age<=-FADE)return;
+ const parts=listed&&segments.map(({start,end,speaker})=>[speaker,(end-start)/d.end]);
+ for(const r of rays){
+  const logo=listed?speakerColor(speakerAtShare(parts,mode==='roll'?1-r.u:r.u)):gradient(colors.accent,colors.they,r.a0);
+  const played=ease(clamp((share-r.u)*l.count+.5));
+  const own=speakerColor(segments[speakerIndex(r.u*d.end)]?.speaker??null);
+  const bar=mix(mix(colors.muted,own,.45),own,played);
+  const seam=d.parts?lerp(+!seamAt(d.parts,r.u,LOGO_BARS,d.end),+!seamAt(d.parts,r.u,l.count/2,d.end),p):1;
+  strokeRay(g,r,ink(mix(logo,bar,p)),seam*r.alpha*lerp(1,lerp(.38,1,played),p));
+ }
+ const own=listed?speakerColor(speakerAtShare(parts,.6)):mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE));
+ const color=ink(mix(own,mix(speakerColor(voice.from),speakerColor(voice.to),ease(voice.p)),p));
+ strokeRay(g,{...tail,width:tail.width+4},colors.surface,ease(clamp((p-.85)/.15)));
+ strokeRay(g,{...tail,width:tail.width+(hoverThumb&&ready()?1.8:0)},color);
+ track.style.setProperty('--thumb',(tail.x-(rect.left-box.left))+'px');
+ const icon=canvasFrame($('glyphRays'));
+ if(icon)for(const r of glyphAt(glyph))strokeRay(icon.g,r,colors.glyph);
+}
+// The thumb has the colour of the one who speaks.
+let voice={from:null,to:null,p:1};
+const speakerNow=()=>segments[speakerIndex(pos)]?.speaker??null;
+const speakerColor=n=>n===null?colors.muted:n?colors['s'+hue(n)]:colors.accent;
+function speakerIndex(s){
+ return segments.findLastIndex(({start})=>start<=s);
+}
+// A small sign beside every reply: a dot before it, open by its end, whole after it.
+const PETALS=18,blooms=['ray','bud','paint'];
+let order=[];
+function shuffleBlooms(){
+ order=[];
+ segments.forEach((_,i)=>{const other=blooms.filter(x=>x!==order[i-1]);order.push(other[Math.floor(Math.random()*other.length)])});
+}
+function flowerRays(kind,p){
+ const growth=kind==='bud'?ease(p):ease(clamp(p/.18));
+ return Array.from({length:PETALS+1},(_,i)=>{
+  const last=i===PETALS,a=TAIL_ANGLE+TAU*i/PETALS,step=ease(clamp(p*(PETALS+1)-i));
+  const inner=last?1.15:1-(.28+.24*crest(a)),outer=last?1.29:1,width=last?.21:.15;
+  if(kind==='ray')return {...radial(a,inner,lerp(inner,outer,step),width),opacity:step,fill:1};
+  return {...radial(a,growth*inner,growth*outer,width*lerp(.35,1,growth)),opacity:kind==='bud'?ease(clamp(p/.18)):growth,fill:kind==='paint'?step:1};
+ });
+}
+function flowers(){
+ const choice=$('flowers').value;
+ document.querySelectorAll('#feed .flower').forEach(canvas=>{
+  const i=+canvas.closest('.msg').dataset.i,{start,end,speaker}=segments[i],kind=choice||order[i];
+  const p=reduced.matches?+(pos>=start):clamp((pos-start)/(end-start)),key=kind+p;
+  if(canvas.key===key&&canvas.colors===colors)return;
+  canvas.key=key;canvas.colors=colors;
+  const frame=canvasFrame(canvas);if(!frame){canvas.key=null;return}
+  const {g,w}=frame,dot=1-ease(clamp(p*6));
+  if(dot){g.globalAlpha=.7*dot;g.fillStyle=ink(colors.muted);g.beginPath();g.arc(w/2,w/2,2,0,TAU);g.fill()}
+  for(const ray of flowerRays(kind,p))strokeRay(g,place(ray,w/2,w/2,w*.34),ink(mix(mix(colors.surfaceInk,colors.muted,.4),speakerColor(speaker),ray.fill)),ray.opacity);
+ });
+}
+function time(force=true){
+ $('seek').value=pos;
+ const second=Math.floor(pos);
+ if(!force&&lastSecond===second)return;
+ lastSecond=second;
+ $('now').textContent=clock(pos);$('seek').setAttribute('aria-valuetext',clock(pos));
+ if(d.video)slide();
+ light();
+}
+function buttons(){
+ $('playText').textContent=playing?'Пауза':'Слушать';
+ const rate=String(speed).replace('.',',')+'×';
+ $('speed').textContent=rate;$('speed').setAttribute('aria-label','Скорость '+rate);
+}
+function look(){const has=!!d.video;win.dataset.bare=d.bare?'on':'off';$('make').firstElementChild.textContent=d.parts?'Что сделать из проекта':'Что сделать из записи';panes();win.dataset.video=has&&video!=='pop'?video:'off';$('away').hidden=!has||video!=='pop';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
+function go(s){
+ advance(seconds());
+ pos=clamp(s,0,d.end);voice={from:null,to:speakerNow(),p:1};
+ if(!playing)breathing=0;
+ follow=true;$('back').hidden=true;shown=-2;time();refresh();
+}
+function show(k,initial=false){
+ kind=k;d=kinds[k];$('seekText').value='';$('hits').textContent='';pane='result';hideParts();
+ segments=d.lines.map(([t,speaker],i)=>({start:at(t),end:i+1<d.lines.length?at(d.lines[i+1][0]):d.end,speaker}));
+ tab=initial&&k==='call'&&ask.has('build')?d.tabs.indexOf('Статья'):0;
+ editing=-1;past=null;heldPointer=null;hoverThumb=false;follow=true;
+ if(initial&&ask.has('tab'))tab=clamp(Math.trunc(parameter('tab')),0,d.tabs.length-1);
+ const ended=initial&&ask.get('end')==='1';
+ const t=initial&&ask.has('t')?at(ask.get('t')):k==='call'?45:k==='lecture'||k==='audio'?470:0;
+ pos=ended?d.end:initial&&ask.has('pos')?clamp(parameter('pos'))*d.end:clamp(Number.isFinite(t)?t:0,0,d.end);
+ voice={from:null,to:speakerNow(),p:1};shuffleBlooms();
+ const play=initial&&!ended&&!ask.has('edit')&&ask.get('play')==='1';
+ playing=opened&&(play||initial&&!ended&&!ask.has('edit')&&parameter('glyph')>0);
+ glyph=initial?clamp(parameter('glyph',+play)):0;
+ breathing=play?.2:0;
+ if(initial&&k==='call'&&ask.has('build'))build={age:parameter('build')};
+ $('note').hidden=true;$('back').hidden=true;heading();trouble();
+ $('total').textContent=clock(d.end);$('seek').max=d.end;
+ look();result();feed();buttons();time();refresh();
+}
+function say(text,undo=false){if(text!=='Запись удалена')removed=null;$('noteText').textContent=text;$('undo').hidden=!undo;$('note').hidden=false;clearTimeout(say.timer);say.timer=setTimeout(()=>$('note').hidden=true,6000)}
+function edit(i){
+ advance(seconds());editing=i;playing=false;buttons();feed();
+ const t=$('feed').querySelector('textarea');
+ t.setSelectionRange(t.value.length,t.value.length);
+ if(ready())t.focus();else restoreFocus=true;
+ refresh();
+}
+function change(i,v){past=[fixKey(i),fixes[fixKey(i)]];if(v)fixes[fixKey(i)]=v;else delete fixes[fixKey(i)]}
+function finish(save){const i=editing,v=$('feed').querySelector('textarea').value.trim(),[,n,x]=d.lines[i],old=fixes[fixKey(i)]||(n===null?'':x);editing=-1;
+ if(save&&v&&v!==old){change(i,v===x?'':v);say('Реплика исправлена',true)}feed()}
+function undo(){if(removed){delete removed.gone;removed=null;$('note').hidden=true;shelf();return}if(!past||editing>=0)return;const[k,v]=past;if(v)fixes[k]=v;else delete fixes[k];past=null;$('note').hidden=true;feed()}
+
+const BUILD_WAIT=3.35,BUILD_END=4.85,ARTICLE_BARS=48;
+let build=null,buildTimer,articleLayout=null;
+const buildAge=(now=seconds())=>build?(build.age??now-build.started):-1;
+const buildDone=now=>build?.done||buildAge(now)>=(reduced.matches?BUILD_WAIT:BUILD_END);
+const articleOpen=()=>kind==='call'&&d.tabs[tab]==='Статья';
+function scheduleBuild(){
+ clearTimeout(buildTimer);
+ if(!build||build.age!==null)return;
+ const deadline=build.started+(reduced.matches?BUILD_WAIT:BUILD_END);
+ if(buildDone()){build.done=true;return}
+ buildTimer=setTimeout(()=>{
+  build.done=true;
+  if(articleOpen()){result(false);refresh()}
+ },Math.ceil((deadline-seconds())*1000)+1);
+}
+function startBuild(){
+ build={age:null,started:seconds()};
+ result(false);$('result').scrollTop=0;scheduleBuild();refresh();
+}
+function articleTargets(lines,count,x,y){
+ const weights=lines.map(row=>Math.max(1,row.right-row.left));
+ const length=weights.reduce((sum,w)=>sum+w,0);
+ let written=0;
+ const spare=count-lines.length;
+ const targets=lines.flatMap((row,i)=>{
+  const before=written;written+=weights[i];
+  const slots=1+Math.round(spare*written/length)-Math.round(spare*before/length);
+  const slotWidth=weights[i]/slots;
+  return Array.from({length:slots},(_,j)=>{
+   const p=(j+.5)/slots;
+   return {x:row.left+p*weights[i],y:row.y,a:0,h:slotWidth*.36,width:2,
+    word:lerp(row.first,row.last,p)};
+  });
+ });
+ // Assign destinations by angle to keep the paths from crossing.
+ const angle=q=>(Math.atan2(q.x-x,y-q.y)-TAIL_ANGLE+2*TAU)%TAU;
+ return targets.sort((a,b)=>angle(a)-angle(b));
+}
+function measureArticle(canvas,w){
+ const box=canvas.getBoundingClientRect(),lines=[];
+ const words=[...canvas.parentElement.querySelectorAll('.word, .sec time')];
+ for(const [i,word] of words.entries()){
+  const r=word.getBoundingClientRect(),y=r.top-box.top+r.height/2;
+  const row=lines.at(-1),left=r.left-box.left,right=r.right-box.left;
+  if(row&&Math.abs(row.y-y)<7){row.right=right;row.last=i}
+  else lines.push({left,right,y,first:i,last:i});
+ }
+ return {words,targets:articleTargets(lines,ARTICLE_BARS+1,w/2,72)};
+}
+function wordReveal(age,word,count){
+ return ease(clamp((age-4.1-.60*word/Math.max(1,count-1))/.14));
+}
+function buildRays(now){
+ const canvas=$('buildRays');
+ if(!canvas)return;
+ const frame=canvasFrame(canvas);
+ if(!frame)return;
+ const {g,w}=frame,age=buildAge(now),still=reduced.matches,count=ARTICLE_BARS+1,x=w/2,y=72;
+ articleLayout??=measureArticle(canvas,w);
+ const {words,targets}=articleLayout;
+ const status=canvas.nextElementSibling;
+ status.style.opacity=1-ease(clamp((age-BUILD_WAIT)/.4));
+ for(let i=0;i<words.length;i++)words[i].style.opacity=wordReveal(age,i,words.length);
+ for(let i=0;i<count;i++){
+  const a=TAIL_ANGLE+TAU*(i-1)/ARTICLE_BARS;
+  const wave=still?0:.08*Math.sin(3*a-age*4)*(1-ease(clamp(age/BUILD_WAIT)));
+  const ray=i===0?tailRay:radial(a,1-(.15+.19*crest(a))*(1+wave),1,.055);
+  const home=place(ray,x,y,56),dest=targets[i];
+  const p=ease(clamp((age-BUILD_WAIT-.16*i/count)/.73));
+  const reveal=wordReveal(age,dest.word,words.length);
+  const target={...dest,h:dest.h*(1-reveal),width:dest.width*(1-reveal)};
+  strokeRay(g,fly(home,target,p,-.18),ink(gradient(colors.accent,colors.they,a+(still?0:age*TAU/8))),1-reveal);
+ }
+}
+
+// The path is drawn in its own time: PACE brings the whole opening to one second.
+const plain=()=>reduced.matches||$('turn').value==='off';
+const windowAge=(age,opened,dt)=>plain()?(opened?OPEN:-FADE):clamp(age+(opened?dt:-dt)*PACE,-FADE,OPEN);
+function advance(now){
+ const dt=Math.max(0,now-last)/(slow?3:1);
+ last=Math.max(last,now);
+ if(frozen)return false;
+ const nextAge=windowAge(age,opened,dt);
+ const nextGlyph=reduced.matches?+playing:clamp(glyph+(playing?dt:-dt)/GLYPH);
+ const running=ready()&&playing&&heldPointer===null;
+ const turning=voice.p<1;
+ voice.p=clamp(voice.p+dt/.25);
+ const changed=age!==nextAge||glyph!==nextGlyph||running||turning;
+ age=nextAge;glyph=nextGlyph;
+ if(running){
+  pos=Math.min(d.end,pos+dt*speed);
+  breathing=Math.min(.2,breathing+dt);
+  if(speakerNow()!==voice.to)voice={from:voice.to,to:speakerNow(),p:plain()?1:0};
+  if(pos>=d.end){playing=false;buttons()}
+  time(false);
+ }
+ return changed;
+}
+function renderWindow(){
+ if(reduced.matches){age=windowAge(age,opened,0);glyph=+playing}
+ const list=listed&&!opened,seen=ease(clamp((age+FADE)/FADE));
+ win.style.opacity=listed?1:seen;
+ win.inert=age<=-FADE&&!listed;
+ const gone=1-ease(clamp((age+FADE)/(FADE+HOLD)));
+ for(const [id,on] of [['shelf',!page],['intake',!!page]]){
+  $(id).style.opacity=listed&&on?gone:0;$(id).style.visibility=listed&&on&&age<HOLD?'':'hidden';$(id).inert=!list||!on;
+ }
+ $('toList').inert=!ready()&&!(list&&page);
+ win.style.visibility=win.inert?'hidden':'';
+ win.style.setProperty('--reveal',ease(clamp((age-1.2)/(OPEN-1.2))));
+ $('player').style.opacity=ease(clamp((age-1.38)/(OPEN-1.38)));
+ $('headActions').inert=$('content').inert=$('player').inert=!ready();$('note').inert=!ready()&&!list;
+ $('open').hidden=opened||listed;
+ if(!win.inert){playerRays();flowers();if(listed)signs()}
+ popView();
+ if(restoreRow&&list&&age===-FADE){
+  restoreRow=false;
+  rowOf()?.querySelector('.go').focus({preventScroll:true});
+ }
+ if(ready()&&restoreFocus){
+  restoreFocus=false;
+  if(document.activeElement===document.body||document.activeElement===$('open')){
+   ($('feed').querySelector('textarea')||$('close')).focus({preventScroll:true});
+  }
+ }
+}
+let frameId=0;
+function schedule(now){
+ const moving=!frozen&&(age!==(opened?OPEN:-FADE)||glyph!==+playing||voice.p<1||ready()&&playing&&heldPointer===null);
+ const building=age>-FADE&&articleOpen()&&build?.age===null&&!reduced.matches&&!buildDone(now);
+ if(moving||building){
+  if(!frameId)frameId=requestAnimationFrame(frame);
+ }else if(frameId){cancelAnimationFrame(frameId);frameId=0}
+}
+function refresh(now=seconds()){
+ renderWindow();
+ if(!win.inert)buildRays(now);
+ schedule(now);
+}
+function frame(ms){
+ frameId=0;
+ const now=ms/1000;
+ if(advance(now))renderWindow();
+ if(!win.inert&&build?.age===null)buildRays(now);
+ schedule(now);
+}
+// Every recording has its own sign: its timeline rolled up, coloured by who speaks.
+const SIGN=18.5/48,speech=k=>{
+ const x=kinds[k];
+ return x.lines.map(([t,n],i)=>[n,((i+1<x.lines.length?at(x.lines[i+1][0]):x.end)-at(t))/x.end]);
+};
+const records=[
+ {day:'Сегодня',time:'14:20',type:'Видео',title:'Разбор новой витрины',length:'48 минут',parts:[[1,1]],progress:.43,frame:shots.shop},
+ {day:'Сегодня',time:'14:21',type:'Звук',title:'Интервью с поставщиком',length:'21 минута',parts:[[1,1]],progress:0},
+ {day:'Сегодня',time:'12:40',type:'Проект',title:'Курс по картам',items:[
+  {time:'Понедельник',type:'Видео',k:'lecture',title:'Занятие',length:'33 минуты',frame:frameAt(500),parts:speech('lecture')},
+  {time:'Понедельник',type:'Звук',title:'Вопросы после занятия',length:'12 минут',parts:[[2,.2],[1,.35],[2,.1],[1,.35]],people:['Я','Лектор','Вопрос из зала']},
+  {time:'Среда',type:'Видео',title:'Разбор маршрутов',length:'21 минута',frame:frameAt(1400),still:1400,parts:[[1,.5],[2,.15],[1,.35]],people:['Я','Лектор','Собеседник 2']}],made:3},
+ {day:'Сегодня',time:'10:05',type:'Видео',k:'lecture',title:lecture.title,length:'33 минуты',has:'Конспект, статья',frame:frameAt(500),parts:speech('lecture')},
+ {day:'Вчера',time:'11:30',type:'Звонок',k:'call',title:call.title,length:'1 минута 34 секунды',has:'Протокол',parts:speech('call')},
+ {day:'Вчера',time:'9:00',type:'Звонок',title:'Планёрка',length:'25 минут',has:'Протокол',parts:[[0,.2],[2,.25],[3,.1],[1,.25],[0,.2]],words:'Доброе утро. Начнём с того, что не успели на прошлой неделе.'},
+ {day:'На прошлой неделе',time:'Пятница, 16:40',type:'Звук',k:'audio',title:'Лекция 3, только звук',length:'33 минуты',has:'Конспект',parts:speech('audio')},
+ {day:'На прошлой неделе',time:'Среда, 12:15',type:'Звонок',title:'Здравствуйте, это по поводу доставки…',length:'6 минут',parts:[[2,.4],[0,.2],[2,.4]],words:'Здравствуйте, это по поводу доставки. Машина будет завтра.'},
+ {day:'Раньше',time:'28 ноября',type:'Видео',title:'Как собрать стенд',length:'1 час 12 минут',has:'Статья',frame:shots.stand,note:'Файл переехал, его надо указать заново',parts:[[1,.6],[2,.1],[1,.3]]},
+ {day:'Раньше',time:'12 ноября',type:'Звонок',title:'Итоги осени',length:'54 минуты',has:'Протокол',note:'Хранится в OneDrive, скачается при открытии',faint:true,parts:[[1,.3],[3,.3],[0,.15],[2,.25]]}
+];
+let nextId=0;
+const everything=()=>records.flatMap(x=>x.items?[x,...x.items]:[x]);
+function number(){for(const x of everything())x.id??=++nextId}
+number();
+const recAt=id=>everything().find(x=>x.id===+id);
+const ownerOf=x=>records.find(y=>y.items?.includes(x));
+const lengthOf=x=>x.k&&!x.items?kinds[x.k].end:[[/(\d+) час/,3600],[/(\d+) мин/,60],[/(\d+) сек/,1]].reduce((sum,[rule,k])=>sum+k*+(x.length.match(rule)?.[1]??0),0);
+const plural=(n,one,few,many)=>n%10===1&&n%100!==11?one:n%10>1&&n%10<5&&(n%100<10||n%100>20)?few:many;
+const said=n=>{const h=Math.floor(n/3600),m=Math.round(n%3600/60);return (h?h+' ч ':'')+(m||!h?m+' мин':'')};
+// Invented words for the recordings that have none of their own.
+const small=['Давайте по порядку, начнём с самого простого.','Здесь лучше остановиться и посмотреть ещё раз.','Понятно. А что делать, если времени мало?','Тогда берём короткий вариант, он почти не хуже.','Я это записал, вернёмся в конце.','Посмотрите на левую сторону, там всё подписано.','Хорошо, с этим разобрались. Дальше.','А можно показать ещё раз, помедленнее?','Конечно. Вот так, шаг за шагом.','На этом всё. Спасибо, до встречи.'];
+function wordsOf(x){
+ const end=lengthOf(x),lines=[];let from=0,k=x.id*3;
+ for(const [n,w] of x.parts){
+  const count=Math.max(1,Math.round(w*9));
+  for(let i=0;i<count;i++)lines.push([clock(Math.max(2,Math.round((from+w*i/count)*end))),n,!lines.length&&x.words||small[k++%small.length]]);
+  from+=w;
+ }
+ const notes=[0,Math.floor(lines.length/2)].map((i,j)=>[lines[i][0],j?'Что решили':'С чего начали',lines.slice(i,i+2).map(l=>l[2])]);
+ return {end,lines,notes,story:notes.map(([t,head,texts])=>[t,head,texts.join(' ')]),items:[['Кто что делает',[['todo',lines.at(-2)[2],lines.length-2]]]],
+  names:x.people??['Я',...[1,2,3].map(i=>x.type==='Звонок'||i>1?`Собеседник ${i+(x.type==='Звонок'?1:0)}`:'Ведущий')]};
+}
+const hasPicture=x=>(x.was??x.type)==='Видео';
+const ALL=['Конспект','Статья','Протокол'];
+function recordData(x){
+ const has=(x.has||'').toLowerCase(),tabs=ALL.filter(t=>has.includes(t.toLowerCase()));
+ return {...(x.k?kinds[x.k]:wordsOf(x)),title:x.title,when:`${x.type}, ${x.length}`,video:hasPicture(x),heading:x.k==='lecture'?lecture.heading:x.title,
+  frame:x.k?undefined:x.frame,tabs:tabs.length?tabs:ALL,bare:!tabs.length};
+}
+// A project is the same recording, only longer: its parts in a row on one timeline.
+function projectData(x){
+ const all={title:x.title,lines:[],notes:[],story:[],items:[],names:['Я'],parts:[],tabs:ALL,bare:!x.made,video:false};let start=0;
+ x.items.forEach((rec,index)=>{
+  const own=x.items[index].error||rec.progress!==undefined?null:kinds[kindOf(rec)],end=start+lengthOf(rec),shift=all.lines.length;
+  const move=t=>clock(at(t)+start);
+  all.parts.push({start,end,rec,index});all.video||=hasPicture(rec);
+  if(!own)all.lines.push([clock(start),null,'',rec.error||recordState(rec)]);
+  else{
+   // The same typed name is the same person; nameless ones stay apart.
+   const who=own.names.map(name=>{const full=/^Собеседник/.test(name)?`${name}, запись ${index+1}`:name,i=all.names.indexOf(full);return i<0?all.names.push(full)-1:i});
+   const person=n=>n==null?n:who[n];
+   all.lines.push(...own.lines.map(([t,n,text])=>[move(t),person(n),text]));
+   if(index<(x.made||0)){
+    all.notes.push(...own.notes.map(([t,...rest])=>[move(t),...rest]));all.story.push(...(own.story||[]).map(([t,...rest])=>[move(t),...rest]));
+    for(const [head,rows] of own.items){let to=all.items.find(([h])=>h===head);if(!to)all.items.push(to=[head,[]]);to[1].push(...rows.map(([k,text,i,a,b])=>[k,text,i+shift,k==='todo'?person(a):a,b]))}
+   }
+  }
+  start=end;
+ });
+ const left=x.items.slice(x.made||0).map((_,i)=>i+1+(x.made||0));
+ if(x.made&&left.length)all.stale=`Собрано без ${left.length>1?'записей':'записи'} ${left.join(', ')}`;
+ return {...all,end:start,when:projectLine(x)};
+}
+const projectLine=x=>`Проект, ${x.items.length} ${plural(x.items.length,'запись','записи','записей')}, ${said(x.items.reduce((sum,y)=>sum+lengthOf(y),0))}`;
+function kindOf(x){
+ if(x.k&&!x.file&&!x.items&&!ownerOf(x))return x.k;
+ const key=(x.items?'p':'r')+x.id;
+ if(x.items){
+  kinds[key]=projectData(x);
+  const own=kinds[key];x.parts=own.lines.map(([t,n],i)=>[n,((i+1<own.lines.length?at(own.lines[i+1][0]):own.end)-at(t))/own.end]);
+ }else kinds[key]??=recordData(x);
+ return key;
+}
+// What a recording is, said with the rays of the sign: 13 of them, its tail included.
+const TYPE_RAYS=13,upright=(x,h,width)=>ray(x,12,Math.PI/2,h,width);
+const typeShapes={
+ // Packed side by side across a curve, the rays read as one solid handset.
+ phone:()=>Array.from({length:TYPE_RAYS},(_,i)=>{
+  const t=i/(TYPE_RAYS-1),q=1-t,P=[[5,5],[5.4,12.6],[11.4,18.6],[19,19]],W=[q*q*q,3*q*q*t,3*q*t*t,t*t*t],D=[3*q*q,6*q*t,3*t*t];
+  const at=k=>W.reduce((sum,w,j)=>sum+w*P[j][k],0),go=k=>D.reduce((sum,w,j)=>sum+w*(P[j+1][k]-P[j][k]),0);
+  const a=Math.atan2(go(1),go(0))-Math.PI/2,end=ease(clamp((Math.abs(t-.5)-.24)/.12)),h=lerp(.7,2.1,end),shift=lerp(0,1.1,end);
+  return ray(at(0)+Math.cos(a)*shift,at(1)+Math.sin(a)*shift,a,h,2.1);
+ }),
+ camera:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<8?upright(3+1.62*i,4.6,1.95):upright(17.2+1.2*(i-8),.7+.95*(i-8),1.35)),
+ // Three recordings in one ring.
+ project:()=>typeRing.map((_,i)=>{const u=(Math.floor(i/13*3)+.17+.22*((i-Math.ceil(Math.floor(i/13*3)*13/3))%5)*.8)/3;return place(radial(TAU*u,.5,1,.2),12,12,9.4)}),
+ speaker:()=>Array.from({length:TYPE_RAYS},(_,i)=>i<3?upright(2.6+1.3*i,1.9,1.5):i<7?upright(6.5+1.3*(i-3),2.6+1.45*(i-3),1.5):upright([14.8,18.2,21.6][Math.floor((i-7)/2)],[2.6,5.4,3][Math.floor((i-7)/2)],1.9))
+};
+const typeRing=Array.from({length:TYPE_RAYS},(_,i)=>i<12?place(radial(TAIL_ANGLE+TAU*(i+.5)/12,.62,.98,.15),12,12,9.6):place(radial(TAIL_ANGLE,1.08,1.26,.17),12,12,9.6));
+const typeShape=type=>typeShapes[type==='Звонок'?'phone':type==='Видео'?'camera':type==='Проект'?'project':'speaker']();
+const typeSign=type=>`<svg class="type" viewBox="0 0 24 24" aria-hidden="true">${typeShape(type).map(({x,y,a,h,width})=>{
+ const dx=Math.cos(a)*h,dy=Math.sin(a)*h;
+ return `<path d="M${(x-dx).toFixed(2)} ${(y-dy).toFixed(2)}L${(x+dx).toFixed(2)} ${(y+dy).toFixed(2)}" stroke-width="${width}"/>`}).join('')}</svg>`;
+// Opening the list folds each small sign into its picture; pressing a filter repeats that for one.
+const typeMoves=new Map();
+let typeFrame=0;
+function drawType(canvas,now=seconds()){
+ const frame=canvasFrame(canvas);if(!frame)return;
+ const move=typeMoves.get(canvas),t=move?(now-move.start)/(slow?3:1):9;
+ const p=move?.press?t<.2?1-ease(t/.2):ease(clamp((t-.26)/.36)):ease(clamp((t-(move?.wait??0))/.42));
+ if(move&&t>(move.press?.62:move.wait+.42))typeMoves.delete(canvas);
+ const {g,w}=frame,byX=(a,b)=>a.x-b.x||a.y-b.y;
+ const from=[...typeRing].sort(byX),to=typeShape(canvas.dataset.type).sort(byX);
+ const color=getComputedStyle(canvas).color.match(/[\d.]+/g).slice(0,3).map(v=>linear(+v));
+ g.scale(w/24,w/24);
+ from.forEach((r,i)=>strokeRay(g,playerFly(r,to[i],p),ink(mix(gradient(colors.accent,colors.they,Math.atan2(r.y-12,r.x-12)),color,p))));
+}
+function typesFrame(){
+ typeFrame=0;
+ const now=seconds();
+ for(const canvas of [...typeMoves.keys()])drawType(canvas,now);
+ if(typeMoves.size)typeFrame=requestAnimationFrame(typesFrame);
+}
+const typeSigns=()=>document.querySelectorAll('#filters canvas');
+function drawTypes(){typeSigns().forEach(canvas=>drawType(canvas))}
+function moveTypes(canvases,press=false){
+ if(!plain())canvases.forEach((canvas,i)=>typeMoves.set(canvas,{start:seconds(),press,wait:.22+.11*i}));
+ drawTypes();
+ if(typeMoves.size&&!typeFrame)typeFrame=requestAnimationFrame(typesFrame);
+}
+let page=null,openedRow=null,pane='result',gathered=null,refused='',shownProgress=0,intakeFrame=0;
+let listed=false,restoreRow=false,filter='',removed=null;
+const speakerAtShare=(parts,u)=>{let end=0;for(const [n,w] of parts)if((end+=w)>u)return n;return parts.at(-1)[0]};
+function recordWords(x){return x.items||x.progress!==undefined||x.error?[]:kinds[kindOf(x)].lines.filter(([,n])=>n!==null).map(([, ,t])=>t)}
+function recordState(x){
+ if(x.items){
+  const bad=x.items.filter(y=>y.error).length,done=x.items.filter(y=>y.progress===undefined&&!y.error).length;
+  return (done<x.items.length?`Распознано ${done} из ${x.items.length}`:'')+(bad?`<br>${bad===1?'Одна запись':'Записей: '+bad} с ошибкой`:'');
+ }
+ if(x.error)return 'Не распозналось';
+ if(x.progress===undefined)return x.note||'';
+ if(x.halted)return 'Остановлено';
+ return x.progress?x.progress>=.9?'Разбираемся, кто говорит':`Распознаётся, ${Math.floor(x.progress*100)}%`:'Ждёт очереди';
+}
+const chevron='<svg class="i" viewBox="0 0 24 24"><path d="M10 7l5 5-5 5"/></svg>',tick='<i><svg class="i" viewBox="0 0 24 24"><path d="M5 12l5 5 9-10"/></svg></i>';
+function shelf(){
+ number();
+ const q=$('find').value.trim().toLowerCase();let day='';
+ const one=(x,owner=null,sub=false)=>{
+  if(x.gone)return '';
+  const line=q&&recordWords(x).find(t=>t.toLowerCase().includes(q)),named=x.title.toLowerCase().includes(q);
+  if(!sub&&(filter&&x.type!==filter||q&&!line&&!named))return '';
+  const n=line?line.toLowerCase().indexOf(q):0,from=Math.max(0,n-40),top=owner??x;
+  const found=line?`<small class="found">${from?'…':''}${esc(line.slice(from,n))}<mark>${esc(line.slice(n,n+q.length))}</mark>${esc(line.slice(n+q.length,n+90))}</small>`:'';
+  const head=top.day===day?'':`<h3>${day=top.day}</h3>`,state=recordState(x),has=x.items?x.made?'Общий конспект':'':x.has||'';
+  const meta=x.items?projectLine(x):`${x.time}, ${x.type.toLowerCase()}, ${x.length}`+(owner&&!sub?`. В проекте «${esc(owner.title)}»`:'');
+  const cover=x.items?`<span class="many">${x.items.length}</span><canvas aria-hidden="true"></canvas>`:`${x.frame?`<svg class="still" viewBox="0 0 640 360" aria-hidden="true">${x.frame}</svg>`:''}${typeSign(x.type)}<canvas aria-hidden="true"></canvas>`;
+  const side=x.items?`<button class="fold" aria-expanded="${!!x.open}" aria-label="Показать записи: ${esc(x.title)}">${chevron}</button>`:owner?'':`<button class="pick" aria-pressed="${!!x.picked}" aria-label="Выбрать: ${esc(x.title)}">${tick}</button>`;
+  return head+`<div class="rec${sub?' sub':''}${x.picked?' picked':''}" data-i="${x.id}">${side}<button class="go"><span class="cover${x.progress===undefined?'':' working'}">${cover}</span><span><b>${esc(x.title)}</b>${found}<small>${meta}</small></span><span class="has">${has}${has&&state?'<br>':''}<span class="state">${state}</span></span></button><button class="del" aria-label="${sub?'Убрать из проекта':'Удалить'}: ${esc(x.title)}">${sub?'Убрать':'Удалить'}</button></div>`;
+ };
+ // Looking for something shows recordings one by one, with the project they belong to.
+ const looking=q||filter&&filter!=='Проект';
+ const html=records.map(x=>!x.items?one(x):looking?(q&&!filter?one(x):'')+x.items.map(y=>one(y,x)).join(''):one(x)+(x.open?x.items.map(y=>one(y,x,true)).join(''):'')).join('');
+ $('records').innerHTML=html||(records.some(x=>!x.gone)?'<div class="empty"><b>Ничего не нашлось</b>Попробуйте другое слово или уберите отбор.</div>':'<div class="empty"><b>Здесь появятся записи</b>Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.</div>');
+ $('filters').querySelector('[data-f="Проект"]').hidden=!records.some(x=>x.items&&!x.gone);
+ const picked=records.filter(x=>x.picked&&!x.gone),fresh=gathered?.filter(x=>records.includes(x));
+ $('shelf').classList.toggle('picking',!!picked.length);
+ $('gather').hidden=!picked.length&&!(fresh?.length>1);
+ $('gather').innerHTML=picked.length?`<span>Выбрано: ${picked.length}</span><button data-do="clear">Снять</button><button class="primary" data-do="project"${picked.length<2?' disabled':''}>Собрать в проект</button>`
+  :`<span>Добавлено: ${fresh?.length} ${plural(fresh?.length??0,'файл','файла','файлов')}. Распознаем по очереди${refused?`. Не подошёл: ${refused}`:''}</span><button data-do="apart">Оставить отдельно</button><button class="primary" data-do="project">Собрать в проект</button>`;
+ signs();
+}
+// Common beginning of the names, or the first name.
+function projectName(list){
+ const words=list.map(x=>x.title.split(/[\s,.]+/));let n=0;
+ while(words.every(w=>w[n]&&w[n]===words[0][n]))n++;
+ return n?words[0].slice(0,n).join(' '):list[0].title;
+}
+function makeProject(list){
+ const from=list.map(x=>{const c=document.querySelector(`#records .rec[data-i="${x.id}"] canvas`);return c&&{c,box:c.getBoundingClientRect()}}).filter(Boolean);
+ const ghosts=plain()?[]:from.map(({c,box})=>{const g=document.createElement('canvas');g.width=c.width;g.height=c.height;g.getContext('2d').drawImage(c,0,0);g.className='ghost';g.style.cssText=`left:${box.left}px;top:${box.top}px;width:${box.width}px;height:${box.height}px`;document.body.append(g);return g});
+ const place=records.indexOf(list[0]),project={day:list[0].day,time:list[0].time,type:'Проект',title:projectName(list),items:list,made:0,open:true};
+ for(const x of list){x.picked=false;records.splice(records.indexOf(x),1);delete kinds['r'+x.id]}
+ records.splice(place,0,project);gathered=null;filter='';$('find').value='';shelf();
+ const row=document.querySelector(`#records .rec[data-i="${project.id}"]`),to=row.querySelector('canvas').getBoundingClientRect();
+ ghosts.forEach((g,i)=>{
+  const box=from[i].box;
+  g.animate([{transform:'none',opacity:1},{transform:`translate(${to.left-box.left+(to.width-box.width)/2}px,${to.top-box.top+(to.height-box.height)/2}px)`,opacity:1,offset:.85},{transform:`translate(${to.left-box.left+(to.width-box.width)/2}px,${to.top-box.top+(to.height-box.height)/2}px)`,opacity:0}],{duration:(slow?3:1)*(380+60*i),easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).onfinish=()=>g.remove();
+ });
+ row.querySelector('.go').focus({preventScroll:true});
+ return project;
+}
+$('gather').onclick=e=>{
+ const act=e.target.dataset.do;if(!act)return;
+ if(act==='project'){const picked=records.filter(x=>x.picked&&!x.gone);makeProject(picked.length?picked:gathered.filter(x=>records.includes(x)))}
+ else{for(const x of records)x.picked=false;gathered=null;shelf()}
+};
+
+// --- inside a project
+const project=()=>openedRow&&(openedRow.items?openedRow:ownerOf(openedRow));
+function hideParts(){$('partList').hidden=true;$('parts').setAttribute('aria-expanded','false')}
+function openRecord(x,at=null){keepDraft();openedRow=x;show(kindOf(x));if(at!==null){pos=at;voice={from:null,to:speakerNow(),p:1};time()}}
+function trouble(){
+ const x=openedRow,bad=x?.note?.startsWith('Файл переехал');
+ $('alert').hidden=!bad;
+ $('alert').innerHTML=bad?'Исходный файл переехал. Текст на месте, послушать пока нельзя<button data-do="locate">Указать файл</button>':'';
+}
+$('alert').onclick=e=>{if(e.target.dataset.do){delete openedRow.note;trouble();shelf();say('Файл найден, можно слушать')}};
+$('parts').onclick=e=>{
+ e.stopPropagation();const on=$('partList').hidden,x=project();hideParts();if(!on)return;
+ $('partList').innerHTML=`<button data-go="0" aria-current="${openedRow===x}"><span>Весь проект</span></button>`+x.items.map((y,i)=>`<button data-go="${y.id}" aria-current="${openedRow===y}"><span>${i+1}. ${esc(y.title)}</span><small>${said(lengthOf(y))}</small></button>`).join('')+'<hr><button data-go="order">Порядок и состав…</button>';
+ $('partList').hidden=false;$('parts').setAttribute('aria-expanded','true');$('partList').querySelector('button').focus({preventScroll:true});
+};
+$('partList').onclick=e=>{
+ const to=e.target.closest('button')?.dataset.go,x=project();if(to===undefined)return;hideParts();
+ if(to==='order')orderSheet(x);
+ else if(to==='0')openRecord(x,openedRow===x?pos:(kinds[kindOf(x)].parts.find(y=>y.rec===openedRow)?.start??0)+pos);
+ else{const y=recAt(to);if(y.progress!==undefined||y.error){const part=kinds[kindOf(x)].parts.find(z=>z.rec===y);openRecord(x,part.start);bring()}else openRecord(y,0)}
+};
+document.addEventListener('click',e=>{if(!e.target.closest('.parts'))hideParts()});
+// Keep the place in the same recording when the project changes.
+function rebuild(x){
+ if(opened&&openedRow===x){
+  const part=partOf(pos),inside=pos-(part?.start??0),rec=part?.rec;openRecord(x);
+  const now=d.parts.find(y=>y.rec===rec);if(now)go(now.start+Math.min(inside,now.end-now.start));
+ }else if(openedRow&&!x.items.includes(openedRow)&&ownerOf(openedRow)===undefined&&opened)openRecord(openedRow);
+ shelf();
+}
+function takeOut(x,y){
+ const i=x.items.indexOf(y),spot=records.indexOf(x);x.items.splice(i,1);if(i<x.made)x.made--;delete kinds['r'+y.id];
+ y.day??=x.day;y.time??=x.time;records.splice(spot+1,0,y);
+ if(x.items.length<2){takeApart(x);return}
+ rebuild(x);say(`«${y.title}» теперь отдельно`);
+}
+function takeApart(x){
+ const i=records.indexOf(x);for(const y of x.items){y.day??=x.day;delete kinds['r'+y.id]}
+ records.splice(i,1,...x.items);closeSheet();
+ if(opened&&project()===undefined||openedRow===x){openedRow=x.items[0];if(opened)openRecord(openedRow)}
+ shelf();say('Проект разобран, записи на месте');
+}
+function closeSheet(){if($('sheet').hidden)return;$('sheet').hidden=true;(opened?$('parts').hidden?$('more'):$('parts'):$('openFile')).focus({preventScroll:true})}
+function sheet(html,act){$('sheetBody').innerHTML=html;$('sheet').hidden=false;$('sheet').onclick=e=>{if(e.target===$('sheet')||e.target.dataset.do==='close')closeSheet();else if(e.target.dataset.do)act(e.target.dataset.do,e.target.dataset.i,e)};($('sheetBody').querySelector('.primary')||$('sheetBody').querySelector('button')).focus({preventScroll:true})}
+function orderSheet(x){
+ const draw=()=>sheet(`<h2>Порядок и состав</h2><p>${esc(x.title)}</p><ol>${x.items.map((y,i)=>`<li><i>${i+1}</i><span>${esc(y.title)}</span><small>${said(lengthOf(y))}</small><button data-do="up" data-i="${i}" aria-label="Выше"${i?'':' disabled'}>↑</button><button data-do="down" data-i="${i}" aria-label="Ниже"${i<x.items.length-1?'':' disabled'}>↓</button><button data-do="out" data-i="${i}">Убрать</button></li>`).join('')}</ol><div class="acts"><button data-do="apart">Разобрать проект</button><button data-do="add">Добавить запись</button><button class="primary" data-do="close">Готово</button></div>`,(act,i)=>{
+  if(act==='up'||act==='down'){const to=+i+(act==='up'?-1:1);[x.items[i],x.items[to]]=[x.items[to],x.items[i]];rebuild(x);draw();$('sheetBody').querySelector(`[data-do="${act}"][data-i="${to}"]:not(:disabled)`)?.focus()}
+  else if(act==='out'){takeOut(x,x.items[i]);if(records.includes(x))draw()}
+  else if(act==='apart')takeApart(x);
+  else if(act==='add')addSheet(x,draw);
+ });
+ draw();
+}
+function addSheet(x,back){
+ const free=records.filter(y=>!y.items&&!y.gone);
+ sheet(`<h2>Добавить в проект</h2><p>Запись можно держать в одном проекте</p><ol>${free.map(y=>`<li><label><input type="checkbox" value="${y.id}"><span>${esc(y.title)}</span></label><small>${y.type.toLowerCase()}, ${said(lengthOf(y))}</small></li>`).join('')}</ol><div class="acts"><button data-do="back">Отмена</button><button class="primary" data-do="add">Добавить</button></div>`,act=>{
+  if(act==='add')join(x,[...$('sheetBody').querySelectorAll(':checked')].map(b=>recAt(b.value)));
+  back();
+ });
+}
+function join(x,list){for(const y of list){records.splice(records.indexOf(y),1);delete kinds['r'+y.id];x.items.push(y)}if(list.length){rebuild(x);say(`Добавлено в проект: ${list.length}`)}}
+// What exactly leaves the computer is seen before it does.
+function collectSheet(x,what){
+ const ready=x.items.filter(y=>y.progress===undefined&&!y.error);
+ sheet(`<h2>Собрать ${what==='Статья'?'общую статью':what==='Протокол'?'общий протокол':'общий конспект'}</h2><p>В Gemini уйдёт текст отмеченных записей. Видео и звук останутся на компьютере</p><ol>${x.items.map((y,i)=>`<li><label><input type="checkbox" value="${y.id}"${ready.includes(y)?' checked':' disabled'}><span>${i+1}. ${esc(y.title)}</span></label><small>${ready.includes(y)?said(lengthOf(y)):y.error?'не распозналось':'ещё не готова'}</small></li>`).join('')}</ol><div class="acts"><button data-do="close">Отмена</button><button class="primary" data-do="collect">Собрать</button></div>`,()=>{
+  const taken=[...$('sheetBody').querySelectorAll(':checked')].map(b=>recAt(b.value));if(!taken.length)return;
+  closeSheet();say('Собираем. Текст отправлен в Gemini');
+  // The mock-up keeps the first ones in the row as collected.
+  setTimeout(()=>{x.made=x.items.findLastIndex(y=>taken.includes(y))+1;rebuild(x);if(openedRow===x&&opened){tab=Math.max(0,d.tabs.indexOf(what));result();refresh()}say('Готово')},slow?4000:1600);
+ });
+}
+$('make').onclick=e=>{
+ const what=e.target.dataset.v,x=openedRow;if(!what)return;
+ if(x?.items){collectSheet(x,what);return}
+ const key=kind;say('Собираем. Текст отправлен в Gemini');
+ setTimeout(()=>{if(x)x.has=what;kinds[key]={...kinds[key],tabs:[what],bare:false};if(kind===key&&opened){d=kinds[key];tab=0;look();result();refresh()}shelf();say('Готово')},slow?4000:1600);
+};
+$('result').addEventListener('click',e=>{if(e.target.id==='renew')collectSheet(openedRow,d.tabs[tab])});
+function panes(){
+ $('panes').innerHTML=`<button data-p="talk" aria-pressed="${pane==='talk'}">Разговор</button>`+d.tabs.map((x,i)=>`<button data-p="${i}" aria-pressed="${pane!=='talk'&&i===tab}">${x}</button>`).join('');
+ win.dataset.pane=pane;
+}
+$('panes').onclick=e=>{const to=e.target.dataset.p;if(to===undefined)return;pane=to==='talk'?'talk':'result';if(to!=='talk'){tab=+to;result();$('result').scrollTop=0}panes();shown=-2;light();refresh()};
+// Find inside the conversation.
+let hitAt=-1;
+function seekWords(step){
+ const marks=[...$('feed').querySelectorAll('mark')],n=marks.length;
+ if(!$('seekText').value.trim()){$('hits').textContent='';return}
+ if(!n){$('hits').textContent='Нет';return}
+ hitAt=step?(hitAt+step+n)%n:0;$('hits').textContent=`${hitAt+1} из ${n}`;
+ const i=+marks[hitAt].closest('.msg').dataset.i;if(ready())go(at(d.lines[i][0]));
+}
+$('seekText').oninput=()=>{feed();seekWords(0)};
+$('seekText').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();seekWords(e.shiftKey?-1:1)}else if(e.key==='Escape'&&$('seekText').value){e.stopPropagation();$('seekText').value='';feed();seekWords(0)}else e.stopPropagation()};
+
+// The sign with more rays while it works; gather pulls them back into its usual 24.
+const RAY_WIDTH={24:.10,48:.062,72:.040};
+function denseRays(count,gather=0){
+ return Array.from({length:count},(_,i)=>{
+  const own=(i+.5)/count,home=(Math.floor(own*LOGO_BARS)+.5)/LOGO_BARS,u=lerp(own,home,gather),a=logoAngle(u,1);
+  return {...place(radial(a,1-(.15+.19*crest(a)),1,lerp(RAY_WIDTH[count],RAY_WIDTH[24],gather)),0,0,R),a0:a,u};
+ });
+}
+function waits(){
+ document.querySelectorAll('#feed .wait canvas').forEach(canvas=>{
+  const x=recAt(canvas.dataset.id),frame=canvasFrame(canvas);if(!frame||!x)return;
+  const {g,w}=frame,pale=mix(colors.surfaceInk,colors.muted,x.error?.25:.4),p=x.error?0:x.progress??1;
+  g.translate(w/2,w/2);g.scale(w*.42/R,w*.42/R);
+  denseRays(48).forEach((ray,i)=>strokeRay(g,ray,ink(mix(pale,gradient(colors.accent,colors.they,ray.a0),ease(clamp(p*48-i))))));
+  strokeRay(g,place(tailRay,0,0,R),ink(p?mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE)):pale));
+ });
+}
+const signLayout={count:LOGO_BARS,x:0,cy:0,start:0,span:100,y:1000,h:2000,thin:2};
+function signs(){
+ if(!colors)return;
+ document.querySelectorAll('#records .rec').forEach(row=>{
+  const x=recAt(row.dataset.i),canvas=row.querySelector('canvas'),state=x.items?x.items.map(y=>(y.error?'e':'')+Math.round((y.progress??1)*24)).join():x.progress;
+  if(canvas.colors===colors&&canvas.progress===state)return;
+  const frame=canvasFrame(canvas);if(!frame)return;
+  canvas.colors=colors;canvas.progress=state;
+  const {g,w}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,.4);
+  const count=x.progress===undefined?LOGO_BARS:48,rays=denseRays(count);
+  g.translate(w/2,w/2);g.scale(w*SIGN/R,w*SIGN/R);
+  const own=x.items&&kinds[kindOf(x)];
+  if(own){
+   for(const ray of rays){
+    if(seamAt(own.parts,ray.u,LOGO_BARS,own.end))continue;
+    const t=ray.u*own.end,at=own.parts.findLast(y=>y.start<=t),n=speakerAtShare(x.parts,ray.u);
+    const ready=at.rec.error?0:at.rec.progress===undefined?1:+((t-at.start)/(at.end-at.start)<at.rec.progress);
+    strokeRay(g,ray,ink(mix(pale,n===null&&at.rec.progress!==undefined?gradient(colors.accent,colors.they,ray.a0):speakerColor(n),ready)));
+   }
+   strokeRay(g,tail,ink(speakerColor(speakerAtShare(x.parts,.6))));
+   return;
+  }
+  rays.forEach((ray,i)=>{
+   const done=x.progress===undefined?1:ease(clamp(x.progress*count-i));
+   const own=x.progress===undefined?speakerColor(speakerAtShare(x.parts,ray.u)):gradient(colors.accent,colors.they,ray.a0);
+   strokeRay(g,ray,ink(mix(pale,own,done)),x.faint?.45:1);
+  });
+  strokeRay(g,tail,ink(x.progress===undefined?speakerColor(speakerAtShare(x.parts,.6)):pale),x.faint?.45:1);
+ });
+}
+// The sign leaves its row and grows to full size before it unrolls.
+const rowOf=()=>{const x=openedRow??records.find(y=>y.k===kind),owner=x&&ownerOf(x);return document.querySelector(`#records .rec[data-i="${x?.id}"]`)??document.querySelector(`#records .rec[data-i="${owner?.id}"]`)};
+function rowSign(){
+ if(page){
+  const canvas=$('intakeRays'),box=canvas.getBoundingClientRect();
+  return {canvas,r:INTAKE_R,x:box.left+box.width/2,y:box.top+box.height/2};
+ }
+ const canvas=rowOf()?.querySelector('canvas');
+ if(!canvas)return null;
+ const box=canvas.getBoundingClientRect(),view=$('records').getBoundingClientRect();
+ return box.bottom<view.top||box.top>view.bottom?null:{canvas,r:box.width*SIGN,x:box.left+box.width/2,y:box.top+box.height/2};
+}
+function heading(){
+ const list=listed&&!opened,own=openedRow,x=!list&&project();
+ $('parts').hidden=!x;if(x)$('parts').textContent=(openedRow===x?'Весь проект':`${x.items.indexOf(openedRow)+1}. ${openedRow.title}`)+' ▾';
+ win.dataset.list=list?page?'file':'on':'off';
+ $('title').textContent=list?page?.title??'Записи':x?x.title:own?.title??d.title;
+ $('isCall').hidden=!own||!!own.items||own.type==='Звонок'&&!own.was;$('isCall').textContent=own?.was?'Это не звонок':'Это звонок';
+ $('when').textContent=list?page?`${page.type}, ${page.length}`:'':own?.was&&!x?`Звонок, ${own.length}`:d.when;
+ document.querySelectorAll('#kinds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(list?'list':kind)));
+}
+function toList(){
+ keepDraft();
+ const from=opened,left=!opened&&page;
+ if(left){leavePage();return}
+ page=null;
+ listed=true;frozen=false;
+ if(from)setOpen(false);else{heading();refresh()}
+ restoreRow=true;refresh();
+}
+setInterval(()=>{
+ const waiting=everything().filter(x=>x.progress!==undefined&&!x.gone&&!x.halted&&!x.error);
+ const x=waiting.find(x=>x.progress>0)??waiting[0];
+ if(!x||!win.isConnected||!listed)return;
+ // A fresh file takes a quarter of a minute here instead of several.
+ x.progress+=x.file?.034/(slow?3:1):.002;
+ if(x.progress>=1)finishFile(x);
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"] .state`);
+ if(row&&x.progress!==undefined)row.textContent=recordState(x);
+ const owner=ownerOf(x);
+ if(opened&&owner&&openedRow===owner&&x.progress!==undefined){const part=d.parts.findIndex(y=>y.rec===x),i=d.lines.findIndex(l=>at(l[0])===d.parts[part]?.start),wait=$('feed').querySelector(`.wait[data-i="${i}"]`);if(wait){wait.lastElementChild.textContent=recordState(x);waits()}}
+ if(!opened){signs();pageText()}
+},500);
+function finishFile(x){
+ delete x.progress;x.ended=seconds();
+ if(x.file){x.k=x.type==='Видео'?'lecture':undefined;x.parts=x.k?speech(x.k):[[1,.5],[2,.2],[1,.3]];x.has=[...x.then].join(', ').replace(/, (.)/g,(_,c)=>', '+c.toLowerCase())}
+ else x.parts=[[1,.5],[2,.2],[1,.3]];
+ const owner=ownerOf(x);
+ if(owner)rebuild(owner);else shelf();
+ if(page===x&&!opened)setTimeout(()=>{if(page===x&&!opened){openRecord(x,0);setOpen(true)}},450);
+ else if(x.file&&!owner)say(`Готово: «${x.title}»`);
+}
+// The big sign fills up while the file is being recognised, then unrolls into its timeline.
+const INTAKE_R=76;
+function drawIntake(now=seconds()){
+ const frame=canvasFrame($('intakeRays'));if(!frame||!page)return;
+ const {g,w,h}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,page.error?.3:.4);
+ const goal=page.error?0:page.progress??1,live=!plain()&&goal<1&&!page.halted&&shownProgress>0;
+ shownProgress=plain()?goal:shownProgress+(goal-shownProgress)*.08;
+ // Once the speakers are known, the sign takes their colours and only then unrolls.
+ const known=page.progress===undefined&&!page.error?ease(clamp((now-page.ended)/.4)):0,said=u=>known?speakerColor(speakerAtShare(page.parts,u)):pale;
+ g.translate(w/2,h/2);g.scale(INTAKE_R/R,INTAKE_R/R);
+ const count=page.error?LOGO_BARS:72;
+ denseRays(count,count===72?ease(clamp((now-page.ended-.12)/.3||0))*+(page.progress===undefined):0).forEach((ray,i)=>{
+  const at=shownProgress*count-i,done=ease(clamp(at/2)),edge=Math.exp(-(((at-.5)/5)**2));
+  const swell=live?1+.45*edge*(.5+.5*Math.sin(now*5)):1;
+  const grown={...ray,h:ray.h*swell,x:ray.x*(1+(swell-1)*.13),y:ray.y*(1+(swell-1)*.13)};
+  strokeRay(g,grown,ink(mix(pale,mix(gradient(colors.accent,colors.they,ray.a0),said(ray.u),known),done)));
+ });
+ strokeRay(g,tail,ink(mix(pale,mix(mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE)),said(.6),known),page.error?0:1)));
+}
+const intakeMoves=()=>!plain()&&!page.error&&(page.progress>0&&!page.halted||page.progress===undefined||Math.abs(shownProgress-page.progress)>.002);
+function intakeLoop(){
+ intakeFrame=0;
+ if(!page||opened||!listed)return;
+ drawIntake();
+ if(intakeMoves())intakeFrame=requestAnimationFrame(intakeLoop);
+}
+function pageText(){
+ if(!page||opened)return;
+ const x=page,p=x.progress??1,wait=x.progress===0&&!x.halted;
+ const put=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text};
+ put('percent',x.error||wait||p>=.9&&p<1?'':Math.floor(p*100)+'%');
+ put('stageName',x.error||(x.halted?'Остановлено':wait?'Ждёт очереди':p<.05?'Читаем файл':p<.9?'Распознаём речь':p<1?'Разбираемся, кто говорит':'Готово'));
+ const minutes=Math.ceil((1-p)*(x.file?6:9));
+ put('leftTime',x.error?x.advice:x.halted?'Готовое сохранено, можно продолжить с этого места':wait?'Начнём, как только закончим предыдущий файл':p<.05||p>=1?'':`Осталось около ${minutes} ${minutes===1?'минуты':'минут'}`);
+ const said=x.file&&!x.error?lecture.lines.filter(([t,n])=>n!==null&&at(t)/lecture.end<(p-.05)/.85).slice(-3).map(l=>l[2]):[];
+ const html=said.map(t=>`<p>${esc(t)}</p>`).join('');if($('heard').innerHTML!==html)$('heard').innerHTML=html;
+ $('heard').style.display=x.error?'none':''; $('goes').hidden=!!x.error;$('after').style.display=x.error?'none':'';$('voices').style.display=x.error||p>=.9?'none':'';
+ document.querySelectorAll('#voices button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.n===(x.voices??'')));
+ document.querySelectorAll('#after button').forEach(b=>b.setAttribute('aria-pressed',!!x.then?.has(b.dataset.v)));
+ put('goes',x.then?.size?'Для этого текст уйдёт в Gemini. Видео и звук останутся на компьютере':'');
+ $('halt').style.display=x.error||p>=1?'none':'';put('halt',x.halted?'Продолжить':'Остановить');
+ $('another').style.display=x.error?'':'none';put('another',x.same?'Открыть прежнюю запись':'Выбрать другой файл');
+ if(!intakeFrame&&intakeMoves())intakeFrame=requestAnimationFrame(intakeLoop);
+ else if(plain())drawIntake();
+}
+function openPage(x,from=null){
+ $('picker').hidden=true;$('note').hidden=true;
+ page=x;x.then??=new Set();listed=true;shownProgress=plain()||from?x.progress??0:0;
+ heading();refresh();pageText();drawIntake();
+ if(from)flight($('intakeRays'),from);
+ $(x.error?'another':'stageName').focus({preventScroll:true});
+}
+function leavePage(){
+ const x=page,from=$('intakeRays').getBoundingClientRect();
+ page=null;shelf();heading();refresh();
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"]`);
+ if(row){flight(row.querySelector('canvas'),from);row.querySelector('.go').focus({preventScroll:true})}else $('openFile').focus({preventScroll:true});
+}
+function take(what){
+ $('picker').hidden=true;
+ const within=opened&&project();
+ if(opened&&!within){playing=false;buttons();listed=true;opened=false;age=-FADE;schedule(seconds())}
+ if(what==='silent'||what==='wrong'){
+  openPage(what==='silent'?{title:'Заставка.mp4',type:'Видео',length:'12 секунд',error:'В этом файле нет звука',advice:'Распознавать нечего. Проверьте, тот ли файл выбран'}
+   :{title:'Смета.xlsx',type:'Файл',length:'не запись',error:'Такой файл программа не читает',advice:'Подойдут видео и звук: MP4, MKV, MOV, MP3, M4A, WAV и другие'});
+  return;
+ }
+ if(what==='again'){
+  const same=records.find(x=>x.k==='lecture'&&!x.file);
+  openPage({title:'Лекция 3.mp4',type:'Видео',length:'33 минуты',same,error:'Этот файл уже открывали',advice:'Запись от сегодня, 10:05, с конспектом и статьёй. Распознать заново можно в ней, в меню «Ещё»'});
+  return;
+ }
+ const into=within;
+ const file=(title,type,length)=>({day:'Сегодня',time:'Сейчас',type,title,length,parts:[[1,1]],progress:0,file:true,then:new Set(),frame:type==='Видео'?frameAt(1400):undefined});
+ const fresh=what==='many'?[file('Выставка, осмотр площадки','Видео','33 минуты'),file('Выставка, голосовая заметка','Звук','4 минуты'),file('Выставка, вопросы','Звук','12 минут')]:[what==='sound'?file('Голосовая заметка','Звук','33 минуты'):file('Занятие про карту','Видео','33 минуты')];
+ // The mock-up lets the newcomer go first.
+ for(const x of records)if(x.progress>0)finishFile(x);
+ if(into){number();for(const x of fresh){x.id=++nextId;into.items.push(x)}rebuild(into);say(`Добавлено в проект: ${fresh.length}. Распознаем по очереди`);return}
+ records.unshift(...fresh);$('find').value='';filter='';document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',!b.dataset.f));
+ page=null;shelf();heading();refresh();$('records').scrollTop=0;
+ if(fresh.length>1){gathered=fresh;refused='Смета.xlsx';shelf()}else openPage(fresh[0]);
+}
+function hint(on){
+ if($('hint').hidden===!on)return;
+ $('hint').hidden=!on;
+ if(!on)return;
+ const {g,w,h}=canvasFrame($('hintRays')),{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set());
+ g.translate(w/2,h/2);g.scale(96/R,96/R);
+ for(const ray of rays)strokeRay(g,ray,ink(gradient(colors.accent,colors.they,ray.a0)));
+ strokeRay(g,tail,ink(mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE))));
+ // The ring opens wide to let the file in.
+ if(!plain())$('hintRays').animate([{transform:'scale(.7)',opacity:0},{transform:'none',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.3,1)'});
+}
+$('voices').onclick=e=>{const n=e.target.dataset.n;if(n===undefined)return;page.voices=n;pageText()};
+$('openFile').onclick=$('another').onclick=e=>{e.stopPropagation();if(page?.same){openRecord(page.same);setOpen(true);return}if(page){page=null;heading();refresh()}$('picker').hidden=!$('picker').hidden;if(!$('picker').hidden)$('picker').querySelector('button').focus({preventScroll:true})};
+$('picker').onclick=e=>{if(e.target.dataset.pick)take(e.target.dataset.pick)};
+document.addEventListener('click',e=>{if(!e.target.closest('#picker'))$('picker').hidden=true});
+$('after').onclick=e=>{const v=e.target.dataset.v;if(!v)return;page.then.has(v)?page.then.delete(v):page.then.add(v);pageText()};
+$('halt').onclick=()=>{page.halted=!page.halted;shelf();pageText()};
+document.querySelectorAll('#filters button').forEach(b=>{if(b.dataset.f)b.insertAdjacentHTML('afterbegin',`<canvas class="type" data-type="${b.dataset.f}" aria-hidden="true"></canvas>`)});
+$('find').oninput=shelf;
+$('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf();const sign=b.querySelector('canvas');moveTypes(sign?[sign]:[],true)};
+$('records').onclick=e=>{
+ const row=e.target.closest('.rec');if(!row)return;
+ const x=recAt(row.dataset.i),q=$('find').value.trim().toLowerCase();
+ if(e.target.closest('.fold')){x.open=!x.open;shelf();document.querySelector(`.rec[data-i="${x.id}"] .fold`).focus();return}
+ if(e.target.closest('.pick')||!x.items&&!ownerOf(x)&&(e.ctrlKey||e.shiftKey)){x.picked=!x.picked;shelf();document.querySelector(`.rec[data-i="${x.id}"] .pick`).focus();return}
+ if(e.target.closest('.del')){
+  if(row.classList.contains('sub'))takeOut(ownerOf(x),x);
+  else if(x.items)sheet(`<h2>Что сделать с проектом?</h2><p>${esc(x.title)}. Исходные файлы в любом случае останутся на своих местах</p><div class="acts"><button data-do="close">Отмена</button><button data-do="all">Удалить вместе с записями (${x.items.length})</button><button class="primary" data-do="apart">Разобрать, записи оставить</button></div>`,act=>{if(act==='apart')takeApart(x);else{x.gone=true;removed=x;closeSheet();shelf();say('Запись удалена',true)}});
+  else{x.gone=true;removed=x;shelf();say('Запись удалена',true)}
+ }
+ else if(x.progress!==undefined)openPage(x,row.querySelector('canvas').getBoundingClientRect());
+ else if(x.error){delete x.error;x.progress=0;const owner=ownerOf(x);if(owner)rebuild(owner);else shelf()}
+ else{
+  const line=q&&!x.items&&kinds[kindOf(x)].lines.find(l=>l[1]!==null&&l[2].toLowerCase().includes(q));
+  openRecord(x);if(line){$('seekText').value=$('find').value.trim();pos=at(line[0]);time();feed();hitAt=0;$('hits').textContent=`1 из ${$('feed').querySelectorAll('mark').length}`}
+  setOpen(true);
+ }
+};
+$('toList').onclick=toList;
+// The mock-up never looks inside the dropped file.
+win.ondragover=e=>{e.preventDefault();hint(true)};
+win.ondragleave=e=>{if(!win.contains(e.relatedTarget))hint(false)};
+win.ondrop=e=>{e.preventDefault();hint(false);take(e.dataTransfer.files.length>1?'many':'video')};
+// The picture moves between its place in the window and a window of its own.
+const popped=()=>video==='pop'&&!!d.video&&opened;
+let popDrag=null,popPlace=null;
+function movePop(x,y){
+ const box=$('pop').getBoundingClientRect();
+ popPlace=[clamp(x,8-box.width*.7,innerWidth-box.width*.3),clamp(y,0,innerHeight-40)];
+ $('pop').style.left=popPlace[0]+'px';$('pop').style.top=popPlace[1]+'px';
+}
+function flight(element,from){
+ if(plain()||!from.width)return;
+ const to=element.getBoundingClientRect();
+ element.animate([{transformOrigin:'0 0',transform:`translate(${from.left-to.left}px,${from.top-to.top}px) scale(${from.width/to.width})`},{transformOrigin:'0 0',transform:'none'}],{duration:slow?1200:320,easing:'cubic-bezier(.3,0,.2,1)'});
+}
+function detach(){
+ const from=document.querySelector('.video').getBoundingClientRect();
+ video='pop';look();refresh();
+ if(!popPlace)movePop(Math.min(from.left+20,innerWidth-500),Math.max(12,from.top-70));
+ flight($('pop'),from);
+ $('popPlay').focus({preventScroll:true});
+}
+function attach(){
+ if(document.fullscreenElement)document.exitFullscreen();
+ const from=$('pop').getBoundingClientRect();
+ video='on';side=true;look();refresh();
+ flight(document.querySelector('.video'),from);
+ $('detach').focus({preventScroll:true});
+}
+function popView(){
+ const pop=$('pop'),on=popped();
+ if(pop.hidden===on)pop.hidden=!on;
+ if(!on)return;
+ const line=d.lines[current()],says=line&&line[1]!==null?fixes[fixKey(current())]||line[2]:'';
+ if($('says').textContent!==says)$('says').textContent=says;
+ $('popTitle').textContent=d.title;$('popNow').textContent=clock(pos);$('popTotal').textContent=clock(d.end);
+ $('popGlyph').setAttribute('d',playing?'M8 5v14M16 5v14':'M8 5l11 7-11 7z');
+ $('popPlay').setAttribute('aria-label',playing?'Пауза':'Слушать');
+ const frame=canvasFrame($('popRays'));if(!frame)return;
+ const {g,w,h}=frame,count=Math.max(24,Math.floor((w-12)/6)),share=pos/d.end,x=u=>6+(w-12)*u;
+ for(let i=0;i<count;i++){
+  const u=(i+.5)/count,quiet=segments[speakerIndex(u*d.end)]?.speaker==null;
+  strokeRay(g,ray(x(u),h/2,Math.PI/2,quiet?.5:loudness(u,d.end),2),'#fff',u<=share?1:.38);
+ }
+ strokeRay(g,ray(x(share),h/2,Math.PI/2,12,6),'#fff');
+}
+$('detach').onclick=detach;$('attach').onclick=$('popClose').onclick=attach;
+$('popPlay').onclick=()=>{$('play').click()};
+for(const id of ['pin','subs'])$(id).onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');$('pop').classList.toggle('mute',$('subs').getAttribute('aria-pressed')!=='true')};
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('pop').requestFullscreen();
+$('pop').ondblclick=e=>{if(!e.target.closest('button,canvas'))$('full').click()};
+$('pop').onpointerdown=e=>{
+ if(e.button||e.target.closest('button'))return;
+ const box=$('pop').getBoundingClientRect();
+ if(e.target===$('popRays'))popDrag={seek:true};
+ else if(e.clientX>box.right-18&&e.clientY>box.bottom-18||document.fullscreenElement)return;
+ else popDrag={x:e.clientX-box.left,y:e.clientY-box.top};
+ $('pop').setPointerCapture(e.pointerId);$('pop').onpointermove(e);
+};
+$('pop').onpointermove=e=>{
+ if(!popDrag)return;
+ if(popDrag.seek){const box=$('popRays').getBoundingClientRect();go((e.clientX-box.left-6)/(box.width-12)*d.end)}
+ else movePop(e.clientX-popDrag.x,e.clientY-popDrag.y);
+};
+$('pop').onpointerup=$('pop').onpointercancel=()=>{popDrag=null};
+function setOpen(value){
+ const now=seconds();
+ advance(now);
+ if(opened===value&&!frozen)return;
+ if(value&&age===-FADE)mode=chooseTurn(mode);
+ opened=value;frozen=false;heading();
+ if(value)restoreFocus=true;
+ else{
+  if(heldPointer!==null&&seek.hasPointerCapture(heldPointer))seek.releasePointerCapture(heldPointer);
+  heldPointer=null;hoverThumb=false;playing=false;
+  $('tip').hidden=true;menu(false);buttons();
+ }
+ refresh(now);
+ if(!value&&!listed)$('open').focus({preventScroll:true});
+}
+function resume(){
+ const now=seconds();
+ advance(now);
+ if(pos>=d.end){pos=0;breathing=0;time()}
+ frozen=false;playing=true;buttons();refresh(now);
+}
+
+$('open').onclick=()=>setOpen(true);
+$('close').onclick=()=>{keepDraft();listed=false;page=null;heading();if(opened)setOpen(false);else{refresh();$('open').focus({preventScroll:true})}};
+$('slow').onclick=e=>{
+ const now=seconds();advance(now);
+ slow=!slow;e.currentTarget.setAttribute('aria-pressed',slow);refresh(now);
+};
+$('kinds').onclick=e=>{
+ if(!e.target.dataset.v)return;
+ if(e.target.dataset.v==='list'){if(listed&&!opened)moveTypes(typeSigns());toList();return}
+ listed=false;page=null;openedRow=null;show(e.target.dataset.v);
+ if(!opened||frozen)setOpen(true);
+};
+function size(v){win.style.width=v+'px';win.style.height='';document.querySelectorAll('#sizes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
+$('sizes').onclick=e=>{if(e.target.dataset.v)size(e.target.dataset.v)};
+$('tabs').onclick=e=>{
+ if(e.target.dataset.i===undefined)return;
+ tab=+e.target.dataset.i;$('tabs').querySelectorAll('[role=tab]').forEach((b,i)=>b.setAttribute('aria-selected',i===tab));
+ result(false);$('result').scrollTop=0;refresh();
+};
+$('result').onclick=e=>{const b=e.target.closest('[data-at]');if(b){side=true;look();go(+b.dataset.at)}};
+$('feed').onclick=e=>{const b=e.target.closest('button'),act=b?.dataset.do;if(act==='again'){const x=recAt(b.dataset.id);delete x.error;x.progress=0;rebuild(ownerOf(x));return}const m=e.target.closest('.msg:not(.wait)');if(!m)return;if(b?.classList.contains('rename')){say('Здесь можно переименовать собеседника');return}const i=+m.dataset.i,start=at(d.lines[i][0]);
+ if(act==='edit')edit(i);else if(act==='save'||act==='cancel')finish(act==='save');
+ else if(act==='reset'){change(i,'');editing=-1;feed();say('Вернули распознанный текст',true)}
+ else if(act==='hear'){go(start);resume()}else if(b||e.target.tagName==='P')go(start)};
+$('feed').ondblclick=e=>{const m=e.target.closest('.msg');if(m&&e.target.tagName==='P')edit(+m.dataset.i)};
+$('feed').addEventListener('wheel',()=>{follow=false;$('back').hidden=false},{passive:true});
+$('back').onclick=()=>{follow=true;$('back').hidden=true;bring()};
+$('play').onclick=()=>{
+ if(!ready())return;
+ const now=seconds();
+ advance(now);
+ if(!playing){resume();return}
+ frozen=false;playing=false;buttons();refresh(now);
+};
+$('speed').onclick=()=>{advance(seconds());const s=[1,1.25,1.5,2];speed=s[(s.indexOf(speed)+1)%4];buttons();refresh()};
+const seek=$('seek');
+seek.oninput=e=>go(+e.target.value);
+function pointerTime(e){
+ const r=$('track').getBoundingClientRect(),{inset,span}=trackSpan(r.width);
+ const x=clamp(e.clientX-r.left,0,r.width);
+ return {x,width:r.width,s:clamp((x-inset)/span)*d.end,hover:Math.abs(x-inset-span*pos/d.end)<=13};
+}
+seek.onpointerdown=e=>{
+ if(!e.isPrimary||e.button!==0)return;
+ e.preventDefault();seek.focus({preventScroll:true});seek.setPointerCapture(e.pointerId);
+ advance(seconds());
+ heldPointer=e.pointerId;hoverThumb=true;go(pointerTime(e).s);
+};
+seek.onpointerup=e=>{
+ if(e.pointerId===heldPointer)go(pointerTime(e).s);
+};
+seek.onlostpointercapture=e=>{
+ if(e.pointerId!==heldPointer)return;
+ heldPointer=null;last=seconds();refresh();
+};
+$('track').onpointermove=e=>{
+ const {x,width,s,hover}=pointerTime(e),part=d.notes.findLast(([t])=>at(t)<=s);
+ if(e.pointerId===heldPointer){hoverThumb=true;go(s)}
+ else if(hoverThumb!==hover){hoverThumb=hover;refresh()}
+ const margin=Math.min(d.video?100:80,width/2);
+ $('tip').hidden=false;$('tip').style.left=clamp(x,margin,width-margin)+'px';const own=partOf(s),text=own?`${own.index+1}. ${own.rec.title}, ${clock(s-own.start)}`:clock(s)+(part?' · '+part[1]:'');
+ $('tip').innerHTML=(d.video&&video!=='off'?`<svg viewBox="0 0 640 360" aria-hidden="true">${pictureAt(s)}</svg>`:'')+esc(text);
+};
+$('track').onpointerleave=()=>{
+ $('tip').hidden=true;
+ if(hoverThumb){hoverThumb=false;refresh()}
+};
+$('big').onclick=()=>{video=video==='big'?'on':'big';look();refresh()};
+function menu(open){$('menu').hidden=!open;$('more').setAttribute('aria-expanded',open)}
+$('more').onclick=()=>menu($('menu').hidden);
+$('isCall').onclick=()=>{
+ const x=openedRow;if(x.was){x.type=x.was;delete x.was}else{x.was=x.type;x.type='Звонок'}
+ const owner=ownerOf(x);if(owner)delete kinds['p'+owner.id];
+ heading();shelf();say(x.was?'Запись теперь в «Звонках»':`Запись снова в «${x.type==='Видео'?'Видео':'Звуке'}»`);
+};
+$('talkToggle').onclick=()=>{side=!side;if(!side&&video==='big')video='on';look();refresh()};$('videoToggle').onclick=()=>{video=video==='off'?'on':'off';side=true;look();refresh()};
+document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say);if(!e.target.closest('#more'))menu(false)});
+$('copy').onclick=()=>say(d.tabs[tab]+(d.tabs[tab]==='Статья'?' скопирована':' скопирован'));
+$('result').addEventListener('click',e=>{if(e.target.id==='build'&&!build)startBuild()});
+$('undo').onclick=undo;
+document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
+ if(e.key==='Escape'&&e.target.closest?.('#pop')){if(!document.fullscreenElement)attach();e.preventDefault();return}
+ if(e.key==='Escape'){
+  if(!e.repeat&&!$('sheet').hidden){closeSheet();return}
+  if(!e.repeat&&!$('partList').hidden){hideParts();$('parts').focus();return}
+  if(!e.repeat&&!$('picker').hidden){$('picker').hidden=true;$('openFile').focus();return}
+  if(!e.repeat&&!opened&&page){leavePage();return}
+  if(e.repeat||!opened)return;
+  if(!$('menu').hidden){menu(false);$('more').focus()}
+  else if(ready()&&editing>=0)finish(false);
+  else if(listed)toList();
+  else setOpen(false);
+  e.preventDefault();
+ }
+ else if(!ready())return;
+ else if(typing&&e.key==='Enter'&&e.ctrlKey)finish(true);
+ else if(e.ctrlKey&&e.code==='KeyF'){e.preventDefault();$('seekText').focus();$('seekText').select()}
+ else if(typing||e.target.tagName==='SELECT'||e.target.tagName==='INPUT'&&e.target.type!=='range')return;
+ else if(e.ctrlKey&&(e.key==='PageDown'||e.key==='PageUp')&&d.parts){e.preventDefault();const i=partOf(pos).index+(e.key==='PageDown'?1:pos-partOf(pos).start>3?0:-1);if(d.parts[i])go(d.parts[i].start)}
+ else if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undo()}
+ else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
+ else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
+function recolor(){palette();refresh();drawTypes();drawIntake();waits()}
+$('flowers').onchange=()=>{feed();refresh()};
+$('theme').onchange=$('palette').onchange=recolor;
+darkMode.addEventListener('change',recolor);
+reduced.addEventListener('change',()=>{
+ last=seconds();
+ scheduleBuild();if(articleOpen())result(false);refresh();
+});
+if(['light','dark'].includes(ask.get('theme')))$('theme').value=ask.get('theme');
+if(Object.hasOwn(palettes,ask.get('palette')))$('palette').value=ask.get('palette');
+if([...turns,'off'].includes(ask.get('turn')))$('turn').value=ask.get('turn');
+mode=snapshot&&!$('turn').value?'open':chooseTurn();
+listed=!location.search||ask.get('view')==='list'||ask.has('listed');
+opened=!ask.has('close')&&(ask.has('listed')||!listed);
+if(!opened&&listed)age=-FADE;
+if(snapshot&&(opened||!listed))age=windowAge(clamp(opened?parameter('at',OPEN):OPEN-parameter('close'),-FADE,OPEN),opened,0);
+palette();
+const requestedKind=ask.get('kind')??(ask.has('build')?'call':'lecture');
+size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);
+shelf();
+if(listed&&!opened&&!ask.has('still'))moveTypes(typeSigns());else drawTypes();
+if(ask.has('file')){take(ask.get('file'));if(page&&ask.has('done')){page.progress=shownProgress=parameter('done');pageText();drawIntake()}}
+if(ask.has('hint'))hint(true);
+if(ask.has('project')){const x=records.find(y=>y.items);if(ask.get('project')==='new'){x.made=0}if(ask.get('project')==='busy'){Object.assign(x,{made:2});x.items.push({id:++nextId,day:x.day,time:'Сейчас',type:'Звук',title:'Домашнее задание',length:'9 минут',parts:[[1,1]],progress:.3},{id:++nextId,day:x.day,time:'Сейчас',type:'Видео',title:'Обрыв',length:'14 минут',parts:[[1,1]],error:'Файл повреждён, прочитать его не удалось',frame:shots.stand})}if(ask.get('project')==='list')x.open=true;shelf();if(ask.get('project')!=='list'){openRecord(x,ask.has('t')?+ask.get('t'):0);opened=true;age=OPEN;heading();refresh();if(ask.get('project')==='order')orderSheet(x);if(ask.get('project')==='collect')collectSheet(x,'Конспект')}}
+const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
+for(const id of ['rays','result','track','popRays'])resized.observe($(id));
+window.addEventListener('resize',()=>{refresh();drawTypes()});
+if(ask.get('video')==='pop'){movePop(540,60);$('pop').classList.add('show')}
+if(ask.has('edit')&&d.lines[+ask.get('edit')])edit(+ask.get('edit'));
+</script>
+</body>
+</html>

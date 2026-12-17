@@ -1,0 +1,58 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — загрузка перед распознаванием</title>
+<style>
+:root{color-scheme:light dark;--surface:light-dark(#fbfaf8,#1d1c1b);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--from:light-dark(#2b46c4,#9db0ff);--to:light-dark(#00808c,#5fd0da)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+body{margin:0;background:var(--surface);color:var(--ink);font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{display:grid;grid-template-columns:1fr 1fr;max-width:900px}figure{margin:0;padding:20px;text-align:center}figure+figure{border-left:1px solid var(--line)}
+.ring{position:relative;height:280px}canvas{width:100%;height:100%}.ring b{position:absolute;inset:0;display:grid;place-items:center;font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+figcaption small{display:block;font-size:13px;color:var(--muted)}
+footer{grid-column:1/3;display:flex;align-items:center;gap:12px;padding:10px 20px;border-top:1px solid var(--line);color:var(--muted)}
+button{min-height:36px;padding:0 12px;font:inherit;color:var(--ink);background:none;border:0;border-radius:9px;cursor:pointer}button:hover{background:var(--line)}
+</style>
+</head>
+<body>
+<main>
+  <figure><div class="ring"><canvas></canvas><b></b></div><figcaption>Волна снаружи<small>внутренний край ровный</small></figcaption></figure>
+  <figure><div class="ring"><canvas></canvas><b></b></div><figcaption>Волна с двух сторон<small>программа выбирает одну из двух случайно</small></figcaption></figure>
+  <footer><button id="again">Сначала</button><button id="voice" aria-pressed="false">Говорить во время загрузки</button></footer>
+</main>
+<script>
+// A port of VoiceRing.cs: same waves, spring and colours.
+const ask=new URLSearchParams(location.search),$=id=>document.getElementById(id),BARS=72,TAIL=15/24,TAU=2*Math.PI;
+if(ask.get('theme'))document.documentElement.dataset.theme=ask.get('theme');
+const clamp=(x,a,b)=>Math.max(a,Math.min(b,x)),still=matchMedia('(prefers-reduced-motion:reduce)');
+let s,speaking=false;
+const reset=()=>s={time:0,shown:0,voice:0,gathered:0,speed:0,thinned:0};reset();
+// Invented stages: they load in uneven steps and end at 8 s.
+const load=t=>t<2.5?.35*t/2.5:t<4?.35:t<7?.35+.5*(t-4)/3:Math.min(1,.85+.15*(t-7));
+function step(dt){s.time+=dt;const target=load(s.time);s.shown+=(target-s.shown)*(1-Math.exp(-5*dt));s.voice*=Math.exp(-4*dt);
+ if(speaking)s.voice=Math.max(s.voice,.5+.5*Math.sin(s.time*8.9)*Math.sin(s.time*2.3));
+ const goal=target>=1&&s.shown>.95?1:0;for(let i=0;i<4;i++){s.speed+=(74*(goal-s.gathered)-10*s.speed)*dt/4;s.gathered+=s.speed*dt/4}
+ s.thinned+=(goal-s.thinned)*(1-Math.exp(-5*dt))}
+function edges(a,both){const t=s.time,sin=Math.sin,wave=.5+.22*sin(3*a+1.3*t)+.16*sin(5*a-1.9*t)+.12*sin(2*a+.7*t),ripple=.6+.4*sin(11*a+6*t);
+ const inner=.64+(both?.05*sin(2*a-1.1*t)+.035*sin(3*a+.8*t):0),outer=Math.min(inner+.06+.36*wave*wave+.2*s.voice*ripple,1.06);
+ const logo=1-(.15+(.19+.015*sin(1.6*t))*(.5+.5*Math.cos(3*a))**1.3);return [inner+(logo-inner)*s.gathered,outer+(1-outer)*s.gathered]}
+const linear=v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4,srgb=v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055));
+function colour(name){const p=document.body;p.style.outlineColor=`var(${name})`;return getComputedStyle(p).outlineColor.match(/[\d.]+/g).slice(0,3).map(Number)}
+function draw(){const from=colour('--from').map(linear),to=colour('--to').map(linear),dim=`rgb(${colour('--muted')})`;
+ const lit=i=>{const p=.5+.5*Math.sin(TAU*i/BARS);return `rgb(${from.map((v,k)=>srgb(v*(1-p)+to[k]*p))})`};
+ document.querySelectorAll('.ring').forEach((box,both)=>{const c=box.firstChild,w=c.clientWidth,h=c.clientHeight,r=devicePixelRatio||1;c.width=w*r;c.height=h*r;
+  const g=c.getContext('2d'),R=Math.min(w,h)/2/1.34;g.scale(r,r);g.translate(w/2,h/2);g.lineCap='round';
+  const bar=(ink,a,i,o,width,alpha)=>{if(alpha<=.01)return;g.globalAlpha=alpha;g.strokeStyle=ink;g.lineWidth=Math.max(1.5,width*R);g.beginPath();g.moveTo(Math.sin(a)*R*i,-Math.cos(a)*R*i);g.lineTo(Math.sin(a)*R*o,-Math.cos(a)*R*o);g.stroke()};
+  for(let n=0;n<BARS;n++){const i=(TAIL*BARS+n)%BARS,a=TAU*i/BARS,stays=i%3===0,width=.036+(stays?.064*s.thinned:0),alpha=stays?1:1-s.thinned,[x,y]=edges(a,both),e=clamp((s.shown*1.07-n/BARS)/.07,0,1);
+   bar(dim,a,x,y,width,.35*alpha*(1-e));bar(lit(i),a,x,y,width,alpha*e)}
+  const place=(TAIL+s.shown)%1,end=edges(TAU*place,both)[1];bar(lit(Math.floor(place*BARS)),TAU*place,end+.12,end+.26,.05+.05*s.thinned,1);
+  box.lastChild.textContent=s.thinned>.5?'':Math.round(load(s.time)*100)+' %'})}
+const freeze=ask.has('t')?+ask.get('t'):still.matches?20:null;
+if(freeze!==null){for(let i=0;i<freeze*30;i++)step(1/30);draw()}
+else{let last=performance.now();(function tick(now){if(now-last>=1000/30){step(Math.min(.1,(now-last)/1000));last=now;if(s.time>13)reset();draw()}requestAnimationFrame(tick)})(last)}
+$('again').onclick=()=>{reset();draw()};
+$('voice').onclick=e=>{speaking=!speaking;e.currentTarget.setAttribute('aria-pressed',speaking);e.currentTarget.textContent=speaking?'Замолчать':'Говорить во время загрузки'};
+</script>
+</body>
+</html>
