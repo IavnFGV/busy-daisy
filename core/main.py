@@ -64,6 +64,7 @@ def simulate(settings, paths, reference=None):
 def run_core(settings, demo=False, reload=None, real_minutes=False):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
+    from headset import Headsets
     from keys import Keys
     from microphone import Microphone
     from minutes_models import Connections
@@ -95,7 +96,8 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
                                recorder=lambda *args: Recorder(devices, *args).run())
             service = CallService(open_session, wasapi_devices, output, recordings=recordings,
                                   connections=Connections(Keys(personal_settings().with_name('keys.json'))),
-                                  microphone=Microphone(personal_settings().parent), file_settings=reload or (lambda: settings))
+                                  microphone=Microphone(personal_settings().parent, headset=Headsets().muted),
+                                  file_settings=reload or (lambda: settings))
         try:
             serve(service, output, commands)
         finally:
