@@ -92,7 +92,7 @@
     border-bottom: 1px solid var(--line);
   }
   .status[data-offline="true"] { color: var(--warning); background: var(--warning-tint); }
-  .heroes, .samples { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .heroes { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .hero {
     display: grid;
     grid-template-rows: subgrid;
@@ -103,7 +103,7 @@
   .hero + .hero { border-left: 1px solid var(--line); }
   .hero h2 { font-size: clamp(22px, 4vw, 40px); font-weight: 650; line-height: 1.1; }
   .hero header { min-height: 68px; }
-  .recommended { color: var(--accent-text); font-size: 13px; margin-top: 5px; }
+  .choice-note { color: var(--muted); font-size: 13px; margin-top: 5px; }
   .hero-ring { width: min(100%, 380px); height: auto; margin: auto; }
   .legacy-heroes { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .legacy-heroes .hero + .hero .hero-ring { max-width: 264px; }
@@ -115,9 +115,8 @@
   .context canvas { margin: auto; }
   .context button { color: var(--accent-text); font-size: 13px; }
   .context .percent { font-size: 26px; }
-  .samples { gap: 8px; }
-  .samples figure { min-width: 0; margin: 0; }
-  .samples figcaption { color: var(--muted); font-size: 13px; }
+  .screen figure { min-width: 0; margin: 0; }
+  .screen figcaption { color: var(--muted); font-size: 13px; }
   .screen {
     display: grid;
     align-items: center;
@@ -205,7 +204,7 @@
       <article class="hero" aria-labelledby="pale-title">
         <header>
           <h2 id="pale-title">Бледная стрелка</h2>
-          <p class="recommended">Рекомендуемый вариант</p>
+          <p class="choice-note">При каждом скачивании случайно выбирается один из двух вариантов</p>
         </header>
         <canvas class="hero-ring" data-kind="pale" width="760" height="760" aria-hidden="true"></canvas>
       </article>
@@ -218,28 +217,19 @@
       <article class="context" aria-labelledby="update-title">
         <h3 id="update-title">Обновление</h3>
         <p>Скачиваем обновление</p>
-        <div class="screen samples">
+        <div class="screen">
           <figure>
-            <canvas class="small" data-kind="pale" width="192" height="192" aria-hidden="true"></canvas>
-            <figcaption>Бледная стрелка</figcaption>
-          </figure>
-          <figure>
-            <canvas class="small" data-kind="outline" width="192" height="192" aria-hidden="true"></canvas>
-            <figcaption>Контур</figcaption>
+            <canvas class="small" data-kind="selected" width="192" height="192" aria-hidden="true"></canvas>
+            <figcaption class="arrow-choice"></figcaption>
           </figure>
         </div>
       </article>
       <article class="context" aria-labelledby="preparation-title">
         <h3 id="preparation-title">Подготовка</h3>
         <p>Скачиваем модели</p>
-        <div class="screen samples">
+        <div class="screen">
           <figure>
-            <canvas class="preparation" data-kind="pale" width="500" height="500" aria-hidden="true"></canvas>
-            <figcaption>Бледная стрелка</figcaption>
-          </figure>
-          <figure>
-            <canvas class="preparation" data-kind="outline" width="500" height="500" aria-hidden="true"></canvas>
-            <figcaption>Контур</figcaption>
+            <canvas class="preparation" data-kind="selected" width="500" height="500" aria-hidden="true"></canvas>
           </figure>
         </div>
         <p class="percent">0 %</p>
@@ -1087,102 +1077,124 @@ const FOLD_TIME = .30;
 const STICK_FILL = .08;
 const STICK_FLIGHT = .24;
 const VESSEL_FINISH = FOLD_TIME + STICK_FILL + STICK_FLIGHT;
-const POUR_TIME = .035;
+const VESSEL_WING_PHASE = .52;
+const VESSEL_RIM = ARROW_RADIUS + .025 + OUTLINE_WIDTH / 2;
 const DROP_WIDTH = .060;
-const DROP_HALF = .001;
+const DROP_HALF = DROP_WIDTH * .60;
 
-const vesselOutline = (() => {
-  const top = outlinePoints[0][1];
-  const rim = TIP_Y + (ARROW_RADIUS + .025 + OUTLINE_WIDTH / 2) / Math.SQRT2;
-  const gap = outlinePoints.findIndex(([, y]) => y > rim + 1e-9);
-  const left = outlinePoints.findIndex(([, y], i) => i > gap && y <= rim + 1e-9);
-  return [...outlinePoints.slice(left), ...outlinePoints.slice(0, gap)].map(([x, y]) =>
-    ({ x, y, axisY: lerp(STEM_TOP, TIP_Y, clamp((y - top) / (rim - top))) }));
-})();
+function vesselStick(ray, kind) {
+  return kind === 'outline' ? { ...ray, width: OUTLINE_WIDTH } : ray;
+}
 
 function vesselShape(fold) {
-  return {
-    wings: 1 - ease(clamp(fold / .52)),
-    axis: 1 - ease(clamp((fold - .52) / .48))
-  };
+  const wing = 1 - ease(clamp(fold / VESSEL_WING_PHASE));
+  const axis = 1 - ease(clamp((fold - VESSEL_WING_PHASE) / (1 - VESSEL_WING_PHASE)));
+  return { wing, axis, length: lerp(STICK_LENGTH, TIP_Y - STEM_TOP, axis) };
+}
+
+function vesselRim(wing, length, radius, y) {
+  const side = [];
+  function arc(x, cy, from, to, steps) {
+    for (let i = 0; i <= steps; i++) {
+      const a = lerp(from, to, i / steps);
+      side.push([x + radius * Math.cos(a), cy + radius * Math.sin(a)]);
+    }
+  }
+  arc(0, y - length, -Math.PI / 2, 0, 5);
+  // The wing cap meets the shaft once the straight shoulder retracts.
+  const join = -Math.acos(Math.max(-Math.SQRT1_2, 1 - wing / radius));
+  arc(wing, y - wing, join, Math.PI / 4, 10);
+  arc(0, y, Math.PI / 4, Math.PI / 2, 5);
+  return [...side, ...side.slice(1, -1).reverse().map(([x, py]) => [-x, py])];
 }
 
 function drawVessel(g, colors, kind, motion, fold, drained) {
-  const { wings, axis } = vesselShape(fold);
-  const height = lerp(STICK_LENGTH / (TIP_Y - STEM_TOP), 1, axis);
+  const { wing, axis, length } = vesselShape(fold);
   const y = TIP_Y + motion.y;
+  const outline = kind === 'outline';
+  const arms = [length / (TIP_Y - STEM_TOP), wing, wing];
+  const stick = vesselStick(VESSEL_STICK, kind);
+  const width = lerp(stick.width, MANY_TIP.width, axis);
   const tint = colors.at(ringAngles[TAIL]);
   g.beginPath();
   g.strokeStyle = colors.rest;
-  g.globalAlpha = .35;
-  g.lineWidth = MANY_TIP.width;
-  if (kind === 'outline' && wings > 0) {
-    g.globalAlpha += .20 * wings;
-    g.lineWidth = lerp(MANY_TIP.width, OUTLINE_WIDTH, wings);
-    for (const [i, point] of vesselOutline.entries()) {
-      const px = point.x * wings;
-      const py = lerp(point.axisY, point.y, wings) + motion.y;
-      if (i === 0) g.moveTo(px, py);
-      else g.lineTo(px, py);
-    }
+  g.globalAlpha = outline ? .35 + .20 * axis : .35;
+  g.lineWidth = outline ? OUTLINE_WIDTH : width;
+  if (outline && axis > 0) {
+    const rim = vesselRim(WING_X * wing, length, VESSEL_RIM * axis, y);
+    g.moveTo(...rim[0]);
+    for (const point of rim.slice(1)) g.lineTo(...point);
+    g.closePath();
   } else {
-    g.moveTo(0, y);
-    g.lineTo(0, y + MANY_ARMS[0].dy * height);
-    if (wings > 0) {
-      for (const arm of MANY_ARMS.slice(1)) {
-        g.moveTo(0, y);
-        g.lineTo(arm.x * wings, y + arm.dy * height);
-      }
-    }
+    MANY_ARMS.forEach((arm, i) => {
+      if (arms[i] === 0) return;
+      g.moveTo(0, y);
+      g.lineTo(arm.x * arms[i], y + arm.dy * arms[i]);
+    });
   }
   g.stroke();
+
   if (drained === 1) return;
   g.save();
   clipBelow(g, vesselFillEdge(drained) + motion.y);
-  if (wings === 0) {
-    stroke(g, { ...VESSEL_STICK, y: y + MANY_ARMS[0].dy * height / 2,
-      h: -MANY_ARMS[0].dy * height / 2 }, tint);
-  } else {
-    drawManyArrow(g, colors, 1, motion, true, ray => {
-      const dx = Math.cos(ray.a) * ray.h * wings;
-      const dy = Math.sin(ray.a) * ray.h * height;
-      const ink = arrowInk(colors, ray, motion);
-      stroke(g, { x: ray.x * wings, y: y + (ray.y - TIP_Y) * height,
-        a: Math.atan2(dy, dx), h: Math.hypot(dx, dy), width: ray.width }, mixInk(tint, ink, wings));
-    });
-  }
+  MANY_ARMS.forEach((arm, i) => {
+    const extent = arms[i];
+    for (let from = 0; from < extent; from += .09) {
+      const ray = manyArmRay(arm, from, Math.min(from + .09, extent));
+      stroke(g, { ...ray, y: ray.y + motion.y, width },
+        mixInk(tint, arrowInk(colors, ray, motion), axis), 1, 0, 1, 0);
+    }
+  });
   g.restore();
 }
 
-function vesselRoute(a, ringWidth) {
+function vesselRoute(a, home) {
   const sweep = ((a % TAU + TAU) % TAU) - Math.PI;
-  const start = NOZZLE_Y + DROP_WIDTH / 2 + DROP_HALF;
-  function point(p) {
-    // Clear the rim before turning toward the side.
-    const turn = Math.PI + sweep * ease(clamp((p - .23) / .77));
-    const top = ease(clamp((.36 - Math.min(turn, TAU - turn)) / .36));
-    const width = lerp(DROP_WIDTH, .018, top);
-    const lane = lerp(lerp(start, .671, ease(clamp(p / .40))), .718, top);
-    const dock = .76 - (ringWidth + width) / 2 - DROP_HALF;
-    const r = lerp(lane, dock, ease(clamp((p - .69) / .31)));
-    return { x: r * Math.sin(turn), y: -r * Math.cos(turn), width,
-      h: DROP_HALF, a: turn - Math.PI / 2 };
+  const direction = Math.sign(sweep) || 1;
+  const orbit = sweep - direction * Math.min(Math.abs(sweep), .21);
+  const radius = Math.hypot(home.x, home.y);
+  function point(turn) {
+    const north = Math.min(turn, TAU - turn);
+    const r = .689 + .079 * ease(clamp((.55 - north) / .55));
+    return { x: r * Math.sin(turn), y: -r * Math.cos(turn) };
   }
-  // Sample arc length so longer routes can use a higher speed.
-  const points = [point(0)];
+  // Sample the curve by distance so the drop follows its tangent.
+  const points = [point(Math.PI)];
   points[0].distance = 0;
-  for (let i = 1; i <= 96; i++) {
-    const next = point(i / 96);
-    const last = points[i - 1];
+  function append(next) {
+    const last = points.at(-1);
     next.distance = last.distance + Math.hypot(next.x - last.x, next.y - last.y);
     points.push(next);
   }
-  const length = points.at(-1).distance;
-  return { points, length, ringWidth };
+  if (orbit) {
+    for (let i = 1; i <= 80; i++) append(point(Math.PI + orbit * i / 80));
+  }
+  const dock = points.at(-1);
+  const forward = point(Math.PI + orbit + direction * .001);
+  const lead = (Math.abs(sweep) < .04 ? .15 : .095) / Math.hypot(forward.x - dock.x, forward.y - dock.y);
+  const x1 = dock.x + (forward.x - dock.x) * lead;
+  const y1 = dock.y + (forward.y - dock.y) * lead;
+  const x2 = home.x * (1 - .057 / radius);
+  const y2 = home.y * (1 - .057 / radius);
+  for (let i = 1; i <= 40; i++) {
+    const p = i / 40;
+    const q = 1 - p;
+    append({ x: q ** 3 * dock.x + 3 * q ** 2 * p * x1 + 3 * q * p ** 2 * x2 + p ** 3 * home.x,
+      y: q ** 3 * dock.y + 3 * q ** 2 * p * y1 + 3 * q * p ** 2 * y2 + p ** 3 * home.y });
+  }
+  let heading = Math.PI;
+  points.forEach((sample, i) => {
+    const from = points[Math.max(0, i - 1)];
+    const to = points[Math.min(i + 1, points.length - 1)];
+    const tangent = i === points.length - 1 ? home.a : Math.atan2(to.y - from.y, to.x - from.x);
+    heading += (tangent - heading + 9 * Math.PI / 2) % Math.PI - Math.PI / 2;
+    sample.a = heading;
+  });
+  return { points, length: points.at(-1).distance };
 }
 
-function vesselFlightRay(route, p, dip = 0, minWidth = 0) {
-  const distance = route.length * lerp(p, ease(p), .32);
+function vesselFlightRay(route, p) {
+  const distance = route.length * lerp(p, ease(p), .42);
   const { points } = route;
   let low = 0;
   let high = points.length - 1;
@@ -1194,125 +1206,103 @@ function vesselFlightRay(route, p, dip = 0, minWidth = 0) {
   const a = points[low];
   const b = points[high];
   const step = clamp((distance - a.distance) / (b.distance - a.distance));
-  const hold = Math.min(.055, route.length * .30);
-  const settle = Math.min(.17, route.length * .68);
-  const lift = dip * (1 - ease(clamp((distance - hold) / (settle - hold))));
-  const x = lerp(a.x, b.x, step);
-  const y = lerp(a.y, b.y, step);
-  const inset = Math.max(0, minWidth - route.ringWidth) / 2 * ease(clamp((p - .8) / .2));
-  const scale = 1 - inset / Math.hypot(x, y);
-  return { x: x * scale, y: y * scale + lift,
-    a: lerp(a.a, b.a, step), width: lerp(a.width, b.width, step), h: DROP_HALF };
+  return { x: lerp(a.x, b.x, step), y: lerp(a.y, b.y, step),
+    a: lerp(a.a, b.a, step), width: DROP_WIDTH, h: DROP_HALF };
 }
 
 function makeVesselDesign({ pieces, width, count }) {
-  let last = 0;
-  const drops = pieces.map((piece, i) => {
+  const drops = pieces.map(piece => {
     const a = piece.parent + piece.offset;
     const home = manyRingRay(piece, width, 1, 0, 0, 0);
-    const route = vesselRoute(a, width);
-    const leave = MANY_SPLIT + 1.32 * i / (count - 1);
-    const arrive = Math.max(last + .009, STICK_ARRIVES, leave + .15 + .09 * route.length);
-    last = arrive;
-    return { a, home, route, leave, arrive };
+    return { a, home, route: vesselRoute(a, home) };
   });
-  return { drops, unfoldAt: drops[count * STICK_SHARE - 1].arrive + POUR_TIME };
+  const intro = [];
+  const unfoldAt = STICK_ARRIVES + STICK_FILL;
+  const batch = count / 12;
+  // The first flight fills the stick; each later flight carries a batch of seats.
+  for (let first = 0; first < count;) {
+    const end = first === 0 ? count * STICK_SHARE : first + batch;
+    const start = first === 0 ? STICK_ARRIVES
+      : lerp(unfoldAt, VESSEL_INTRO, (first / batch - 2) / 10);
+    const arrive = lerp(unfoldAt, VESSEL_INTRO, (end / batch - 2) / 10);
+    intro.push({ first, end, start, arrive });
+    first = end;
+  }
+  return { drops, intro, unfoldAt };
 }
 
-function vesselIntroDrop({ home, route, leave, arrive }, time, minWidth) {
-  const p = clamp((time - leave) / (arrive - leave));
-  const dock = vesselFlightRay(route, 1, 0, minWidth);
-  if (p < .24) return morph({ ...home, width: Math.max(home.width, minWidth) }, dock, ease(p / .24));
-  const inFlight = vesselFlightRay(route, 1 - (p - .24) / .76, 0, minWidth);
-  const pour = ease(clamp((time - arrive) / POUR_TIME));
-  return { ...inFlight, y: lerp(inFlight.y, NOZZLE_Y - .015, pour),
-    width: inFlight.width * (1 - pour), h: inFlight.h * (1 - pour) };
+const vesselDock = p => ease(clamp((p - .81) / .19));
+
+function drawVesselDrop(g, colors, drop, p) {
+  const opacity = ease(clamp(p / .16)) * (1 - vesselDock(p));
+  const tint = mixInk(colors.at(ringAngles[TAIL]), colors.at(drop.a), ease(p));
+  stroke(g, vesselFlightRay(drop.route, p), tint, opacity, 0, 1, 0);
 }
 
 function drawVesselIntro(g, colors, design, vesselDesign, time, kind) {
-  const { drops, unfoldAt } = vesselDesign;
+  const { drops, intro, unfoldAt } = vesselDesign;
   const split = ease(clamp((time - TAIL_PICKUP) / WATER_MERGE));
-  const received = drops.reduce((sum, drop) => sum + ease(clamp((time - drop.arrive) / POUR_TIME)), 0);
-  for (const [i, drop] of drops.entries()) {
-    const { parent, offset } = design.pieces[i];
-    const a = parent + offset * split;
-    const departed = time >= drop.leave;
-    const home = split === 1 ? drop.home
-      : manyRingRay(design.pieces[i], branchWidth(design.width, split), split, 1 - split, 0, time);
-    stroke(g, home, departed ? colors.rest : colors.at(a),
-      departed ? .35 : branchOpacity(offset, split));
+  let received = 0;
+  for (const { first, end, start, arrive } of intro) {
+    const p = 1 - clamp((time - start) / (arrive - start));
+    const lit = vesselDock(p);
+    received += (end - first) * (1 - ease(clamp(p / .16)));
+    for (let i = first; i < end; i++) {
+      const { parent, offset } = design.pieces[i];
+      const a = parent + offset * split;
+      const home = split === 1 ? drops[i].home
+        : manyRingRay(design.pieces[i], branchWidth(design.width, split), split, 1 - split, 0, time);
+      stroke(g, home, mixInk(colors.rest, colors.at(a), lit),
+        lerp(.35, 1, lit) * branchOpacity(offset, split));
+    }
+    if (p > 0 && p < 1) drawVesselDrop(g, colors, drops[end - 1], p);
   }
   const tint = colors.at(ringAngles[TAIL]);
+  const core = vesselStick(STICK_CORE, kind);
   if (time < STICK_ARRIVES) {
     const lift = ease(clamp((time - MANY_SPLIT) / (STICK_ARRIVES - MANY_SPLIT)));
-    stroke(g, manyTipFlight(STICK_CORE, seats[TAIL], 1 - lift), tint);
+    stroke(g, manyTipFlight(core, seats[TAIL], 1 - lift), tint, 1, 0, 1, 0);
   } else if (time <= unfoldAt) {
-    stroke(g, morph(STICK_CORE, VESSEL_STICK, clamp(received / (design.count * STICK_SHARE))), tint);
+    stroke(g, morph(core, vesselStick(VESSEL_STICK, kind),
+      clamp(received / (design.count * STICK_SHARE))), tint, 1, 0, 1, 0);
   } else {
-    const fold = 1 - clamp((time - unfoldAt) / .26);
+    const fold = 1 - clamp((time - unfoldAt) / FOLD_TIME);
     drawVessel(g, colors, kind, { y: 0, band: lerp(-2, arrowMotion(0).band, ease(clamp((time - 2.55) / .25))) },
       fold, 1 - received / design.count);
-  }
-  for (const drop of drops) {
-    if (time < drop.leave || time >= drop.arrive + POUR_TIME) continue;
-    const tintProgress = ease(clamp((time - drop.leave) / (drop.arrive - drop.leave)));
-    stroke(g, vesselIntroDrop(drop, time, g.minWidth), mixInk(colors.at(drop.a), tint, tintProgress), 1, 0, 1, 0);
   }
 }
 
 function newVesselState(share = 0, count = 72) {
   const landed = manyQuota(share, count);
-  return { clock: share > 0 ? .15 : 0, sent: landed, landed, flights: [], fusing: [], next: 0,
-    goal: landed, gap: MANY_GAP, foldAt: share === 1 ? -VESSEL_FINISH - SETTLE : Infinity, foldDip: 0 };
+  return { clock: share > 0 ? .15 : 0, sent: landed, landed, drop: null,
+    foldAt: share === 1 ? -VESSEL_FINISH - SETTLE : Infinity, foldDip: 0 };
 }
 
 function advanceVessel(state, vesselDesign, dt, share, canLaunch, motionAt) {
   const { drops } = vesselDesign;
   const goal = manyQuota(share, drops.length);
-  if (canLaunch && goal !== state.goal) {
-    state.goal = goal;
-    state.gap = Math.min(MANY_GAP, .53 / (Math.max(1, goal - state.sent) + 2));
-    state.next = Math.min(state.next, state.clock + state.gap);
-  }
-  const until = state.clock + dt;
   const from = state.clock;
+  const until = from + dt;
   while (true) {
-    const contact = state.flights[0]?.end ?? Infinity;
-    const bud = state.flights.find(drop => !drop.motion);
-    const release = bud?.release ?? Infinity;
-    const launch = canLaunch && state.sent < goal && state.flights.length < 3
-      ? Math.max(state.clock, state.next) : Infinity;
-    const event = Math.min(contact, release, launch);
-    if (event > until) break;
-    state.clock = event;
-    if (event === contact) {
-      state.landed++;
-      state.fusing.push(state.flights.shift());
-    } else if (event === release) {
-      bud.motion = motionAt(event - from);
-      if (bud.i === drops.length - 1) {
-        state.foldAt = event;
-        state.foldDip = bud.motion.y;
+    if (state.drop) {
+      if (state.drop.arrive > until) break;
+      state.clock = state.drop.arrive;
+      state.landed = state.drop.end;
+      state.drop = null;
+      if (state.landed === drops.length) {
+        state.foldAt = state.clock;
+        state.foldDip = motionAt(state.clock - from).y;
       }
     } else {
-      const gap = state.gap;
-      const duration = gap * (1.63 + .90 * clamp(drops[state.sent].route.length / 2.4));
-      const start = event;
-      const end = Math.max(start + duration, (state.flights.at(-1)?.end ?? -Infinity) + .001);
-      state.flights.push({ i: state.sent++, start, release: start + .43 * gap, end });
-      state.next = start + gap;
+      if (!canLaunch || state.sent >= goal) break;
+      // Batch nearby seats when progress outpaces a single flight.
+      const end = state.sent + Math.ceil((goal - state.sent) / 4);
+      const duration = .084 + .026 * drops[end - 1].route.length;
+      state.drop = { end, start: state.clock, arrive: state.clock + duration };
+      state.sent = end;
     }
   }
   state.clock = until;
-  state.fusing = state.fusing.filter(drop => drop.end + MANY_FUSE > until);
-}
-
-function vesselBud(motion, p) {
-  const grow = ease(p);
-  const width = DROP_WIDTH * grow;
-  const h = DROP_HALF * grow + .020 * Math.sin(Math.PI * grow);
-  const neck = .014 * Math.sin(Math.PI * grow);
-  return { x: 0, y: NOZZLE_Y + motion.y + h + width / 2 - neck, a: Math.PI / 2, h, width };
 }
 
 function drawVesselDownload(g, colors, design, vesselDesign, state, share, time, motion, still, kind) {
@@ -1328,51 +1318,39 @@ function drawVesselDownload(g, colors, design, vesselDesign, state, share, time,
   const flight = clamp((age - FOLD_TIME - STICK_FILL) / STICK_FLIGHT);
   const profile = ease(flight);
   const landed = still ? manyQuota(share, design.count) : state.landed;
+  const active = still ? null : state.drop;
+  const p = active ? clamp((state.clock - active.start) / (active.arrive - active.start)) : 0;
   for (const [i, drop] of vesselDesign.drops.entries()) {
     const home = profile === 0 ? drop.home : manyRingRay(design.pieces[i], design.width, 1, profile, 0, 0);
-    stroke(g, home, i < landed ? colors.at(drop.a) : colors.rest, i < landed ? 1 : .35);
+    const lit = i < landed ? 1 : active && i < active.end ? vesselDock(p) : 0;
+    stroke(g, home, mixInk(colors.rest, colors.at(drop.a), lit), lerp(.35, 1, lit));
   }
   const folded = clamp(age / FOLD_TIME);
+  const stick = vesselStick(VESSEL_STICK, kind);
+  const tint = colors.at(ringAngles[TAIL]);
   if (age >= FOLD_TIME + STICK_FILL) {
-    stroke(g, manyTipFlight(VESSEL_STICK, seats[TAIL], profile), colors.at(ringAngles[TAIL]));
+    const ray = manyTipFlight(stick, seats[TAIL], profile);
+    const minWidth = lerp(0, g.minWidth, profile);
+    stroke(g, ray, tint, 1, 0, 1, minWidth);
   } else if (age >= FOLD_TIME) {
-    const tint = colors.at(ringAngles[TAIL]);
-    const level = VESSEL_STICK.h + ARROW_RADIUS;
-    const edge = VESSEL_STICK.y + lerp(level, -level, ease(clamp((age - FOLD_TIME) / STICK_FILL)));
+    const level = stick.h + stick.width / 2;
+    const edge = stick.y + lerp(level, -level, ease(clamp((age - FOLD_TIME) / STICK_FILL)));
     g.save();
     g.beginPath();
     g.rect(-2, -2, 4, edge + 2);
     g.clip();
-    stroke(g, VESSEL_STICK, colors.rest, .35);
+    stroke(g, stick, colors.rest, .35, 0, 1, 0);
     g.restore();
     g.save();
     clipBelow(g, edge);
-    stroke(g, VESSEL_STICK, tint);
+    stroke(g, stick, tint, 1, 0, 1, 0);
     g.restore();
   } else {
     const pose = age > 0 ? { ...motion, y: state.foldDip * (1 - ease(folded)) } : motion;
     const drained = still ? share : share * ease(clamp(state.clock / .15));
     drawVessel(g, colors, kind, pose, folded, drained);
   }
-  for (const drop of state.flights) {
-    const { a, route } = vesselDesign.drops[drop.i];
-    if (!drop.motion) {
-      const p = clamp((state.clock - drop.start) / (drop.release - drop.start));
-      if (p > 0) stroke(g, vesselBud(motion, p), arrowInk(colors, MANY_TIP, motion), 1, 0, 1, 0);
-    } else {
-      const p = clamp((state.clock - drop.release) / (drop.end - drop.release));
-      const dip = lerp(motion.y, drop.motion.y, ease(clamp(p / .3)));
-      const ray = vesselFlightRay(route, p, dip, g.minWidth);
-      stroke(g, ray, mixInk(arrowInk(colors, MANY_TIP, drop.motion), colors.at(a), ease(p)), 1, 0, 1, 0);
-    }
-  }
-  for (const drop of state.fusing) {
-    const { a, home, route } = vesselDesign.drops[drop.i];
-    const p = ease(clamp((state.clock - drop.end) / MANY_FUSE));
-    const dock = vesselFlightRay(route, 1, 0, g.minWidth);
-    const ray = morph(dock, { ...dock, x: home.x, y: home.y }, p);
-    stroke(g, ray, colors.at(a), 1 - p, 0, 1, 0);
-  }
+  if (active) drawVesselDrop(g, colors, vesselDesign.drops[active.end - 1], p);
 }
 
 function drops(g, colors, share, finish) {
@@ -1538,6 +1516,7 @@ const drawings = { drops, arrow, tide, reference };
 const previews = Array.from(document.querySelectorAll('canvas[data-kind]'), canvas => ({
   canvas, g: canvas.getContext('2d'), kind: canvas.dataset.kind, previous: canvas.closest('details')
 }));
+const arrowChoices = document.querySelectorAll('.arrow-choice');
 const percents = document.querySelectorAll('.percent');
 const slider = $('share');
 const play = $('play');
@@ -1546,6 +1525,16 @@ const status = $('status');
 const cycle = $('cycle');
 const previous = $('previous');
 const params = new URLSearchParams(location.search);
+const requestedArrow = params.get('arrow');
+const arrowNames = { pale: 'Бледная стрелка', outline: 'Контур' };
+let selectedArrow;
+let chooseOnPlay = false;
+function chooseArrow() {
+  selectedArrow = Object.hasOwn(arrowNames, requestedArrow) ? requestedArrow
+    : Math.random() < .5 ? 'pale' : 'outline';
+  for (const label of arrowChoices) label.textContent = arrowNames[selectedArrow];
+  chooseOnPlay = false;
+}
 const requestedShare = Number(params.get('share'));
 const hasShare = params.has('share') && Number.isFinite(requestedShare);
 function secondsParam(name) {
@@ -1688,7 +1677,7 @@ function manyInMotion() {
 }
 
 function vesselInMotion() {
-  return vessel.flights.length > 0 || vessel.fusing.length > 0
+  return vessel.drop !== null
     || (Number.isFinite(vessel.foldAt) && vessel.clock < vessel.foldAt + VESSEL_FINISH + SETTLE);
 }
 
@@ -1744,11 +1733,11 @@ function paint() {
       const intro = kind === 'assembly' ? elapsed : elapsed - WATER_INTRO;
       const motion = kind === 'fromMany' ? arrowMotion(intro < INTRO ? 0 : arrowClock(mergedLive)) : null;
       assembly(g, palette, state.stage, intro, state.spring, time, motionOff, motion);
-    } else if (kind === 'pale' || kind === 'outline') {
+    } else if (kind === 'pale' || kind === 'outline' || kind === 'selected') {
       const live = arrowClock(vesselLive);
       const motion = arrowMotion(vesselElapsed < VESSEL_INTRO ? 0 : live);
       drawVesselDownload(g, palette, design, vesselDesign, vessel, downloaded, vesselElapsed, motion,
-        reduced.matches || motionOff && frozenLive === null, kind);
+        reduced.matches || motionOff && frozenLive === null, kind === 'selected' ? selectedArrow : kind);
     } else if (kind === 'intoMany' || kind === 'paleEdge' || kind === 'outlineEdge') {
       const motion = arrowMotion(elapsed < MANY_INTRO ? 0 : arrowClock(manyLive));
       const manyTime = elapsed < MANY_INTRO ? elapsed : (MANY_INTRO + many.clock) % 1000000;
@@ -1829,6 +1818,7 @@ function restyle() {
 }
 
 play.addEventListener('click', () => {
+  if (!playing && chooseOnPlay) chooseArrow();
   if (frozenLive !== null) manyLive = mergedLive = vesselLive = frozenLive;
   frozenTime = null;
   frozenLive = null;
@@ -1838,6 +1828,7 @@ play.addEventListener('click', () => {
   update();
 });
 $('restart').addEventListener('click', () => {
+  chooseArrow();
   frozenTime = null;
   frozenLive = null;
   still = false;
@@ -1861,7 +1852,9 @@ slider.addEventListener('input', () => {
   frozenTime = null;
   if (frozenLive !== null) manyLive = mergedLive = vesselLive = frozenLive;
   frozenLive = null;
-  downloaded = Number(slider.value) / 100;
+  const share = Number(slider.value) / 100;
+  if (downloaded === 1 && share < 1) chooseOnPlay = true;
+  downloaded = share;
   playing = false;
   if (noMotion()) setStatic();
   else {
@@ -1900,6 +1893,7 @@ $('theme').value = params.get('theme') === 'dark' ? 'dark' : 'light';
 const requestedPalette = params.get('palette');
 if (Object.hasOwn(palettes, requestedPalette)) $('palette').value = requestedPalette;
 $('count').value = design.count;
+chooseArrow();
 if (frozenTime !== null) freezeAt(frozenTime);
 else if (noMotion() || frozenLive !== null) {
   setStatic();
