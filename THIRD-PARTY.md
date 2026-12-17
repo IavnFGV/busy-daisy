@@ -10,6 +10,14 @@
 | Python | | PSF |
 | OpenVINO, NNCF, Transformers, SentencePiece, safetensors | | Apache-2.0 |
 | ONNX Runtime, PyAudioWPatch, OmegaConf и SoundFile | | MIT, BSD |
+| [FFmpeg 9.1](https://ffmpeg.org) | Читает аудио и видео | LGPL-3.0 или новее |
+| [PyAV](https://github.com/PyAV-Org/PyAV) | Подключает FFmpeg к программе | BSD |
+| x264, x265 | Входят в сборку FFmpeg, программа ими не пользуется | GPL-2.0 или новее |
 | PyTorch, NumPy, SciPy, psutil | | BSD |
 
 Полные тексты лежат рядом с каждой библиотекой в `runtime/python/Lib/site-packages`.
+
+## FFmpeg
+«Стенограф» использует библиотеки проекта [FFmpeg](https://ffmpeg.org) по лицензии LGPL-3.0 или новее. Они взяты без изменений из PyAV 19.1.0 и лежат отдельными файлами в `runtime/python/Lib/site-packages/av.libs`, их можно заменить своими. Тексты LGPL-3.0 и GPL-3.0 — в папке [licenses](licenses).
+
+Исходный код и сценарии этой сборки, вместе с остальными библиотеками внутри неё: [pyav-ffmpeg 9.1-2](https://github.com/PyAV-Org/pyav-ffmpeg/tree/9.1-2), исходный код самого FFmpeg — [ffmpeg.org](https://ffmpeg.org/download.html).

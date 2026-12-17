@@ -8,20 +8,28 @@ from pathlib import Path
 import stat
 
 import numpy as np
-import soundfile
 
-from audio import PCM
-from media_foundation import MediaError, TICKS, open_media
 from segment import RATE
 
 
-SOUNDFILE = {'.wav', '.mp3', '.flac', '.ogg'}
-MEDIA_FOUNDATION = {'.mp4', '.mkv', '.mov', '.webm', '.m4a'}
-EXTENSIONS = SOUNDFILE | MEDIA_FOUNDATION
+AUDIO = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wma', '.aiff', '.amr'}
+VIDEO = {'.mp4', '.mkv', '.mov', '.webm', '.avi', '.wmv', '.m4v', '.3gp', '.ts', '.mpg'}
+EXTENSIONS = AUDIO | VIDEO
+# FFmpeg trusts the content, not the name. Playlists are left out: they can point to other files and to the network.
+CONTAINERS = 'mov,matroska,webm,avi,asf,mpegts,mpeg,wav,w64,mp3,aac,flac,ogg,aiff,amr'
+BAD_PACKETS = 50  # In a row. A few damaged ones are normal, players skip them too.
+DRIFT = RATE // 20  # Containers round their time stamps, so small differences are not gaps.
+LONGEST_GAP = 600 * RATE  # With an unknown duration.
 AWAY = 0x1000 | 0x40000 | 0x400000
 BLOCK = RATE // 2
 REPARSE = 0x400
 PATH_MESSAGE = 'Укажите полный путь к файлу на этом компьютере.'
+
+
+class MediaError(OSError):
+    def __init__(self, code, message):
+        super().__init__(message)
+        self.code = code
 
 
 def local_attributes(path, *, strict=False):
@@ -142,55 +150,94 @@ def hold_source(source):
         kernel.CloseHandle(handle)
 
 
-def sound_blocks(stream):
-    try:
-        while len(block := stream.read(max(1, stream.samplerate // 5), dtype='float32', always_2d=True)):
-            yield np.clip(block * 32768, -32768, 32767).astype('<i2').tobytes()
-    except (OSError, soundfile.SoundFileError) as error:
-        raise MediaError('codec', 'Не удалось дочитать звук. Возможно, файл повреждён.') from error
+def frames_of(container, stream):
+    import av
+
+    bad, any_frame = 0, False
+    for packet in container.demux(stream):
+        try:
+            frames = packet.decode()
+        except av.FFmpegError:
+            bad += 1
+            if bad >= BAD_PACKETS:
+                raise
+            continue
+        if frames:
+            bad, any_frame = 0, True
+            yield from frames
+    if bad and not any_frame:
+        raise MediaError('codec', 'Не удалось прочитать звук. Возможно, файл повреждён.')
 
 
-def media_blocks(stream):
-    frames = 0
-    width = stream.channels * 2
-    step = max(1, stream.rate // 5)
-    for ticks, raw in stream.samples():
-        if len(raw) % width:
-            raise MediaError('codec', 'Windows вернула неполный отсчёт звука.')
-        stamp = round(ticks * stream.rate / TICKS)
-        gap = stamp - frames
-        while gap > 2:
-            count = min(gap, step)
-            yield bytes(count * width)
-            frames += count
-            gap -= count
-        if gap < -2:
-            raw = raw[min(-gap * width, len(raw)):]
-        frames += len(raw) // width
-        for offset in range(0, len(raw), step * width):
-            yield raw[offset:offset + step * width]
+def samples_of(container, stream, duration):
+    """Mono samples at RATE. Silence stands where the file has a hole, so that times stay right."""
+    from av.audio.resampler import AudioResampler
+
+    def convert(frame):
+        return [part.to_ndarray().reshape(-1) for part in resampler.resample(frame)] if resampler else []
+
+    resampler = kind = None
+    start = (container.start_time or 0) / 1_000_000
+    limit = round(duration * RATE) if duration else None
+    taken = written = 0  # What has been read is ahead of what the resampler has given back.
+    for frame in frames_of(container, stream):
+        changed = kind != (kind := (frame.format.name, frame.layout.name, frame.sample_rate))
+        gap = 0 if frame.time is None else round((frame.time - start) * RATE - taken)
+        if gap <= DRIFT or (gap > LONGEST_GAP if limit is None else taken + gap > limit):
+            gap = 0  # Overlaps and broken clocks: the sound itself is never dropped.
+        if changed or gap:
+            for part in convert(None):
+                written += len(part)
+                yield part
+            resampler = AudioResampler(format='s16', layout='mono', rate=RATE)
+        if gap:
+            taken += gap
+            while (missing := round(taken) - written) > 0:
+                part = np.zeros(min(BLOCK, missing), dtype=np.int16)
+                written += len(part)
+                yield part
+        taken += frame.samples * RATE / frame.sample_rate
+        for part in convert(frame):
+            written += len(part)
+            yield part
+    yield from convert(None)
 
 
-def normalized(blocks, pcm):
+def normalized(parts):
+    import av
+
     pending = np.empty(0, dtype=np.int16)
-    for raw in blocks:
-        pending = np.concatenate((pending, pcm.convert(raw)))
-        while len(pending) >= BLOCK:
-            yield pending[:BLOCK]
-            pending = pending[BLOCK:]
+    try:
+        for part in parts:
+            pending = np.concatenate((pending, part))
+            while len(pending) >= BLOCK:
+                yield pending[:BLOCK]
+                pending = pending[BLOCK:]
+    except av.FFmpegError as error:
+        raise MediaError('codec', 'Не удалось дочитать звук. Возможно, файл повреждён.') from error
     if len(pending):
         yield pending
 
 
 @contextmanager
 def open_sound(path):
-    if Path(path).suffix.lower() in SOUNDFILE:
-        try:
-            stream = soundfile.SoundFile(path)
-        except (OSError, soundfile.SoundFileError) as error:
-            raise MediaError('codec', 'Не удалось прочитать звук. Проверьте формат и целостность файла.') from error
-        with stream:
-            yield stream.frames / stream.samplerate, normalized(sound_blocks(stream), PCM(stream.samplerate, stream.channels))
-    else:
-        with open_media(path) as stream:
-            yield stream.duration, normalized(media_blocks(stream), PCM(stream.rate, stream.channels))
+    import av  # Large, and a live call does not need it.
+
+    try:
+        container = av.open(str(path),
+                            options={'protocol_whitelist': 'file', 'format_whitelist': CONTAINERS})
+    except (av.FFmpegError, OSError, ValueError) as error:
+        raise MediaError('codec', 'Не удалось прочитать файл. Возможно, он повреждён или внутри другой формат.') from error
+    with container:
+        if not container.streams.audio:
+            raise MediaError('no_audio', 'В файле нет звуковой дорожки.')
+        stream = container.streams.audio[0]
+        if stream.codec_context is None:
+            raise MediaError('codec', 'Звук в файле записан незнакомым способом.')
+        if container.format.name == 'aac':
+            duration = None  # Bare AAC does not store it, and the guess is far off.
+        elif container.duration:
+            duration = container.duration / 1_000_000
+        else:
+            duration = float(stream.duration * stream.time_base) if stream.duration else None
+        yield duration, normalized(samples_of(container, stream, duration))

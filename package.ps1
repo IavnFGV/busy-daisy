@@ -16,6 +16,7 @@ New-Item -ItemType Directory "$folder/core", "$folder/installer" | Out-Null
 git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
 Copy-Item installer/processes.ps1 "$folder/installer"
 Copy-Item settings.json, requirements.txt, LICENSE, THIRD-PARTY.md $folder
+Copy-Item licenses $folder -Recurse
 # The same Python and libraries as for development, without what is only needed to build other programs.
 powershell.exe -NoProfile -ExecutionPolicy Bypass -File installer/fetch-python.ps1 | Out-Host
 if ($LASTEXITCODE) { throw 'Python failed' }
