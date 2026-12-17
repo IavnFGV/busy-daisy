@@ -104,6 +104,7 @@
   .hero h2 { font-size: clamp(22px, 4vw, 40px); font-weight: 650; line-height: 1.1; }
   .hero header { min-height: 68px; }
   .choice-note { color: var(--muted); font-size: 13px; margin-top: 5px; }
+  #fill-next { margin: 0; padding: 0 18px 8px; }
   .hero-ring { width: min(100%, 380px); height: auto; margin: auto; }
   .legacy-heroes { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .legacy-heroes .hero + .hero .hero-ring { max-width: 264px; }
@@ -196,7 +197,15 @@
           <option value="4">4×</option>
         </select>
       </label>
+      <label class="speed">Начало
+        <select id="fill" aria-describedby="fill-next">
+          <option value="random">Случайно</option>
+          <option value="tip">Через кончик</option>
+          <option value="top">Сверху</option>
+        </select>
+      </label>
     </div>
+    <p id="fill-next" class="choice-note" hidden>Настройка начала применится при следующем скачивании.</p>
     <div class="status" id="connection">
       <span id="status" role="status">На паузе</span> · <span id="update-amount">0 из 300 МБ</span>
     </div>
@@ -204,12 +213,15 @@
       <article class="hero" aria-labelledby="pale-title">
         <header>
           <h2 id="pale-title">Бледная стрелка</h2>
-          <p class="choice-note">При каждом скачивании случайно выбирается один из двух вариантов</p>
+          <p class="choice-note fill-choice"></p>
         </header>
         <canvas class="hero-ring" data-kind="pale" width="760" height="760" aria-hidden="true"></canvas>
       </article>
       <article class="hero" aria-labelledby="outline-title">
-        <header><h2 id="outline-title">Контур</h2></header>
+        <header>
+          <h2 id="outline-title">Контур</h2>
+          <p class="choice-note fill-choice"></p>
+        </header>
         <canvas class="hero-ring" data-kind="outline" width="760" height="760" aria-hidden="true"></canvas>
       </article>
     </div>
@@ -230,6 +242,7 @@
         <div class="screen">
           <figure>
             <canvas class="preparation" data-kind="selected" width="500" height="500" aria-hidden="true"></canvas>
+            <figcaption class="arrow-choice"></figcaption>
           </figure>
         </div>
         <p class="percent">0 %</p>
@@ -1108,7 +1121,7 @@ function vesselRim(wing, length, radius, y) {
   return [...side, ...side.slice(1, -1).reverse().map(([x, py]) => [-x, py])];
 }
 
-function drawVessel(g, colors, kind, motion, fold, drained) {
+function drawVessel(g, colors, kind, motion, fold, drained, inlet = 0) {
   const { wing, axis, length } = vesselShape(fold);
   const y = TIP_Y + motion.y;
   const outline = kind === 'outline';
@@ -1122,9 +1135,20 @@ function drawVessel(g, colors, kind, motion, fold, drained) {
   g.lineWidth = outline ? OUTLINE_WIDTH : width;
   if (outline && axis > 0) {
     const rim = vesselRim(WING_X * wing, length, VESSEL_RIM * axis, y);
-    g.moveTo(...rim[0]);
-    for (const point of rim.slice(1)) g.lineTo(...point);
-    g.closePath();
+    if (inlet > 0) {
+      const gap = 2;
+      g.moveTo(...rim[gap]);
+      for (const point of rim.slice(gap + 1, 1 - gap)) g.lineTo(...point);
+      g.stroke();
+      g.beginPath();
+      g.globalAlpha *= 1 - inlet;
+      g.moveTo(...rim.at(-gap));
+      for (const point of [...rim.slice(1 - gap), ...rim.slice(0, gap + 1)]) g.lineTo(...point);
+    } else {
+      g.moveTo(...rim[0]);
+      for (const point of rim.slice(1)) g.lineTo(...point);
+      g.closePath();
+    }
   } else {
     MANY_ARMS.forEach((arm, i) => {
       if (arms[i] === 0) return;
@@ -1195,6 +1219,10 @@ function vesselRoute(a, home) {
 
 function vesselFlightRay(route, p) {
   const distance = route.length * lerp(p, ease(p), .42);
+  return { ...vesselRoutePoint(route, distance), width: DROP_WIDTH, h: DROP_HALF };
+}
+
+function vesselRoutePoint(route, distance) {
   const { points } = route;
   let low = 0;
   let high = points.length - 1;
@@ -1207,7 +1235,7 @@ function vesselFlightRay(route, p) {
   const b = points[high];
   const step = clamp((distance - a.distance) / (b.distance - a.distance));
   return { x: lerp(a.x, b.x, step), y: lerp(a.y, b.y, step),
-    a: lerp(a.a, b.a, step), width: DROP_WIDTH, h: DROP_HALF };
+    a: lerp(a.a, b.a, step) };
 }
 
 function makeVesselDesign({ pieces, width, count }) {
@@ -1272,6 +1300,129 @@ function drawVesselIntro(g, colors, design, vesselDesign, time, kind) {
   }
 }
 
+const TOP_WIDTH = .031;
+const TOP_HALF = .010;
+const TOP_GATE = -.75;
+const TOP_SPEED = 5.3;
+
+function topRoute(home, turn) {
+  const side = Math.sign(turn) || 1;
+  const north = Math.abs(turn);
+  const join = .46;
+  const radius = .70;
+  const orbit = a => [side * radius * Math.sin(a), -radius * Math.cos(a)];
+  const [x, y] = orbit(join);
+  const bend = p => {
+    const q = 1 - p;
+    return [q ** 3 * x + 3 * q ** 2 * p * (x - side * .15),
+      q ** 3 * y + 3 * q ** 2 * p * (y - .074) - 3 * q * p ** 2 * .85 + p ** 3 * TOP_GATE];
+  };
+  // Join the same curve along each spoke, even near the crown.
+  let curveStart = 0;
+  if (north < join) {
+    let low = 0;
+    let high = 1;
+    for (let i = 0; i < 32; i++) {
+      const mid = (low + high) / 2;
+      const [x, y] = bend(mid);
+      if (Math.atan2(Math.abs(x), -y) > north) low = mid;
+      else high = mid;
+    }
+    curveStart = north < 1e-8 ? 1 : high;
+  }
+  const points = [{ x: home.x, y: home.y, distance: 0 }];
+  function append([x, y]) {
+    const last = points.at(-1);
+    const step = Math.hypot(x - last.x, y - last.y);
+    if (step > 1e-8) points.push({ x, y, distance: last.distance + step });
+  }
+  append(north >= join ? orbit(north) : bend(curveStart));
+  const approach = points.at(-1).distance;
+  if (north >= join) {
+    for (let i = 1; i <= 96; i++) append(orbit(lerp(north, join, i / 96)));
+  }
+  for (let i = 0; i <= 64; i++) append(bend(lerp(curveStart, 1, i / 64)));
+  points.forEach((point, i) => {
+    const from = points[Math.max(0, i - 1)];
+    const to = points[Math.min(i + 1, points.length - 1)];
+    point.a = i === points.length - 1 ? Math.PI / 2 : Math.atan2(to.y - from.y, to.x - from.x);
+    if (i > 0) point.a = points[i - 1].a + (point.a - points[i - 1].a + 9 * Math.PI / 2) % Math.PI - Math.PI / 2;
+  });
+  return { points, approach, length: points.at(-1).distance };
+}
+
+function makeTopIntro(vesselDesign) {
+  const count = vesselDesign.drops.length;
+  const drops = vesselDesign.drops.map(({ home, a }) => {
+    const turn = Math.round(Math.atan2(home.x, -home.y) * count / TAU);
+    const sweep = Math.abs(Math.atan2(Math.sin(a - ringAngles[TAIL]), Math.cos(a - ringAngles[TAIL])));
+    return { home, a, turn, depart: 1.41 + .25 * sweep / Math.PI,
+      route: topRoute(home, turn * TAU / count) };
+  });
+  const order = [...drops].sort((a, b) => Math.abs(a.turn) - Math.abs(b.turn) || a.turn - b.turn);
+  const capacity = count * 11 / 12;
+  order.forEach((drop, i) => {
+    drop.enter = lerp(1.785, 2.705, i / (count - 1));
+    drop.join = drop.enter - (drop.route.length - drop.route.approach) / TOP_SPEED;
+    // The leading cap touches the previous level before adding color.
+    drop.surface = vesselFillEdge(clamp(1 - i / capacity));
+    drop.land = drop.enter + (drop.surface - TOP_HALF - TOP_WIDTH / 2 - TOP_GATE) / TOP_SPEED;
+  });
+  return { drops, order, capacity };
+}
+
+function topDropRay(drop, time) {
+  if (time < drop.depart || time >= drop.land) return null;
+  if (time >= drop.enter) {
+    return { x: 0, y: TOP_GATE + TOP_SPEED * (time - drop.enter),
+      a: Math.PI / 2, h: TOP_HALF, width: TOP_WIDTH };
+  }
+  const { route } = drop;
+  const duration = drop.join - drop.depart;
+  const ramp = .020;
+  const cruise = (route.approach - TOP_SPEED * ramp / 2) / (duration - ramp / 2);
+  const age = time - drop.depart;
+  const accel = Math.max(0, age - duration + ramp);
+  // Match speeds on the shared curve so neighboring drops keep their spacing.
+  const distance = time >= drop.join ? route.length - TOP_SPEED * (drop.enter - time)
+    : cruise * age + (TOP_SPEED - cruise) * accel ** 2 / (2 * ramp);
+  return { ...vesselRoutePoint(route, distance), h: TOP_HALF, width: TOP_WIDTH };
+}
+
+function drawTopIntro(g, colors, design, top, time, kind) {
+  const split = ease(clamp((time - TAIL_PICKUP) / WATER_MERGE));
+  const unfoldAt = STICK_ARRIVES + STICK_FILL;
+  const tint = colors.at(ringAngles[TAIL]);
+  const core = vesselStick(STICK_CORE, kind);
+  const stick = vesselStick(VESSEL_STICK, kind);
+  for (const [i, drop] of top.drops.entries()) {
+    const piece = design.pieces[i];
+    const home = split === 1 ? drop.home
+      : manyRingRay(piece, branchWidth(design.width, split), split, 1 - split, 0, time);
+    const lit = Number(time < drop.depart);
+    stroke(g, home, mixInk(colors.rest, colors.at(piece.parent + piece.offset * split), lit),
+      lerp(.35, 1, lit) * branchOpacity(piece.offset, split));
+  }
+  if (time < STICK_ARRIVES) {
+    const lift = ease(clamp((time - MANY_SPLIT) / (STICK_ARRIVES - MANY_SPLIT)));
+    stroke(g, manyTipFlight(core, seats[TAIL], 1 - lift), tint, 1, 0, 1, 0);
+  } else if (time <= unfoldAt) {
+    const p = ease(clamp((time - STICK_ARRIVES) / STICK_FILL));
+    stroke(g, morph(core, stick, p), mixInk(tint, colors.rest, p), lerp(1, .35, p), 0, 1, 0);
+  } else {
+    const fold = 1 - clamp((time - unfoldAt) / FOLD_TIME);
+    const received = top.order.filter(drop => time >= drop.land).length;
+    const inlet = ease(clamp((.16 - fold) / .16))
+      * (1 - ease(clamp((time - top.order.at(-1).land) / .04)));
+    const band = lerp(-2, arrowMotion(0).band, ease(clamp((time - 2.55) / .25)));
+    drawVessel(g, colors, kind, { y: 0, band }, fold, clamp(1 - received / top.capacity), inlet);
+  }
+  for (const drop of top.drops) {
+    const ray = topDropRay(drop, time);
+    if (ray) stroke(g, ray, colors.at(drop.a), 1, 0, 1, 0);
+  }
+}
+
 function newVesselState(share = 0, count = 72) {
   const landed = manyQuota(share, count);
   return { clock: share > 0 ? .15 : 0, sent: landed, landed, drop: null,
@@ -1305,13 +1456,14 @@ function advanceVessel(state, vesselDesign, dt, share, canLaunch, motionAt) {
   state.clock = until;
 }
 
-function drawVesselDownload(g, colors, design, vesselDesign, state, share, time, motion, still, kind) {
+function drawVesselDownload(g, colors, design, vesselDesign, state, share, time, motion, still, kind, top) {
   if (still ? share === 1 : state.clock >= state.foldAt + VESSEL_FINISH) {
     manyShake(g, colors, design, still ? SETTLE : Math.min(SETTLE, state.clock - state.foldAt - VESSEL_FINISH));
     return;
   }
   if (!still && time < VESSEL_INTRO) {
-    drawVesselIntro(g, colors, design, vesselDesign, time, kind);
+    if (top) drawTopIntro(g, colors, design, top, time, kind);
+    else drawVesselIntro(g, colors, design, vesselDesign, time, kind);
     return;
   }
   const age = Math.max(0, state.clock - state.foldAt);
@@ -1517,6 +1669,9 @@ const previews = Array.from(document.querySelectorAll('canvas[data-kind]'), canv
   canvas, g: canvas.getContext('2d'), kind: canvas.dataset.kind, previous: canvas.closest('details')
 }));
 const arrowChoices = document.querySelectorAll('.arrow-choice');
+const fillChoices = document.querySelectorAll('.fill-choice');
+const fillControl = $('fill');
+const fillNext = $('fill-next');
 const percents = document.querySelectorAll('.percent');
 const slider = $('share');
 const play = $('play');
@@ -1527,12 +1682,20 @@ const previous = $('previous');
 const params = new URLSearchParams(location.search);
 const requestedArrow = params.get('arrow');
 const arrowNames = { pale: 'Бледная стрелка', outline: 'Контур' };
+const fillNames = { tip: 'через кончик', top: 'сверху' };
 let selectedArrow;
+let selectedFill;
+let fillSetting;
 let chooseOnPlay = false;
-function chooseArrow() {
+function chooseDownload() {
   selectedArrow = Object.hasOwn(arrowNames, requestedArrow) ? requestedArrow
     : Math.random() < .5 ? 'pale' : 'outline';
-  for (const label of arrowChoices) label.textContent = arrowNames[selectedArrow];
+  fillSetting = fillControl.value;
+  selectedFill = Object.hasOwn(fillNames, fillSetting) ? fillSetting : Math.random() < .5 ? 'tip' : 'top';
+  const intro = 'Начало ' + fillNames[selectedFill];
+  for (const label of arrowChoices) label.textContent = arrowNames[selectedArrow] + ' · ' + intro;
+  for (const label of fillChoices) label.textContent = intro;
+  fillNext.hidden = true;
   chooseOnPlay = false;
 }
 const requestedShare = Number(params.get('share'));
@@ -1549,6 +1712,7 @@ const noMotion = () => reduced.matches || still;
 const stageFor = share => Math.floor(LOGO_BARS * share) + Number(share === 1);
 let design = thinDesign(params.get('count') === '48' ? 48 : 72);
 let vesselDesign = makeVesselDesign(design);
+let topIntro = makeTopIntro(vesselDesign);
 let downloaded = hasShare ? clamp(requestedShare / 100) : 0;
 let elapsed = 0;
 const original = { stage: 0, spring: 0 };
@@ -1560,6 +1724,7 @@ let vessel = newVesselState();
 let vesselLive = 0;
 let vesselElapsed = 0;
 let vesselScrub = hasShare;
+let topPaused = false;
 let mergedLive = 0;
 let finish = 0;
 let playing = !hasShare && !still && frozenTime === null && frozenLive === null;
@@ -1668,6 +1833,7 @@ function resetAnimation() {
   many = newManyState();
   vessel = newVesselState();
   manyScrub = vesselScrub = false;
+  topPaused = false;
   original.stage = original.spring = merged.stage = merged.spring = 0;
 }
 
@@ -1691,6 +1857,7 @@ function legacyPending() {
 }
 
 function vesselPending() {
+  if (selectedFill === 'top' && topPaused && vesselElapsed < VESSEL_INTRO) return false;
   return vesselElapsed < VESSEL_INTRO || vesselInMotion()
     || (playing || vesselScrub || downloaded === 1) && vessel.sent < manyQuota(downloaded, design.count);
 }
@@ -1737,7 +1904,8 @@ function paint() {
       const live = arrowClock(vesselLive);
       const motion = arrowMotion(vesselElapsed < VESSEL_INTRO ? 0 : live);
       drawVesselDownload(g, palette, design, vesselDesign, vessel, downloaded, vesselElapsed, motion,
-        reduced.matches || motionOff && frozenLive === null, kind === 'selected' ? selectedArrow : kind);
+        reduced.matches || motionOff && frozenLive === null, kind === 'selected' ? selectedArrow : kind,
+        selectedFill === 'top' ? topIntro : null);
     } else if (kind === 'intoMany' || kind === 'paleEdge' || kind === 'outlineEdge') {
       const motion = arrowMotion(elapsed < MANY_INTRO ? 0 : arrowClock(manyLive));
       const manyTime = elapsed < MANY_INTRO ? elapsed : (MANY_INTRO + many.clock) % 1000000;
@@ -1818,17 +1986,22 @@ function restyle() {
 }
 
 play.addEventListener('click', () => {
-  if (!playing && chooseOnPlay) chooseArrow();
+  if (!playing && chooseOnPlay) {
+    chooseDownload();
+    vessel = newVesselState();
+    vesselElapsed = vesselLive = 0;
+  }
   if (frozenLive !== null) manyLive = mergedLive = vesselLive = frozenLive;
   frozenTime = null;
   frozenLive = null;
   still = false;
   manyScrub = vesselScrub = false;
   playing = !playing;
+  topPaused = !playing;
   update();
 });
 $('restart').addEventListener('click', () => {
-  chooseArrow();
+  chooseDownload();
   frozenTime = null;
   frozenLive = null;
   still = false;
@@ -1856,6 +2029,7 @@ slider.addEventListener('input', () => {
   if (downloaded === 1 && share < 1) chooseOnPlay = true;
   downloaded = share;
   playing = false;
+  topPaused = false;
   if (noMotion()) setStatic();
   else {
     if (manyQuota(downloaded, design.count) < many.sent) {
@@ -1872,14 +2046,18 @@ cycle.addEventListener('click', () => {
 });
 $('palette').addEventListener('change', restyle);
 $('theme').addEventListener('change', restyle);
+fillControl.addEventListener('change', () => {
+  fillNext.hidden = fillControl.value === fillSetting;
+});
 $('count').addEventListener('change', () => {
   design = thinDesign(Number($('count').value));
   vesselDesign = makeVesselDesign(design);
+  topIntro = makeTopIntro(vesselDesign);
   if (frozenTime !== null) freezeAt(frozenTime);
   else if (frozenLive !== null && downloaded < 1 && !reduced.matches) freezeManyLive();
   else {
     many = newManyState(downloaded, design.count);
-    vessel = newVesselState(downloaded, design.count);
+    vessel = newVesselState(selectedFill === 'top' && vesselElapsed < VESSEL_INTRO ? 0 : downloaded, design.count);
   }
   update();
 });
@@ -1893,7 +2071,9 @@ $('theme').value = params.get('theme') === 'dark' ? 'dark' : 'light';
 const requestedPalette = params.get('palette');
 if (Object.hasOwn(palettes, requestedPalette)) $('palette').value = requestedPalette;
 $('count').value = design.count;
-chooseArrow();
+const requestedFill = params.get('fill');
+fillControl.value = Object.hasOwn(fillNames, requestedFill) ? requestedFill : 'random';
+chooseDownload();
 if (frozenTime !== null) freezeAt(frozenTime);
 else if (noMotion() || frozenLive !== null) {
   setStatic();
