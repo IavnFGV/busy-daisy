@@ -239,7 +239,8 @@ function light(){const k=current();
  if(k!==shown){shown=k;if(follow&&editing<0)bring()}}
 function bring(){const m=$('feed').children[Math.max(0,current())],f=$('feed');if(m)f.scrollTop=m.offsetTop-f.clientHeight*.3}
 const TAU=2*Math.PI,LOGO_BARS=24,TAIL_ANGLE=TAU*15/LOGO_BARS;
-const OPEN=2.03,PACE=2.2,HOLD=.40,FADE=.16,GLYPH=.35,R=76;
+const OPEN=2.03,PACE=2.2,HOLD=.40,FADE=.16,GLYPH=.35,RING=76,FLYING=70;
+let R=RING;
 const clamp=(x,min=0,max=1)=>Math.max(min,Math.min(max,x));
 const lerp=(a,b,p)=>a+(b-a)*p;
 const ease=p=>p*p*(3-2*p);
@@ -369,7 +370,7 @@ function roll(l,u,raw,h,width){
  return ray(x+Math.sin(spin)*r,y-Math.cos(spin)*r-36*approach*left**2,spin-Math.PI/2,h,width);
 }
 function raysAt(mode,l,age,pos,total,breath,missing){
- const raw=clamp((age-HOLD)/(OPEN-HOLD)),p=ease(raw),rolling=mode==='roll';
+ const raw=l.from?clamp((age+FADE)/(OPEN+FADE)):clamp((age-HOLD)/(OPEN-HOLD)),p=ease(raw),rolling=mode==='roll';
  const spread=ease(clamp(raw/.32)),groupSize=l.count/LOGO_BARS;
  const lead=Math.min(1,groupSize-1);
  const rays=Array.from({length:l.count},(_,i)=>{
@@ -426,14 +427,21 @@ function playerRays(){
   for(let i=first;i<last;i++)missing.add(i);
   missing.add(Math.floor((start+end)/2/d.end*l.count));
  }
+ // From the list the sign goes straight to the timeline, growing on its way.
+ const from=listed&&age<OPEN?rowSign():null;
+ if(from){
+  l.from=true;l.x=from.x-box.left;l.cy=from.y-box.top;
+  R=lerp(from.r,FLYING,ease(clamp((age+FADE)/.8)));
+  if(mode==='wave'){
+   // Its ends land at different times, so the whole ring drifts along or it would fold.
+   const f=ease(clamp((age+FADE)/1.25));
+   l.x=lerp(l.x,w/2,f);l.cy=lerp(l.cy,h/2+20,f);
+  }
+ }
  const {rays,tail,p}=raysAt(mode,l,age,share,d.end,reduced.matches?0:breathing*5,missing);
- const from=listed&&age<HOLD?rowSign():null;
+ R=RING;
  document.querySelectorAll('#records canvas').forEach(x=>x.style.opacity=from?.canvas===x&&age>-FADE?0:'');
  if(age<=-FADE)return;
- if(from){
-  const f=ease(clamp((age+FADE)/(FADE+HOLD))),k=lerp(from.r/R,1,f);
-  g.translate(lerp(from.x-box.left,l.x,f),lerp(from.y-box.top,l.cy,f));g.scale(k,k);g.translate(-l.x,-l.cy);
- }
  const parts=listed&&segments.map(({start,end,speaker})=>[speaker,(end-start)/d.end]);
  for(const r of rays){
   const logo=listed?speakerColor(speakerAtShare(parts,mode==='roll'?1-r.u:r.u)):gradient(colors.accent,colors.they,r.a0);
