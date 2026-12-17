@@ -7,6 +7,7 @@ import wave
 import numpy as np
 
 from diarization import Span, default_speaker
+from headset import Headsets
 from microphone import Microphone
 from minutes_keeper import STEP
 from minutes_models import CHECK, Connections, Stopped
@@ -86,16 +87,79 @@ class DemoConnections(Connections):
         return DemoModel(self.pace)
 
 
-def demo_microphone(folder):
+def demo_microphone(folder, headset=None):
     """An invented switch: the real microphone is not touched."""
     muted = {}
+    if headset is not None:
+        return Microphone(folder, find=lambda device: [device['name']], read=lambda name: headset.windows, write=headset.write,
+                          watch=lambda *args: Headsets(*args, device=lambda: headset), hardware=lambda name: None)
     return Microphone(folder, find=lambda device: [device['name']], read=lambda name: muted.get(name, False),
                       write=muted.__setitem__)
 
 
+class DemoHeadset:
+    """An invented headset whose icon goes wrong. It looks at what the window is shown and acts for the user:
+    every few seconds Windows says the wrong thing, and in the check the button presses itself. The invented lamp is
+    lit after the first and the third press.
+    """
+
+    FIELD = 0, 0xFF00, 1, 1
+
+    def __init__(self, kind, pace=1.0):
+        self.kind, self.pace = kind, pace
+        self.windows = self.off = False  # What Windows says and what is true.
+        self.seen, self.waiting, self.since = None, None, 0
+
+    def show(self, message):
+        """Every message for the window goes through here."""
+        if message['type'] == 'microphone':
+            self.seen = message['microphone']
+
+    def write(self, name, muted):
+        if self.windows != muted:
+            self.off = muted
+        self.windows = muted
+
+    def discover(self, endpoint, stop):
+        self.windows = self.off = False
+        self.waiting, self.since = None, time.monotonic()
+
+    def pressed(self):
+        """Asked by the headset thread many times a second."""
+        now, seen = time.monotonic(), self.seen
+        if seen is None:
+            return False
+        check = seen['check']
+        waiting = (check['step'], check['outcome']) if check else (seen['muted'], seen['doubt'] is None)
+        if waiting != self.waiting:
+            self.waiting, self.since = waiting, now
+        if self.since is None or now - self.since < (2 if check else 6) * self.pace:
+            return False
+        if check and not check['outcome']:
+            self.since = None  # Once for a step.
+            self.off = not self.off
+            return self.kind != 'nothing'
+        if not check and seen['doubt'] is None:
+            self.windows, self.off, self.since = not self.windows, False, now
+        return False
+
+    def features(self, stop, known_only=False):
+        return {self.FIELD: self.off} if self.kind == 'field' and not known_only else {}
+
+    def muted(self, features):
+        return None
+
+    def description(self):
+        return dict(vid=None, pid=None, bus='other', product=None, collections=[])
+
+    def close(self):
+        pass
+
+
 class DemoSession(Session):
-    def __init__(self, folder, pace=1.0):
-        self.pace = pace
+    def __init__(self, folder, pace=1.0, muted=lambda: False, talking=False):
+        """`talking`: the microphone hears a voice all the time it is on."""
+        self.pace, self.muted, self.talking = pace, muted, talking
         self.speaking = None
         super().__init__({'recordings': folder}, {}, diar_factory=object)
 
@@ -116,6 +180,10 @@ class DemoSession(Session):
             size = end - self.written[track] // 2
             if size >= RATE // 10:
                 loud = np.random.default_rng().uniform(0.05, 0.6) if track == self.speaking else 0.0008
+                if track == 'mic' and self.muted():
+                    loud = 0
+                elif track == 'mic' and self.talking:
+                    loud = max(loud, 0.2)
                 self.meter(track, np.full(size, int(loud * 32767), dtype=np.int16), size * 2)
 
     def load(self):

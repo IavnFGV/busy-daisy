@@ -24,10 +24,13 @@ public partial class FeedbackPage : UserControl
         Draw();
     }
 
-    public void Problem()
+    /// <param name="message">Goes before what the user has already written.</param>
+    public void Problem(string? message = null)
     {
         if (!Form.IsEnabled) return; // Still sending.
         ProblemChoice.IsChecked = true;
+        if (message != null && !MessageBox.Text.Contains(message))
+            MessageBox.Text = MessageBox.Text.Trim() == "" ? message : $"{message}\n\n{MessageBox.Text}";
         ShowForm();
         ShowMessage();
     }
