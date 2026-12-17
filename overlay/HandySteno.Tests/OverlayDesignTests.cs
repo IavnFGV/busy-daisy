@@ -52,6 +52,8 @@ public sealed class OverlayDesignTests
     {
         Assert.Equal("микрофон выключен", SoundState.Describe(true, true, true, TimeSpan.FromMinutes(5)));
         Assert.Equal("не записывается", SoundState.Describe(false, true, false, TimeSpan.Zero));
+        Assert.Equal("похоже, включён", SoundState.Describe(true, false, false, TimeSpan.Zero, "heard"));
+        Assert.Equal("состояние неизвестно", SoundState.Describe(true, false, true, TimeSpan.FromMinutes(5), "unknown"));
     }
 
     [Fact]

@@ -72,16 +72,19 @@
                                Foreground="{DynamicResource Muted}"/>
                 </DockPanel>
 
-                <Border x:Name="Problems" Grid.Row="1" Background="{DynamicResource WarningTint}" Padding="14,8">
-                    <DockPanel>
-                        <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="Сообщить" FontSize="13"
-                                VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                        <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="Включить" FontSize="13"
-                                VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                        <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
-                                   AutomationProperties.LiveSetting="Assertive"/>
-                    </DockPanel>
-                </Border>
+                <StackPanel Grid.Row="1">
+                    <Border x:Name="Problems" Background="{DynamicResource WarningTint}" Padding="14,8">
+                        <DockPanel>
+                            <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="Сообщить" FontSize="13"
+                                    VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
+                            <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="Включить" FontSize="13"
+                                    VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
+                            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
+                                       AutomationProperties.LiveSetting="Assertive"/>
+                        </DockPanel>
+                    </Border>
+                    <local:MicNotice x:Name="MicStrip" Visibility="Collapsed"/>
+                </StackPanel>
 
                 <DockPanel x:Name="Setup" Grid.Row="2" Margin="14">
                     <Button x:Name="StartButton" DockPanel.Dock="Bottom" Click="Start" Content="Начать запись" MinHeight="44"

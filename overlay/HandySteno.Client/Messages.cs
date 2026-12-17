@@ -17,7 +17,21 @@ public sealed record Memory(long Core, long Used, long Total);
 /// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive. SoundDays: older sound is thrown away, null is never.</summary>
 public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null);
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
-public sealed record Microphone(bool? Muted, bool LeftOff);
+/// <param name="Doubt">The icon was wrong: "heard" while the user can be heard, otherwise "unknown". Null when there is no doubt.</param>
+/// <param name="Unreliable">It went wrong again and again, so the core does not ask any more.</param>
+/// <param name="Ask">A question to the user, "first" or "again", or null.</param>
+public sealed record Microphone(
+    bool? Muted, bool LeftOff, string? Doubt = null, bool Unreliable = false, string? Ask = null, MicCheck? Check = null)
+{
+    /// <summary>There is a microphone to switch, even if nobody knows its state.</summary>
+    public bool Present => Muted != null || Doubt != null;
+    public bool Heard => Doubt == "heard";
+}
+
+/// <summary>The check of the button, Step out of Steps. Seen: for each step nothing, press, windows or field.
+/// Reading: the answer is taken, the next step is coming.</summary>
+/// <param name="Outcome">Null until the end, then works, field, presses, nothing or unclear.</param>
+public sealed record MicCheck(int Step, int Steps, string[] Seen, bool Reading, string? Outcome);
 
 /// <summary>
 /// A model that can keep the minutes. Place: local, network (a server at home) or cloud.

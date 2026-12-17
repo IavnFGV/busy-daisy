@@ -12,11 +12,13 @@ public partial class SettingsPage : UserControl
 {
     private CallClient? client;
     private Preparation? preparation;
-    private string failure = "";
+    private string failure = "", micFailure = "";
     private bool drawing;
     private int? asked;
 
     public SettingsPage() => InitializeComponent();
+
+    internal event Action? MicCheckStarted;
 
     /// <param name="models">Null for an invented call, which needs no models.</param>
     public void Use(CallClient value, Preparation? models)
@@ -47,6 +49,23 @@ public partial class SettingsPage : UserControl
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
         DrawSound(folder);
         DrawSpeakers();
+        MicPanel.Visibility = client.Microphone != null && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
+        MicButton.IsEnabled = client.Phase is Phase.Loading or Phase.Live && client.Microphone is { Present: true };
+        MicNote.Visibility = MicButton.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
+        MicProblem.Text = micFailure;
+        MicProblem.Visibility = micFailure != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void CheckMic(object sender, RoutedEventArgs e)
+    {
+        micFailure = "";
+        try
+        {
+            await client!.StartMicCheckAsync();
+            MicCheckStarted?.Invoke();
+        }
+        catch (CoreException error) { micFailure = error.Message; }
+        Draw();
     }
 
     private void DrawSound(RecordingsFolder? folder)
