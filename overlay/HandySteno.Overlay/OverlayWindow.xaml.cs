@@ -47,18 +47,34 @@ public partial class OverlayWindow : Window
     private MinutesWindow? minutes;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
-    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation)
+    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update)
     {
         (this.client, this.channel, this.support, this.preparation) = (client, channel, support, preparation);
         InitializeComponent();
         // First of all and apart from the window: a failed drawing must not hide that a recording goes on.
         client.PropertyChanged += (_, _) => DrawTray();
         settings = new SettingsWindow(client, preparation, support);
+        settings.ConnectUpdate(update, () => closing || starting || preparation is { Busy: true } || client.UpdateBusy,
+            () =>
+            {
+                if (closing || starting || preparation is { Busy: true } || !client.TryBeginUpdate()) return false;
+                if (preparation != null) preparation.Installing = true;
+                Draw();
+                return true;
+            }, () =>
+            {
+                client.CancelUpdate();
+                if (preparation != null) preparation.Installing = false;
+                Draw();
+            }, Close);
+        client.UpdateWorkChanged += () => app.Guard(settings.UpdateWorkChanged);
+        client.PropertyChanged += (_, _) => app.Guard(settings.UpdateWorkChanged);
         settings.UpdateChanged += Draw;
         if (preparation != null)
         {
             PreparationScreen.Use(preparation);
             preparation.Changed += Draw;
+            preparation.Changed += settings.UpdateWorkChanged;
         }
         support.Watch(client);
         player = new CallPlayer { Allowed = () => !starting && client.Phase == Phase.Done };
@@ -436,7 +452,8 @@ public partial class OverlayWindow : Window
     private static string? Chosen(ComboBox box) => box.SelectedItem is Device { Id.Length: > 0 } device ? device.Id : null;
 
     private void AllowStart() =>
-        StartButton.IsEnabled = !starting && client.Connected && (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
+        StartButton.IsEnabled = !starting && !closing && !client.Installing && client.Connected &&
+            (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
 
     private static void DrawDevices(ComboBox box, IReadOnlyList<Device> devices)
     {
@@ -543,7 +560,7 @@ public partial class OverlayWindow : Window
 
     private void Start(object sender, RoutedEventArgs e) => Run(async () =>
     {
-        if (starting) return;
+        if (starting || closing || client.Installing) return;
         starting = true;
         player.Stop(); // Or the recording would begin with it.
         AllowStart();
@@ -569,6 +586,7 @@ public partial class OverlayWindow : Window
         finally
         {
             starting = false;
+            settings.UpdateWorkChanged();
             if (!started) recordingTracks = previousTracks;
             Draw();
             minutes?.RefreshArchive();

@@ -1,20 +1,23 @@
 # Builds dist/HandySteno-<version>-build.<number>-win-x64-setup.exe. Number 0 is a trial that is never published.
 # REPORT_HUB_UPLOAD_TOKEN turns on sending of feedback; without it the program only saves reports.
-param([int]$Build = 0)
+param([int]$Build = 0, [switch]$Trial, [int]$PreviousBuild = -1)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
 $version = ([xml](Get-Content overlay/Directory.Build.props)).Project.PropertyGroup.VersionPrefix
 $full = '{0}-build.{1:0000}' -f $version, $Build
 $folder = 'dist/HandySteno'
 if (Test-Path dist) { Remove-Item dist -Recurse -Force }
-$stamp = if ($Build) { "-p:InformationalVersion=$full" } else { "-p:InformationalVersion=$version" }
 # Self-contained: .NET does not have to be installed.
-dotnet publish overlay/HandySteno.Overlay -c Release -r win-x64 --self-contained -o "$folder/app" -nologo -v q $stamp | Out-Host
-if ($LASTEXITCODE) { throw 'publish failed' }
+function Publish-App([int]$Number) {
+    $stamp = if ($Number) { '{0}-build.{1:0000}' -f $version, $Number } else { $version }
+    dotnet publish overlay/HandySteno.Overlay -c Release -r win-x64 --self-contained -o "$folder/app" -nologo -v q "-p:InformationalVersion=$stamp" | Out-Host
+    if ($LASTEXITCODE) { throw 'publish failed' }
+}
+Publish-App $(if ($PreviousBuild -ge 0) { $PreviousBuild } else { $Build })
 Copy-Item overlay/HandySteno.Overlay/app.ico "$folder/app"
 New-Item -ItemType Directory "$folder/core", "$folder/installer" | Out-Null
 git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
-Copy-Item installer/processes.ps1 "$folder/installer"
+Copy-Item installer/processes.ps1, installer/update.ps1 "$folder/installer"
 Copy-Item settings.json, requirements.txt, LICENSE, THIRD-PARTY.md $folder
 Copy-Item licenses $folder -Recurse
 # The same Python and libraries as for development, without what is only needed to build other programs.
@@ -32,9 +35,17 @@ if ($env:REPORT_HUB_UPLOAD_TOKEN) {
     $hub = @{ url = 'https://report-hub-178-104-84-123.nip.io/v1/reports'; token = $env:REPORT_HUB_UPLOAD_TOKEN } | ConvertTo-Json
     [IO.File]::WriteAllText("$PSScriptRoot/$folder/app/report-hub.json", $hub)
 }
-$trial = @(if (-not $Build) { '/DTrial' }) # Strong compression takes minutes, only a release needs it.
 $compiler = & ./installer/fetch-inno.ps1 | Select-Object -Last 1
-Write-Host $(if ($Build) { 'Compressing the installer, silent for 6-8 minutes...' } else { 'Compressing the installer, silent for a minute or two...' })
-& $compiler /Qp @trial "/DVersion=$full" "/DPayload=$PSScriptRoot\dist\HandySteno" "/O$PSScriptRoot\dist" installer/handy-steno.iss | Out-Host
-if ($LASTEXITCODE) { throw 'installer failed' }
+function Make-Installer($Version, $Output, [bool]$Fast) {
+    $options = @(if ($Fast) { '/DTrial' })
+    Write-Host "Compressing installer $Version..."
+    & $compiler /Qp @options "/DVersion=$Version" "/DPayload=$PSScriptRoot\dist\HandySteno" "/O$Output" installer/handy-steno.iss | Out-Host
+    if ($LASTEXITCODE) { throw 'installer failed' }
+}
+if ($PreviousBuild -ge 0) {
+    $previous = New-Item -ItemType Directory 'dist/previous'
+    Make-Installer ('{0}-build.{1:0000}' -f $version, $PreviousBuild) $previous.FullName $true
+    Publish-App $Build
+}
+Make-Installer $full "$PSScriptRoot\dist" ($Trial -or -not $Build)
 Write-Output $full

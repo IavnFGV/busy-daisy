@@ -58,6 +58,7 @@ Name: "{autodesktop}\Стенограф"; Filename: "{app}\app\HandySteno.exe"; 
 
 [Run]
 Filename: "{app}\app\HandySteno.exe"; Description: "Запустить Стенограф"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\app\HandySteno.exe"; Parameters: "{code:RelaunchArguments}"; Flags: nowait runascurrentuser; Check: Relaunch
 
 [UninstallDelete]
 ; What appeared while the program worked. Recordings stay.
@@ -65,6 +66,17 @@ Type: filesandordirs; Name: "{app}\runtime"
 Type: filesandordirs; Name: "{app}\models"
 
 [Code]
+function Relaunch: Boolean;
+begin
+  Result := WizardSilent and (ExpandConstant('{param:RELAUNCH|0}') = '1');
+end;
+
+function RelaunchArguments(Param: String): String;
+begin
+  Result := '--updated';
+  if ExpandConstant('{param:DEMO|0}') = '1' then Result := Result + ' --demo';
+end;
+
 function Processes(Script, Arguments: String; var Code: Integer): Boolean;
 begin
   Result := Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),

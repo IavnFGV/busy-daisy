@@ -49,10 +49,36 @@ jobs:
         env:
           REPORT_HUB_UPLOAD_TOKEN: ${{ secrets.REPORT_HUB_UPLOAD_TOKEN }}
           RELEASE: ${{ inputs.release }}
+          GH_TOKEN: ${{ github.token }}
         run: |
-          if ($env:RELEASE -ne 'true') { $env:REPORT_HUB_UPLOAD_TOKEN = $null; ./package.ps1; exit }
-          if (-not $env:REPORT_HUB_UPLOAD_TOKEN) { throw 'REPORT_HUB_UPLOAD_TOKEN is not set' }
-          ./package.ps1 -Build ([int](Get-Content BUILD))
+          $build = [int](Get-Content BUILD)
+          $trial = $env:RELEASE -ne 'true'
+          if ($trial) {
+            $env:REPORT_HUB_UPLOAD_TOKEN = $null
+            $build++
+          } elseif (-not $env:REPORT_HUB_UPLOAD_TOKEN) { throw 'REPORT_HUB_UPLOAD_TOKEN is not set' }
+          $releases = gh release list --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --repo $env:GITHUB_REPOSITORY
+          if ($LASTEXITCODE) { throw 'Could not list previous releases' }
+          $prior = $releases | ConvertFrom-Json | ForEach-Object {
+            if ($_.tagName -match '^v\d+\.\d+\.\d+-build\.(\d{4,})$' -and [int]$Matches[1] -lt $build) {
+              [pscustomobject]@{ Tag = $_.tagName; Build = [int]$Matches[1] }
+            }
+          } | Sort-Object Build -Descending | Select-Object -First 1
+          if ($prior) {
+            $store = New-Item -ItemType Directory "$env:RUNNER_TEMP/previous-stenographer"
+            $asset = 'HandySteno-' + $prior.Tag.Substring(1) + '-win-x64-setup.exe'
+            gh release download $prior.Tag --repo $env:GITHUB_REPOSITORY --dir $store.FullName --pattern $asset --pattern SHA256SUMS.txt
+            if ($LASTEXITCODE) { throw 'Could not download the previous installer' }
+            $path = Join-Path $store.FullName $asset
+            $line = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash + "  $asset"
+            if ($line -notin (Get-Content -LiteralPath (Join-Path $store.FullName 'SHA256SUMS.txt'))) {
+              throw 'Wrong checksum for the previous installer'
+            }
+            "STENO_PREVIOUS_SETUP=$path" >> $env:GITHUB_ENV
+            ./package.ps1 -Build $build -Trial:$trial
+          } else {
+            ./package.ps1 -Build $build -Trial:$trial -PreviousBuild ($build - 1)
+          }
       - name: The packaged core starts and exits
         shell: bash
         run: |
@@ -60,7 +86,7 @@ jobs:
           test -f app/HandySteno.exe
           python -B core/main.py --core --demo < /dev/null > ../core.jsonl
           grep -q '"snapshot"' ../core.jsonl
-      - name: Install, update while running, uninstall
+      - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
         if: inputs.release

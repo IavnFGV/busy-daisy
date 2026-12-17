@@ -10,8 +10,7 @@ public enum UpdateState { NotChecked, Checking, Latest, Available, NoReleases, F
 public sealed record Release(BuildVersion Version, string Notes, DateTimeOffset? Published, Uri Page, Uri Download);
 
 /// <summary>
-/// Looks for a newer release on GitHub. Sends nothing about the user and installs nothing:
-/// the download opens in the browser when the user asks for it.
+/// Looks for a newer release on GitHub. Links are built from the checked tag.
 /// </summary>
 public sealed class UpdateChecker(AppInfo app, HttpMessageHandler? handler = null)
 {
@@ -60,7 +59,7 @@ public sealed class UpdateChecker(AppInfo app, HttpMessageHandler? handler = nul
         if (release.GetProperty("draft").GetBoolean() || release.GetProperty("prerelease").GetBoolean() ||
             BuildVersion.Parse(release.GetProperty("tag_name").GetString()) is not { } version)
             return null;
-        var file = $"{app.Asset}-{version.Tag[1..]}-win-x64-setup.exe";
+        var file = FileName(app, version);
         if (!release.GetProperty("assets").EnumerateArray().Any(asset =>
                 asset.GetProperty("name").GetString() == file && asset.GetProperty("state").GetString() == "uploaded"))
             return null; // The release is still being published.
@@ -68,10 +67,13 @@ public sealed class UpdateChecker(AppInfo app, HttpMessageHandler? handler = nul
         return new Release(version, notes.Length > 4000 ? notes[..4000] + "…" : notes,
             release.GetProperty("published_at") is { ValueKind: JsonValueKind.String } published && published.TryGetDateTimeOffset(out var date) ? date : null,
             new Uri($"https://github.com/{app.Repo}/releases/tag/{version.Tag}"),
-            new Uri($"https://github.com/{app.Repo}/releases/download/{version.Tag}/{file}"));
+            DownloadAddress(app, version));
     }
 
     internal static long AnswerLimit => MaxAnswer;
+    internal static string FileName(AppInfo app, BuildVersion version) => $"{app.Asset}-{version.Tag[1..]}-win-x64-setup.exe";
+    public static Uri DownloadAddress(AppInfo app, BuildVersion version) =>
+        new($"https://github.com/{app.Repo}/releases/download/{version.Tag}/{FileName(app, version)}");
 }
 
 internal static class Support
@@ -79,7 +81,8 @@ internal static class Support
     public static HttpClient Http(AppInfo app, HttpMessageHandler? handler, TimeSpan timeout)
     {
         // A redirect could carry the request, and with it the key, to another address.
-        var http = new HttpClient(handler ?? new SocketsHttpHandler { AllowAutoRedirect = false, ConnectTimeout = TimeSpan.FromSeconds(15) })
+        var http = new HttpClient(handler ?? new SocketsHttpHandler
+            { AllowAutoRedirect = false, UseCookies = false, ConnectTimeout = TimeSpan.FromSeconds(15) })
             { Timeout = timeout, MaxResponseContentBufferSize = UpdateChecker.AnswerLimit };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue(app.Id, app.Version.Product));
         return http;

@@ -65,6 +65,9 @@ public partial class SettingsWindow : Window
     internal event Action? UpdateChanged;
 
     internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
+    internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
+    internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Action close) =>
+        UpdateScreen.Connect(installer, busy, freeze, unfreeze, close);
 
     internal void Open(Window owner, Button from, SettingsSection section, bool problem)
     {
@@ -87,6 +90,7 @@ public partial class SettingsWindow : Window
     internal void CloseWithOwner()
     {
         ending = true;
+        UpdateScreen.Stop();
         app.ThemeChanged -= DrawSwatches;
         app.Privacy.Changed -= DrawCapture;
         Close();

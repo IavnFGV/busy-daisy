@@ -22,6 +22,8 @@ public sealed class Preparation(string root)
     public long Size { get; private set; }
 
     public bool Busy => process != null;
+    public bool Stopping => stopped && Busy;
+    public bool Installing { get; set; }
     /// <summary>download, compress, check, tool, convert; null before the first one.</summary>
     public string? Step { get; private set; }
     public long Done { get; private set; }
@@ -47,7 +49,7 @@ public sealed class Preparation(string root)
     /// <param name="key">Hugging Face key for the speakers' model. It is used once and is not stored.</param>
     public async Task RunAsync(bool speakers = false, string? key = null)
     {
-        if (Busy) return;
+        if (Busy || Installing) return;
         (Step, Done, Total, Error, stopped) = (null, 0, 0, null, false);
         using var running = process = ProcessChannel.Python(root, start => start.Environment["HF_TOKEN"] = key ?? "",
             Path.Combine("core", "setup.py"), speakers ? "--speakers" : "--models", "--json");

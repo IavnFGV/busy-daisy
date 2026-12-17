@@ -9,7 +9,7 @@ namespace HandySteno.Client;
 /// </summary>
 public sealed partial class CallSupport
 {
-    private readonly Journal journal;
+    public Journal Journal { get; }
     private readonly HashSet<string> seen = [];
     private Phase phase;
 
@@ -17,14 +17,16 @@ public sealed partial class CallSupport
     public CallSupport(Assembly program, string data, string? settings)
     {
         App = AppInfo.From(program, "handy-steno", "IavnFGV/handy-steno", "HandySteno", data);
-        journal = new Journal(App);
-        Feedback = new Feedback(App, journal, settings);
+        Journal = new Journal(App);
+        Feedback = new Feedback(App, Journal, settings);
         Updates = new UpdateChecker(App);
+        Download = new UpdateDownload(App, Journal);
     }
 
     public AppInfo App { get; }
     public Feedback Feedback { get; }
     public UpdateChecker Updates { get; }
+    public UpdateDownload Download { get; }
 
     public void Watch(CallClient client) => client.PropertyChanged += (_, _) =>
     {
@@ -73,7 +75,7 @@ public sealed partial class CallSupport
     }
 
     private void Add(string status, string operation, EventError? error = null) =>
-        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, error));
+        Journal.Add(new JournalEvent(Guid.NewGuid().ToString(), status, operation, error));
 
     [GeneratedRegex(@"\(([A-Za-z_]*(?:Error|Exception|Exit|Interrupt|Timeout|Empty|Full))\)\.?$")]
     private static partial Regex NoticeKind();
