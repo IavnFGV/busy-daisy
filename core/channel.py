@@ -43,7 +43,8 @@ def serve(service, output, lines):
             try:
                 request = json.loads(line)
                 number = request['id']
-                reply = dict(ok=True, changed=service.command(request['command'], request.get('args', {})))
+                result = service.command(request['command'], request.get('args', {}))
+                reply = dict(ok=True, **result) if isinstance(result, dict) else dict(ok=True, changed=result)
             except CommandError as error:
                 reply = dict(ok=False, error=dict(code=error.code, message=str(error)))
             except (ValueError, KeyError, TypeError):

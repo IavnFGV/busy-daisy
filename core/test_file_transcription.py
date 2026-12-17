@@ -456,6 +456,195 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(data['total'], 39)
         self.assertTrue(self.path.is_file())
 
+    def manual_queue(self):
+        service = self.service()
+        jobs = service.file_jobs
+        jobs.closed.set()
+        jobs.thread.join(5)
+        jobs.closed.clear()
+        return service, jobs
+
+    def batch_paths(self):
+        paths = [self.folder / f'Часть {number}.wav' for number in (10, 2, 1)]
+        for path in paths:
+            path.write_bytes(self.path.read_bytes())
+        return paths
+
+    def test_batch_is_sorted_and_failure_does_not_stop_next_file(self):
+        service, jobs = self.manual_queue()
+        launched = []
+        def start(folder, _):
+            launched.append(folder.name)
+            if len(launched) == 2:
+                raise OSError('invented failure')
+            return Mock(send=lambda: self.work(folder, Words()), poll=lambda: 0)
+        jobs.start = start
+        result = service.command('import_files', dict(paths=list(map(str, self.batch_paths()))))
+        self.assertTrue(result['changed'])
+        expected = [item['call'] for item in result['files']]
+        self.assertEqual([Path(item['path']).stem for item in result['files']], ['Часть 1', 'Часть 2', 'Часть 10'])
+        for _ in range(6):
+            jobs.tick()
+        self.assertEqual(launched, expected)
+        self.assertEqual([job['state'] for job in service.state['file_jobs']], ['done', 'failed', 'done'])
+        service.command('list_calls', {})
+        self.assertEqual({row['id']: row['file']['state'] for row in self.events.state['calls']},
+                         dict(zip(expected, ('done', 'failed', 'done'))))
+        service.snapshot()
+        self.assertEqual(len(self.events.state['file_jobs']), 3)
+
+    def test_queued_file_pause_relink_resume_and_delete_are_independent(self):
+        service, jobs = self.manual_queue()
+        items = service.import_files(list(map(str, self.batch_paths())))['files']
+        first, second, third = [item['call'] for item in items]
+        self.assertTrue(service.pause_file(second))
+        self.assertEqual(jobs.pending, [self.root / third])
+        self.assertEqual(service.state['file_job']['call'], first)
+        moved = Path(items[1]['path']).rename(self.folder / 'Переехал.wav')
+        self.assertTrue(service.relink_file(second, str(moved)))
+        self.assertTrue(service.resume_file(second))
+        self.assertEqual(jobs.pending, [self.root / third, self.root / second])
+        self.assertFalse(service.resume_file(second))
+        self.assertTrue(service.pause_file(third))
+        service.delete_call(third)
+        self.assertNotIn(third, [job['call'] for job in service.state['file_jobs']])
+
+    def test_live_call_holds_entire_queue_then_resumes_in_order(self):
+        service, jobs = self.manual_queue()
+        jobs.start = Mock(return_value=Mock(poll=lambda: None))
+        items = service.import_files(list(map(str, self.batch_paths())))['files']
+        with jobs.live_start():
+            for _ in range(3):
+                jobs.tick()
+        jobs.start.assert_not_called()
+        self.assertEqual(len(jobs.pending), 2)
+        jobs.live = False
+        jobs.tick()
+        self.assertEqual(jobs.start.call_args.args[0].name, items[0]['call'])
+
+    def test_duplicate_matches_path_size_and_time_and_survives_restart(self):
+        service, jobs = self.manual_queue()
+        first = service.import_file(str(self.path))['call']
+        self.assertEqual(service.import_file(str(self.path)), dict(changed=False, same=first))
+        jobs.pause(self.root / first)
+        other = self.service()
+        self.assertEqual(other.import_file(str(self.path)), dict(changed=False, same=first))
+        stamp = self.path.stat().st_mtime_ns
+        os.utime(self.path, ns=(stamp, stamp + 1000000000))
+        self.assertNotEqual(service.import_file(str(self.path))['call'], first)
+        self.assertEqual(len(list_calls(self.root)), 2)
+
+    def test_batch_reports_bad_source_and_duplicate_without_losing_valid_files(self):
+        service, jobs = self.manual_queue()
+        first = service.import_file(str(self.path))['call']
+        bad = self.folder / 'bad.mp4'
+        bad.write_bytes(b'not a video')
+        result = service.import_files([str(bad), str(self.path), str(self.folder / 'missing.wav')])
+        self.assertFalse(result['changed'])
+        self.assertEqual({item.get('same') for item in result['files']} - {None}, {first})
+        self.assertEqual({item['error']['code'] for item in result['files'] if 'error' in item}, {'codec', 'missing'})
+        self.assertEqual(len(list_calls(self.root)), 1)
+
+    def test_title_and_mark_are_persisted_and_do_not_change_media_kind(self):
+        service, jobs = self.manual_queue()
+        with patch('file_jobs.media_kind', return_value='video'):
+            call = service.import_file(str(self.path))['call']
+        service.pause_file(call)
+        service.open_call(call)
+        self.assertEqual(self.events.state['session']['title'], self.path.stem)
+        self.assertTrue(service.rename_call(call, ' Новое название '))
+        self.assertTrue(service.mark_call(call, True))
+        self.assertFalse(service.mark_call(call, True))
+        self.assertEqual(self.events.state['session']['kind'], 'video')
+        other = self.service()
+        other.open_call(call)
+        self.assertEqual(other.state['session']['title'], 'Новое название')
+        self.assertTrue(other.state['session']['marked'])
+        other.list_calls()
+        row = self.events.state['calls'][0]
+        self.assertEqual((row['title'], row['kind'], row['marked']), ('Новое название', 'video', True))
+        self.assertTrue(other.mark_call(call, False))
+
+    def test_old_import_metadata_defaults_and_invalid_commands(self):
+        service = self.service()
+        folder = self.make_import()
+        service.open_call(folder.name)
+        self.assertEqual({key: service.state['session'][key] for key in ('title', 'kind', 'marked')},
+                         dict(title=self.path.stem, kind='audio', marked=False))
+        for command, args in [('rename_call', dict(call=folder.name, title=' ')),
+                              ('mark_call', dict(call=folder.name, marked=1)),
+                              ('import_files', dict(paths='wrong'))]:
+            with self.assertRaises(CommandError) as error:
+                service.command(command, args)
+            self.assertEqual(error.exception.code, 'bad_arguments')
+
+    def test_old_video_import_is_known_by_extension(self):
+        from recording_info import read_info
+        self.path = self.path.rename(self.folder / 'Лекция.mp4')
+        self.assertEqual(read_info(self.make_import())['kind'], 'video')
+
+    def test_video_kind_uses_tracks_instead_of_extension(self):
+        import av
+
+        service, jobs = self.manual_queue()
+        disguised = self.path.rename(self.folder / 'Звук.mp4')
+        audio = service.import_file(str(disguised))['call']
+        self.assertEqual(describe(self.root / audio)['kind'], 'audio')
+        video = self.folder / 'Видео.mkv'
+        with av.open(str(video), mode='w') as container:
+            stream = container.add_stream('ffv1', rate=1)
+            stream.codec_context.width = stream.codec_context.height = 16
+            stream.codec_context.pix_fmt = 'yuv420p'
+            frame = av.VideoFrame.from_ndarray(np.zeros((16, 16, 3), dtype=np.uint8), format='rgb24')
+            for packet in stream.encode(frame):
+                container.mux(packet)
+            for packet in stream.encode():
+                container.mux(packet)
+        call = service.import_file(str(video))['call']
+        self.assertEqual(describe(self.root / call)['kind'], 'video')
+
+    def test_interrupted_current_file_keeps_place_before_other_files(self):
+        service, jobs = self.manual_queue()
+        process = Mock()
+        process.poll.return_value = None
+        process.kill.side_effect = lambda: setattr(process.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[process, Mock(poll=lambda: None)])
+        items = service.import_files(list(map(str, self.batch_paths())))['files']
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        self.assertEqual(jobs.last['state'], 'waiting')
+        self.assertEqual(jobs.folder.name, items[0]['call'])
+        self.assertEqual(len(jobs.pending), 2)
+        jobs.live = False
+        jobs.tick()
+        self.assertEqual([entry.args[0].name for entry in jobs.start.call_args_list], [items[0]['call']] * 2)
+
+    def test_corrupt_checkpoint_does_not_block_queue_or_new_imports(self):
+        service, jobs = self.manual_queue()
+        items = service.import_files(list(map(str, self.batch_paths())))['files']
+        (self.root / items[0]['call'] / DATABASE).write_bytes(b'broken database')
+        jobs.start = Mock(return_value=Mock(poll=lambda: None))
+        jobs.tick()
+        self.assertEqual(jobs.last['state'], 'failed')
+        jobs.tick()
+        self.assertEqual(jobs.folder.name, items[1]['call'])
+        self.assertTrue(service.import_file(str(self.path))['changed'])
+
+    def test_import_reply_keeps_changed_boolean_and_exposes_call_and_same(self):
+        from channel import serve
+        import json
+
+        service, jobs = self.manual_queue()
+        messages = []
+        service.list_devices = lambda: dict(mic=[], system=[])
+        serve(service, messages.append, [json.dumps(dict(id=number, command='import_file', args=dict(path=str(self.path))))
+                                        for number in (1, 2)])
+        first, second = [message for message in messages if message['type'] == 'reply']
+        self.assertIs(first['changed'], True)
+        self.assertIs(second['changed'], False)
+        self.assertEqual(first['call'], second['same'])
+
     def test_native_worker_exit_is_saved_and_visible_in_the_archive(self):
         folder = self.make_import()
         with self.assertRaises(Interrupted):

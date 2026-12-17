@@ -2,6 +2,7 @@
 
 from contextlib import contextmanager, suppress
 import os
+import re
 from pathlib import Path
 import signal
 import sqlite3
@@ -9,9 +10,10 @@ import subprocess
 import threading
 
 from archive import NAME
-from file_audio import MediaError, identify, match
+from file_audio import MediaError, identify, match, media_kind
 from file_process import Worker
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
+from recording_info import write_info
 from session import new_recording_folder, recording_lock
 
 
@@ -44,6 +46,8 @@ class FileJobs:
     def __init__(self, settings, lock, report, start=Worker):
         self.settings, self.lock, self.report, self.start = settings, lock, report, start
         self.folder = self.process = self.last = None
+        self.pending = []
+        self.jobs = {}
         self.live = self.wanted = False
         self.starting = False
         self.ticket = self.stopping = None
@@ -68,16 +72,47 @@ class FileJobs:
             message['error'] = dict(code=error.code, message=str(error))
         if message != self.last:
             self.last = message
+            self.jobs[self.folder] = message
             self.report(message)
 
     def phase(self, phase):
         message = {**self.last, 'state': phase}
         if message != self.last:
             self.last = message
+            self.jobs[self.folder] = message
             self.report(message)
 
     def tick(self):
+        try:
+            self.step()
+        except (*STORAGE, ValueError, TypeError) as error:
+            if isinstance(error, sqlite3.OperationalError) and getattr(error, 'sqlite_errorcode', None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                return
+            with self.lock:
+                process = self.process
+                if process is not None and process.poll() is None:
+                    self.interrupt()
+                    return
+            if process is not None:
+                with suppress(OSError):
+                    process.close()
+            with self.lock:
+                self.process = self.stopping = None
+                self.starting = self.wanted = self.send_failed = False
+                if self.last:
+                    self.last = {**self.last, 'state': 'failed', 'error': dict(
+                        code='storage', message='Не удалось прочитать или сохранить данные файла.')}
+                    self.jobs[self.folder] = self.last
+                    self.report(self.last)
+
+    def step(self):
         with self.lock:
+            if not self.wanted and not self.starting and self.process is None and self.pending:
+                self.folder = self.pending.pop(0)
+                self.last = self.jobs[self.folder]
+                self.wanted = True
+                self.ticket = object()
+                self.report(self.last)
             folder, ticket, process = self.folder, self.ticket, self.process
             if process is None and (not self.wanted or self.live):
                 if self.wanted:
@@ -188,36 +223,70 @@ class FileJobs:
             return
         self.publish(phase, data, error)
 
-    def available(self):
-        with self.lock:
-            if self.wanted or self.starting or self.process is not None:
-                raise MediaError('busy', 'Другой файл уже обрабатывается или ждёт окончания звонка.')
-
     def busy(self, folder):
         with self.lock:
-            return folder == self.folder and (self.wanted or self.starting or self.process is not None)
+            return folder in self.pending or (folder == self.folder and (self.wanted or self.starting or self.process is not None))
 
     def enqueue(self, folder, data):
         with self.lock:
+            if self.busy(folder):
+                return False
+            if self.wanted or self.starting or self.process is not None or self.pending:
+                self.pending.append(folder)
+                message = dict(call=folder.name, name=Path(data['source']['path']).name, state='waiting', **status(data))
+                self.jobs[folder] = message
+                self.report(message)
+                return True
             self.folder, self.wanted = folder, True
             self.ticket = object()
             self.publish('waiting' if self.live else 'running', data)
         return True
 
     def add(self, root, path):
-        self.available()
         source = selected_source(path)
+        root.mkdir(parents=True, exist_ok=True)
+        with os.scandir(root) as entries:
+            folders = [Path(entry.path) for entry in entries if NAME.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)]
+        for previous in sorted(folders):
+            data = None
+            with suppress(*STORAGE, ValueError, TypeError):
+                data = imported(previous)
+            if data and all(os.path.normcase(data['source'][key]) == os.path.normcase(source[key]) if key == 'path'
+                            else data['source'][key] == source[key] for key in ('path', 'size', 'mtime_ns')):
+                return dict(changed=False, same=previous.name)
+        kind = media_kind(source)
         folder = new_recording_folder(root)
         try:
             create_import(folder, source)
+            write_info(folder, dict(title=Path(source['path']).stem, kind=kind, marked=False))
         except STORAGE:
             (folder / DATABASE).unlink(missing_ok=True)
+            (folder / 'recording.json').unlink(missing_ok=True)
+            (folder / 'recording.json.part').unlink(missing_ok=True)
             folder.rmdir()
             raise
-        return self.enqueue(folder, imported(folder))
+        self.enqueue(folder, imported(folder))
+        return dict(changed=True, call=folder.name)
+
+    def add_many(self, root, paths):
+        if not isinstance(paths, list) or not paths or any(not isinstance(path, str) for path in paths):
+            raise MediaError('bad_arguments', 'Укажите список путей к файлам.')
+        def order(path):
+            return [(1, int(part)) if part.isdecimal() else (0, part.casefold())
+                    for part in re.split(r'(\d+)', Path(path).name)]
+        results = []
+        for path in sorted(paths, key=order):
+            try:
+                results.append(dict(path=path, **self.add(root, path)))
+            except STORAGE as error:
+                results.append(dict(path=path, changed=False, error=dict(
+                    code=getattr(error, 'code', 'storage'), message=str(error) if isinstance(error, MediaError)
+                    else 'Не удалось прочитать или сохранить данные файла.')))
+        return dict(changed=any(item['changed'] for item in results), files=results)
 
     def resume(self, folder):
-        self.available()
+        if self.busy(folder):
+            return False
         with recording_lock(folder) as free:
             if not free:
                 raise MediaError('busy', 'Этот файл обрабатывает другая копия программы.')
@@ -234,6 +303,11 @@ class FileJobs:
 
     def pause(self, folder):
         with self.lock:
+            if folder in self.pending:
+                self.pending.remove(folder)
+                self.jobs[folder] = {**self.jobs[folder], 'state': 'paused'}
+                self.report(self.jobs[folder])
+                return True
             if folder != self.folder or not self.wanted:
                 return False
             self.wanted = False
@@ -258,6 +332,12 @@ class FileJobs:
                 with store(folder) as db:
                     checkpoint(db, data)
             return changed, data
+
+    def forget(self, folder):
+        with self.lock:
+            self.jobs.pop(folder, None)
+            if folder == self.folder:
+                self.folder = self.last = None
 
     def interrupt(self):
         if self.process is not None and self.stopping is None:
