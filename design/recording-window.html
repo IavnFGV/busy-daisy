@@ -31,7 +31,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .left{grid-column:1;grid-row:1/3;min-width:0;min-height:0;display:flex;flex-direction:column}
 .video{grid-column:2;grid-row:1;position:relative;margin:14px 14px 0;border-radius:9px;overflow:hidden;background:#20302c;aspect-ratio:16/9}
 .video>svg{display:block;width:100%;height:100%}
-.video button{position:absolute;right:6px;top:6px;min-height:32px;font-size:13px;background:#000a;color:#fff}.video button:hover{background:#000}
+.vbar{position:absolute;right:6px;top:6px;display:flex;gap:4px}.video button{min-height:32px;font-size:13px;background:#000a;color:#fff}.video button:hover{background:#000}
 .talk{grid-column:2;grid-row:2;min-width:0;min-height:0;display:flex;flex-direction:column;position:relative}
 .scroll{flex:1;min-height:0;overflow:auto;scrollbar-width:thin}
 .win[data-video=off] .video{display:none}
@@ -68,6 +68,26 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .msg textarea{box-sizing:border-box;display:block;width:100%;margin:4px 0 6px;padding:8px 10px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--accent);border-radius:9px;resize:none;field-sizing:content}
 .acts{display:flex;flex-wrap:wrap;gap:4px}
 #back{position:absolute;bottom:12px;left:50%;transform:translateX(-50%);box-shadow:0 4px 14px #0003}
+
+.away{display:flex;align-items:center;margin:8px 8px 0 14px;padding-left:8px;border:1px solid var(--line);border-radius:9px;font-size:13px;color:var(--muted)}.away[hidden]{display:none}
+.win .away button{margin-left:auto;font-size:13px;color:var(--accent)}
+
+/* The video in a window of its own: the picture fills it, everything else comes with the pointer. */
+.pop{position:fixed;z-index:20;box-sizing:border-box;width:480px;aspect-ratio:16/9;min-width:300px;max-width:96vw;overflow:hidden;resize:horizontal;border-radius:12px;background:#20302c;color:#fff;box-shadow:0 18px 60px #0008,0 0 0 1px #fff3;font-size:14px;touch-action:none;cursor:grab;container-type:inline-size}
+.pop[hidden]{display:none}.pop:active{cursor:grabbing}
+.pop>svg{display:block;width:100%;height:100%;pointer-events:none}
+.pop button{display:grid;place-items:center;min-width:36px;height:36px;padding:0 8px;font:inherit;color:#fff;background:none;border:0;border-radius:9px;cursor:pointer;white-space:nowrap}
+.pop button:hover{background:#fff3}.pop button[aria-pressed=true]{background:#fff3}.pop :focus-visible{outline:2px solid #fff;outline-offset:-2px}
+.pop svg.i{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.pop .over{position:absolute;left:0;right:0;display:flex;align-items:center;gap:4px;padding:6px;opacity:0;transition:opacity .15s}
+.pop:hover .over,.pop:focus-within .over,.pop.show .over{opacity:1}
+.pop .upper{top:0;background:linear-gradient(#000e 55%,#0000);padding-bottom:20px}.pop .upper b{flex:1;min-width:0;padding-left:8px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pop .lower{bottom:0;background:linear-gradient(#0000,#000c);padding:22px 12px 6px 6px}
+.pop .lower canvas{flex:1;min-width:0;height:36px;cursor:pointer}.pop .lower time{min-width:38px;font-size:13px;text-align:center;font-variant-numeric:tabular-nums}
+.pop .says{position:absolute;left:50%;bottom:14px;box-sizing:border-box;width:max-content;max-width:88%;transform:translateX(-50%);margin:0;padding:5px 12px;border-radius:9px;background:#000b;text-align:center;line-height:1.35;pointer-events:none;transition:bottom .15s}
+.pop .says:empty,.pop.mute .says{display:none}.pop:hover .says,.pop:focus-within .says,.pop.show .says{bottom:58px}
+.pop:fullscreen{width:100vw;border-radius:0;font-size:22px}
+@container (max-width:400px){.pop .upper .pin{display:none}}
 
 /* The list lies in the same window, under its title. */
 .shelf{position:absolute;inset:53px 0 0;z-index:2;display:flex;flex-direction:column}
@@ -125,8 +145,8 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
   <div class="body" id="content" inert>
     <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
-    <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><button id="big"></button></div>
-    <div class="talk"><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
+    <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><div class="vbar"><button id="detach" title="Видео в отдельном окне">Открепить</button><button id="big"></button></div></div>
+    <div class="talk"><div class="away" id="away" hidden>Видео в отдельном окне<button id="attach">Вернуть сюда</button></div><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
   </div>
   <div class="shelf" id="shelf">
     <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button></div><i class="gap"></i><button class="primary" data-say="Здесь откроется выбор файла. Можно и перетащить его в окно">Открыть файл</button></div>
@@ -137,6 +157,12 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <canvas id="rays" aria-hidden="true"></canvas>
   <i id="probe" hidden></i>
 </section></main>
+<section class="pop" id="pop" aria-label="Видео" hidden>
+  <svg viewBox="0 0 640 360" id="popFrame" aria-hidden="true"></svg>
+  <p class="says" id="says"></p>
+  <div class="over upper"><b id="popTitle"></b><button class="pin" id="pin" aria-pressed="true" title="Держать поверх всех окон">Поверх окон</button><button id="subs" aria-pressed="true" title="Слова под видео">Слова</button><button id="full" aria-label="На весь экран" title="На весь экран"><svg class="i" viewBox="0 0 24 24"><path d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5"/></svg></button><button id="popClose" aria-label="Вернуть видео в окно записи" title="Вернуть в окно записи"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+  <div class="over lower"><button id="popPlay" aria-label="Слушать"><svg class="i" viewBox="0 0 24 24"><path id="popGlyph"/></svg></button><time id="popNow"></time><canvas id="popRays" aria-hidden="true"></canvas><time id="popTotal"></time></div>
+</section>
 <script>
 const $=id=>document.getElementById(id),ask=new URLSearchParams(location.search),win=$('win'),root=document.documentElement;
 const at=s=>s.split(':').reduce((a,b)=>a*60+ +b,0),clock=s=>`${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
@@ -170,7 +196,7 @@ function contours(x,y,r,n){let s='';for(let i=0;i<n;i++){const k=r*(1-i/n);s+=`<
 function frameAt(t){const n=[0,90,460,812,1330,1880].filter(x=>x<=t).length-1,words=['Как читать карту','Горизонтали','Крутизна склона','Условные знаки','Маршрут','Домашнее задание'][n];
  const art=n===2?contours(300,215,100,12)+contours(520,215,90,3):n===3?'<path d="M300 130C380 90 420 190 600 140" stroke="#7cc4e8" stroke-width="7"/><path d="M300 210h300" stroke-width="4" stroke-dasharray="16 10 1 10"/><path d="M320 290v-30h36v30zM420 290l18-40 18 40zM500 290l18-40 18 40z" stroke-width="3"/>':contours(430,205,150,n===1?7:11)+(n>3?'<path d="M300 310C350 330 400 320 460 280S540 220 450 190" stroke="#ffb27a" stroke-width="5" stroke-dasharray="12 10"/>':'');
  return `<rect width="640" height="360" fill="#20302c"/><g fill="none" stroke="#b9d6c6" stroke-linecap="round" stroke-linejoin="round">${art}</g><text x="32" y="60" fill="#f3f7f4" font-size="28" font-weight="600" font-family="Segoe UI">${words}</text>`}
-const slide=()=>{$('frame').innerHTML=frameAt(pos)};
+const slide=()=>{$('frame').innerHTML=$('popFrame').innerHTML=frameAt(pos)};
 // Frames of the other invented videos.
 const shots={
  shop:'<rect width="640" height="360" fill="#3a2f2a"/><path d="M0 290h640v70H0z" fill="#241c19"/><path d="M70 70h500v200H70z" fill="#f0c98a"/><path d="M70 70h500v26H70z" fill="#c9573c"/><g fill="#6b4a3a"><path d="M120 270v-70h70v70zM450 270v-100h60v100z"/><circle cx="320" cy="205" r="42"/><path d="M300 247h40v23h-40z"/></g>',
@@ -474,7 +500,7 @@ function buttons(){
  const rate=String(speed).replace('.',',')+'×';
  $('speed').textContent=rate;$('speed').setAttribute('aria-label','Скорость '+rate);
 }
-function look(){const has=kind==='lecture';win.dataset.video=has?video:'off';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
+function look(){const has=kind==='lecture';win.dataset.video=has&&video!=='pop'?video:'off';$('away').hidden=!has||video!=='pop';win.dataset.talk=side?'on':'off';$('big').textContent=video==='big'?'Вернуть на место':'Крупнее';$('videoToggle').hidden=!has;$('videoToggle').textContent=video==='off'?'Показать видео':'Скрыть видео';$('talkToggle').textContent=side?'Скрыть разговор':'Показать разговор'}
 function go(s){
  advance(seconds());
  pos=clamp(s,0,d.end);voice={from:null,to:speakerNow(),p:1};
@@ -625,6 +651,7 @@ function renderWindow(){
  $('headActions').inert=$('content').inert=$('player').inert=!ready();$('note').inert=!ready()&&!list;
  $('open').hidden=opened||listed;
  if(!win.inert){playerRays();flowers();if(listed)signs()}
+ popView();
  if(restoreRow&&list&&age===-FADE){
   restoreRow=false;
   document.querySelector(`#records .rec[data-i="${records.findIndex(x=>x.k===kind)}"] .go`)?.focus({preventScroll:true});
@@ -753,6 +780,69 @@ $('toList').onclick=toList;
 win.ondragover=e=>{e.preventDefault();win.classList.toggle('drop',listed&&!opened)};
 win.ondragleave=e=>{if(!win.contains(e.relatedTarget))win.classList.remove('drop')};
 win.ondrop=e=>{e.preventDefault();win.classList.remove('drop');if(listed&&!opened)say('Здесь начнётся распознавание файла')};
+// The picture moves between its place in the window and a window of its own.
+const popped=()=>video==='pop'&&kind==='lecture'&&opened;
+let popDrag=null,popPlace=null;
+function movePop(x,y){
+ const box=$('pop').getBoundingClientRect();
+ popPlace=[clamp(x,8-box.width*.7,innerWidth-box.width*.3),clamp(y,0,innerHeight-40)];
+ $('pop').style.left=popPlace[0]+'px';$('pop').style.top=popPlace[1]+'px';
+}
+function flight(element,from){
+ if(plain()||!from.width)return;
+ const to=element.getBoundingClientRect();
+ element.animate([{transformOrigin:'0 0',transform:`translate(${from.left-to.left}px,${from.top-to.top}px) scale(${from.width/to.width})`},{transformOrigin:'0 0',transform:'none'}],{duration:slow?1200:320,easing:'cubic-bezier(.3,0,.2,1)'});
+}
+function detach(){
+ const from=document.querySelector('.video').getBoundingClientRect();
+ video='pop';look();refresh();
+ if(!popPlace)movePop(Math.min(from.left+20,innerWidth-500),Math.max(12,from.top-70));
+ flight($('pop'),from);
+ $('popPlay').focus({preventScroll:true});
+}
+function attach(){
+ if(document.fullscreenElement)document.exitFullscreen();
+ const from=$('pop').getBoundingClientRect();
+ video='on';side=true;look();refresh();
+ flight(document.querySelector('.video'),from);
+ $('detach').focus({preventScroll:true});
+}
+function popView(){
+ const pop=$('pop'),on=popped();
+ if(pop.hidden===on)pop.hidden=!on;
+ if(!on)return;
+ const line=d.lines[current()],says=line&&line[1]!==null?fixes[kind+current()]||line[2]:'';
+ if($('says').textContent!==says)$('says').textContent=says;
+ $('popTitle').textContent=d.title;$('popNow').textContent=clock(pos);$('popTotal').textContent=clock(d.end);
+ $('popGlyph').setAttribute('d',playing?'M8 5v14M16 5v14':'M8 5l11 7-11 7z');
+ $('popPlay').setAttribute('aria-label',playing?'Пауза':'Слушать');
+ const frame=canvasFrame($('popRays'));if(!frame)return;
+ const {g,w,h}=frame,count=Math.max(24,Math.floor((w-12)/6)),share=pos/d.end,x=u=>6+(w-12)*u;
+ for(let i=0;i<count;i++){
+  const u=(i+.5)/count,quiet=segments[speakerIndex(u*d.end)]?.speaker==null;
+  strokeRay(g,ray(x(u),h/2,Math.PI/2,quiet?.5:loudness(u,d.end),2),'#fff',u<=share?1:.38);
+ }
+ strokeRay(g,ray(x(share),h/2,Math.PI/2,12,6),'#fff');
+}
+$('detach').onclick=detach;$('attach').onclick=$('popClose').onclick=attach;
+$('popPlay').onclick=()=>{$('play').click()};
+for(const id of ['pin','subs'])$(id).onclick=e=>{const b=e.currentTarget;b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');$('pop').classList.toggle('mute',$('subs').getAttribute('aria-pressed')!=='true')};
+$('full').onclick=()=>document.fullscreenElement?document.exitFullscreen():$('pop').requestFullscreen();
+$('pop').ondblclick=e=>{if(!e.target.closest('button,canvas'))$('full').click()};
+$('pop').onpointerdown=e=>{
+ if(e.button||e.target.closest('button'))return;
+ const box=$('pop').getBoundingClientRect();
+ if(e.target===$('popRays'))popDrag={seek:true};
+ else if(e.clientX>box.right-18&&e.clientY>box.bottom-18||document.fullscreenElement)return;
+ else popDrag={x:e.clientX-box.left,y:e.clientY-box.top};
+ $('pop').setPointerCapture(e.pointerId);$('pop').onpointermove(e);
+};
+$('pop').onpointermove=e=>{
+ if(!popDrag)return;
+ if(popDrag.seek){const box=$('popRays').getBoundingClientRect();go((e.clientX-box.left-6)/(box.width-12)*d.end)}
+ else movePop(e.clientX-popDrag.x,e.clientY-popDrag.y);
+};
+$('pop').onpointerup=$('pop').onpointercancel=()=>{popDrag=null};
 function setOpen(value){
  const now=seconds();
  advance(now);
@@ -851,6 +941,7 @@ $('copy').onclick=()=>say(d.tabs[tab]+(d.tabs[tab]==='Статья'?' скопи
 $('result').addEventListener('click',e=>{if(e.target.id==='build'&&!build)startBuild()});
 $('undo').onclick=undo;
 document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
+ if(e.key==='Escape'&&e.target.closest?.('#pop')){if(!document.fullscreenElement)attach();e.preventDefault();return}
  if(e.key==='Escape'){
   if(e.repeat||!opened)return;
   if(!$('menu').hidden){menu(false);$('more').focus()}
@@ -885,8 +976,9 @@ palette();
 const requestedKind=ask.get('kind')??(ask.has('build')?'call':'lecture');
 size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);shelf();
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
-for(const id of ['rays','result','track'])resized.observe($(id));
+for(const id of ['rays','result','track','popRays'])resized.observe($(id));
 window.addEventListener('resize',()=>refresh());
+if(ask.get('video')==='pop'){movePop(540,60);$('pop').classList.add('show')}
 if(ask.has('edit')&&d.lines[+ask.get('edit')])edit(+ask.get('edit'));
 </script>
 </body>
