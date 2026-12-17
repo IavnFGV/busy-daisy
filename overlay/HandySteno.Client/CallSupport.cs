@@ -1,11 +1,13 @@
 using System.Reflection;
+using System.Text.Json;
 using System.Text.RegularExpressions;
 using AppSupport;
 
 namespace HandySteno.Client;
 
 /// <summary>
-/// Updates and feedback for any design. Writes down how calls ended, without their texts, names, devices or folders.
+/// Updates and feedback for any design. Records call outcomes and the headset model, omitting call text,
+/// people's names, Windows device names and paths.
 /// </summary>
 public sealed partial class CallSupport
 {
@@ -28,7 +30,22 @@ public sealed partial class CallSupport
     public UpdateChecker Updates { get; }
     public UpdateDownload Download { get; }
 
-    public void Watch(CallClient client) => client.PropertyChanged += (_, _) =>
+    public void Watch(CallClient client)
+    {
+        client.PropertyChanged += (_, _) => RecordState(client);
+        client.MicrophoneLogged += RecordMicrophone;
+    }
+
+    private void RecordMicrophone(string name, JsonElement details)
+    {
+        var attributes = details.Deserialize<Dictionary<string, JsonElement>>()!;
+        attributes["event"] = JsonSerializer.SerializeToElement(name);
+        var failed = name == "heard_while_off" ||
+            name == "switched" && attributes.TryGetValue("succeeded", out var succeeded) && succeeded.ValueKind == JsonValueKind.False;
+        Journal.Add(new JournalEvent(Guid.NewGuid().ToString(), failed ? "failed" : "succeeded", "microphone", Attributes: attributes));
+    }
+
+    private void RecordState(CallClient client)
     {
         if (client.Phase != phase)
         {
@@ -47,7 +64,7 @@ public sealed partial class CallSupport
                 seen.Add(notice.Code);
                 Add("failed", "call", Describe(notice));
             }
-    };
+    }
 
     private static bool IsSilentTrack(Notice notice) => notice.Code.StartsWith("source_", StringComparison.Ordinal);
 

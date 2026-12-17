@@ -201,15 +201,13 @@ public sealed class UpdateDownloadTests : IDisposable
 
         async Task CheckWorker(string expected, Action? check = null, bool arm = false)
         {
-            using var source = typeof(UpdateDownload).Assembly.GetManifestResourceStream("AppSupport.update.ps1")!;
-            using var reader = new StreamReader(source);
-            var code = Convert.ToBase64String(Encoding.Unicode.GetBytes(await reader.ReadToEndAsync()));
             var start = new ProcessStartInfo(Path.Combine(Environment.SystemDirectory, @"WindowsPowerShell\v1.0\powershell.exe"))
             {
                 UseShellExecute = false, CreateNoWindow = true, RedirectStandardInput = true, RedirectStandardOutput = true,
                 RedirectStandardError = true,
             };
-            foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", code })
+            foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
+                         "-File", Path.Combine(AppContext.BaseDirectory, "update.ps1") })
                 start.ArgumentList.Add(arg);
             start.Environment["STENO_UPDATE_FILE"] = Setup;
             start.Environment["STENO_UPDATE_HASH"] = Hash;

@@ -81,6 +81,14 @@ public partial class OverlayWindow : Window
         Feed.Use(client, Run, player);
         player.Failed += Fail;
         MinutesStrip.Use(client, Run);
+        MicStrip.Use(client, Run, BarMicMark);
+        MicStrip.Changed += () => app.Guard(Draw);
+        MicStrip.Report += (button, text) => OpenSettings(button, SettingsSection.Feedback, text);
+        settings.MicCheckStarted += () =>
+        {
+            if (WindowState == WindowState.Minimized) ShowFromTray();
+            if (bar) SetBar(false);
+        };
         MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
         MinutesStrip.Opening += () => OpenMinutes(calls: false);
         files = new FileDesk(client, () => preparation is { Ready: false } ? "Сначала скачайте модели. Без них файл не расшифровать." : null);
@@ -176,6 +184,7 @@ public partial class OverlayWindow : Window
         Show(TellButton, reportable);
         Show(UnmuteButton, client.Microphone is { LeftOff: true } && !client.CoreLost);
         Show(WriteButton, !bar);
+        var micWarning = MicStrip.Draw(Recording, panelVisible, bar && WindowState != WindowState.Minimized, problems.Count > 0);
         var prepared = preparation is not { Ready: false };
         Show(Setup, idle && prepared && panelVisible);
         Show(PreparationScreen, idle && !prepared && panelVisible);
@@ -206,7 +215,7 @@ public partial class OverlayWindow : Window
         Show(MinutesStrip, !idle && panelVisible);
         FileStrip.Draw(panelVisible);
         StatusText.Text = Status(phase);
-        DrawLast(phase, problems);
+        DrawLast(phase, problems, micWarning);
     }
 
     /// <summary>Before a call: the previous choice, but the consent is asked for again.</summary>
@@ -327,7 +336,7 @@ public partial class OverlayWindow : Window
         var name = MicOff ? "Включить микрофон" : "Выключить микрофон для всех программ";
         foreach (var button in new[] { MicButton, BarMicButton })
         {
-            button.IsEnabled = client.Microphone?.Muted != null && client.Phase is Phase.Loading or Phase.Live;
+            button.IsEnabled = client.Microphone is { Present: true } && client.Phase is Phase.Loading or Phase.Live;
             button.ToolTip = name;
             AutomationProperties.SetName(button, name);
         }
@@ -341,7 +350,8 @@ public partial class OverlayWindow : Window
     {
         DrawMicSwitch();
         var quietMic = client.Notices.FirstOrDefault(notice => notice.Code == "quiet_mic");
-        var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic));
+        var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic),
+            client.Microphone?.Doubt);
         var system = SoundState.Describe(recordingTracks?.System, false, false, Stopwatch.GetElapsedTime(heardSystem));
         MicState.Text = mic;
         SystemState.Text = system;
@@ -430,11 +440,12 @@ public partial class OverlayWindow : Window
         };
     }
 
-    private void DrawLast(Phase phase, List<string> problems)
+    private void DrawLast(Phase phase, List<string> problems, string? micWarning)
     {
         LastText.Inlines.Clear();
         if (!bar) return;
-        if (problems.Count > 0) LastText.Text = problems[0];
+        if (micWarning != null) LastText.Text = micWarning;
+        else if (problems.Count > 0) LastText.Text = problems[0];
         else if (phase == Phase.Idle) LastText.Text = "Готов к записи";
         else if (client.Feed.Count == 0) LastText.Text = phase == Phase.Done ? "Речи не было" : "Слушаю…";
         else
@@ -616,11 +627,11 @@ public partial class OverlayWindow : Window
 
     private void OpenUpdates(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Update);
 
-    private void OpenSettings(Button from, SettingsSection section)
+    private void OpenSettings(Button from, SettingsSection section, string? message = null)
     {
         if (closing) return;
         ClosePopups();
-        settings.Open(this, from, section, from == TellButton);
+        settings.Open(this, from, section, from == TellButton || message != null, message);
     }
 
     private void ClosePopups()

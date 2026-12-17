@@ -27,6 +27,11 @@ public partial class SettingsWindow : Window
         InitializeComponent();
         minimum = new Size(MinWidth, MinHeight);
         SettingsScreen.Use(client, preparation);
+        SettingsScreen.MicCheckStarted += () =>
+        {
+            MicCheckStarted?.Invoke();
+            Dismiss(); // The check goes on in the window of the call.
+        };
         MinutesScreen.Use(client);
         UpdateScreen.Use(support);
         FeedbackScreen.Use(support);
@@ -62,19 +67,19 @@ public partial class SettingsWindow : Window
         DrawCapture();
     }
 
-    internal event Action? UpdateChanged;
+    internal event Action? UpdateChanged, MicCheckStarted;
 
     internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
     internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
     internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Action close) =>
         UpdateScreen.Connect(installer, busy, freeze, unfreeze, close);
 
-    internal void Open(Window owner, Button from, SettingsSection section, bool problem)
+    internal void Open(Window owner, Button from, SettingsSection section, bool problem, string? message = null)
     {
         if (Owner == null) Owner = owner;
         openedFrom = from;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
-        if (problem) FeedbackScreen.Problem();
+        if (problem) FeedbackScreen.Problem(message);
         if (Navigation.SelectedIndex == (int)section && section == SettingsSection.Update) UpdateScreen.Begin();
         Navigation.SelectedIndex = (int)section;
         if (!IsVisible)

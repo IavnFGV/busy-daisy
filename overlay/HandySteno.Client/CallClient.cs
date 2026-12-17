@@ -23,6 +23,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public event Action? FeedChanging;
     public event Action<FileWork>? FileLinked;
     public event Action? UpdateWorkChanged;
+    public event Action<string, JsonElement>? MicrophoneLogged;
 
     /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
     public event Action<double, double>? Metered;
@@ -132,6 +133,15 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
     /// <summary>Switches the microphone of the call in Windows, so for every program.</summary>
     public Task<bool> MuteAsync(bool muted) => Command("mute_mic", new { muted });
+    /// <summary>Answers <see cref="Microphone.Ask"/>: the microphone is on. Changes the icon, not the microphone.</summary>
+    public Task<bool> SyncMicAsync() => Command("sync_mic", new { });
+    /// <summary>No more questions until the end of the call.</summary>
+    public Task<bool> SkipMicCheckAsync() => Command("skip_mic_check", new { });
+    public Task<bool> StartMicCheckAsync() => Command("start_mic_check", new { });
+    /// <param name="lamp">The lamp of a muted microphone is lit.</param>
+    public Task<bool> AnswerMicCheckAsync(bool lamp) => Command("answer_mic_check", new { lamp });
+    /// <summary>Stops the check or puts its result away.</summary>
+    public Task<bool> CancelMicCheckAsync() => Command("cancel_mic_check", new { });
     public Task<bool> RefreshDevicesAsync() => Command("refresh_devices", new { });
     public Task<bool> RenameAsync(int speaker, string name) => Command("rename_speaker", new { speaker, name });
     public Task<bool> MergeAsync(int speaker, int into) => Command("merge_speakers", new { speaker, into });
@@ -252,6 +262,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
+            case "microphone_log":
+                if (message.TryGetProperty("event", out var name) && name.ValueKind == JsonValueKind.String &&
+                    message.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
+                    MicrophoneLogged?.Invoke(name.GetString()!, details.Clone());
+                return;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;

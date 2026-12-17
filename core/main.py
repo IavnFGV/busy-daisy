@@ -61,7 +61,7 @@ def simulate(settings, paths, reference=None):
                    or any(item.get('write_error') for item in session.stats.values()))
 
 
-def run_core(settings, demo=False, reload=None, real_minutes=False):
+def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=None):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
     from headset import Headsets
@@ -75,7 +75,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
     with ExitStack() as stack:
         if demo:
             from archive import erase
-            from demo import DEVICES, DemoConnections, DemoSession, demo_microphone
+            from demo import DEVICES, DemoConnections, DemoHeadset, DemoSession, demo_microphone
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
             if real_minutes:
@@ -84,8 +84,19 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
             else:
                 connections = DemoConnections(keys=Keys(folder / 'keys.json'))
                 connections.keys.set('gemini', 'invented-key', remember=False)
-            service = CallService(lambda _: DemoSession(recordings.folder), lambda: DEVICES, output, recordings=recordings,
-                                  connections=connections, microphone=demo_microphone(folder), remove=erase)
+            headset = DemoHeadset(mic_trouble) if mic_trouble else None
+            microphone = demo_microphone(folder, headset)
+
+            def publish(message):
+                if headset is not None:
+                    headset.show(message)
+                output(message)
+
+            def muted():
+                return headset.off if headset is not None else microphone.read(DEVICES['mic'][0]['name'])
+            service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None),
+                                  lambda: DEVICES, publish, recordings=recordings, connections=connections,
+                                  microphone=microphone, remove=erase)
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
@@ -96,7 +107,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False):
                                recorder=lambda *args: Recorder(devices, *args).run())
             service = CallService(open_session, wasapi_devices, output, recordings=recordings,
                                   connections=Connections(Keys(personal_settings().with_name('keys.json'))),
-                                  microphone=Microphone(personal_settings().parent, headset=Headsets().muted),
+                                  microphone=Microphone(personal_settings().parent, watch=Headsets),
                                   file_settings=reload or (lambda: settings))
         try:
             serve(service, output, commands)
@@ -116,6 +127,8 @@ def main():
     parser.add_argument('--demo', action='store_true', help='с --core: выдуманный звонок без звука и моделей')
     parser.add_argument('--real-minutes', action='store_true',
                         help='с --demo: разговор выдуманный, а протокол ведёт настоящая модель. Текст уходит в сеть')
+    parser.add_argument('--mic-trouble', choices=('field', 'presses', 'nothing'),
+                        help='с --demo: гарнитура, с которой расходится значок микрофона, и что от неё видно при нажатии')
     args = parser.parse_args()
     if args.list_devices:
         for track, devices in wasapi_devices().items():
@@ -131,7 +144,7 @@ def main():
     settings = load()
     if args.simulate:
         return simulate(settings, args.simulate, args.diarization_reference)
-    run_core(settings, args.demo, load, args.real_minutes)
+    run_core(settings, args.demo, load, args.real_minutes, args.mic_trouble)
     return 0
 
 

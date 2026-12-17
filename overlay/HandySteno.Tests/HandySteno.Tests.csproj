@@ -15,7 +15,11 @@
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
+    <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
+    <Compile Include="..\HandySteno.Overlay\MicText.cs" Link="MicText.cs" />
+    <Compile Include="..\HandySteno.Overlay\MicMarkShape.cs" Link="MicMarkShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\MicMarkMotion.cs" Link="MicMarkMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MinutesText.cs" Link="MinutesText.cs" />
     <Compile Include="..\HandySteno.Overlay\CallsText.cs" Link="CallsText.cs" />
     <Compile Include="..\HandySteno.Overlay\Soundtrack.cs" Link="Soundtrack.cs" />
