@@ -12,7 +12,7 @@ from unittest.mock import patch
 from demo import DEVICES, DemoConnections, DemoSession
 from minutes import Minutes, Rejected, Voices
 from minutes_keeper import STEP, Desk, Keeper
-from minutes_models import ModelError, Stopped
+from minutes_models import ModelError, Own, Stopped
 from service import CallService, CommandError
 from test_service import Mirror
 from test_session import workspace_temp
@@ -94,6 +94,20 @@ class MinutesTests(unittest.TestCase):
         item = self.item('A1')
         self.assertEqual((item['text'], item['owner']['label'], item['due'], item['edited']),
                          ('Написать в парк', 'Петя', 'в среду', ['owner', 'text']))
+        # The name typed by hand never leaves the program, and the final pass does not replace it.
+        self.assertNotIn('Петя', self.minutes.prompt())
+        self.assertIn('owner ?', self.minutes.prompt())
+        saved = Minutes(self.minutes.utterances)
+        saved.restore(dict(source=json.loads(json.dumps(self.minutes.stored()))))
+        self.assertNotIn('Петя', saved.prompt())
+        old = Minutes(self.minutes.utterances)
+        old.restore(dict(items=[{**item, 'edited': [], 'owner': dict(speaker=99, label='Петя')}]))
+        self.assertNotIn('Петя', old.prompt())
+        shown = {key: None for key in self.minutes.utterances}
+        for minutes in (saved, old):
+            minutes.replace(dict(topics=[], questions=[], decisions=[dict(text='Серые стойки', turn=2)],
+                                 actions=[dict(id='A1', text='Написать в парк', turn=0, owner='?')]), shown, Voices(minutes.utterances))
+            self.assertEqual([x['owner']['label'] for x in minutes.view() if x['id'] == 'A1'], ['Петя'])
         self.assertIsNone(self.item('D1'))
         self.minutes.edit('A1', dict(owner=dict(speaker='me'), due=None, cancelled=True))
         item = self.item('A1')
@@ -329,6 +343,108 @@ class KeeperTests(unittest.TestCase):
         self.keeper.turn_on(Script(), CLOUD, earlier=False)
         self.assertEqual((self.keeper.status()['held'], self.keeper.allowed()), (1, []))
 
+    def test_same_provider_at_another_address_is_another_recipient(self):
+        home = dict(provider='own', model='m', place='network', address='http://10.0.0.1/v1')
+        self.keeper.turn_on(Script(), home, earlier=True)
+        self.say(0, 'сказано первому')
+        self.keeper.turn_on(Script(), home, earlier=False)
+        self.assertEqual(self.keeper.status()['held'], 0)
+        self.keeper.turn_on(Script(), dict(home, address='http://10.0.0.2/v1'), earlier=False)
+        self.assertEqual(self.keeper.status()['held'], 1)
+
+    def test_same_address_in_another_place_is_another_recipient(self):
+        own = dict(provider='own', model='m', place='local', address='http://localhost/v1')
+        self.keeper.turn_on(Script(), own, earlier=True)
+        self.say(0, 'сказано здесь')
+        self.keeper.turn_off()
+        self.keeper.turn_on(Script(), dict(own, model='m:cloud', place='cloud'), earlier=False)
+        self.assertEqual((self.keeper.status()['held'], self.keeper.allowed()), (1, []))
+
+    def test_pause_forbids_to_send_once_more(self):
+        keeper, seen = self.keeper, []
+
+        class Slow(Script):
+            def ask(self, rules, text, request):
+                keeper.pause()
+                seen.append(request.held)
+                keeper.resume(held=False)
+                seen.append(request.held)
+                keeper.pause()
+                raise Stopped
+
+        keeper.turn_on(Slow(), CLOUD, earlier=True)
+        self.say(0, 'Берём')
+        keeper.update_now()
+        self.work()
+        self.assertEqual((seen, keeper.state(), keeper.status()['waiting']), ([True, False], 'paused', 1))
+
+    def test_pace_and_detail(self):
+        model = Script()
+        self.keeper.tune(300, 'short')
+        self.keeper.turn_on(model, LOCAL, earlier=True)
+        self.work()
+        self.say(0, 'слово ' * 400)
+        self.now += 250
+        self.assertEqual(self.work(), 0)
+        self.now += 50
+        self.assertEqual(self.work(), 1)
+        self.keeper.tune(60, 'full')
+        self.say(1, 'слово ' * 130)
+        self.assertEqual(self.work(), 1)
+        self.say(2, 'слово')
+        self.now += 60
+        self.assertEqual(self.work(), 1)
+        self.assertEqual([('Keep the minutes short' in text, 'Keep detailed minutes' in text) for _, text in model.asked],
+                         [(True, False), (False, True), (False, True)])
+
+    def test_swap_keeps_the_pause(self):
+        self.keeper.turn_on(Script(), CLOUD, earlier=True)
+        self.keeper.pause()
+        self.keeper.swap(Script(), dict(CLOUD, model='other'))
+        self.assertEqual((self.keeper.state(), self.keeper.status()['model']), ('paused', 'other'))
+
+    def test_limit_stops_the_minutes_until_the_user_decides(self):
+        paid = []
+
+        def allow(info, model, size):
+            if paid:
+                raise ModelError('budget', 'Потолок', retry=False)
+
+        self.keeper.allow, self.keeper.paid = allow, lambda info, cost: paid.append((info['place'], cost))
+        model = Script()
+        self.keeper.turn_on(model, CLOUD, earlier=True)
+        self.say(0, 'Берём')
+        self.keeper.update_now()
+        self.work()
+        self.say(1, 'Ещё')
+        self.keeper.update_now()
+        self.work()
+        self.assertEqual((self.keeper.state(), self.keeper.status()['error']['code'], self.keeper.status()['waiting']), ('failed', 'budget', 1))
+        self.assertEqual((paid, len(model.asked), self.keeper.status()['provider']), ([('cloud', 0.015)], 1, 'gemini'))
+        paid.clear()
+        self.keeper.update_now()
+        self.work()
+        self.assertEqual((self.keeper.state(), self.keeper.status()['waiting']), ('waiting', 0))
+
+    def test_broken_off_request_is_counted_and_a_failed_record_is_told(self):
+        class Lost(Script):
+            def ask(self, rules, text, request):
+                request.unsure = True
+                raise ModelError('timeout', 'Поздно')
+
+        def paid(info, cost):
+            self.assertGreater(cost, 0)
+            raise OSError('private')
+
+        self.keeper.paid = paid
+        self.keeper.turn_on(Lost(), CLOUD, earlier=True)
+        self.say(0, 'Берём')
+        self.keeper.update_now()
+        self.work()
+        self.assertGreater(self.keeper.usage['cost_usd'], 0)
+        self.assertIn('OSError', self.notices['minutes_spending'])
+        self.assertNotIn('private', self.notices['minutes_spending'])
+
     def test_stopped_request_changes_nothing(self):
         second = Script()
 
@@ -451,7 +567,8 @@ class ServiceMinutesTests(unittest.TestCase):
         self.refuse('bad_key', service, 'set_model_key', provider='gemini', key='with space', paid=True)
         service.command('set_model_key', dict(provider='gemini', key='invented-key', paid=True))
         self.assertEqual(self.mirror.state['minutes_models'][0], dict(
-            id='gemini', name='Gemini', place='cloud', address='generativelanguage.googleapis.com', model='gemini-3.8-flash', key='memory'))
+            id='gemini', name='Gemini', place='cloud', address='generativelanguage.googleapis.com', model='gemini-3.8-flash',
+            models=['gemini-3.8-flash'], key='memory', check=None))
         service.command('start', dict(mic='1', system='2', minutes=dict(cloud, consent=True)))
         self.minutes(lambda m: (m['place'], m['address']) == ('cloud', 'generativelanguage.googleapis.com'))
         for consent in (False, 1, 'да', None):
@@ -464,6 +581,287 @@ class ServiceMinutesTests(unittest.TestCase):
         self.assertIsNone(self.mirror.state['session']['minutes'])
         self.refuse('no_consent', service, 'start_minutes', **cloud)
         self.assertNotIn('invented-key', json.dumps(self.mirror.state))
+
+    def test_own_server_needs_consent_for_its_address(self):
+        service = self.service(DemoConnections(0.02))
+        own = dict(provider='own')
+        self.refuse('no_address', service, 'start', mic='1', minutes=dict(own, model='m', consent=True))
+        self.refuse('no_address', service, 'check_model', **own)
+        self.refuse('no_address', service, 'set_model_key', provider='own', key='invented-key')
+        self.refuse('bad_address', service, 'set_model', provider='own', model='m', address='http://example.com')
+        self.refuse('bad_model', service, 'set_model', provider='own', model='a b', address='http://10.0.0.1')
+        self.refuse('bad_arguments', service, 'set_model', provider='gemini', model='m', address='http://10.0.0.1')
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        for address in (None, 'http://10.0.0.2/v1'):
+            self.refuse('address_changed', service, 'set_model_key', provider='own', key='invented-key', address=address)
+        self.refuse('bad_arguments', service, 'set_model_key', provider='gemini', key='invented-key', paid=True, address='http://10.0.0.1/v1')
+        service.command('set_model_key', dict(provider='own', key='invented-key', address='http://10.0.0.1/v1'))
+        self.assertEqual(self.mirror.state['minutes_models'][-1], dict(
+            id='own', name='Свой сервер', place='network', address='http://10.0.0.1/v1', model='m', models=[], key='memory', check=None))
+        self.refuse('no_consent', service, 'start', mic='1', minutes=own)
+        self.refuse('address_changed', service, 'start', mic='1', minutes=dict(own, consent=True, address='http://10.0.0.2/v1'))
+        self.assertIsNone(service.session)
+        service.command('start', dict(mic='1', system='2', minutes=dict(own, consent=True, address='http://10.0.0.1/v1')))
+        service.command('set_model', dict(provider='own', model='m2', address='http://10.0.0.1/v1'))
+        self.minutes(lambda m: m['model'] == 'm2')
+        service.command('set_model', dict(provider='own', model='m2', address='http://10.0.0.2/v1'))
+        self.minutes(lambda m: m['state'] == 'off')
+        self.assertIn('minutes_moved', [n['code'] for n in self.mirror.state['notices']])
+        self.assertEqual(self.mirror.state['minutes_models'][-1]['key'], 'optional')
+        self.refuse('no_consent', service, 'start_minutes', **own)
+        service.command('set_model', dict(provider='own', model='m2', address='http://localhost:1'))
+        self.refuse('model_changed', service, 'start_minutes', provider='own', model='big:cloud')
+        service.command('start_minutes', own)
+        self.minutes(lambda m: m['place'] == 'local')
+        service.command('set_model', dict(provider='own', model='big:cloud', address='http://localhost:1'))
+        self.minutes(lambda m: m['state'] == 'off')
+        self.refuse('no_consent', service, 'start_minutes', **own)
+        self.assertNotIn('invented-key', json.dumps(self.mirror.state))
+
+    def another_copy_moves(self, connections, address):
+        connections.options.change(own_address=address)
+
+    def test_consent_is_compared_with_the_call_and_not_with_the_disk(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        service.command('start', dict(mic='1', system='2', minutes=dict(provider='own', consent=True)))
+        self.another_copy_moves(connections, 'http://10.0.0.2/v1')
+        service.command('set_model', dict(provider='own', model='m2', address='http://10.0.0.2/v1'))
+        self.minutes(lambda m: m['state'] == 'off')
+        self.assertIsNone(service.keeper.info)
+        self.assertIn('minutes_moved', [n['code'] for n in self.mirror.state['notices']])
+        # The final pass of the call before is stopped as well.
+        service.command('start_minutes', dict(provider='own', consent=True))
+        before = service.keeper
+        with service.lock:
+            service.desk.busy = True  # Its request has to wait.
+        service.command('stop', {})
+        self.wait(lambda s: s['phase'] == 'done')
+        service.command('start', dict(mic='1', system='2'))
+        self.assertTrue(before.wanted())
+        self.another_copy_moves(connections, 'http://10.0.0.3/v1')
+        service.command('set_model', dict(provider='own', model='m2', address='http://10.0.0.3/v1'))
+        self.assertIsNone(before.model)
+        with service.lock:
+            service.desk.busy = False
+            service.desk.ready.notify_all()
+
+    def test_consent_is_for_the_model_and_the_place_that_were_shown(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        shown = dict(provider='own', consent=True, address='http://10.0.0.1/v1', model='m', place='network')
+        connections.choose('own', 'm:cloud', 'http://10.0.0.1/v1')  # Another copy.
+        self.refuse('model_changed', service, 'start', mic='1', minutes=shown)
+        self.assertEqual(self.mirror.state['minutes_models'][-1]['model'], 'm:cloud')  # Now the user can see what to agree to.
+        self.refuse('model_changed', service, 'start', mic='1', minutes={**shown, 'model': None})
+        self.refuse('bad_arguments', service, 'start', mic='1', minutes={**shown, 'place': 'near'})
+        self.assertIsNone(service.session)
+        service.command('start', dict(mic='1', system='2'))
+        self.refuse('model_changed', service, 'start_minutes', **shown)
+        connections.choose('own', 'm2', 'http://10.0.0.1/v1')
+        self.refuse('model_changed', service, 'start_minutes', **shown)
+        service.command('start_minutes', dict(shown, model='m2', place='cloud'))  # Nearer than agreed is fine.
+        self.minutes(lambda m: (m['model'], m['place']) == ('m2', 'network'))
+
+    def test_address_that_was_not_saved_stops_nothing(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        service.command('start', dict(mic='1', system='2', minutes=dict(provider='own', consent=True)))
+        generation = service.keeper.generation
+        with patch.object(connections.options, 'write', side_effect=OSError):
+            self.refuse('storage', service, 'set_model', provider='own', model='m', address='http://10.0.0.2')
+        self.assertEqual((service.keeper.info['address'], service.keeper.generation), ('http://10.0.0.1/v1', generation))
+        self.assertNotIn('minutes_moved', [n['code'] for n in self.mirror.state['notices']])
+
+    def test_result_of_a_check_is_not_shown_for_another_address(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        entered, gate = threading.Event(), threading.Event()
+
+        def slow(about, model, request):
+            entered.set()
+            gate.wait(5)
+            return dict(state='ok', message=None, seconds=1)
+
+        with patch.object(connections, 'check', slow):
+            service.command('check_model', dict(provider='own'))
+            self.assertTrue(entered.wait(5))
+            self.another_copy_moves(connections, 'http://10.0.0.2/v1')
+            gate.set()
+            self.assertTrue(self.mirror.wait(lambda m: m.state['minutes_models'][-1]['address'] == 'http://10.0.0.2/v1'))
+            self.assertIsNone(self.mirror.state['minutes_models'][-1]['check'])
+            entered.clear()
+            gate.clear()
+            self.assertTrue(service.command('check_model', dict(provider='own')))
+            self.assertTrue(entered.wait(5))
+            self.another_copy_moves(connections, 'http://10.0.0.3/v1')
+            self.assertTrue(service.command('check_model', dict(provider='own')))  # The old check is not in the way.
+            gate.set()
+            self.assertTrue(self.mirror.wait(lambda m: (m.state['minutes_models'][-1]['check'] or {}).get('state') == 'ok'))
+            self.assertEqual(self.mirror.state['minutes_models'][-1]['address'], 'http://10.0.0.3/v1')
+
+    def test_key_is_bound_to_the_address_that_was_checked(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        service.command('set_model', dict(provider='own', model='m', address='http://10.0.0.1'))
+        describe = connections.describe
+
+        def moved_after(provider):
+            about = describe(provider)
+            self.another_copy_moves(connections, 'http://10.0.0.2/v1')
+            return about
+
+        with patch.object(connections, 'describe', moved_after):
+            service.command('set_model_key', dict(provider='own', key='invented-key', address='http://10.0.0.1/v1'))
+        self.assertEqual([connections.keys.state(connections.key_name('own', f'http://10.0.0.{n}/v1')) for n in (1, 2)], ['memory', 'none'])
+
+    def test_files_are_never_read_under_the_common_lock(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        under = []
+
+        def watched(target, name):
+            real = getattr(target, name)
+
+            def call(*args, **kwargs):
+                if service.lock._is_owned():
+                    under.append(name)
+                return real(*args, **kwargs)
+
+            self.enterContext(patch.object(target, name, call))
+
+        for target, name in ((connections.options, 'load'), (connections.options, 'alone'), (connections.keys, 'saved')):
+            watched(target, name)
+        own = dict(provider='own', model='m', address='http://10.0.0.1/v1')
+        for name, args in (('set_model', own), ('set_model_key', dict(provider='own', key='invented-key', address=own['address'])),
+                           ('check_model', dict(provider='own')), ('start', dict(mic='1', system='2', minutes=dict(provider='own', consent=True))),
+                           ('set_model', dict(own, model='m2')), ('start_minutes', dict(provider='gemini', consent=True) | self.key(connections)),
+                           ('tune_minutes', dict(detail='full')), ('limit_spending', dict(usd=5)), ('update_minutes', {}),
+                           ('set_model_key', dict(provider='own', address=own['address'])), ('set_model', dict(provider='own'))):
+            service.command(name, args)
+        self.minutes(lambda m: m['usage']['requests'] > 0)
+        self.assertEqual(under, [])
+
+    def key(self, connections):
+        connections.keys.set('gemini', 'invented-key', False)
+        return {}
+
+    def test_transcript_does_not_wait_for_the_settings(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        reading, go = threading.Event(), threading.Event()
+        state = connections.options.state
+
+        def slow():
+            reading.set()
+            go.wait(5)
+            return state()
+
+        with patch.object(connections.options, 'state', slow):
+            thread = threading.Thread(target=service.publish_options)
+            thread.start()
+            self.assertTrue(reading.wait(5))
+            free = threading.Thread(target=service.notice, args=('x', 'y'))
+            free.start()
+            free.join(2)
+            self.assertFalse(free.is_alive())
+            go.set()
+            thread.join(5)
+            free.join(5)
+
+    def test_choices_are_remembered(self):
+        connections = DemoConnections(0.02)
+        service = self.service(connections)
+        for args in ({}, dict(every_s=7), dict(every_s=True), dict(detail='x'), dict(detail=['full'])):
+            self.refuse('bad_arguments', service, 'tune_minutes', **args)
+        for usd in (0, -1, True, '5', float('nan'), float('inf'), 10**6):
+            self.refuse('bad_arguments', service, 'limit_spending', usd=usd)
+        service.command('start', dict(mic='1', system='2', minutes=dict(provider='ollama')))
+        self.assertTrue(service.command('tune_minutes', dict(every_s=300, detail='full')))
+        self.assertFalse(service.command('tune_minutes', dict(detail='full')))
+        self.assertTrue(service.command('limit_spending', dict(usd=5)))
+        self.assertEqual((service.keeper.every, service.keeper.detail), (2.5, 'full'))
+        self.assertEqual(self.mirror.state['minutes_options'], dict(every_s=300, detail='full', limit_usd=5, spent_usd=0, unpriced=0))
+        service.close()
+        again = self.service(connections)
+        again.command('start', dict(mic='1', minutes=dict(provider='ollama')))
+        self.assertEqual((again.keeper.every, again.keeper.detail), (2.5, 'full'))
+
+    def test_limit_does_not_touch_the_call(self):
+        class Paid(Script):
+            def cost(self, tokens_in, tokens_out):
+                return 0.02 if tokens_out else 0.001
+
+        model = Paid()
+        connections = DemoConnections(0.02)
+        connections.keys.set('gemini', 'invented-key', False)
+        connections.open = lambda provider, name: model
+        connections.options.change(limit_usd=0.01)
+        service = self.service(connections)
+        service.command('start', dict(mic='1', system='2', minutes=dict(provider='gemini', consent=True)))
+        self.minutes(lambda m: m['state'] == 'failed' and m['error']['code'] == 'budget' and m['provider'] == 'gemini')
+        self.assertEqual(self.mirror.state['minutes_options']['spent_usd'], 0.02)
+        self.wait(lambda s: len(s['utterances']) == 11)
+        service.command('stop', {})
+        self.wait(lambda s: s['phase'] == 'done')
+        self.assertTrue((service.session.folder / 'session.json').exists())
+        self.assertEqual((self.mirror.state['session']['minutes']['state'], len(model.asked)), ('failed', 1))
+        model.answers = [dict(changes=[]), EMPTY]
+        service.command('limit_spending', dict(usd=None))
+        self.minutes(lambda m: m['state'] == 'done')
+
+    def test_unknown_price_with_a_limit_is_said(self):
+        connections = DemoConnections(0.02)
+        connections.open = lambda provider, model: Own(model, lambda: None, 'https://example.com/v1', 'cloud')
+        connections.options.change(limit_usd=1)
+        connections.choose('own', 'm', 'https://example.com/v1')
+        service = self.service(connections)
+        service.command('start', dict(mic='1', system='2', minutes=dict(provider='own', consent=True)))
+        self.minutes(lambda m: m['state'] == 'failed' and m['error']['code'] == 'unknown_price')
+
+    def test_check_does_not_block_the_commands(self):
+        entered, gate, asked = threading.Event(), threading.Event(), []
+
+        class Slow:
+            def cost(self, tokens_in, tokens_out):
+                return 0
+
+            def ask(self, rules, text, request):
+                asked.append(rules + text)
+                entered.set()
+                while not gate.wait(0.01):
+                    if request.stopped:
+                        raise Stopped
+                return dict(ok=True), 1, 1
+
+        connections = DemoConnections(0.02)
+        connections.open = lambda provider, model: Slow()
+        service = self.service(connections)
+
+        def check():
+            return next(m for m in self.mirror.state['minutes_models'] if m['id'] == 'ollama')['check']
+
+        self.refuse('no_key', service, 'check_model', provider='claude')
+        self.refuse('bad_arguments', service, 'check_model', provider='other')
+        self.assertTrue(service.command('check_model', dict(provider='ollama')))
+        self.assertTrue(entered.wait(5))
+        self.assertFalse(service.command('check_model', dict(provider='ollama')))
+        self.assertEqual(check()['state'], 'checking')
+        service.command('start', dict(mic='1', system='2'))
+        self.wait(lambda s: len(s['utterances']) == 11)
+        gate.set()
+        self.assertTrue(self.mirror.wait(lambda m: check()['state'] == 'ok'))
+        self.assertNotIn('Стенд', asked[0])
+        gate.clear()
+        service.command('check_model', dict(provider='ollama'))
+        service.command('set_model', dict(provider='ollama', model='other:1b'))
+        self.assertIsNone(check())  # The old answer would say nothing about the new model.
+        time.sleep(0.1)
+        self.assertIsNone(check())
 
     def test_whole_call(self):
         service = self.service(DemoConnections(0.02))

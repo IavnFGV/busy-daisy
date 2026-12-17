@@ -19,12 +19,26 @@ public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, i
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
 public sealed record Microphone(bool? Muted, bool LeftOff);
 
-/// <summary>A model that can keep the minutes. Place: cloud or local. Key: none, memory, saved, or null when no key is needed.</summary>
-public sealed record MinutesModel(string Id, string Name, string Place, string Address, string Model, string? Key)
+/// <summary>
+/// A model that can keep the minutes. Place: local, network (a server at home) or cloud.
+/// Key: none, optional, memory, saved, or null when no key is needed. Address: empty until the user enters that of the own server.
+/// </summary>
+public sealed record MinutesModel(
+    string Id, string Name, string Place, string Address, string Model, string? Key, string[]? Models = null, MinutesCheck? Check = null)
 {
-    public bool Cloud => Place == "cloud";
-    public bool Ready => Key != "none";
+    public const string OwnId = "own";
+    public bool Own => Id == OwnId;
+    /// <summary>The text leaves this computer, so the consent is needed.</summary>
+    public bool Cloud => Place != "local";
+    public bool Ready => Key != "none" && Address != "";
 }
+
+/// <summary>State: checking, ok or failed. Message says what went wrong.</summary>
+public sealed record MinutesCheck(string State, string? Message, double? Seconds);
+
+/// <summary>For this call and the next ones. Detail: short, usual or full. The money is for this month and all clouds;
+/// SpentUsd is null when it cannot be read, Unpriced counts requests whose price is unknown.</summary>
+public sealed record MinutesOptions(int EveryS, string Detail, double? LimitUsd, double? SpentUsd, int Unpriced);
 
 /// <summary>Who keeps the minutes of this call and how it goes. Held: turns that may not be sent without asking.</summary>
 public sealed record MinutesStatus(
@@ -32,13 +46,18 @@ public sealed record MinutesStatus(
     MinutesError? Error, double? RetryS, int? UpdatedS, MinutesUsage Usage)
 {
     public bool On => State != "off";
-    public bool Cloud => Place == "cloud";
+    /// <summary>The text leaves this computer.</summary>
+    public bool Cloud => Place != "local";
 }
 
 public sealed record MinutesError(string Code, string Message);
 public sealed record MinutesUsage(int Requests, double? CostUsd);
-/// <summary>Turns on the minutes. Consent: the text of this call may go to the cloud.</summary>
-public sealed record MinutesRequest(string Provider, bool Consent);
+/// <summary>Turns on the minutes. Consent: the text of this call may leave the computer, but only to the address, the model
+/// and the place the user has seen. If the core knows others by now, it refuses.</summary>
+public sealed record MinutesRequest(string Provider, bool Consent, string? Address = null, string? Model = null, string? Place = null)
+{
+    public static MinutesRequest For(MinutesModel shown) => new(shown.Id, shown.Cloud, shown.Address, shown.Model, shown.Place);
+}
 
 /// <summary>A topic, question, decision or action. It points to the word of the turn where it was said.</summary>
 public sealed record MinuteItem(

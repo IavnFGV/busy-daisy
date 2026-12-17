@@ -9,7 +9,7 @@ import numpy as np
 from diarization import Span, default_speaker
 from microphone import Microphone
 from minutes_keeper import STEP
-from minutes_models import Connections, Stopped
+from minutes_models import CHECK, Connections, Stopped
 from segment import RATE
 from session import Session
 
@@ -58,6 +58,8 @@ class DemoModel:
             if request.stopped:
                 raise Stopped
             time.sleep(0.01)
+        if rules == CHECK:
+            return dict(ok=True), 0, 0
         step = rules == STEP
         turns = re.findall(r'^(\d+) ', text.split('NEW TURNS:' if step else 'THE CONVERSATION:')[1], re.MULTILINE)
         changes = [change for turn in dict.fromkeys(map(int, turns)) for change in FOUND.get(turn, ())]

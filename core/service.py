@@ -21,7 +21,8 @@ from file_jobs import FileJobs, STORAGE as FILE_STORAGE
 from file_transcription import has_import
 from minutes import Rejected
 from minutes_keeper import Desk, Keeper
-from minutes_models import Connections
+from minutes_models import Connections, Request, own_address
+from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
 from session import recording_lock, recover_recordings
 
@@ -72,6 +73,9 @@ class Hearing:
         return not self.settled and waited >= 0
 
 
+PLACES = ('local', 'network', 'cloud')  # From the nearest to the farthest.
+
+
 class CallService:
     """Owns one call at a time.
 
@@ -95,8 +99,10 @@ class CallService:
         self.desk = Desk(self.lock)
         self.keeper = None
         self.keepers = []
+        self.checking = {}
         self.refreshing = threading.Lock()
         self.reading_events = threading.Lock()
+        self.reading_options = threading.Lock()  # Taken before `lock`, never after it.
         self.devices = {track: {} for track in TRACKS}
         self.session = None
         self.pump_thread = None
@@ -107,7 +113,8 @@ class CallService:
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recordings=recordings and recordings.state(),
-                          minutes_models=self.connections.state(), microphone=microphone and microphone.state(), file_job=None)
+                          minutes_models=self.connections.state(), file_job=None,
+                          minutes_options=self.connections.options.state(), microphone=microphone and microphone.state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
                              keep_sound=self.keep_sound, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
@@ -115,10 +122,11 @@ class CallService:
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
                              list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
-                             edit_minutes=self.edit_minutes, set_model_key=self.set_model_key)
+                             edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
+                             set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
+                             limit_spending=self.limit_spending, import_file=self.import_file, pause_file=self.pause_file,
+                             resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress) if file_settings and recordings else None
-        self.commands.update(import_file=self.import_file, pause_file=self.pause_file, resume_file=self.resume_file,
-                             relink_file=self.relink_file, mark_file_me=self.mark_file_me)
         self.tidying, self.closed = threading.Event(), False
         self.tidy_thread = None
         if recordings is not None:
@@ -306,9 +314,10 @@ class CallService:
             chosen[track] = self.devices[track].get(key)
         if not any(chosen.values()):
             raise CommandError('no_device', 'Выберите хотя бы одно устройство.')
-        if minutes is not None and (not isinstance(minutes, dict) or not set(minutes) <= {'provider', 'model', 'consent'}):
+        if minutes is not None and (not isinstance(minutes, dict) or not set(minutes) <= {'provider', 'model', 'consent', 'address', 'place'}):
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
+        self.publish_options()
         try:
             with self.file_jobs.live_start() if self.file_jobs else nullcontext():
                 session = self.open_session(chosen)
@@ -468,6 +477,7 @@ class CallService:
             raise CommandError(error.code, str(error)) from error
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
             raise CommandError('storage', f'Не удалось прочитать эту запись ({type(error).__name__}).') from error
+        self.publish_options()
         with self.lock:
             self.leave()
             self.session = session
@@ -530,43 +540,214 @@ class CallService:
 
     # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
 
-    def open_model(self, provider, model=None, consent=False):
-        """Consent belongs to this one command. It is not stored, so it cannot pass to another call."""
+    def open_model(self, provider, model=None, consent=False, address=None, place=None):
+        """Consent belongs to this one command. It is not stored, so it cannot pass to another call.
+
+        `model`, `address` and `place` are what the user has seen: the consent is for them only.
+        """
         about = self.connections.describe(provider)
         if about is None:
             raise CommandError('bad_arguments', 'Неизвестное подключение.')
-        model = about['model'] if model is None else model
-        if not self.connections.valid_model(model):
-            raise CommandError('bad_arguments', 'Неверное название модели.')
-        if about['place'] != 'local' and consent is not True:
-            raise CommandError('no_consent', 'Текст этого звонка уйдёт в облако. Нужно согласие на этот звонок.')
+        if place not in (None, *PLACES):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if not about['address']:
+            raise CommandError('no_address', 'Сначала укажите адрес своего сервера в настройках.')
+        if address is not None and address != about['address']:
+            raise self.outdated('address_changed', 'Адрес сервера изменился. Нужно новое согласие.')
+        if model not in (None, about['model']) or place is not None and PLACES.index(about['place']) > PLACES.index(place):
+            raise self.outdated('model_changed', 'Модель подключения изменилась. Нужно новое согласие.')
+        model, place = about['model'], about['place']
+        if place != 'local' and consent is not True:
+            raise CommandError('no_consent', 'Текст этого звонка уйдёт с компьютера. Нужно согласие на этот звонок.')
         if about['key'] == 'none':
             raise CommandError('no_key', f"Нет ключа {about['name']}.")
-        return self.connections.open(provider, model), dict(provider=provider, model=model, place=about['place'], address=about['address'])
+        connection = self.connections.open(provider, model)
+        if getattr(connection, 'address', about['address']) != about['address']:  # Changed just now by another copy.
+            raise self.outdated('address_changed', 'Адрес сервера изменился. Нужно новое согласие.')
+        return connection, dict(provider=provider, model=model, place=place, address=about['address'])
+
+    def outdated(self, code, message):
+        """Another copy has changed the connection. The window gets the new one, or the user could not agree to it."""
+        self.publish_models()
+        return CommandError(code, message)
 
     def turn_on(self, session, connection, info, earlier):
         if self.keeper is None:
             self.keep(session)
+        self.notice('minutes_moved', None)
         self.keeper.turn_on(connection, info, earlier)
 
     def keep(self, session):
         self.keeper = keeper = Keeper(
             self.utterances, lambda: session.clock.target()[0] / RATE,
             lambda status, items: self.update(session, minutes=status, minutes_items=items),
-            self.notice, session.folder, self.desk, self.connections.step_s)
+            self.notice, session.folder, self.desk, self.connections.step_s, allow=self.connections.allow, paid=self.paid)
+        options = self.state['minutes_options']
+        keeper.tune(options['every_s'], options['detail'])
         self.keepers = [k for k in self.keepers if k.thread.is_alive()] + [keeper]
         if self.state['session']['phase'] == 'done':
             keeper.finish()
         keeper.start()
 
-    def start_minutes(self, provider, model=None, consent=False, earlier=False):
+    def paid(self, info, cost):
+        try:
+            self.connections.paid(info, cost)
+        finally:
+            self.publish_options()
+
+    # Files of the connections may have to wait for another copy of the program, so nothing here and nothing that
+    # reads them is called under `lock`: the transcript would wait too.
+
+    def publish_options(self):
+        with self.reading_options:
+            options = self.connections.options.state()
+            self.publish_read('minutes_options', options)
+        return options
+
+    def publish_models(self):
+        with self.reading_options:
+            return self.publish_read('minutes_models', self.connections.state())
+
+    def publish_read(self, name, value):
+        with self.lock:
+            if value == self.state[name]:
+                return False
+            self.state[name] = value
+            self.send(type=name, **{name: value})
+            return True
+
+    def save_options(self, change, **fields):
+        before = self.state['minutes_options']
+        try:
+            change(**fields)
+        except ValueError:
+            raise CommandError('storage', 'Файл настроек протокола повреждён. Задайте потолок расходов заново: файл создастся с нуля.') from None
+        except OSError as error:
+            raise CommandError('storage', f'Не удалось сохранить настройки протокола ({type(error).__name__}).') from None
+        return self.publish_options() != before
+
+    def tune_minutes(self, every_s=None, detail=None):
+        """For this call and the next ones."""
+        fields = {name: value for name, value in dict(every_s=every_s, detail=detail).items() if value is not None}
+        if not fields or every_s is not None and (not whole(every_s) or every_s not in EVERY) or detail is not None and detail not in DETAILS:
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        changed = self.save_options(self.connections.options.change, **fields)
+        with self.lock:
+            if self.keeper is not None:
+                options = self.state['minutes_options']
+                self.keeper.tune(options['every_s'], options['detail'])
+        return changed
+
+    def limit_spending(self, usd=None):
+        """Dollars a month for all clouds together. None removes the limit."""
+        if usd is not None and not (amount(usd) and 0.01 <= usd <= LIMIT_MAX):
+            raise CommandError('bad_arguments', f'Потолок — число от 0,01 до {LIMIT_MAX} $.')
+        changed = self.save_options(self.connections.options.change, fresh=True, limit_usd=usd)
+        self.publish_models()  # An unreadable file has been replaced.
+        with self.lock:
+            keeper = self.keeper
+            if keeper is not None and keeper.error and keeper.error.code in ('budget', 'unknown_price', 'spending_unknown'):
+                keeper.again()
+        return changed
+
+    def set_model(self, provider, model=None, address=None):
+        """Which model a connection uses, and where the own server is. Without an address the own server is forgotten."""
+        about = self.connections.describe(provider)
+        own = provider == 'own'
+        if about is None or address is not None and (not own or not isinstance(address, str)):
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        place = about['place']
+        if own and address is not None:
+            try:
+                address, place = own_address(address)
+            except ValueError as reason:
+                raise CommandError('bad_address', str(reason)) from None
+        if not (self.connections.valid_model(model) or own and address is None and model is None):
+            raise CommandError('bad_model', 'Введите название модели латиницей, как на сервере.')
+        target = dict(address=(address or '') if own else about['address'], place=self.connections.place_of(provider, place, model or ''))
+        # If this fails, the minutes go on to the address the user has agreed to.
+        self.save_options(self.connections.choose, provider=provider, model=model, address=address)
+        with self.lock:
+            self.forget_check(provider)
+            self.part_with(provider, target)
+        changed = self.publish_models()
+        if not target['address']:
+            return changed
+        connection = self.connections.open(provider, model)
+        # Another copy may have changed the address once more.
+        target['address'] = getattr(connection, 'address', target['address'])
+        with self.lock:
+            self.part_with(provider, target)
+            keeper = self.keeper
+            if keeper is not None and keeper.info and keeper.info['provider'] == provider and keeper.info['model'] != model:
+                keeper.swap(connection, {**keeper.info, 'model': model})
+        return changed
+
+    def part_with(self, provider, target):
+        """Stop the minutes whose text goes elsewhere than `target`, finished calls too. What counts is what the user
+        agreed to for the call: the settings on the disk may come from another copy."""
+        for keeper in self.keepers:
+            if not keeper.info or keeper.info['provider'] != provider or not (keeper is self.keeper or keeper.job or keeper.wanted()):
+                continue
+            if keeper.info['address'] != target['address']:
+                why = 'Адрес сервера изменён'
+            elif keeper.info['place'] != target['place']:
+                why = 'С этой моделью текст уходит в другое место'
+            else:
+                continue
+            keeper.turn_off()
+            self.notice('minutes_moved', f'{why}, протокол остановлен. Включите его заново.', level='info')
+
+    def forget_check(self, provider):
+        """What was found with the old key, model or address means nothing now."""
+        with self.lock:
+            request = self.checking.pop(provider, None)
+            if request is not None:
+                request.stop()
+            self.connections.checks.pop(provider, None)
+
+    def check_model(self, provider):
+        """Answers at once. The result comes with `minutes_models`. Not a word of the call is sent."""
+        about = self.connections.describe(provider)
+        if about is None:
+            raise CommandError('bad_arguments', 'Неизвестное подключение.')
+        if not about['address']:
+            raise CommandError('no_address', 'Сначала укажите адрес своего сервера.')
+        if about['key'] == 'none':
+            raise CommandError('no_key', f"Нет ключа {about['name']}.")
+        model, what = self.connections.open(provider, about['model']), (about['address'], about['model'])
+        with self.lock:
+            if self.closed or provider in self.checking and self.connections.checks[provider][0] == what:
+                return False
+            self.forget_check(provider)
+            request = self.checking[provider] = Request()
+            self.connections.checks[provider] = what, dict(state='checking', message=None, seconds=None)
+        self.publish_models()
+        threading.Thread(target=self.run_check, args=(about, model, request), name='check', daemon=True).start()
+        return True
+
+    def run_check(self, about, model, request):
+        result = self.connections.check(about, model, request)
+        with self.lock:
+            if self.checking.get(about['id']) is request:
+                del self.checking[about['id']]
+                self.connections.checks[about['id']] = (about['address'], about['model']), result
+        self.publish_models()
+        self.publish_options()
+
+    def start_minutes(self, provider, model=None, consent=False, earlier=False, address=None, place=None):
         """Also changes the model. `earlier` allows to send what was said before this moment."""
         if not isinstance(earlier, bool):
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        session = self.session
+        if session is None:
+            raise CommandError('no_session', 'Записи ещё нет.')
+        opened = self.open_model(provider, model, consent, address, place)
+        self.publish_options()
         with self.lock:
-            if self.session is None:
-                raise CommandError('no_session', 'Записи ещё нет.')
-            self.turn_on(self.session, *self.open_model(provider, model, consent), earlier)
+            if self.session is not session:
+                raise CommandError('no_session', 'Эта запись уже закрыта.')
+            self.turn_on(session, *opened, earlier)
         return True
 
     def stop_minutes(self):
@@ -607,25 +788,28 @@ class CallService:
             keeper.save()
         return changed
 
-    def set_model_key(self, provider, key=None, paid=False, remember=False):
-        """None forgets the key. `paid` is the user's word: Google may learn from what comes with a free key."""
+    def set_model_key(self, provider, key=None, paid=False, remember=False, address=None):
+        """None forgets the key. A key of the own server comes with the address it was entered for. `paid` is the user's word about Gemini: Google may learn from what comes with a free key."""
         about = self.connections.describe(provider)
-        if about is None or about['key'] is None or not isinstance(remember, bool):
+        if about is None or about['key'] is None or not isinstance(remember, bool) or address is not None and provider != 'own':
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
         if key is not None:
             if not isinstance(key, str) or not re.fullmatch(r'[!-~]{8,300}', key):
                 raise CommandError('bad_key', 'Это не похоже на ключ.')
-            if paid is not True:
+            if provider == 'gemini' and paid is not True:
                 raise CommandError('unpaid_key', 'Для звонков нужен ключ с оплатой. С бесплатным Google может использовать текст.')
+        if provider == 'own' and not about['address']:
+            raise CommandError('no_address', 'Сначала укажите адрес своего сервера.')
+        if provider == 'own' and address != about['address']:
+            raise self.outdated('address_changed', 'Адрес сервера изменился. Введите ключ для нового адреса.')
         try:
-            self.connections.keys.set(provider, key, remember)
+            self.connections.keys.set(self.connections.key_name(provider, about['address']), key, remember)
         except OSError as error:
             raise CommandError('storage', f'Не удалось сохранить ключ ({type(error).__name__}).') from None
         with self.lock:
-            models = self.connections.state()
-            changed = models != self.state['minutes_models']
-            self.state['minutes_models'] = models
-            self.send(type='minutes_models', minutes_models=models)
+            self.forget_check(provider)
+        changed = self.publish_models()
+        with self.lock:
             if key is not None and self.keeper is not None and self.keeper.info and self.keeper.info['provider'] == provider:
                 self.keeper.again()
         return changed
@@ -826,6 +1010,8 @@ class CallService:
             self.closed = True
             for keeper in self.keepers:
                 keeper.close()
+            for request in self.checking.values():
+                request.stop()
         self.tidying.set()
         try:
             if self.file_jobs is not None:

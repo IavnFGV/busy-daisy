@@ -8,7 +8,7 @@ namespace HandySteno.Overlay;
 /// <summary>Windows functions that WPF does not offer.</summary>
 internal static class Native
 {
-    private const int HotkeyMessage = 0x0312, ShowWithoutFocus = 4, NoRepeat = 0x4000, Id = 1;
+    private const int HotkeyMessage = 0x0312, ShowWithoutFocus = 4, MinimizeWithoutFocus = 7, NoRepeat = 0x4000, Id = 1;
 
     /// <summary>Runs an action on a system-wide shortcut. False when the text is wrong or the shortcut is taken.</summary>
     public static bool OnHotkey(Window window, string shortcut, Action action)
@@ -30,8 +30,28 @@ internal static class Native
         return true;
     }
 
+    /// <summary>A message that does not need the window to work and does not hold it up.</summary>
+    /// <param name="hide">Keep it out of screen sharing, like the windows of the program.</param>
+    public static void Warn(bool hide, string text, string title)
+    {
+        const uint warning = 0x30, topmost = 0x40000;
+        new Thread(() =>
+        {
+            using var privacy = new ScreenPrivacy(); // Works for the windows of its own thread.
+            if (hide) privacy.Set(true);
+            MessageBox(IntPtr.Zero, text, title, warning | topmost);
+        }) { IsBackground = true }.Start();
+    }
+
     /// <summary>Brings a minimized window back and leaves the keyboard with the program in use.</summary>
     public static void ShowQuietly(Window window) => ShowWindow(new WindowInteropHelper(window).Handle, ShowWithoutFocus);
+
+    /// <summary>Minimizes the window. WPF would take the keyboard away from the program in use.</summary>
+    public static void HideQuietly(Window window)
+    {
+        if (window.IsActive) window.WindowState = WindowState.Minimized;
+        else ShowWindow(new WindowInteropHelper(window).Handle, MinimizeWithoutFocus);
+    }
 
     /// <summary>False when the point is on a monitor that is no longer connected.</summary>
     public static bool OnScreen(Point pixel) => MonitorFromPoint(new NativePoint((int)pixel.X, (int)pixel.Y), 0) != IntPtr.Zero;
@@ -90,6 +110,7 @@ internal static class Native
     }
 
     [DllImport("user32.dll")] private static extern bool RegisterHotKey(IntPtr window, int id, uint modifiers, uint key);
+    [DllImport("user32.dll", EntryPoint = "MessageBoxW", CharSet = CharSet.Unicode)] private static extern int MessageBox(IntPtr window, string text, string title, uint kind);
     [DllImport("user32.dll")] private static extern bool ShowWindow(IntPtr window, int command);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromPoint(NativePoint point, uint flags);
     [DllImport("user32.dll")] private static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);

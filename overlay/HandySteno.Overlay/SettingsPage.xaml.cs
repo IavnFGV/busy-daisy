@@ -23,7 +23,7 @@ public partial class SettingsPage : UserControl
     {
         (client, preparation) = (value, models);
         if (preparation != null) preparation.Changed += Draw;
-        client.PropertyChanged += (_, _) => Draw();
+        client.PropertyChanged += (_, _) => ((App)Application.Current).Guard(Draw);
         Draw();
     }
 

@@ -109,7 +109,7 @@
                                 </CheckBox>
                                 <TextBlock x:Name="MinutesNote" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
                                            Margin="0,6,0,0"/>
-                                <Button x:Name="ConnectButton" Click="OpenMinutesSettings" Content="Подключить Gemini"
+                                <Button x:Name="ConnectButton" Click="OpenMinutesSettings" Content="Подключить модель"
                                         Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,0"/>
                             </StackPanel>
                         </StackPanel>

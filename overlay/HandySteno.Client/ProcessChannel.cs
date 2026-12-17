@@ -12,6 +12,8 @@ public sealed class ProcessChannel : ICoreChannel
     private readonly Process process;
     private readonly string root;
     private readonly Queue<string> errors = [];
+    private readonly SemaphoreSlim input = new(1, 1);
+    private volatile bool closed;
 
     private ProcessChannel(Process process, string root)
     {
@@ -72,8 +74,14 @@ public sealed class ProcessChannel : ICoreChannel
 
     public async Task SendAsync(string line)
     {
-        await process.StandardInput.WriteAsync(line + "\n").ConfigureAwait(false);
-        await process.StandardInput.FlushAsync().ConfigureAwait(false);
+        await input.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (closed) throw new IOException("The core is being closed.");
+            await process.StandardInput.WriteAsync(line + "\n").ConfigureAwait(false);
+            await process.StandardInput.FlushAsync().ConfigureAwait(false);
+        }
+        finally { input.Release(); }
     }
 
     public async Task<EventError?> FailureAsync()
@@ -86,8 +94,11 @@ public sealed class ProcessChannel : ICoreChannel
 
     public async ValueTask DisposeAsync()
     {
+        closed = true;
+        await input.WaitAsync().ConfigureAwait(false); // A stream in the middle of a write cannot be closed.
         try { process.StandardInput.Close(); }
         catch (IOException) { } // The core has already exited.
+        finally { input.Release(); }
         await process.WaitForExitAsync().ConfigureAwait(false);
     }
 }

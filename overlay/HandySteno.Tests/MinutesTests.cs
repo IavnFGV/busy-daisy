@@ -98,8 +98,91 @@ public sealed class MinutesTests
     [InlineData("failed", "cloud", "Сейчас текст не уходит")]
     [InlineData("done", "cloud", "Текст звонка отправлен в Gemini")]
     [InlineData("updating", "local", "Текст остаётся на этом компьютере")]
+    [InlineData("waiting", "network", "Текст уходит в Gemini")]
     public void SaysWhereTheTextGoes(string state, string place, string expected) =>
         Assert.Equal(expected, MinutesText.Route(In(state, place), "Gemini"));
+
+    private static MinutesModel Own(string place, string address) => new("own", "Свой сервер", place, address, "m", "optional", []);
+
+    [Fact]
+    public void OwnServerIsNeverCalledThisComputerWhenItIsNot()
+    {
+        Assert.True(Own("network", "http://10.0.0.1/v1") is { Cloud: true, Ready: true });
+        Assert.False(Own("local", "http://localhost/v1").Cloud);
+        Assert.False(Own("cloud", "").Ready);
+        Assert.Equal("Сначала нужен адрес", MinutesText.Place(Own("cloud", "")));
+        Assert.Equal("Текст уйдёт на http://10.0.0.1/v1", MinutesText.Place(Own("network", "http://10.0.0.1/v1")));
+        Assert.Contains("уходит с этого компьютера", MinutesText.About(Own("network", "http://10.0.0.1/v1")));
+        Assert.Contains("программа не знает", MinutesText.About(Own("local", "http://localhost/v1")));
+        Assert.Equal("Текст уходит на ваш сервер", MinutesText.Route(In("waiting", "network") with { Provider = "own" }, "Свой сервер"));
+        Assert.Equal("Текст получает ваш сервер на этом компьютере", MinutesText.Route(In("waiting", "local") with { Provider = "own" }, ""));
+    }
+
+    [Fact]
+    public void KeyWaitsUntilTheAddressIsSaved()
+    {
+        var own = Own("network", "http://10.0.0.1/v1");
+        Assert.Contains("Сначала сохраните сервер", MinutesText.KeyWaits(own, "http://10.0.0.2/v1"));
+        Assert.Equal("", MinutesText.KeyWaits(own, " http://10.0.0.1/v1 "));
+        Assert.Equal("", MinutesText.KeyWaits(own with { Id = "claude" }, ""));
+    }
+
+    [Fact]
+    public void ConsentBeforeACallSaysWhereTheTextGoes()
+    {
+        var gemini = new MinutesModel("gemini", "Gemini", "cloud", "google", "m", "saved");
+        Assert.Equal("Разрешаю отправлять текст этого звонка в Gemini", MinutesText.Consent(gemini));
+        Assert.Equal("Разрешаю отправлять текст этого звонка на ваш сервер http://10.0.0.1/v1", MinutesText.Consent(Own("network", "http://10.0.0.1/v1")));
+        Assert.Equal("Текст получит ваш сервер на этом компьютере.", MinutesText.Stays(Own("local", "http://localhost/v1")));
+        Assert.Contains("меньше, чем Gemini", MinutesText.Stays(new("ollama", "Ollama", "local", "localhost", "m", null)));
+    }
+
+    [Fact]
+    public async Task ConsentNamesTheAddressAndChoicesReachTheCore()
+    {
+        var core = new Core();
+        var client = new CallClient(core);
+        core.Say("""{"type":"minutes_models","minutes_models":[{"id":"own","name":"Свой сервер","place":"network","address":"http://10.0.0.1/v1","model":"m","models":[],"key":"optional","check":{"state":"ok","message":null,"seconds":1.25}}]}""");
+        core.Say("""{"type":"minutes_options","minutes_options":{"every_s":300,"detail":"full","limit_usd":5,"spent_usd":0.5,"unpriced":2}}""");
+        var reading = client.RunAsync();
+        await client.CheckModelAsync("own");
+        var shown = Own("network", "http://10.0.0.1/v1");
+        await client.StartAsync("a", null, MinutesRequest.For(shown));
+        await client.StartMinutesAsync(MinutesRequest.For(shown with { Address = "http://10.0.0.9/v1", Place = "cloud" }), earlier: false);
+        await client.TuneMinutesAsync(everyS: 60);
+        await client.LimitSpendingAsync(null);
+        await client.SetModelAsync("own", "m", "http://10.0.0.2/v1");
+        await client.SetModelKeyAsync("own", "invented-key", paid: false, remember: false, "http://10.0.0.1/v1");
+        core.End();
+        await reading;
+        Assert.Null(client.Broken);
+        Assert.Equal("Отвечает, 1,3 с.", MinutesText.Check(client.MinutesModels[0].Check));
+        Assert.True(client.MinutesOptions is { EveryS: 300, Detail: "full", LimitUsd: 5, SpentUsd: 0.5, Unpriced: 2 });
+        var args = core.Sent.Select(request => request.GetProperty("args")).ToList();
+        Assert.Equal(["check_model", "start", "start_minutes", "tune_minutes", "limit_spending", "set_model", "set_model_key"],
+            core.Sent.Select(request => request.GetProperty("command").GetString()));
+        string[] Seen(JsonElement sent) => [.. new[] { "address", "model", "place" }.Select(name => sent.GetProperty(name).GetString()!)];
+        Assert.Equal(["http://10.0.0.1/v1", "m", "network"], Seen(args[1].GetProperty("minutes")));
+        Assert.Equal(["http://10.0.0.9/v1", "m", "cloud"], Seen(args[2]));
+        Assert.True(args[2].GetProperty("consent").GetBoolean());
+        Assert.False(MinutesRequest.For(Own("local", "http://localhost/v1")).Consent);
+        Assert.Equal((60, JsonValueKind.Null), (args[3].GetProperty("every_s").GetInt32(), args[3].GetProperty("detail").ValueKind));
+        Assert.Equal(JsonValueKind.Null, args[4].GetProperty("usd").ValueKind);
+        Assert.Equal("http://10.0.0.2/v1", args[5].GetProperty("address").GetString());
+        Assert.Equal("http://10.0.0.1/v1", args[6].GetProperty("address").GetString());
+    }
+
+    [Fact]
+    public void MoneyOfTheMonthIsHonest()
+    {
+        Assert.Equal("За этот месяц: 0,00 $, потолка нет.", MinutesText.Month(new(120, "usual", null, 0, 0)));
+        Assert.Equal("За этот месяц: около 1,25 $ из 5,00 $.", MinutesText.Month(new(120, "usual", 5, 1.25, 0)));
+        Assert.Contains("2 запроса с неизвестной ценой", MinutesText.Month(new(120, "usual", null, 1, 2)));
+        Assert.Contains("не читается", MinutesText.Month(new(120, "usual", null, null, 0)));
+        Assert.Equal("За звонок: 1 запрос, цена неизвестна.", MinutesText.Usage(new(1, null)));
+        Assert.Equal([2.5, 2.5, 5, null, null, null, null],
+            new[] { "2,5", " 2.5 $", "5", "", "0", "-1", "много" }.Select(MinutesText.Limit));
+    }
 
     [Fact]
     public void DescribesTheStateAndTheCost()
