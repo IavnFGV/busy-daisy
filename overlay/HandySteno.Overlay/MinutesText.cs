@@ -20,14 +20,92 @@ internal static class MinutesText
 
     public static string Route(MinutesStatus status, string name) => (status.Cloud, status.State) switch
     {
+        // What a server of the user does with the text next is not known here.
+        (false, _) when status.Provider == MinutesModel.OwnId => "Текст получает ваш сервер на этом компьютере",
         (false, _) => "Текст остаётся на этом компьютере",
         (_, "paused" or "retrying" or "failed") => "Сейчас текст не уходит",
-        (_, "done") => $"Текст звонка отправлен в {name}",
-        _ => $"Текст уходит в {name}",
+        (_, "done") => $"Текст звонка отправлен {To(status.Provider, name)}",
+        _ => $"Текст уходит {To(status.Provider, name)}",
     };
 
-    public static string Place(MinutesModel model) =>
-        model.Cloud ? $"Текст уйдёт в {model.Name}" : "Текст останется здесь. Находит заметно меньше";
+    /// <summary>"в Gemini", but "на ваш сервер".</summary>
+    public static string To(string? provider, string name) => provider == MinutesModel.OwnId ? "на ваш сервер" : $"в {name}";
+
+    public static string Place(MinutesModel model) => model switch
+    {
+        { Ready: false, Own: true } => "Сначала нужен адрес",
+        { Ready: false } => "Сначала нужен ключ",
+        { Cloud: true, Own: true } => $"Текст уйдёт на {model.Address}",
+        { Cloud: true } => $"Текст уйдёт в {model.Name}",
+        { Own: true } => "Текст получит ваш сервер на этом компьютере",
+        _ => "Текст останется здесь. Находит заметно меньше",
+    };
+
+    /// <summary>What the user agrees to before a call. The own server is named by its address: it may have changed.</summary>
+    public static string Consent(MinutesModel model) =>
+        $"Разрешаю отправлять текст этого звонка {To(model.Id, model.Name)}" + (model.Own ? $" {model.Address}" : "");
+
+    /// <summary>The note before a call when the text stays here.</summary>
+    public static string Stays(MinutesModel model) =>
+        model.Own ? Place(model) + "." : "Текст остаётся на этом компьютере. Находит заметно меньше, чем Gemini.";
+
+    /// <summary>The line in the settings: where the text of a call goes when this connection keeps the minutes.</summary>
+    public static string About(MinutesModel model) => model switch
+    {
+        { Own: true, Address: "" } => "Любой сервер, который понимает запросы в формате OpenAI: LM Studio, llama.cpp, vLLM или платный сервис.",
+        { Own: true, Place: "network" } => "Сервер в домашней сети. Текст уходит с этого компьютера, только если вы разрешили это для звонка.",
+        { Own: true, Cloud: true } => "Сервер в интернете. Текст уходит туда, только если вы разрешили это для звонка.",
+        { Own: true } => "Сервер на этом компьютере. Пересылает ли он текст дальше, программа не знает.",
+        { Id: "gemini" } => "Текст звонка уходит в Google, только если вы разрешили это для звонка. Час разговора стоит примерно 4 цента.",
+        { Id: "claude" } => "Текст звонка уходит в Anthropic, только если вы разрешили это для звонка. На настоящем Claude протокол ещё не проверяли.",
+        { Id: "chatgpt" } => "Текст звонка уходит в OpenAI, только если вы разрешили это для звонка. На настоящем ChatGPT протокол ещё не проверяли.",
+        _ => $"Работает на этом компьютере, текст никуда не уходит. Нужны запущенная Ollama и модель {model.Model}. " +
+             "Во время звонка находит меньше половины пунктов, после звонка — больше.",
+    };
+
+    public static string Key(MinutesModel model) => model.Key switch
+    {
+        "saved" => "Ключ сохранён.",
+        "memory" => "Ключ действует, пока открыта программа.",
+        "optional" => "Ключ не задан. Нужен, только если его просит сервер.",
+        "none" => "Нужен ключ.",
+        _ => "",
+    };
+
+    /// <summary>Why a key cannot be saved now: it would be kept for the saved address, not for the one in the field.</summary>
+    public static string KeyWaits(MinutesModel model, string address) =>
+        model.Own && address.Trim() != model.Address ? "Сначала сохраните сервер: ключ запоминается для его адреса." : "";
+
+    public static string Check(MinutesCheck? check) => check?.State switch
+    {
+        null => "",
+        "checking" => "Проверяем…",
+        "ok" => $"Отвечает, {(check.Seconds ?? 0).ToString("0.0", CallsText.Russian)} с.",
+        _ => check.Message ?? "Не отвечает.",
+    };
+
+    public static readonly (int Seconds, string Name)[] Paces = [(60, "Раз в минуту"), (120, "Раз в 2 минуты"), (300, "Раз в 5 минут")];
+
+    public static readonly (string Id, string Name)[] Details = [("short", "Только главное"), ("usual", "Обычный"), ("full", "Подробный")];
+
+    /// <summary>The money of this month. What is not known is said, not counted as nothing.</summary>
+    public static string Month(MinutesOptions options)
+    {
+        if (options.SpentUsd is not { } spent)
+            return "Счётчик расходов не читается, поэтому облачные модели не работают. Задайте потолок заново: счёт начнётся с нуля.";
+        var text = $"За этот месяц: {(spent > 0 ? "около " : "")}{Money(spent)}" +
+                   (options.LimitUsd is { } limit ? $" из {Money(limit)}." : ", потолка нет.");
+        return options.Unpriced == 0 ? text
+            : $"{text} Ещё {options.Unpriced} {Plural(options.Unpriced, "запрос", "запроса", "запросов")} с неизвестной ценой, в сумму они не вошли.";
+    }
+
+    public static string Money(double usd) =>
+        usd is > 0 and < 0.01 ? "меньше 0,01 $" : usd.ToString("0.00", CallsText.Russian) + " $";
+
+    /// <summary>What the user typed as a limit: a comma and a dot both work. Null when it is not a sum.</summary>
+    public static double? Limit(string text) =>
+        double.TryParse(text.Trim().TrimEnd('$').Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
+            System.Globalization.CultureInfo.InvariantCulture, out var usd) && usd is >= 0.01 and <= 10000 ? usd : null;
 
     public static string Usage(MinutesUsage usage)
     {

@@ -18,7 +18,7 @@ public partial class MinutesBar : UserControl
 
     public MinutesBar() => InitializeComponent();
 
-    /// <summary>The user wants to add a key.</summary>
+    /// <summary>The user wants to add a key or an address, or to change the limit.</summary>
     internal event Action<Button>? Connect;
 
     private Action? opening;
@@ -78,6 +78,7 @@ public partial class MinutesBar : UserControl
     private void BeginPage(string title)
     {
         MenuItems.Children.Clear();
+        (MenuItems.Parent as ScrollViewer)?.ScrollToTop(); // It stays where the page before was left.
         MenuItems.Children.Add(new TextBlock
         {
             Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 6, 10, 6),
@@ -97,12 +98,10 @@ public partial class MinutesBar : UserControl
             if (model.Ready)
                 AddChoice(model.Name, MinutesText.Place(model), current, () => { if (current) CloseMenu(); else Choose(model); });
             else
-                AddChoice(model.Name, "Сначала нужен ключ", false, () => { CloseMenu(); Connect?.Invoke(Toggle); });
+                AddChoice(model.Name, MinutesText.Place(model), false, () => { CloseMenu(); Connect?.Invoke(Toggle); });
         }
         if (status == null) return;
-        var line = new Border { Height = 1, Margin = new Thickness(10, 6, 10, 6) };
-        line.SetResourceReference(Border.BackgroundProperty, "Line");
-        MenuItems.Children.Add(line);
+        AddLine();
         if (status.Error != null) AddNote(status.Error.Message + " Запись и расшифровка идут дальше.", "Warning");
         if (status.State == "paused")
             AddAction("Продолжить", () => { if (status.Held > 0) AskAboutPause(status); else Do(() => client.ResumeMinutesAsync(false)); });
@@ -118,6 +117,36 @@ public partial class MinutesBar : UserControl
             }
         }
         AddNote(MinutesText.Usage(status.Usage));
+        if (client.MinutesOptions != null) AddAction("Ещё", ShowMore);
+    }
+
+    private void ShowMore()
+    {
+        if (client.MinutesOptions is not { } options) return;
+        BeginPage("Как вести протокол");
+        AddNote("Действует сразу и на следующие звонки.");
+        foreach (var (seconds, name) in MinutesText.Paces)
+            AddChoice(name, seconds == 120 ? "Обычно" : seconds < 120 ? "Свежее, но запросов больше" : "Запросов меньше",
+                options.EveryS == seconds, () => Do(() => client.TuneMinutesAsync(everyS: seconds)));
+        AddLine();
+        foreach (var (id, name) in MinutesText.Details)
+            AddChoice(name, id switch
+            {
+                "short" => "Темы, решения, поручения и важные вопросы",
+                "full" => "И мелкие вопросы, с причинами и цифрами",
+                _ => "Все вопросы, решения и поручения",
+            }, options.Detail == id, () => Do(() => client.TuneMinutesAsync(detail: id)));
+        AddLine();
+        AddNote(MinutesText.Month(options), options.SpentUsd == null ? "Warning" : "Muted");
+        AddAction("Потолок расходов", () => { CloseMenu(); Connect?.Invoke(Toggle); });
+        AddAction("Назад", ShowActions);
+    }
+
+    private void AddLine()
+    {
+        var line = new Border { Height = 1, Margin = new Thickness(10, 6, 10, 6) };
+        line.SetResourceReference(Border.BackgroundProperty, "Line");
+        MenuItems.Children.Add(line);
     }
 
     private void Choose(MinutesModel model)
@@ -128,7 +157,7 @@ public partial class MinutesBar : UserControl
             TurnOn(model, earlier: true);
             return;
         }
-        BeginPage($"Отправлять текст в {model.Name}?");
+        BeginPage($"Отправлять текст {MinutesText.To(model.Id, model.Name)}?");
         AddNote($"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.");
         if (client.Feed.Count == 0) AddAction("Разрешить на этот звонок", () => TurnOn(model, earlier: true), primary: true);
         else if (client.Busy)
@@ -152,7 +181,7 @@ public partial class MinutesBar : UserControl
 
     private void TurnOn(MinutesModel model, bool earlier) => Do(async () =>
     {
-        await client.StartMinutesAsync(new MinutesRequest(model.Id, Consent: model.Cloud), earlier);
+        await client.StartMinutesAsync(MinutesRequest.For(model), earlier);
         app.SaveOptions(app.Options with { Minutes = model.Id });
     });
 

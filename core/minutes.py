@@ -134,6 +134,8 @@ class Minutes:
         if owner:
             spoke = owner['speaker'] is not None and Voices(self.utterances).nearest(speaker_code(owner['speaker']), 0)
             owner = dict(ref=spoke) if spoke else dict(name=owner['label'])
+            if not spoke and x['owner']['speaker'] is not None:
+                x = {**x, 'edited': sorted({*x['edited'], 'owner'})}  # The label of a person may be a name the user entered.
         return self.kept(dict(id=x['id'], kind=x['kind'], text=x['text'], heard=x['text'], ref=ref(x), owner=owner, due=x['due'],
                               answer=x['answer'] and dict(text=x['answer']['text'], ref=ref(x['answer'])),
                               cancelled=x['cancelled'] and dict(ref=ref(x['cancelled'])), edited=list(x['edited']), deleted=False))
@@ -356,7 +358,8 @@ class Minutes:
                 gone.append(f"- {x['kind']}: {x['text']}")
                 continue
             if x['kind'] == 'action':
-                owner = x['owner'] and (x['owner'].get('name') or self.code(x['owner']['ref']))
+                # A name from the model was said aloud. One from the user stays here, and the model cannot change it.
+                owner = x['owner'] and (self.code(x['owner']['ref']) if 'ref' in x['owner'] else 'owner' not in x['edited'] and x['owner']['name'])
                 row += f" | owner {owner or '?'}, due {x['due']}"
             if x['cancelled']:
                 row += ' | CANCELLED'

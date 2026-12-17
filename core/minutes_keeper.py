@@ -57,6 +57,12 @@ You also get the minutes collected during the call. They may contain repeats, tr
 
 
 # A small model follows what it reads last.
+DETAIL = dict(
+    short='\n\nKeep the minutes short: only the main topics, the decisions, the actions and the questions that matter after the call. '
+          'A few words for each text.',
+    usual='',
+    full='\n\nKeep detailed minutes: also the smaller questions, and put the reasons, numbers, dates and conditions into the texts.')
+
 STEP_END = '\n\nGo through the NEW turns one by one and return every change they cause. Texts and deadlines are in the language of the turns.'
 WHOLE_END = '\n\nReturn the final minutes of the whole conversation. Texts and deadlines are in the language of the turns.'
 
@@ -81,15 +87,19 @@ class Keeper:
 
     `position()` is the present moment of the call in seconds, `publish(status, items)` shows the state,
     `notice(code, message)` reports trouble with files.
+    `allow(info, model, size)` raises ModelError if the request would cost too much, `paid(info, cost)` counts the money.
     """
 
-    def __init__(self, utterances, position, publish, notice, folder, desk, step_s=120, clock=time.monotonic):
+    def __init__(self, utterances, position, publish, notice, folder, desk, step_s=120, clock=time.monotonic,
+                 allow=lambda info, model, size: None, paid=lambda info, cost: None):
         self.utterances, self.position, self.publish, self.notice = utterances, position, publish, notice
         self.folder, self.desk, self.step_s, self.clock = folder, desk, step_s, clock
+        self.allow, self.paid = allow, paid
+        self.usual_s, self.every, self.detail = step_s, 1, 'usual'
         self.minutes = Minutes(utterances)
         self.items = []
         self.model = self.info = None
-        self.recipient = None  # The last provider, also after the minutes are turned off.
+        self.recipient = None  # The last provider, address and place, also after the minutes are turned off.
         self.gaps = [[0, None]]  # Speech the user has not allowed to send, in seconds of the call.
         self.seen, self.ends, self.sent = {}, {}, {}
         self.todo, self.held, self.linked = set(), set(), set()
@@ -168,7 +178,7 @@ class Keeper:
         rows, size = self.batch()
         if self.ended and not self.complete and (not rows or not self.sent or self.failures >= TRIES):
             job = self.whole()
-        elif rows and (self.ended or self.forced or size >= STEP_WORDS
+        elif rows and (self.ended or self.forced or size >= STEP_WORDS * self.every
                        or self.clock() - min(self.seen[key] for key in rows) >= self.step_s):
             job = self.step(rows)
         else:
@@ -191,12 +201,12 @@ class Keeper:
         new = [key for key in rows if key not in known]
         text = (f'MINUTES NOW:\n{self.minutes.prompt()}\n\n'
                 f'EARLIER TURNS (already processed):\n{self.lines(self.order(known - set(fixed))[-CONTEXT:])}\n\n'
-                + (f'CORRECTED TURNS:\n{self.lines(fixed)}\n\n' if fixed else '') + f'NEW TURNS:\n{self.lines(new)}{STEP_END}')
+                + (f'CORRECTED TURNS:\n{self.lines(fixed)}\n\n' if fixed else '') + f'NEW TURNS:\n{self.lines(new)}{DETAIL[self.detail]}{STEP_END}')
         return self.prepare('step', STEP, text, rows, known | set(rows))
 
     def whole(self):
         keys = self.allowed()
-        text = f'MINUTES COLLECTED DURING THE CALL:\n{self.minutes.prompt()}\n\nTHE CONVERSATION:\n{self.lines(keys)}{WHOLE_END}'
+        text = f'MINUTES COLLECTED DURING THE CALL:\n{self.minutes.prompt()}\n\nTHE CONVERSATION:\n{self.lines(keys)}{DETAIL[self.detail]}{WHOLE_END}'
         return self.prepare('whole', WHOLE, text, keys, set(keys))
 
     # The thread
@@ -224,11 +234,12 @@ class Keeper:
     def work(self, job):
         """Takes no lock while the model thinks."""
         with self.desk.ready:
-            model = self.model if job.generation == self.generation else None
+            model, info = (self.model, self.info) if job.generation == self.generation else (None, None)
         answer = error = None
         tokens = 0, 0
         try:
             if model is not None:
+                self.allow(info, model, len(job.rules) + len(job.text))
                 answer, *tokens = model.ask(job.rules, job.text, job.request)
         except Stopped:
             pass
@@ -236,11 +247,22 @@ class Keeper:
             error, tokens = trouble, trouble.tokens
         except Exception as trouble:
             error = ModelError('internal', f'Сбой при обращении к модели ({type(trouble).__name__}).')
+        if job.request.unsure and not any(tokens):
+            tokens = (len(job.rules) + len(job.text)) // 2, 0  # Broken off, but it may be on the bill.
+        cost = None
+        if used := answer is not None or any(tokens):
+            cost = model.cost(*tokens)
+            try:
+                self.paid(info, cost)
+                trouble = None
+            except (OSError, ValueError) as reason:
+                trouble = f'Не удалось записать расход на протокол ({type(reason).__name__}). Пока программа открыта, он учитывается.'
+            self.notice('minutes_spending', trouble)
         with self.desk.ready:
             self.desk.busy, self.job = False, None
             self.desk.ready.notify_all()
-            if answer is not None or any(tokens):
-                self.spend(model, *tokens)
+            if used:
+                self.spend(cost, *tokens)
             if job.generation == self.generation:
                 if answer is not None:
                     error = self.accept(job, answer)
@@ -248,8 +270,8 @@ class Keeper:
                     self.fail(error)
             self.refresh()
 
-    def spend(self, model, tokens_in, tokens_out):
-        cost, total = model.cost(tokens_in, tokens_out), self.usage['cost_usd']
+    def spend(self, cost, tokens_in, tokens_out):
+        total = self.usage['cost_usd']
         self.usage = dict(requests=self.usage['requests'] + 1, tokens_in=self.usage['tokens_in'] + tokens_in,
                           tokens_out=self.usage['tokens_out'] + tokens_out,
                           cost_usd=None if cost is None or total is None else round(total + cost, 6))
@@ -362,15 +384,30 @@ class Keeper:
             self.gaps = []
         elif self.paused:
             self.gaps[-1][1] = self.position()
-        if not earlier and info['place'] == 'cloud' and info['provider'] != self.recipient:
+        recipient = info['provider'], info['address'], info['place']
+        if not earlier and info['place'] != 'local' and recipient != self.recipient:
             # Also when a cloud comes back: what was said meanwhile was never meant for it.
             self.gaps = [[0, self.position()]]
-        self.recipient = info['provider']
+        self.recipient = recipient
         self.complete = False
         self.forced = earlier
         self.again()
 
+    def swap(self, model, info):
+        """Another model of the same recipient. Permissions and the pause stay."""
+        self.drop()
+        self.model, self.info = model, info
+        self.again()
+
+    def tune(self, every_s, detail):
+        """How often to ask, against the usual two minutes, and how detailed the minutes are."""
+        self.every, self.detail = every_s / 120, detail
+        self.step_s = self.usual_s * self.every
+        self.desk.ready.notify_all()
+
     def again(self):
+        if self.job and not self.paused:
+            self.job.request.held = False
         self.recover()
         self.sort()
         self.refresh()
@@ -400,6 +437,8 @@ class Keeper:
     def hold(self):
         if not self.paused:
             self.gaps.append([self.position(), None])
+        if self.job:
+            self.job.request.held = True
         self.sort()
         self.refresh()
         self.desk.ready.notify_all()

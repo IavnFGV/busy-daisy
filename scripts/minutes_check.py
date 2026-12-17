@@ -169,7 +169,7 @@ def report(title, result, gold):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('provider', choices=Connections.kinds)
+    parser.add_argument('provider', choices=('gemini', 'ollama'))
     parser.add_argument('--model')
     parser.add_argument('--talk', default='bikes', choices=sorted(p.stem for p in (ROOT / 'minutes_talks').glob('*.txt')))
     parser.add_argument('--minutes', type=float, default=60, help='сколько длился разговор')
