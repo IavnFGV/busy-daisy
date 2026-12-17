@@ -59,7 +59,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .article-build .word,.article-build .sec time{opacity:0}
 #result .article-build .sec{background:none}
 .build-status{position:absolute;inset:150px 0 auto;margin:0;text-align:center;color:var(--muted);pointer-events:none}
-.head #copy:disabled{opacity:.65;cursor:default}
+#tabs{display:flex;gap:2px;margin-right:auto}
 
 .bar{flex:none;display:flex;align-items:center;padding:10px 12px 4px 20px}.bar b{flex:1;font-size:17px;font-weight:600}
 #feed{position:relative;padding:4px 12px 24px}
@@ -81,7 +81,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .tip,.menu,.note{background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}
 .menu{position:absolute;z-index:3;right:130px;top:48px;width:230px;padding:6px}.menu button{display:block;width:100%;text-align:left}
 .note{position:absolute;z-index:3;left:18px;bottom:72px;display:flex;align-items:center;gap:8px;min-height:36px;padding:4px 14px}
-@container (max-width:860px){.body{grid-template-columns:minmax(0,1.1fr) minmax(280px,1fr)}.head .when,.tabs .made,.hide{display:none}#result .line{flex-wrap:wrap;gap:0 10px}.line .todo{flex-basis:100%}.line .who,.line .due{width:auto}#result{padding-left:20px;padding-right:14px}}
+@container (max-width:860px){.body{grid-template-columns:minmax(0,1.1fr) minmax(280px,1fr)}.head .when,.tabs .made,.hide{display:none}.tabs{flex-wrap:wrap}#result .line{flex-wrap:wrap;gap:0 10px}.line .todo{flex-basis:100%}.line .who,.line .due{width:auto}#result{padding-left:20px;padding-right:14px}}
 .top .states{margin-left:0}.top label{display:flex;align-items:center;gap:8px}.top select{min-height:44px;font:inherit}
 .top .primary{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
 @media(max-width:680px){.stage{padding-inline:0}}
@@ -95,19 +95,19 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <div class="states" id="sizes"><button data-v="1180">Широкое</button><button data-v="760">Узкое</button></div>
   <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
   <label>Палитра <select id="palette"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Апельсин</option></select></label>
-  <label>Разворот <select id="turn"><option value="">Случайно</option><option value="open">Размыкается</option><option value="roll">Катится</option><option value="wave">Волной</option></select></label>
+  <label>Анимация открытия <select id="turn"><option value="">Случайная</option><option value="open">Размыкается</option><option value="roll">Катится</option><option value="wave">Волной</option><option value="off">Без анимации</option></select></label>
   <div class="states"><button id="slow" aria-pressed="false" title="В три раза медленнее">Медленно</button><button class="primary" id="open" hidden>Открыть запись</button></div>
 </header>
 <main class="stage"><section class="win" id="win" aria-label="Окно записи">
   <div class="head"><b id="title"></b><span class="when" id="when"></span><i class="gap"></i>
-    <div class="head-actions" id="headActions" inert><button class="hide" data-say="Здесь откроется список записей">Все записи</button><button id="more" aria-expanded="false">Ещё</button><button class="primary" id="copy"></button></div>
+    <div class="head-actions" id="headActions" inert><button class="hide" data-say="Здесь откроется список записей">Все записи</button><button id="more" aria-expanded="false">Ещё</button></div>
     <button aria-label="Свернуть"><svg class="i" viewBox="0 0 24 24"><path d="M5 12h14"/></svg></button><button aria-label="Развернуть"><svg class="i" viewBox="0 0 24 24"><path d="M6 6h12v12H6z"/></svg></button><button id="close" aria-label="Закрыть запись"><svg class="i" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
   <div class="menu" id="menu" hidden><button id="talkToggle"></button><button id="videoToggle"></button><button data-say="Здесь сохранятся субтитры">Сохранить субтитры</button><button data-say="Здесь сохранится документ Word">Сохранить в Word</button><button data-say="Здесь откроется папка записи">Открыть папку</button></div>
   <div class="body" id="content" inert>
-    <div class="left"><div class="tabs" role="tablist" id="tabs"></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
+    <div class="left"><div class="tabs"><div role="tablist" id="tabs"></div><span class="made" id="made"></span><button class="quiet" id="copy"></button></div><div class="scroll" id="result" tabindex="0" aria-label="Результат"></div></div>
     <div class="video"><svg viewBox="0 0 640 360" role="img" aria-label="Кадр видео" id="frame"></svg><button id="big"></button></div>
     <div class="voice" id="voice" hidden><canvas id="voiceRays" aria-hidden="true"></canvas><span id="speaker"></span></div>
-    <div class="talk"><div class="bar"><b>Разговор</b><button class="quiet" data-say="Текст скопирован">Скопировать</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
+    <div class="talk"><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
   </div>
   <div class="note" id="note" role="status" hidden><span id="noteText"></span><button id="undo">Отменить</button></div>
   <div class="player" id="player" inert><button class="play" id="play"><canvas id="glyphRays" aria-hidden="true"></canvas><span id="playText">Слушать</span></button><time id="now" aria-label="Текущее время"></time><div class="track" id="track"><input type="range" id="seek" min="0" step="any" aria-label="Место записи"><div class="tip" id="tip" hidden></div></div><time id="total" aria-label="Длительность записи"></time><button id="speed" title="Скорость"></button></div>
@@ -160,13 +160,13 @@ function prose(sections,building=false){
 function result(tabsChanged=true){
  const what=d.tabs[tab],article=what==='Статья',story=d.story||(kind==='call'&&buildDone()?callStory:null);
  const none=article&&!story,building=none&&build!==null;
- if(tabsChanged)$('tabs').innerHTML=d.tabs.map((x,i)=>`<button role="tab" aria-selected="${i===tab}" data-i="${i}">${x}</button>`).join('')+'<span class="made"></span>';
- $('tabs').lastElementChild.textContent=none?'':(article?'Готова':'Готов')+', Gemini';
- $('copy').textContent=none?'Собрать статью':'Скопировать';
- $('copy').disabled=building;
+ if(tabsChanged)$('tabs').innerHTML=d.tabs.map((x,i)=>`<button role="tab" aria-selected="${i===tab}" data-i="${i}">${x}</button>`).join('');
+ $('made').textContent=none?'':(article?'Готова':'Готов')+', Gemini';
+ $('copy').textContent='Скопировать '+(article?'статью':what.toLowerCase());
+ $('copy').hidden=none;
  $('result').innerHTML=`<h1>${d.story&&what!=='Протокол'?'Как читать топографическую карту':d.title}</h1>`+(building
   ?'<div class="article-build">'+prose(callStory,true)+'<canvas id="buildRays" aria-hidden="true"></canvas><p class="build-status" role="status">Собираем статью. Текст записи отправлен в Gemini</p></div>'
-  :none?'<p class="empty">Статьи пока нет. Чтобы её собрать, текст записи уйдёт в Gemini. Звук останется на компьютере.</p>'
+  :none?'<p class="empty">Статьи пока нет. Чтобы её собрать, текст записи уйдёт в Gemini. Звук останется на компьютере.</p><button class="primary" id="build">Собрать статью</button>'
   :what==='Протокол'?d.items.map(([t,l])=>`<h2>${t}</h2>`+l.map(row).join('')).join('')
   :prose(article?story:d.notes));
  articleLayout=null;
@@ -184,7 +184,7 @@ function light(){const k=current();
  if(k!==shown){shown=k;if(follow&&editing<0)bring()}}
 function bring(){const m=$('feed').children[Math.max(0,current())],f=$('feed');if(m)f.scrollTop=m.offsetTop-f.clientHeight*.3}
 const TAU=2*Math.PI,LOGO_BARS=24,TAIL_ANGLE=TAU*15/LOGO_BARS;
-const OPEN=2.03,HOLD=.40,FADE=.16,GLYPH=.35,R=76;
+const OPEN=2.03,PACE=2.2,HOLD=.40,FADE=.16,GLYPH=.35,R=76;
 const clamp=(x,min=0,max=1)=>Math.max(min,Math.min(max,x));
 const lerp=(a,b,p)=>a+(b-a)*p;
 const ease=p=>p*p*(3-2*p);
@@ -256,7 +256,8 @@ const gradient=(from,to,a)=>mix(from,to,.5+.5*Math.sin(a));
 const turns=['open','roll','wave'];
 function chooseTurn(previous){
  const choices=turns.filter(turn=>turn!==previous);
- return $('turn').value||choices[Math.floor(Math.random()*choices.length)];
+ const chosen=$('turn').value;
+ return chosen==='off'?'open':chosen||choices[Math.floor(Math.random()*choices.length)];
 }
 let segments=[],mode,age=0,opened=true,frozen=snapshot,slow=false,last=seconds();
 let glyph=0,breathing=0,lastSecond=-1,heldPointer=null,hoverThumb=false,restoreFocus=false;
@@ -543,7 +544,9 @@ function buildRays(now){
  }
 }
 
-const windowAge=(age,opened,dt)=>reduced.matches?(opened?OPEN:-FADE):clamp(age+(opened?dt:-dt),-FADE,OPEN);
+// The path is drawn in its own time: PACE brings the whole opening to one second.
+const plain=()=>reduced.matches||$('turn').value==='off';
+const windowAge=(age,opened,dt)=>plain()?(opened?OPEN:-FADE):clamp(age+(opened?dt:-dt)*PACE,-FADE,OPEN);
 function advance(now){
  const dt=Math.max(0,now-last)/(slow?3:1);
  last=Math.max(last,now);
@@ -690,10 +693,8 @@ function menu(open){$('menu').hidden=!open;$('more').setAttribute('aria-expanded
 $('more').onclick=()=>menu($('menu').hidden);
 $('talkToggle').onclick=()=>{side=!side;if(!side&&video==='big')video='on';look();refresh()};$('videoToggle').onclick=()=>{video=video==='off'?'on':'off';side=true;look();refresh()};
 document.addEventListener('click',e=>{const b=e.target.closest('[data-say]');if(b)say(b.dataset.say);if(!e.target.closest('#more'))menu(false)});
-$('copy').onclick=()=>{
- if(articleOpen()&&!build){startBuild();return}
- say(d.tabs[tab]+' — скопировано');
-};
+$('copy').onclick=()=>say(d.tabs[tab]+(d.tabs[tab]==='Статья'?' скопирована':' скопирован'));
+$('result').addEventListener('click',e=>{if(e.target.id==='build'&&!build)startBuild()});
 $('undo').onclick=undo;
 document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  if(e.key==='Escape'){
@@ -718,8 +719,8 @@ reduced.addEventListener('change',()=>{
 });
 if(['light','dark'].includes(ask.get('theme')))$('theme').value=ask.get('theme');
 if(Object.hasOwn(palettes,ask.get('palette')))$('palette').value=ask.get('palette');
-if(turns.includes(ask.get('turn')))$('turn').value=ask.get('turn');
-mode=$('turn').value||(snapshot?'open':chooseTurn());
+if([...turns,'off'].includes(ask.get('turn')))$('turn').value=ask.get('turn');
+mode=snapshot&&!$('turn').value?'open':chooseTurn();
 opened=!ask.has('close');
 if(snapshot)age=windowAge(clamp(opened?parameter('at',OPEN):OPEN-parameter('close'),-FADE,OPEN),opened,0);
 palette();
