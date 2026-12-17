@@ -36,7 +36,9 @@ public partial class OverlayWindow : Window
     private Size panel;
     private (bool Mic, bool System)? recordingTracks;
     private long heardMic = Stopwatch.GetTimestamp(), heardSystem = Stopwatch.GetTimestamp();
-    private bool bar, setup, starting, closing, closed;
+    private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
+    private bool bar, setup, starting, closing, closed, ended, fault;
+    private TrayIcon? tray;
     private string failure = "";
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
@@ -48,6 +50,8 @@ public partial class OverlayWindow : Window
     {
         (this.client, this.channel, this.support, this.preparation) = (client, channel, support, preparation);
         InitializeComponent();
+        // First of all and apart from the window: a failed drawing must not hide that a recording goes on.
+        client.PropertyChanged += (_, _) => DrawTray();
         settings = new SettingsWindow(client, preparation, support);
         settings.UpdateChanged += Draw;
         if (preparation != null)
@@ -67,9 +71,11 @@ public partial class OverlayWindow : Window
         PlaceInCorner();
         if (preferences.Bar) SetBar(true);
         if (preferences is { Left: { } left, Top: { } top }) (Left, Top) = (left, top);
-        client.PropertyChanged += (_, _) => Draw();
-        client.Metered += Meter;
+        client.PropertyChanged += (_, _) => app.Guard(Draw);
+        client.Metered += (mic, system) => app.Guard(() => Meter(mic, system));
         failureTimer.Tick += (_, _) => Fail("");
+        faultTimer.Tick += (_, _) => ForgetFault();
+        app.Privacy.Changed += Draw;
         app.ThemeChanged += Draw;
         StateChanged += (_, _) => Draw();
         PreviewKeyDown += Shortcut;
@@ -85,6 +91,7 @@ public partial class OverlayWindow : Window
             if (preparation != null) _ = preparation.LoadAsync();
             await (listening = Listen());
         };
+        tray = new TrayIcon(DescribeTray, FromTray);
         Draw();
     }
 
@@ -92,6 +99,15 @@ public partial class OverlayWindow : Window
     {
         try { await client.RunAsync(); }
         catch (IOException) { } // Shown as a lost core.
+        catch (Exception error) when (!FaultGuard.Fatal(error))
+        {
+            app.Report(error);
+            // The core still records. With nobody reading its messages it would stop before the call is saved.
+            try { await foreach (var _ in channel.ReadAsync()) { } }
+            catch (IOException) { }
+        }
+        ended = true;
+        app.Guard(Draw);
         await support.CoreEndedAsync(channel);
     }
 
@@ -103,14 +119,20 @@ public partial class OverlayWindow : Window
     /// <summary>A saved call is shown in the window of its own. This one is for the call that goes on or has just ended.</summary>
     private bool Idle => setup || client.Past || client.Phase == Phase.Idle;
 
+    /// <summary>Sound is being written, also when the window has lost touch with a core that is still alive.</summary>
+    private bool Recording => client.Phase is Phase.Loading or Phase.Live && !(client.CoreLost && ended);
+
+    private void DrawTray() => app.Guard(() => tray?.Draw());
+
     private void Draw()
     {
+        DrawTray();
         if (player.Playing && (client.Busy || client.Folder != player.Folder)) player.Stop();
         var phase = Idle ? Phase.Idle : client.Phase;
         var idle = phase == Phase.Idle;
         var panelVisible = !bar && WindowState != WindowState.Minimized;
         Show(RecordDot, !idle);
-        RecordDot.SetResourceReference(Shape.FillProperty, (phase is Phase.Loading or Phase.Live) && !client.CoreLost ? "Record" : "Muted");
+        RecordDot.SetResourceReference(Shape.FillProperty, Recording ? "Record" : "Muted");
         ClockText.Text = idle ? "Стенограф" : CallTime.Format(client.Elapsed.TotalSeconds);
         Show(StopButton, client.Busy);
         StopButton.IsEnabled = phase != Phase.Saving && !client.CoreLost;
@@ -118,7 +140,7 @@ public partial class OverlayWindow : Window
         Show(AgainButton, phase == Phase.Done && !client.CoreLost);
 
         var problems = ProblemList().ToList();
-        var reportable = client.CoreLost || client.Notices.Any(notice => notice.Level == "error");
+        var reportable = fault || client.CoreLost || client.Notices.Any(notice => notice.Level == "error");
         var warning = failure != "" || reportable;
         Problems.SetResourceReference(Border.BackgroundProperty, warning ? "WarningTint" : "Tint");
         ProblemText.SetResourceReference(TextBlock.ForegroundProperty, warning ? "Warning" : "Ink");
@@ -234,7 +256,7 @@ public partial class OverlayWindow : Window
         Show(BarRings, showSound && bar);
         DrawSoundState();
         var size = CallsText.Size(client.WrittenBytes);
-        SavedText.Text = client.CoreLost ? $"До остановки записано {size}" : phase switch
+        SavedText.Text = client.CoreLost ? Recording ? "Запись идёт, но окно её не видит" : $"До остановки записано {size}" : phase switch
         {
             Phase.Saving => $"Сохраняем звук и текст, {size}",
             Phase.Done => $"В папке две дорожки звука и текст, {size}",
@@ -348,7 +370,15 @@ public partial class OverlayWindow : Window
     private IEnumerable<string> ProblemList()
     {
         if (failure != "") yield return failure;
-        if (client.CoreLost && !closing) yield return "Обработка остановилась. Перезапустите программу.";
+        if (fault)
+            yield return Recording ? "В окне произошла ошибка. Запись продолжается."
+                : "В окне произошла ошибка. Если что-то не отвечает, перезапустите программу.";
+        if (client.CoreLost && !closing)
+            yield return Recording ? "Окно потеряло связь с обработкой, но запись идёт. Закройте программу, чтобы сохранить звонок, и откройте снова."
+                : "Обработка остановилась. Перезапустите программу.";
+        if (app.OptionsLost)
+            yield return "Не удалось прочитать настройки, взяты обычные. Если окна были спрятаны от демонстрации, сейчас их видно.";
+        if (app.Privacy.Refused) yield return "Windows не дала спрятать окна: на демонстрации экрана их увидят.";
         if (client.Microphone is { LeftOff: true } && !client.CoreLost)
             yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Стенограф».";
         foreach (var notice in client.Notices) yield return notice.Message;
@@ -422,6 +452,54 @@ public partial class OverlayWindow : Window
         if (message != "") failureTimer.Start();
         Draw();
     }
+
+    /// <summary>Told by the program after an error in the window itself.</summary>
+    internal void ShowFault()
+    {
+        fault = true;
+        faultTimer.Stop();
+        faultTimer.Start();
+        Draw();
+    }
+
+    private void ForgetFault()
+    {
+        fault = false;
+        faultTimer.Stop();
+        Draw();
+    }
+
+    // The icon near the clock
+
+    private TrayState DescribeTray() => TrayState.Describe(Idle ? Phase.Idle : client.Phase, client.CoreLost, Recording,
+        StartButton.IsEnabled && preparation is not { Ready: false }, WindowState == WindowState.Minimized, closing);
+
+    private void FromTray(TrayAction action)
+    {
+        switch (action)
+        {
+            case TrayAction.ToggleWindow when WindowState != WindowState.Minimized: Native.HideQuietly(this); break;
+            case TrayAction.ToggleWindow: ShowFromTray(); break;
+            case TrayAction.Prepare:
+                ShowFromTray();
+                PrepareAgain(this, new RoutedEventArgs());
+                break;
+            case TrayAction.Start:
+                if (WindowState == WindowState.Minimized) Native.ShowQuietly(this); // A recording never begins out of sight.
+                Start(this, new RoutedEventArgs());
+                break;
+            case TrayAction.Stop: Run(client.StopAsync); break;
+            case TrayAction.Exit: Close(); break;
+        }
+    }
+
+    private void ShowFromTray()
+    {
+        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+        Activate();
+    }
+
+    internal void RemoveTrayIcon() => tray?.Dispose();
 
     // Actions
 
@@ -546,6 +624,7 @@ public partial class OverlayWindow : Window
     {
         // A minimized window reports a place outside every screen.
         var place = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
+        if (place.IsEmpty || !double.IsFinite(place.Left) || !double.IsFinite(place.Top)) return;
         var size = bar ? panel : place.Size;
         app.SaveOptions(app.Options with { Left = place.Left, Top = place.Top, Width = size.Width, Height = size.Height, Bar = bar });
     }
@@ -553,7 +632,7 @@ public partial class OverlayWindow : Window
     private void ToggleHidden()
     {
         if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
-        else WindowState = WindowState.Minimized;
+        else Native.HideQuietly(this);
     }
 
     private void ToggleBar(object sender, RoutedEventArgs e) => SetBar(!bar);
@@ -588,14 +667,18 @@ public partial class OverlayWindow : Window
         e.Cancel = true;
         if (closing) return;
         closing = true;
-        player.Stop();
-        settings.CloseWithOwner();
-        minutes?.CloseForGood();
-        SavePlace();
-        preparation?.Stop(); // It continues from the same place next time.
+        // None of this may get in the way of saving the call.
+        app.Guard(player.Stop);
+        app.Guard(settings.CloseWithOwner);
+        app.Guard(() => minutes?.CloseForGood());
+        app.Guard(SavePlace);
+        app.Guard(() => preparation?.Stop()); // It continues from the same place next time.
+        app.Guard(Draw);
         await channel.DisposeAsync();
-        await listening; // The last outcome is written there.
+        try { await listening; } // The last outcome is written there.
+        catch (Exception error) when (!FaultGuard.Fatal(error)) { app.Report(error); }
         closed = true;
+        RemoveTrayIcon();
         _ = Dispatcher.BeginInvoke(Close); // A dead core gets here while the window is still inside this event.
     }
 }

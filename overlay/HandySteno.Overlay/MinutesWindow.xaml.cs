@@ -36,7 +36,7 @@ public partial class MinutesWindow : Window
         Strip.Connect += connect;
         player.Failed += message => { if (IsVisible) Fail(message); };
         failureTimer.Tick += (_, _) => Fail("");
-        client.PropertyChanged += (_, _) => Draw();
+        client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
         StateChanged += (_, _) => DrawSize();
         if (app.Options.MinutesWindow is { } place)

@@ -27,6 +27,7 @@ public partial class FeedView : UserControl
     private int heard = -1;
     private ScrollViewer? scroll;
     private (int Utterance, int Offset, double Top)? reading;
+    private FeedRow? corrected;
 
     public FeedView() => InitializeComponent();
 
@@ -43,7 +44,7 @@ public partial class FeedView : UserControl
     {
         (client, run, player) = (value, command, sound);
         FeedList.ItemsSource = client.Feed;
-        client.FeedChanging += RememberPosition;
+        client.FeedChanging += () => ((App)Application.Current).Guard(RememberPosition);
         player.Changed += () => { Mark(); DrawButtons(); };
         player.Moved += () => { Mark(); DrawButtons(); };
         ((App)Application.Current).ThemeChanged += FeedList.Items.Refresh;
@@ -132,6 +133,15 @@ public partial class FeedView : UserControl
         }
     }
 
+    /// <summary>The list gives the same bubble to another row. The marks belong to the row, not to the bubble.</summary>
+    private void RowChanged(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        var bubble = (Border)sender;
+        bubble.ClearValue(Border.BackgroundProperty);
+        if (bubble.TemplatedParent is ContentPresenter place && FeedList.ItemTemplate.FindName("PlayIcon", place) is Path icon)
+            icon.ClearValue(Path.DataProperty);
+    }
+
     private void GoToHidden(int index)
     {
         if (scroll != null && FeedList.ItemContainerGenerator.ContainerFromIndex(index) is ContentPresenter place &&
@@ -214,7 +224,9 @@ public partial class FeedView : UserControl
     private void FeedScrolled(object sender, ScrollChangedEventArgs e)
     {
         scroll = (ScrollViewer)sender;
-        if (e is { ExtentHeightChange: 0, ViewportHeightChange: 0, ViewportWidthChange: 0 } && !resizing)
+        // A long way up shows rows not measured yet, so the height of the list changes together with the place.
+        // New rows at the end change the height only.
+        if (e is { ViewportHeightChange: 0, ViewportWidthChange: 0 } && (e.ExtentHeightChange == 0 || e.VerticalChange < 0) && !resizing)
             follow = scroll.VerticalOffset >= scroll.ScrollableHeight - 40;
         else if (follow)
             scroll.ScrollToEnd();
@@ -235,6 +247,7 @@ public partial class FeedView : UserControl
     {
         var button = (Button)sender;
         var row = (FeedRow)button.DataContext;
+        corrected = row;
         var current = client.Speakers.FirstOrDefault(speaker => speaker.Id == row.Part.Speaker);
         var others = client.Speakers.Select((speaker, i) => (speaker, key: i < 9 ? $"{i + 1}" : ""))
             .Where(item => item.speaker != current).ToList();
@@ -278,7 +291,18 @@ public partial class FeedView : UserControl
     private void Choose(Func<Task> command)
     {
         SpeakerPopup.IsOpen = false;
+        ReturnFocus();
         run(command);
+    }
+
+    /// <summary>The keyboard goes back to the row, which may have been drawn again while the menu was open.</summary>
+    private void ReturnFocus()
+    {
+        if (corrected is not { } was || !Window.GetWindow(this)!.IsActive) return;
+        var row = client.Feed.FirstOrDefault(row => row.Utterance == was.Utterance && row.Part.Offset == was.Part.Offset);
+        if (row != null && FeedList.ItemContainerGenerator.ContainerFromItem(row) is ContentPresenter place &&
+            FeedList.ItemTemplate.FindName("Who", place) is Button who && who.Focus()) return;
+        scroll?.Focus();
     }
 
     private void AddTitle(string text)
@@ -307,7 +331,10 @@ public partial class FeedView : UserControl
 
     private void PopupKey(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape) SpeakerPopup.IsOpen = false;
+        if (e.Key != Key.Escape) return;
+        e.Handled = true;
+        SpeakerPopup.IsOpen = false;
+        ReturnFocus();
     }
 
     /// <summary>Ctrl+Z takes back a correction, a digit names the speaker of the row under the mouse.</summary>
