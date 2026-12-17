@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
@@ -7,53 +8,125 @@ namespace HandySteno.Overlay;
 /// <summary>Tells that the icon and the microphone differ, and leads through the check. All rules are in the core.</summary>
 public partial class MicNotice : UserControl
 {
+    private readonly MicMarkMotion motion = new();
+    private readonly DispatcherTimer syncTimer = new() { Interval = TimeSpan.FromSeconds(1.6) };
     private CallClient? client;
     private Action<Func<Task>>? run;
+    private MicMark? compactMark;
+    private Microphone? answering;
 
-    public MicNotice() => InitializeComponent();
+    public MicNotice()
+    {
+        InitializeComponent();
+        Mark.Use(motion);
+        motion.PreferredVariant = Environment.GetEnvironmentVariable("HANDY_STENO_MIC_MARK") switch
+        {
+            "falling" => MicMarkVariant.Falling,
+            "split" => MicMarkVariant.Split,
+            _ => null,
+        };
+        syncTimer.Tick += (_, _) =>
+        {
+            syncTimer.Stop();
+            Changed?.Invoke();
+        };
+        Unloaded += (_, _) => syncTimer.Stop();
+    }
 
     /// <summary>The user wants to write to the developer. Nothing is sent by this.</summary>
     internal event Action<Button, string>? Report;
+    internal event Action? Changed;
 
-    internal void Use(CallClient value, Action<Func<Task>> command) => (client, run) = (value, command);
+    internal void Use(CallClient value, Action<Func<Task>> command, MicMark compact)
+    {
+        (client, run, compactMark) = (value, command, compact);
+        compact.Use(motion);
+    }
 
-    internal void Draw(bool allowed)
+    internal string? Draw(bool allowed, bool panel, bool bar, bool hasProblems)
     {
         var mic = allowed && !client!.CoreLost ? client.Microphone : null;
-        var (ask, check) = (mic?.Ask, mic?.Check);
-        var doubt = MicText.Doubt(mic);
-        // The question and the check say it themselves, except that the user can be heard.
-        if (mic is { Heard: false } && (ask != null || check != null)) doubt = null;
-        Show(this, doubt != null || ask != null || check != null);
-        if (Visibility != Visibility.Visible) return;
-        var heard = mic is { Heard: true };
-        Frame.SetResourceReference(Border.BackgroundProperty, heard ? "WarningTint" : "Tint");
-        DoubtText.SetResourceReference(TextBlock.ForegroundProperty, heard ? "Warning" : "Ink");
-        DoubtText.Text = doubt ?? "";
-        Show(DoubtText, doubt != null);
-        Show(Talk, ask != null || check != null);
-        Talk.Margin = new Thickness(0, doubt != null ? 8 : 0, 0, 0);
-        var running = check is { Outcome: null };
-        TitleText.Text = check == null ? "Значок и микрофон разошлись"
-            : running ? $"Проверка кнопки, нажатие {check.Step} из {check.Steps}" : "Проверка кнопки закончена";
-        BodyText.Text = check == null ? ask != null ? MicText.Ask(mic!) : ""
-            : running ? MicText.Step(check) : MicText.Outcome(check.Outcome!);
-        SeenText.Text = running ? MicText.Seen(check!) : "";
+        // The state can arrive before the reply to SyncMicAsync.
+        if (answering != null && CanShowSynced(mic)) mic = answering;
+        var state = MicMarkState.From(mic, syncTimer.IsEnabled);
+        if (state.Kind != MicMarkKind.Synced) syncTimer.Stop();
+        var changed = motion.Set(state, MicMark.Now);
+
+        var barText = bar && (!hasProblems || mic is { Heard: true })
+            ? state.Kind == MicMarkKind.Synced ? "Микрофон включён" : MicText.InBar(mic)
+            : null;
+        Show(compactMark!, barText != null);
+        Show(this, panel && state.Kind != MicMarkKind.None);
+        if (changed)
+        {
+            Mark.Refresh();
+            compactMark!.Refresh();
+        }
+        if (Visibility == Visibility.Visible) DrawCopy(mic!, state.Kind);
+        return barText;
+    }
+
+    private void DrawCopy(Microphone mic, MicMarkKind kind)
+    {
+        var check = mic.Check;
+        var running = kind == MicMarkKind.Check;
+        var asking = check == null && mic.Ask != null;
+        var outcome = check?.Outcome;
+        var plain = kind is MicMarkKind.Unknown or MicMarkKind.Synced;
+        Frame.SetResourceReference(Border.BackgroundProperty, plain ? "Surface" : "Tint");
+        Copy.VerticalAlignment = plain ? VerticalAlignment.Center : VerticalAlignment.Top;
+        TitleText.FontWeight = plain ? FontWeights.Medium : FontWeights.SemiBold;
+        TitleText.Text = kind switch
+        {
+            MicMarkKind.Check => $"Проверка кнопки · {check!.Step} из {check.Steps}",
+            MicMarkKind.Unknown => "Состояние микрофона неизвестно",
+            MicMarkKind.Synced => "Микрофон включён",
+            MicMarkKind.Success or MicMarkKind.NoSignal => MicText.OutcomeTitle(outcome!),
+            _ when asking => "Значок и микрофон разошлись",
+            _ => MicText.Doubt(mic) ?? "",
+        };
+        BodyText.Text = running ? MicText.Step(check!) : asking ? MicText.Ask(mic) : outcome != null ? MicText.Outcome(outcome) : "";
+        BodyText.MinHeight = running ? 36 : 0;
+        Show(BodyText, BodyText.Text.Length > 0);
+        if (running) SeenText.Text = MicText.Seen(check!);
         Show(SeenText, running);
         Show(CareText, running);
-        Show(AskButtons, check == null && ask != null);
-        var again = ask == "again";
-        OnButton.Style = (Style)FindResource(again ? typeof(Button) : "Primary");
-        CheckButton.Style = (Style)FindResource(again ? "Primary" : typeof(Button));
-        Show(LampButtons, running); // Never disabled, or the keyboard would lose its place at every step. The core skips an extra answer.
-        Show(OutcomeButtons, check is { Outcome: not null });
-        Show(ReportButton, check is { Outcome: not null and not "works" });
+        Show(AskButtons, asking);
+        if (asking)
+        {
+            var again = mic.Ask == "again";
+            Grid.SetColumn(OnButton, OnButton.TabIndex = again ? 1 : 0);
+            Grid.SetColumn(CheckButton, CheckButton.TabIndex = again ? 0 : 1);
+            OnButton.Style = (Style)FindResource(again ? typeof(Button) : "Primary");
+            CheckButton.Style = (Style)FindResource(again ? "Primary" : typeof(Button));
+        }
+        Show(LampButtons, running); // Keep the keyboard in place; the core skips an extra answer.
+        Show(OutcomeButtons, outcome != null);
+        Show(ReportButton, outcome is not (null or "works")); // A headset without signals is worth a report most of all.
     }
 
     private static void Show(UIElement element, bool visible) =>
         element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
-    private void MicIsOn(object sender, RoutedEventArgs e) => run!(client!.SyncMicAsync);
+    private static bool CanShowSynced(Microphone? mic) => mic is { Muted: false, Doubt: null, Ask: null, Check: null };
+
+    private void MicIsOn(object sender, RoutedEventArgs e)
+    {
+        if (answering != null || client?.Microphone is not { Ask: not null } question) return;
+        answering = question;
+        run!(async () =>
+        {
+            try
+            {
+                if (await client.SyncMicAsync() && CanShowSynced(client.Microphone)) syncTimer.Start();
+            }
+            finally
+            {
+                answering = null;
+                Changed?.Invoke();
+            }
+        });
+    }
     private void Check(object sender, RoutedEventArgs e) => run!(client!.StartMicCheckAsync);
     private void Skip(object sender, RoutedEventArgs e) => run!(client!.SkipMicCheckAsync);
     private void Lit(object sender, RoutedEventArgs e) => run!(() => client!.AnswerMicCheckAsync(true));

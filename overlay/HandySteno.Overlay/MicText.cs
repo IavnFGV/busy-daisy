@@ -23,35 +23,57 @@ internal static class MicText
         { Heard: true } => "Похоже, вас слышно",
         { Ask: not null } => "Значок и микрофон разошлись. Разверните окно.",
         { Check.Outcome: null, Check: not null } => "Идёт проверка кнопки. Разверните окно.",
+        { Check.Outcome: { } outcome } => OutcomeTitle(outcome),
         { Doubt: not null } => "Состояние микрофона неизвестно",
         _ => null,
     };
 
     public static string Ask(Microphone mic) =>
-        (mic.Ask == "again" ? "Это повторилось. Проверьте кнопку гарнитуры, это четыре нажатия." : "Значок показывал «выключен», а вас было слышно.")
-        + " Запись продолжается.";
+        mic.Ask == "again" ? "Это повторилось. Проверьте кнопку гарнитуры за четыре нажатия."
+            : "Значок показывал «выключен», а вас было слышно.";
 
     public static string Step(MicCheck check) =>
-        check.Reading ? "Смотрим, что сообщила гарнитура…"
-        : "Нажмите кнопку микрофона на гарнитуре. Горит ли теперь лампочка выключенного микрофона?";
+        Pressed(check) || check.Reading ? "Горит лампочка выключенного микрофона?"
+            : "Нажмите кнопку микрофона на гарнитуре. Горит лампочка выключенного микрофона?";
 
-    public static string Seen(MicCheck check) => string.Join("\n", check.Seen.Select((seen, i) => $"{i + 1}. " + seen switch
+    public static bool Pressed(MicCheck check) => Signal(check, check.Step - 1) is "field" or "press" or "windows";
+
+    public static string Seen(MicCheck check)
     {
-        "field" => "Видно нажатие и состояние",
-        "press" => "Видно нажатие",
-        "windows" => "Windows заметила нажатие",
-        _ when i == check.Step - 1 && !check.Reading && check.Outcome == null => "Ждём нажатия",
-        _ => "Ничего не видно",
-    }));
+        if (check.Reading) return "Ответ принят. Ждём гарнитуру…";
+        if (Pressed(check)) return Signal(check, check.Step - 1) switch
+        {
+            "field" => "Программа видит нажатие и состояние.",
+            "windows" => "Windows заметила нажатие.",
+            _ => "Программа видит только нажатие.",
+        };
+        if (check.Step <= 1) return "Программа ждёт нажатия.";
+        return Signal(check, check.Step - 2) switch
+        {
+            "field" => "Прошлый шаг: нажатие и состояние.",
+            "windows" => "Прошлый шаг: Windows заметила нажатие.",
+            "press" => "Прошлый шаг: только нажатие.",
+            _ => "Прошлый шаг: сигнала нет.",
+        };
+    }
+
+    private static string? Signal(MicCheck check, int index) => check.Seen?.ElementAtOrDefault(index);
+
+    public static string OutcomeTitle(string outcome) => outcome switch
+    {
+        "works" => "Значок и лампочка совпадают",
+        "field" => "Гарнитура сообщает состояние",
+        "presses" => "Видны только нажатия",
+        "nothing" => "Гарнитура не сообщает о кнопке",
+        _ => "Сигналы не совпали с ответами",
+    };
 
     public static string Outcome(string outcome) => outcome switch
     {
-        "works" => "Сейчас всё совпадает: значок показывает то же, что лампочка.",
-        "field" => "Гарнитура сообщает своё состояние. До конца звонка значок следует за ней. " +
-                   "Отправьте отчёт, и мы добавим эту модель насовсем.",
-        "presses" => "Гарнитура сообщает только о нажатиях. До конца звонка значок меняется по ним. Не нажимайте кнопку слишком часто.",
-        "nothing" => "Эта гарнитура не сообщает о кнопке. Выключайте микрофон кольцом «Я», тогда значок будет верным.",
-        _ => "Сигналы гарнитуры не совпали с ответами. Выключайте микрофон кольцом «Я», тогда значок будет верным.",
+        "works" => "",
+        "field" => "До конца звонка значок следует за гарнитурой.",
+        "presses" => "До конца звонка значок меняется по нажатиям. Нажимайте с небольшой паузой.",
+        _ => "Выключайте микрофон кольцом «Я», чтобы значок показывал его состояние.",
     };
 
     /// <summary>The message the user sees in the feedback form and may change before sending.</summary>

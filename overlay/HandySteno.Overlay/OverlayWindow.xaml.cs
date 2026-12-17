@@ -65,7 +65,8 @@ public partial class OverlayWindow : Window
         Feed.Use(client, Run, player);
         player.Failed += Fail;
         MinutesStrip.Use(client, Run);
-        MicStrip.Use(client, Run);
+        MicStrip.Use(client, Run, BarMicMark);
+        MicStrip.Changed += () => app.Guard(Draw);
         MicStrip.Report += (button, text) => OpenSettings(button, SettingsSection.Feedback, text);
         settings.MicCheckStarted += () =>
         {
@@ -167,7 +168,7 @@ public partial class OverlayWindow : Window
         Show(TellButton, reportable);
         Show(UnmuteButton, client.Microphone is { LeftOff: true } && !client.CoreLost);
         Show(WriteButton, !bar);
-        MicStrip.Draw(Recording && !bar);
+        var micWarning = MicStrip.Draw(Recording, panelVisible, bar && WindowState != WindowState.Minimized, problems.Count > 0);
         var prepared = preparation is not { Ready: false };
         Show(Setup, idle && prepared && panelVisible);
         Show(PreparationScreen, idle && !prepared && panelVisible);
@@ -198,7 +199,7 @@ public partial class OverlayWindow : Window
         Show(MinutesStrip, !idle && panelVisible);
         FileStrip.Draw(panelVisible);
         StatusText.Text = Status(phase);
-        DrawLast(phase, problems);
+        DrawLast(phase, problems, micWarning);
     }
 
     /// <summary>Before a call: the previous choice, but the consent is asked for again.</summary>
@@ -423,13 +424,12 @@ public partial class OverlayWindow : Window
         };
     }
 
-    private void DrawLast(Phase phase, List<string> problems)
+    private void DrawLast(Phase phase, List<string> problems, string? micWarning)
     {
         LastText.Inlines.Clear();
         if (!bar) return;
-        var mic = Recording && !client.CoreLost ? client.Microphone : null;
-        if (mic is not { Heard: true } && problems.Count > 0) LastText.Text = problems[0]; // Being heard matters most.
-        else if (MicText.InBar(mic) is { } warning) LastText.Text = warning;
+        if (micWarning != null) LastText.Text = micWarning;
+        else if (problems.Count > 0) LastText.Text = problems[0];
         else if (phase == Phase.Idle) LastText.Text = "Готов к записи";
         else if (client.Feed.Count == 0) LastText.Text = phase == Phase.Done ? "Речи не было" : "Слушаю…";
         else

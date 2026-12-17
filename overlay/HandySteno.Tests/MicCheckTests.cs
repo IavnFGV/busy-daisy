@@ -45,7 +45,7 @@ public sealed class MicCheckTests
             """.ReplaceLineEndings("")))!;
         Assert.True(mic is { Muted: null, Present: true, Heard: true, Unreliable: true, Ask: "again" });
         Assert.True(mic.Check is { Step: 2, Steps: 4, Reading: true, Outcome: null });
-        Assert.Equal("1. Видно нажатие\n2. Ничего не видно", MicText.Seen(mic.Check!));
+        Assert.Equal("Ответ принят. Ждём гарнитуру…", MicText.Seen(mic.Check!));
     }
 
     [Fact]
