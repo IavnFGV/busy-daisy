@@ -109,7 +109,20 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .rec .has{font-size:13px;color:var(--muted);text-align:right}
 .win .rec .del{position:absolute;right:10px;top:20px;font-size:13px;color:var(--muted);opacity:0}.rec:hover .del,.rec .del:focus-visible{opacity:1}
 .empty{max-width:44ch;margin:80px auto;text-align:center;color:var(--muted)}.empty b{display:block;margin-bottom:6px;color:var(--ink,inherit);font-size:17px}
-.win[data-list=on] .note{opacity:1}.win[data-list=on] .back{display:none}.win.drop .shelf{outline:2px solid var(--accent);outline-offset:-8px;border-radius:14px}
+.win:is([data-list=on],[data-list=file]) .note{opacity:1}.win[data-list=file] .back{opacity:1}
+/* A file on its way to becoming a recording. */
+.intake{position:absolute;inset:53px 0 0;z-index:2;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;padding:0 24px 20px;text-align:center}
+.intake .ring{position:relative;display:grid;place-items:center;width:210px;height:210px}.intake .ring canvas{position:absolute;inset:0;width:100%;height:100%}
+.intake .ring b{font-size:26px;font-weight:600;font-variant-numeric:tabular-nums}
+.intake .stage-name{font-size:17px;font-weight:600}.intake .left-time{min-height:22px;color:var(--muted)}
+.intake .heard{display:flex;flex-direction:column;justify-content:flex-end;width:min(560px,100%);height:72px;margin:8px 0 12px;overflow:hidden;color:var(--muted);mask:linear-gradient(#0000,#000 60%)}.intake .heard p{margin:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.intake .heard p:last-child{color:var(--text,inherit)}
+.after{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:6px}.after span{color:var(--muted);margin-right:4px}
+.win .after button{border:1px solid var(--line);border-radius:18px;padding:0 14px}.win .after button[aria-pressed=true]{background:var(--tint);border-color:var(--accent);font-weight:600}
+.intake .goes{min-height:20px;font-size:13px;color:var(--muted)}.intake .act{display:flex;gap:8px;margin-top:8px}
+.hint{position:absolute;inset:0;z-index:6;display:grid;place-content:center;justify-items:center;gap:2px;background:color-mix(in srgb,var(--surface) 94%,transparent);text-align:center;pointer-events:none}.hint[hidden]{display:none}
+.hint canvas{width:260px;height:260px}.hint b{font-size:20px}.hint small{font-size:13px;color:var(--muted)}
+.picker{position:absolute;z-index:3;right:18px;top:102px;width:290px;padding:8px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003}.picker[hidden]{display:none}.picker p{margin:2px 10px 6px;font-size:13px;color:var(--muted)}.picker button{display:block;width:100%;text-align:left}
+.win[data-list=on] .back{display:none}
 .win .back{display:flex;align-items:center;gap:2px;margin-left:-10px;padding:0 10px 0 4px;color:var(--muted);opacity:var(--reveal,0)}
 @container (max-width:860px){.back span,#filters .type{display:none}.rec .has{grid-column:2;text-align:left}.win .rec .go{grid-template-columns:112px minmax(0,1fr)}.rec .cover{grid-row:1/3}}
 
@@ -153,9 +166,19 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
     <div class="talk"><div class="away" id="away" hidden>Видео в отдельном окне<button id="attach">Вернуть сюда</button></div><div class="bar"><b>Разговор</b><button class="quiet" data-say="Разговор скопирован">Скопировать разговор</button></div><div class="scroll" id="feed" tabindex="0" aria-label="Разговор"></div><button class="primary" id="back" hidden>К текущему месту</button></div>
   </div>
   <div class="shelf" id="shelf">
-    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button></div><i class="gap"></i><button class="primary" data-say="Здесь откроется выбор файла. Можно и перетащить его в окно">Открыть файл</button></div>
+    <div class="finder"><input type="search" id="find" placeholder="Найти запись" aria-label="Найти запись"><div id="filters"><button data-f="" aria-pressed="true">Все</button><button data-f="Звонок">Звонки</button><button data-f="Видео">Видео</button><button data-f="Звук">Звук</button></div><i class="gap"></i><button class="primary" id="openFile">Открыть файл</button></div>
     <div id="records"></div>
   </div>
+  <div class="intake" id="intake" aria-label="Распознавание файла">
+    <div class="ring"><canvas id="intakeRays" aria-hidden="true"></canvas><b id="percent"></b></div>
+    <div class="stage-name" id="stageName" role="status"></div><div class="left-time" id="leftTime"></div>
+    <div class="heard" id="heard" aria-hidden="true"></div>
+    <div class="after" id="after"><span>Когда закончим, сделать:</span><button data-v="Конспект" aria-pressed="false">Конспект</button><button data-v="Статья" aria-pressed="false">Статью</button><button data-v="Протокол" aria-pressed="false">Протокол</button></div>
+    <div class="goes" id="goes"></div>
+    <div class="act"><button id="halt"></button><button class="primary" id="another">Выбрать другой файл</button></div>
+  </div>
+  <div class="picker" id="picker" hidden><p>В программе здесь окно Windows. Для макета выберите:</p><button data-pick="video">Видео</button><button data-pick="sound">Звук</button><button data-pick="many">Сразу три файла</button><button data-pick="silent">Видео без звука</button><button data-pick="wrong">Не тот файл</button></div>
+  <div class="hint" id="hint" hidden><canvas id="hintRays" aria-hidden="true"></canvas><b>Отпустите, и начнём</b><small>Видео или звук, можно несколько сразу. Файл останется на своём месте</small></div>
   <div class="note" id="note" role="status" hidden><span id="noteText"></span><button id="undo">Отменить</button></div>
   <div class="player" id="player" inert><button class="play" id="play"><canvas id="glyphRays" aria-hidden="true"></canvas><span id="playText">Слушать</span></button><time id="now" aria-label="Текущее время"></time><div class="track" id="track"><input type="range" id="seek" min="0" step="any" aria-label="Место записи"><div class="tip" id="tip" hidden></div></div><time id="total" aria-label="Длительность записи"></time><button id="speed" title="Скорость"></button></div>
   <canvas id="rays" aria-hidden="true"></canvas>
@@ -444,7 +467,7 @@ function playerRays(){
  }
  const {rays,tail,p}=raysAt(mode,l,age,share,d.end,reduced.matches?0:breathing*5,missing);
  R=RING;
- document.querySelectorAll('#records canvas').forEach(x=>x.style.opacity=from?.canvas===x&&age>-FADE?0:'');
+ document.querySelectorAll('#records canvas,#intakeRays').forEach(x=>x.style.opacity=from?.canvas===x&&age>-FADE?0:'');
  if(age<=-FADE)return;
  const parts=listed&&segments.map(({start,end,speaker})=>[speaker,(end-start)/d.end]);
  for(const r of rays){
@@ -654,9 +677,11 @@ function renderWindow(){
  const list=listed&&!opened,seen=ease(clamp((age+FADE)/FADE));
  win.style.opacity=listed?1:seen;
  win.inert=age<=-FADE&&!listed;
- $('shelf').style.opacity=listed?1-ease(clamp((age+FADE)/(FADE+HOLD))):0;
- $('shelf').style.visibility=listed&&age<HOLD?'':'hidden';
- $('shelf').inert=!list;$('toList').inert=!ready();
+ const gone=1-ease(clamp((age+FADE)/(FADE+HOLD)));
+ for(const [id,on] of [['shelf',!page],['intake',!!page]]){
+  $(id).style.opacity=listed&&on?gone:0;$(id).style.visibility=listed&&on&&age<HOLD?'':'hidden';$(id).inert=!list||!on;
+ }
+ $('toList').inert=!ready()&&!(list&&page);
  win.style.visibility=win.inert?'hidden':'';
  win.style.setProperty('--reveal',ease(clamp((age-1.2)/(OPEN-1.2))));
  $('player').style.opacity=ease(clamp((age-1.38)/(OPEN-1.38)));
@@ -666,7 +691,7 @@ function renderWindow(){
  popView();
  if(restoreRow&&list&&age===-FADE){
   restoreRow=false;
-  document.querySelector(`#records .rec[data-i="${records.findIndex(x=>x.k===kind)}"] .go`)?.focus({preventScroll:true});
+  document.querySelector(`#records .rec[data-i="${rowIndex()}"] .go`)?.focus({preventScroll:true});
  }
  if(ready()&&restoreFocus){
   restoreFocus=false;
@@ -756,11 +781,13 @@ function moveTypes(canvases,press=false){
  drawTypes();
  if(typeMoves.size&&!typeFrame)typeFrame=requestAnimationFrame(typesFrame);
 }
+let page=null,openedRow=null,shownProgress=0,intakeFrame=0;
 let listed=false,restoreRow=false,filter='',removed=null;
 const speakerAtShare=(parts,u)=>{let end=0;for(const [n,w] of parts)if((end+=w)>u)return n;return parts.at(-1)[0]};
 function recordWords(x){return x.k?kinds[x.k].lines.filter(([,n])=>n!==null).map(([, ,t])=>t):x.words?[x.words]:[]}
 function recordState(x){
  if(x.progress===undefined)return x.note||'';
+ if(x.halted)return 'Остановлено';
  return x.progress?`Распознаётся, ${Math.floor(x.progress*100)}%`:'Ждёт очереди';
 }
 function shelf(){
@@ -796,33 +823,141 @@ function signs(){
  });
 }
 // The sign leaves its row and grows to full size before it unrolls.
+const rowIndex=()=>records.indexOf(openedRow?.k===kind?openedRow:records.find(x=>x.k===kind));
 function rowSign(){
- const i=records.findIndex(x=>x.k===kind),canvas=document.querySelector(`#records .rec[data-i="${i}"] canvas`);
+ if(page){
+  const canvas=$('intakeRays'),box=canvas.getBoundingClientRect();
+  return {canvas,r:INTAKE_R,x:box.left+box.width/2,y:box.top+box.height/2};
+ }
+ const i=rowIndex(),canvas=document.querySelector(`#records .rec[data-i="${i}"] canvas`);
  if(!canvas)return null;
  const box=canvas.getBoundingClientRect(),view=$('records').getBoundingClientRect();
  return box.bottom<view.top||box.top>view.bottom?null:{canvas,r:box.width*SIGN,x:box.left+box.width/2,y:box.top+box.height/2};
 }
 function heading(){
- const list=listed&&!opened;
- win.dataset.list=list?'on':'off';
- $('title').textContent=list?'Записи':d.title;$('when').textContent=list?'':d.when;
+ const list=listed&&!opened,own=openedRow?.k===kind?openedRow:null;
+ win.dataset.list=list?page?'file':'on':'off';
+ $('title').textContent=list?page?.title??'Записи':own?.title??d.title;
+ $('when').textContent=list?page?`${page.type}, ${page.length}`:'':own?.file?`${own.type}, ${own.length}`:d.when;
  document.querySelectorAll('#kinds button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===(list?'list':kind)));
 }
 function toList(){
- const from=opened;
+ const from=opened,left=!opened&&page;
+ if(left){leavePage();return}
+ page=null;
  listed=true;frozen=false;
  if(from)setOpen(false);else{heading();refresh()}
  restoreRow=true;refresh();
 }
 setInterval(()=>{
- const x=records.find(x=>x.progress>0);
- if(!x||!listed||opened||x.gone)return;
- x.progress=x.progress+.002;
- if(x.progress>=1){delete x.progress;x.parts=[[1,.5],[2,.2],[1,.3]]}
+ const waiting=records.filter(x=>x.progress!==undefined&&!x.gone&&!x.halted);
+ const x=waiting.find(x=>x.progress>0)??waiting[0];
+ if(!x||!win.isConnected||!listed)return;
+ // A fresh file takes a quarter of a minute here instead of several.
+ x.progress+=x.file?.034/(slow?3:1):.002;
+ if(x.progress>=1)finishFile(x);
  const row=document.querySelector(`#records .rec[data-i="${records.indexOf(x)}"] .state`);
- if(row)row.textContent=recordState(x);
- signs();
+ if(row&&x.progress!==undefined)row.textContent=recordState(x);
+ if(!opened){signs();pageText()}
 },500);
+function finishFile(x){
+ delete x.progress;x.ended=seconds();
+ if(x.file){x.k=x.type==='Видео'?'lecture':'audio';x.parts=speech(x.k);x.has=[...x.then].join(', ').replace(/, (.)/g,(_,c)=>', '+c.toLowerCase())}
+ else x.parts=[[1,.5],[2,.2],[1,.3]];
+ shelf();
+ if(page===x&&!opened){
+  if(x.k){openedRow=x;setTimeout(()=>{if(page===x&&!opened){show(x.k);pos=0;time();setOpen(true)}},450)}
+  else{page=null;heading();refresh()}
+ }else if(x.file)say(`Готово: «${x.title}»`);
+}
+// The big sign fills up while the file is being recognised, then unrolls into its timeline.
+const INTAKE_R=76;
+function drawIntake(now=seconds()){
+ const frame=canvasFrame($('intakeRays'));if(!frame||!page)return;
+ const {g,w,h}=frame,{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set()),pale=mix(colors.surfaceInk,colors.muted,page.error?.3:.4);
+ const goal=page.error?0:page.progress??1,live=!plain()&&goal<1&&!page.halted&&shownProgress>0;
+ shownProgress=plain()?goal:shownProgress+(goal-shownProgress)*.08;
+ // Once the speakers are known, the sign takes their colours and only then unrolls.
+ const known=page.k?ease(clamp((now-page.ended)/.4)):0,said=u=>known?speakerColor(speakerAtShare(page.parts,u)):pale;
+ g.translate(w/2,h/2);g.scale(INTAKE_R/R,INTAKE_R/R);
+ rays.forEach((ray,i)=>{
+  const done=ease(clamp(shownProgress*LOGO_BARS-i)),edge=Math.exp(-(((shownProgress*LOGO_BARS-i-.5)/1.6)**2));
+  const swell=live?1+.45*edge*(.5+.5*Math.sin(now*5)):1;
+  const grown={...ray,h:ray.h*swell,x:ray.x*(1+(swell-1)*.13),y:ray.y*(1+(swell-1)*.13)};
+  strokeRay(g,grown,ink(mix(pale,mix(gradient(colors.accent,colors.they,ray.a0),said(ray.u),known),done)));
+ });
+ strokeRay(g,tail,ink(mix(pale,mix(mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE)),said(.6),known),page.error?0:1)));
+}
+const intakeMoves=()=>!plain()&&!page.error&&(page.progress>0&&!page.halted||page.progress===undefined||Math.abs(shownProgress-page.progress)>.002);
+function intakeLoop(){
+ intakeFrame=0;
+ if(!page||opened||!listed)return;
+ drawIntake();
+ if(intakeMoves())intakeFrame=requestAnimationFrame(intakeLoop);
+}
+function pageText(){
+ if(!page||opened)return;
+ const x=page,p=x.progress??1,wait=x.progress===0&&!x.halted;
+ const put=(id,text)=>{if($(id).textContent!==text)$(id).textContent=text};
+ put('percent',x.error?'':wait?'':Math.floor(p*100)+'%');
+ put('stageName',x.error||(x.halted?'Остановлено':wait?'Ждёт очереди':p<.05?'Читаем файл':p<.9?'Распознаём речь':p<1?'Разбираемся, кто говорит':'Готово'));
+ const minutes=Math.ceil((1-p)*(x.file?6:9));
+ put('leftTime',x.error?x.advice:x.halted?'Готовое сохранено, можно продолжить с этого места':wait?'Начнём, как только закончим предыдущий файл':p<.05||p>=1?'':`Осталось около ${minutes} ${minutes===1?'минуты':'минут'}`);
+ const said=x.file&&!x.error?lecture.lines.filter(([t,n])=>n!==null&&at(t)/lecture.end<(p-.05)/.85).slice(-3).map(l=>l[2]):[];
+ const html=said.map(t=>`<p>${esc(t)}</p>`).join('');if($('heard').innerHTML!==html)$('heard').innerHTML=html;
+ $('heard').style.display=x.error?'none':''; $('after').hidden=$('goes').hidden=!!x.error;$('after').style.display=x.error?'none':'';
+ document.querySelectorAll('#after button').forEach(b=>b.setAttribute('aria-pressed',!!x.then?.has(b.dataset.v)));
+ put('goes',x.then?.size?'Для этого текст уйдёт в Gemini. Видео и звук останутся на компьютере':'');
+ $('halt').style.display=x.error||p>=1?'none':'';put('halt',x.halted?'Продолжить':'Остановить');
+ $('another').style.display=x.error?'':'none';
+ if(!intakeFrame&&intakeMoves())intakeFrame=requestAnimationFrame(intakeLoop);
+ else if(plain())drawIntake();
+}
+function openPage(x,from=null){
+ $('picker').hidden=true;$('note').hidden=true;
+ page=x;x.then??=new Set();listed=true;shownProgress=plain()||from?x.progress??0:0;
+ heading();refresh();pageText();drawIntake();
+ if(from)flight($('intakeRays'),from);
+ $(x.error?'another':'halt').focus({preventScroll:true});
+}
+function leavePage(){
+ const x=page,from=$('intakeRays').getBoundingClientRect();
+ page=null;shelf();heading();refresh();
+ const row=document.querySelector(`#records .rec[data-i="${records.indexOf(x)}"]`);
+ if(row){flight(row.querySelector('canvas'),from);row.querySelector('.go').focus({preventScroll:true})}else $('openFile').focus({preventScroll:true});
+}
+function take(what){
+ $('picker').hidden=true;
+ if(opened){playing=false;buttons();listed=true;opened=false;age=-FADE;schedule(seconds())}
+ if(what==='silent'||what==='wrong'){
+  openPage(what==='silent'?{title:'Заставка.mp4',type:'Видео',length:'12 секунд',error:'В этом файле нет звука',advice:'Распознавать нечего. Проверьте, тот ли файл выбран'}
+   :{title:'Смета.xlsx',type:'Файл',length:'не запись',error:'Такой файл программа не читает',advice:'Подойдут видео и звук: MP4, MKV, MOV, MP3, M4A, WAV и другие'});
+  return;
+ }
+ const file=(title,type,length)=>({day:'Сегодня',time:'Сейчас',type,title,length,parts:[[1,1]],progress:0,file:true,then:new Set(),frame:type==='Видео'?frameAt(1400):undefined});
+ const fresh=what==='many'?[file('Занятие про карту','Видео','33 минуты'),file('Голосовая заметка','Звук','4 минуты'),file('Вопросы после занятия','Звук','12 минут')]:[what==='sound'?file('Голосовая заметка','Звук','33 минуты'):file('Занятие про карту','Видео','33 минуты')];
+ // The mock-up lets the newcomer go first.
+ for(const x of records)if(x.progress>0)finishFile(x);
+ records.unshift(...fresh);$('find').value='';filter='';document.querySelectorAll('#filters button').forEach(b=>b.setAttribute('aria-pressed',!b.dataset.f));
+ page=null;shelf();heading();refresh();$('records').scrollTop=0;
+ if(fresh.length>1)say('Добавлено три файла, распознаем по очереди');else openPage(fresh[0]);
+}
+function hint(on){
+ if($('hint').hidden===!on)return;
+ $('hint').hidden=!on;
+ if(!on)return;
+ const {g,w,h}=canvasFrame($('hintRays')),{rays,tail}=raysAt('open',signLayout,0,0,1,0,new Set());
+ g.translate(w/2,h/2);g.scale(96/R,96/R);
+ for(const ray of rays)strokeRay(g,ray,ink(gradient(colors.accent,colors.they,ray.a0)));
+ strokeRay(g,tail,ink(mix(colors.accent,colors.they,.5+.5*Math.sin(TAIL_ANGLE))));
+ // The ring opens wide to let the file in.
+ if(!plain())$('hintRays').animate([{transform:'scale(.7)',opacity:0},{transform:'none',opacity:1}],{duration:220,easing:'cubic-bezier(.2,.8,.3,1)'});
+}
+$('openFile').onclick=$('another').onclick=e=>{e.stopPropagation();if(page){page=null;heading();refresh()}$('picker').hidden=!$('picker').hidden;if(!$('picker').hidden)$('picker').querySelector('button').focus({preventScroll:true})};
+$('picker').onclick=e=>{if(e.target.dataset.pick)take(e.target.dataset.pick)};
+document.addEventListener('click',e=>{if(!e.target.closest('#picker'))$('picker').hidden=true});
+$('after').onclick=e=>{const v=e.target.dataset.v;if(!v)return;page.then.has(v)?page.then.delete(v):page.then.add(v);pageText()};
+$('halt').onclick=()=>{page.halted=!page.halted;shelf();pageText()};
 document.querySelectorAll('#filters button').forEach(b=>{if(b.dataset.f)b.insertAdjacentHTML('afterbegin',`<canvas class="type" data-type="${b.dataset.f}" aria-hidden="true"></canvas>`)});
 $('find').oninput=shelf;
 $('filters').onclick=e=>{const b=e.target.closest('button'),f=b?.dataset.f;if(f===undefined)return;filter=f;e.currentTarget.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b));shelf();const sign=b.querySelector('canvas');moveTypes(sign?[sign]:[],true)};
@@ -830,14 +965,15 @@ $('records').onclick=e=>{
  const row=e.target.closest('.rec');if(!row)return;
  const x=records[row.dataset.i];
  if(e.target.closest('.del')){x.gone=true;removed=x;shelf();say('Запись удалена',true)}
- else if(x.progress!==undefined)say('Запись откроется, когда появится первый текст');
+ else if(x.progress!==undefined)openPage(x,row.querySelector('canvas').getBoundingClientRect());
  else if(!x.k)say('В макете открываются лекции и «Подготовка стенда»');
- else{show(x.k);setOpen(true)}
+ else{openedRow=x;show(x.k);setOpen(true)}
 };
 $('toList').onclick=toList;
-win.ondragover=e=>{e.preventDefault();win.classList.toggle('drop',listed&&!opened)};
-win.ondragleave=e=>{if(!win.contains(e.relatedTarget))win.classList.remove('drop')};
-win.ondrop=e=>{e.preventDefault();win.classList.remove('drop');if(listed&&!opened)say('Здесь начнётся распознавание файла')};
+// The mock-up never looks inside the dropped file.
+win.ondragover=e=>{e.preventDefault();hint(true)};
+win.ondragleave=e=>{if(!win.contains(e.relatedTarget))hint(false)};
+win.ondrop=e=>{e.preventDefault();hint(false);take(e.dataTransfer.files.length>1?'many':'video')};
 // The picture moves between its place in the window and a window of its own.
 const popped=()=>video==='pop'&&kind==='lecture'&&opened;
 let popDrag=null,popPlace=null;
@@ -924,7 +1060,7 @@ function resume(){
 }
 
 $('open').onclick=()=>setOpen(true);
-$('close').onclick=()=>{listed=false;if(opened)setOpen(false);else{refresh();$('open').focus({preventScroll:true})}};
+$('close').onclick=()=>{listed=false;page=null;heading();if(opened)setOpen(false);else{refresh();$('open').focus({preventScroll:true})}};
 $('slow').onclick=e=>{
  const now=seconds();advance(now);
  slow=!slow;e.currentTarget.setAttribute('aria-pressed',slow);refresh(now);
@@ -932,7 +1068,7 @@ $('slow').onclick=e=>{
 $('kinds').onclick=e=>{
  if(!e.target.dataset.v)return;
  if(e.target.dataset.v==='list'){if(listed&&!opened)moveTypes(typeSigns());toList();return}
- listed=false;show(e.target.dataset.v);
+ listed=false;page=null;openedRow=null;show(e.target.dataset.v);
  if(!opened||frozen)setOpen(true);
 };
 function size(v){win.style.width=v+'px';win.style.height='';document.querySelectorAll('#sizes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v))}
@@ -1001,6 +1137,8 @@ $('undo').onclick=undo;
 document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  if(e.key==='Escape'&&e.target.closest?.('#pop')){if(!document.fullscreenElement)attach();e.preventDefault();return}
  if(e.key==='Escape'){
+  if(!e.repeat&&!$('picker').hidden){$('picker').hidden=true;$('openFile').focus();return}
+  if(!e.repeat&&!opened&&page){leavePage();return}
   if(e.repeat||!opened)return;
   if(!$('menu').hidden){menu(false);$('more').focus()}
   else if(ready()&&editing>=0)finish(false);
@@ -1014,7 +1152,7 @@ document.onkeydown=e=>{const typing=e.target.tagName==='TEXTAREA';
  else if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();undo()}
  else if(e.key===' '&&e.target.tagName!=='BUTTON'){e.preventDefault();$('play').click()}
  else if(e.key==='ArrowLeft'||e.key==='ArrowRight'){e.preventDefault();go(pos+(e.key==='ArrowLeft'?-5:5))}};
-function recolor(){palette();refresh();drawTypes()}
+function recolor(){palette();refresh();drawTypes();drawIntake()}
 $('flowers').onchange=()=>{feed();refresh()};
 $('theme').onchange=$('palette').onchange=recolor;
 darkMode.addEventListener('change',recolor);
@@ -1035,6 +1173,8 @@ const requestedKind=ask.get('kind')??(ask.has('build')?'call':'lecture');
 size(ask.get('w')||'1180');show(Object.hasOwn(kinds,requestedKind)?requestedKind:'lecture',true);
 shelf();
 if(listed&&!opened&&!ask.has('still'))moveTypes(typeSigns());else drawTypes();
+if(ask.has('file')){take(ask.get('file'));if(page&&ask.has('done')){page.progress=shownProgress=parameter('done');pageText();drawIntake()}}
+if(ask.has('hint'))hint(true);
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
 for(const id of ['rays','result','track','popRays'])resized.observe($(id));
 window.addEventListener('resize',()=>{refresh();drawTypes()});
