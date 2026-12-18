@@ -15,6 +15,7 @@
 **Дальше:** правка слов [#35](https://github.com/IavnFGV/handy-steno/issues/35), конспект и статья [#36](https://github.com/IavnFGV/handy-steno/issues/36), подхват записей VD (#51).
 
 ## Проверить автору
+- Повторить нагрузочный прогон (`scripts/load_test.py`, PR #74) на настоящей папке и сравнить с 1,93× и 7,5 с загрузки на файл: модели в очереди теперь грузятся один раз ([#75](https://github.com/IavnFGV/handy-steno/issues/75)). На выдуманных файлах загрузка стала 0,3 с, скорость 5,2× → 9,1×.
 - Звонок дольше часа: пропуски звука ([#17](https://github.com/IavnFGV/handy-steno/issues/17)), наушники выдернуть и вернуть ([#6](https://github.com/IavnFGV/handy-steno/issues/6)), слышны ли обе стороны.
 - Протокол на настоящем звонке. Claude и ChatGPT проверены только на поддельном сервере, качество не измерено.
 - Скрытие окна на настоящей демонстрации в Teams, Zoom и Meet, масштаб 125–200 % и два монитора ([#1](https://github.com/IavnFGV/handy-steno/issues/1)).

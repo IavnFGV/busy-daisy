@@ -11,7 +11,7 @@ import threading
 
 from archive import NAME
 from file_audio import MediaError, identify, match, media_kind
-from file_process import Worker
+from file_process import Workers
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
 from recording_info import write_info
 from session import new_recording_folder, recording_lock
@@ -43,8 +43,9 @@ def terminated(process, notified):
 
 
 class FileJobs:
-    def __init__(self, settings, lock, report, start=Worker, observe=None):
-        self.settings, self.lock, self.report, self.start = settings, lock, report, start
+    def __init__(self, settings, lock, report, start=None, observe=None):
+        self.settings, self.lock, self.report = settings, lock, report
+        self.start = Workers() if start is None else start
         self.observe = observe
         self.folder = self.process = self.last = None
         self.pending = []
@@ -62,10 +63,12 @@ class FileJobs:
             while not self.closed.wait(0.25):
                 with suppress(*STORAGE):
                     self.tick()
+                self.unload(self.live)
         finally:
             if self.process is not None:
                 with suppress(OSError):
                     self.process.close()
+            self.unload(True)
 
     def publish(self, phase, data, error=None):
         message = dict(call=self.folder.name, name=Path(data['source']['path']).name, state=phase, **status(data))
@@ -343,6 +346,13 @@ class FileJobs:
             if folder == self.folder:
                 self.folder = self.last = None
 
+    def unload(self, now):
+        # Idle models leave after a quiet spell; a live call takes the memory and NPU at once.
+        action = getattr(self.start, 'release' if now else 'trim', None)
+        if callable(action):
+            with suppress(OSError):
+                action()
+
     def interrupt(self):
         if self.process is not None and self.stopping is None:
             self.stopping = threading.Event()
@@ -354,6 +364,7 @@ class FileJobs:
         with self.lock:
             self.live = True
             notified = self.interrupt()
+        self.unload(True)
         if notified is not None:
             notified.wait(STOP_TIMEOUT)
         try:
@@ -367,6 +378,7 @@ class FileJobs:
         with self.lock:
             self.closed.set()
             notified = self.interrupt()
+        self.unload(True)
         if notified is not None:
             notified.wait(STOP_TIMEOUT)
         self.thread.join(STOP_TIMEOUT)

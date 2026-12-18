@@ -4,6 +4,7 @@ from contextlib import closing, contextmanager
 import json
 import os
 from pathlib import Path
+import queue
 import sqlite3
 import threading
 
@@ -13,7 +14,7 @@ from audio import EMPTY_PCM
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from file_audio import MediaError, hold_source, identify, local_attributes, match, open_sound
-from pipes import private_stdin
+from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, Parakeet
 from segment import OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
 from session import recording_lock, seconds, text, write_transcript
@@ -246,23 +247,60 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 return 1
 
 
-def run_worker():
-    parent = private_stdin()
-    request = json.loads(parent.readline())
-
-    def watch_parent():
-        if not parent.read(1):
-            os._exit(1)
-
-    threading.Thread(target=watch_parent, daemon=True).start()
-    folder = Path(request['folder'])
+def request_of(line):
+    request = json.loads(line)
     settings = request['settings']
     for name in ('gigaam_vad_assets', 'parakeet_assets', 'encoder', 'model_cache', 'diarization_models'):
         if settings.get(name):
             settings[name] = Path(settings[name])
     if settings.get('model_cache'):
         settings['model_cache'] /= 'file-import'
-    return transcribe(folder, settings)
+    return Path(request['folder']), settings
+
+
+class Loaded:
+    """Models stay loaded between files of one worker. The pool restarts it when settings change."""
+
+    def __init__(self, models=None, speakers=None):
+        self.make_models = models or models_for
+        self.make_speakers = speakers or (lambda settings: DiarizationModels(
+            settings['diarization_models'], settings.get('diarization_threads', 2)))
+        self.speech = self.speakers = None
+
+    def models(self, settings):
+        if self.speech is None:
+            self.speech = self.make_models(settings)
+        return self.speech
+
+    def diarizer(self, settings):
+        if self.speakers is None:
+            self.speakers = self.make_speakers(settings)
+        return OnlineDiarization(self.speakers, **settings.get('diarization_options', {}))
+
+
+def serve_files(requests, reply, work=transcribe, loaded=None):
+    loaded = loaded or Loaded()
+    for line in requests:
+        folder, settings = request_of(line)
+        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer)
+        reply(code)
+
+
+def run_worker():
+    parent = private_stdin()
+    replies = private_stdout()
+    requests = queue.SimpleQueue()
+
+    def watch_parent():
+        # EOF means the core closed us or died.
+        for line in parent:
+            requests.put(line)
+        os._exit(1)
+
+    threading.Thread(target=watch_parent, daemon=True).start()
+    # The core closes this worker after a failure, so the next file loads fresh models.
+    serve_files(iter(requests.get, None), lambda code: write_all(replies, b'%d\n' % code))
+    return 0
 
 
 if __name__ == '__main__':
