@@ -19,8 +19,12 @@ internal sealed class Listening
     private string? shown;
     private FileSource? shownSource;
     private VideoWindow? video;
-    private double position, speed = 1;
+    private double position, speed = 1, partStart;
+    private SavedCall? CurrentItem => client.Project ? ProjectTimeline.At(client.Items, position) : null;
+    private string? SoundFolder => client.Project ? CurrentItem?.Folder : client.Folder;
+    private FileWork? SoundFile => client.Project ? CurrentItem?.File : client.File;
     private SoundFrom playing;
+    private IReadOnlyList<SavedCall>? knownItems;
 
     public Listening(CallClient client, Func<bool> starting)
     {
@@ -79,12 +83,12 @@ internal sealed class Listening
 
     public double Position => playing switch
     {
-        SoundFrom.Windows => media.Position,
+        SoundFrom.Windows => partStart + media.Position,
         SoundFrom.None => position,
-        _ => call.Position,
+        _ => partStart + call.Position,
     };
 
-    public double Length => PlayerPlan.Length(client.Elapsed.TotalSeconds, media.Length, client.Feed);
+    public double Length => client.Project ? client.Elapsed.TotalSeconds : PlayerPlan.Length(client.Elapsed.TotalSeconds, media.Length, client.Feed);
 
     /// <summary>How loud it is now, from 0 to 1. Windows does not tell, so then it is whether someone speaks.</summary>
     public double Level => playing switch
@@ -95,18 +99,22 @@ internal sealed class Listening
     };
 
     /// <summary>What can be heard now, or why not.</summary>
-    public PlayerChoice Choice => PlayerPlan.Choose(Facts());
+    public PlayerChoice Choice => client.Project && CurrentItem is { } item && (item.Missing || item.Away || item.Error != null)
+        ? new(SoundFrom.None, item.Error?.Message ?? (item.Away ? "Запись в облаке. Выберите другую запись на полосе или в меню." : "Запись недоступна. Выберите другую запись на полосе или в меню."))
+        : PlayerPlan.Choose(Facts());
 
     private PlayerFacts Facts()
     {
-        var folder = client.Folder;
+        var folder = SoundFolder;
+        if (client.Project && (CurrentItem == null || CurrentItem.Missing || CurrentItem.Away || CurrentItem.Error != null))
+            return new(false, null);
         var recording = starting() || client.Phase != Phase.Done;
         if (recording || folder == null) return new(recording, folder);
-        if (client.File is { } file)
+        if (SoundFile is { } file)
         {
             var problem = Soundtrack.Problem(file);
-            var failed = (problem is { Code: "format" } || client.Kind == "video") && Locate(file) is { } path && refused.Contains(path);
-            return new(false, folder, file, Source: problem, WindowsFailed: failed, Video: client.Kind == "video");
+            var failed = (problem is { Code: "format" } || (client.Project ? CurrentItem?.Kind : client.Kind) == "video") && Locate(file) is { } path && refused.Contains(path);
+            return new(false, folder, file, Source: problem, WindowsFailed: failed, Video: (client.Project ? CurrentItem?.Kind : client.Kind) == "video");
         }
         var sound = Soundtrack.Files(folder).Any();
         return new(false, folder, CallSound: sound, SoundRemoved: !sound && Soundtrack.Removed(folder));
@@ -156,10 +164,10 @@ internal sealed class Listening
         if (again) Halt();
         position = PlayerPlan.Clamp(seconds, Length);
         Jumped?.Invoke();
-        if (again) Begin(Choice.From, position);
+        if (again && Choice.Playable) Begin(Choice.From, position);
         else
         {
-            media.Seek(position, speed);
+            media.Seek(position - (CurrentItem?.StartS ?? 0), speed);
             Changed?.Invoke();
             Moved?.Invoke();
         }
@@ -171,7 +179,7 @@ internal sealed class Listening
     {
         speed = PlayerPlan.NextSpeed(speed);
         if (Playing) Go(Position);
-        else { media.Seek(position, speed); Changed?.Invoke(); }
+        else { media.Seek(position - (CurrentItem?.StartS ?? 0), speed); Changed?.Invoke(); }
     }
 
     /// <summary>Silence at once: a recording begins, a window closes, files are thrown away.</summary>
@@ -180,6 +188,16 @@ internal sealed class Listening
     /// <summary>The shown recording has changed or a call has begun: what sounded stops, a new one starts from its beginning.</summary>
     public void Follow()
     {
+        if (shown == client.Id && client.Project && knownItems != client.Items)
+        {
+            var keptPosition = ProjectTimeline.Preserve(knownItems ?? [], client.Items, Position);
+            var wasPlaying = Playing;
+            Halt();
+            media.Close();
+            position = keptPosition;
+            if (wasPlaying && Choice.Playable) Begin(Choice.From, position);
+        }
+        knownItems = client.Items;
         if (shown != client.Id || shownSource != client.File?.Source)
         {
             Halt();
@@ -194,10 +212,13 @@ internal sealed class Listening
 
     private void Begin(SoundFrom from, double at)
     {
+        if (from == SoundFrom.None) { Changed?.Invoke(); return; }
+        position = at;
         try
         {
-            if (from == SoundFrom.Windows) media.Start(Soundtrack.Locate(client.File!.Source), at, speed);
-            else call.Start(from == SoundFrom.Call ? new Soundtrack(client.Folder!) : new Soundtrack(client.File!.Source), at, speed);
+            partStart = CurrentItem?.StartS ?? 0;
+            if (from == SoundFrom.Windows) media.Start(Soundtrack.Locate(SoundFile!.Source), at - partStart, speed);
+            else call.Start(from == SoundFrom.Call ? new Soundtrack(SoundFolder!) : new Soundtrack(SoundFile!.Source), at - partStart, speed);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
@@ -226,9 +247,21 @@ internal sealed class Listening
         if (playing == SoundFrom.None) return;
         var still = playing == SoundFrom.Windows ? media.Playing : call.Playing;
         if (still) return;
-        position = playing == SoundFrom.Windows ? media.Position : call.Position;
+        var completed = playing == SoundFrom.Windows ? media.Completed : call.Completed;
+        position = partStart + (playing == SoundFrom.Windows ? media.Position : call.Position);
         playing = SoundFrom.None;
         clock.Stop();
+        if (client.Project && completed)
+        {
+            var ended = ProjectTimeline.At(client.Items, partStart);
+            if (ended != null && client.Items.SkipWhile(item => item.Id != ended.Id).Skip(1).FirstOrDefault() is { } next)
+            {
+                position = next.StartS;
+                media.Close();
+                if (Choice.Playable) Begin(Choice.From, position);
+                else if (Choice.Message is { } message) Failed?.Invoke(message);
+            }
+        }
         Changed?.Invoke();
     }
 }

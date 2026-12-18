@@ -15,7 +15,7 @@ namespace HandySteno.Overlay;
 /// Recordings, frames, words and sound are invented and written to a temporary folder.
 /// With --shots folder it goes through the list, several files, the opening and the flight into the player, saves pictures there and closes.
 /// </summary>
-internal sealed class RecordingsDemo
+internal sealed partial class RecordingsDemo
 {
     private static readonly (string At, int? Speaker, string Text)[] Lines =
     [
@@ -36,6 +36,7 @@ internal sealed class RecordingsDemo
     private DemoCore core = null!;
     private CallClient client = null!;
     private MinutesWindow window = null!;
+    private Listening listening = null!;
     private bool empty;
 
     public RecordingsDemo(string? shots) => this.shots = shots;
@@ -47,6 +48,7 @@ internal sealed class RecordingsDemo
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         Directory.CreateDirectory(Recordings);
         Invent();
+        InventProjects();
         core = new DemoCore(this);
         client = new CallClient(core);
         _ = client.RunAsync();
@@ -60,7 +62,7 @@ internal sealed class RecordingsDemo
                 session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
             },
         });
-        var listening = new Listening(client, () => false);
+        listening = new Listening(client, () => false);
         var files = new FileDesk(client, () => null);
         while (!client.Connected) await Task.Delay(30);
         window = new MinutesWindow(client, listening, files, _ => { }, () => false) { Width = 1180, Height = 780 };
@@ -81,6 +83,37 @@ internal sealed class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        window.CallsPage.ExpandProject("project-demo-lecture");
+        await Task.Delay(150);
+        shot("project-list");
+        window.CallsPage.OpenRow("project-demo-lecture");
+        await Task.Delay(900);
+        shot("project-open");
+        listening.Go(94.8);
+        listening.Play();
+        await Task.Delay(1300);
+        listening.Pause();
+        log.AppendLine($"После конца первой записи: {ProjectTimeline.At(client.Items, listening.Position)?.Id}, общее время {listening.Position:0.00}; ожидается demo-part-2, больше 95");
+        listening.Go(95.2);
+        await client.MoveInProjectAsync("project-demo-lecture", "demo-part-2", 0);
+        await Task.Delay(250);
+        log.AppendLine($"После перестановки: {ProjectTimeline.At(client.Items, listening.Position)?.Id}, местное время {listening.Position:0.00}; ожидается demo-part-2, 0,20");
+        window.ShowProjectOrder();
+        await Task.Delay(300);
+        shot("project-order");
+        window.CloseProjectOrder();
+        await client.MoveInProjectAsync("project-demo-lecture", "demo-part-2", 1);
+        var testProject = await client.CreateProjectAsync(["20000000-stend", "20000000-planerka"]);
+        await client.RenameProjectAsync(testProject, "Демонстрационный проект");
+        await client.AddToProjectAsync(testProject, ["20000000-zvuk"]);
+        await client.RemoveFromProjectAsync(testProject, "20000000-zvuk");
+        await client.DissolveProjectAsync(testProject);
+        log.AppendLine("Создание, название, добавление, исключение и разбор проекта: выполнены.");
+        window.Width = 720;
+        await Task.Delay(300);
+        shot("project-narrow");
+        window.Width = 1180;
+        window.Open(calls: true);
 
         window.CallsPage.Filter(ShelfFilter.Video);
         await Task.Delay(700);
@@ -348,10 +381,11 @@ internal sealed class RecordingsDemo
             var id = request.GetProperty("id").GetInt32();
             var args = request.GetProperty("args");
             object reply = new { type = "reply", id, ok = true, changed = true };
+            if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
             switch (request.GetProperty("command").GetString())
             {
                 case "list_calls":
-                    Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.calls.ToArray<object>() });
+                    Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.Library() });
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });

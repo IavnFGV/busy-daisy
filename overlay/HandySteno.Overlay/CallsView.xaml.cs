@@ -21,6 +21,7 @@ public partial class CallsView : UserControl
     [
         (ShelfFilter.All, "Все", null), (ShelfFilter.Calls, "Звонки", RaySignForm.Phone),
         (ShelfFilter.Video, "Видео", RaySignForm.Camera), (ShelfFilter.Sound, "Звук", RaySignForm.Speaker),
+        (ShelfFilter.Projects, "Проекты", RaySignForm.Project),
     ];
     private readonly Dictionary<string, RecordRow> rows = [];
     private readonly Dictionary<string, TextBlock> days = [];
@@ -33,6 +34,36 @@ public partial class CallsView : UserControl
     private (string Call, FrameworkElement Question)? asked;
     private ShelfFilter filter;
     private string? failed;
+    private readonly HashSet<string> expanded = [];
+    private readonly ProjectSelection selection = new();
+    private IReadOnlyList<string> fresh = [];
+    internal void Fresh(IReadOnlyList<string> ids) => fresh = ids;
+
+    private void GatherFresh(object sender, RoutedEventArgs e) => Gather(fresh);
+    private void GatherSelected(object sender, RoutedEventArgs e) => Gather(selection.Ids);
+    private void ClearSelected(object sender, RoutedEventArgs e) { selection.Clear(); Draw(); }
+    private void Gather(IEnumerable<string> ids)
+    {
+        var calls = ids.ToArray();
+        if (calls.Length < 2) return;
+        run(async () =>
+        {
+            var id = await client.CreateProjectAsync(calls);
+            selection.Clear();
+            ShowAdded(null);
+            expanded.Add(id);
+            await client.ListCallsAsync();
+            Draw();
+        });
+    }
+
+    private void Select(SavedCall call)
+    {
+        var ordered = Shelf.Group(client.Calls ?? [], filter, DateTime.Now).SelectMany(day => day.Calls)
+            .Where(item => item.Sort != Kinds.Project && item.Project == null).Select(item => item.Id).ToArray();
+        selection.Choose(call.Id, ordered, Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+        Draw();
+    }
 
     public CallsView()
     {
@@ -138,6 +169,13 @@ public partial class CallsView : UserControl
 
     internal void Draw()
     {
+        selection.Retain((client.Calls ?? []).Where(call => call.Sort != Kinds.Project).Select(call => call.Id));
+        if (filter == ShelfFilter.Projects && client.Calls?.Any(call => call.Sort == Kinds.Project) != true) filter = ShelfFilter.All;
+        DrawFilters();
+        filters[ShelfFilter.Projects].Visibility = client.Calls?.Any(call => call.Sort == Kinds.Project) == true ? Visibility.Visible : Visibility.Collapsed;
+        SelectionBar.Visibility = selection.Ids.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        SelectionText.Text = $"Выбрано {selection.Ids.Count}: ";
+        GatherAdded.IsEnabled = fresh.Count >= 2 && !client.Busy;
         var viewport = Scroll.Template?.FindName("PART_ScrollContentPresenter", Scroll) as FrameworkElement;
         var first = IsVisible && viewport != null
             ? ArchiveAnchor.Capture(Rows.Children.OfType<FrameworkElement>().Where(row => row.Tag is string)
@@ -151,7 +189,7 @@ public partial class CallsView : UserControl
         var shelf = Shelf.Group(calls, filter, now);
         DrawEmpty(calls.Count, shelf.Count);
 
-        foreach (var gone in rows.Keys.Except(calls.Select(call => call.Id)).ToList()) rows.Remove(gone);
+        foreach (var gone in rows.Keys.Except(calls.SelectMany(call => new[] { call.Id }.Concat(call.Items?.Select(item => item.Id) ?? []))).ToList()) rows.Remove(gone);
         var wanted = new List<UIElement>();
         foreach (var day in shelf)
         {
@@ -167,6 +205,14 @@ public partial class CallsView : UserControl
                 if (!rows.TryGetValue(call.Id, out var row)) rows[call.Id] = row = new RecordRow(this, call.Id);
                 row.Draw(call, files.Of(call.Id, call.File) ?? files.Job(call.Id), now);
                 wanted.Add(asked?.Call == call.Id ? asked.Value.Question : row);
+                if (call.Sort == Kinds.Project && expanded.Contains(call.Id))
+                    foreach (var item in call.Items ?? [])
+                    {
+                        if (!rows.TryGetValue(item.Id, out var child)) rows[item.Id] = child = new RecordRow(this, item.Id);
+                        child.Draw(item with { Project = call.Id }, files.Of(item.Id, item.File), now);
+                        child.Margin = new Thickness(36, 0, 0, 2);
+                        wanted.Add(child);
+                    }
             }
         }
         for (var i = Rows.Children.Count - 1; i >= 0; i--)
@@ -221,8 +267,10 @@ public partial class CallsView : UserControl
     internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null) => run(async () =>
     {
         listening.Stop();
-        if (sign != null && state != null) Opening?.Invoke(call, sign, state);
-        await client.OpenCallAsync(call);
+        if (sign != null && state != null && client.Calls?.Any(item => item.Id == call && item.Sort == Kinds.Project) != true)
+            Opening?.Invoke(call, sign, state);
+        if (client.Calls?.Any(item => item.Id == call && item.Sort == Kinds.Project) == true) await client.OpenProjectAsync(call);
+        else await client.OpenCallAsync(call);
         Opened?.Invoke();
     });
 
@@ -240,6 +288,7 @@ public partial class CallsView : UserControl
 
     /// <summary>For the demo: the same as pressing a filter.</summary>
     internal void Filter(ShelfFilter value) => Choose(value);
+    internal void ExpandProject(string id) { expanded.Add(id); Draw(); }
 
     /// <summary>For the demo: the same as pressing a row.</summary>
     internal void OpenRow(string call)
@@ -314,7 +363,7 @@ public partial class CallsView : UserControl
             }
             run(async () =>
             {
-                try { await client.RenameCallAsync(call.Id, name); }
+                try { if (call.Sort == Kinds.Project) await client.RenameProjectAsync(call.Id, name); else await client.RenameCallAsync(call.Id, name); }
                 finally { Back(call.Id); }
             });
         }
@@ -354,6 +403,27 @@ public partial class CallsView : UserControl
 
     private void Ask(SavedCall call)
     {
+        if (call.Sort == Kinds.Project)
+        {
+            var menu = new ContextMenu();
+            MinutesWindow.ThemeMenu(menu);
+            var apart = new MenuItem { Header = "Разобрать проект — записи останутся" };
+            apart.Click += (_, _) => run(() => client.DissolveProjectAsync(call.Id));
+            var remove = new MenuItem { Header = "Удалить вместе с записями…" };
+            remove.Click += (_, _) =>
+            {
+                if (MessageBox.Show(Window.GetWindow(this), $"Удалить проект «{Shelf.Title(call)}» вместе с записями ({call.Items?.Count ?? 0})? Папки записей попадут в корзину. Исходные файлы останутся.",
+                    "Удаление проекта", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+                    run(async () => { listening.Stop(); await client.DeleteProjectWithCallsAsync(call.Id); });
+            };
+            menu.Items.Add(apart); menu.Items.Add(remove); menu.IsOpen = true;
+            return;
+        }
+        if (call.Project is { } project)
+        {
+            run(() => client.RemoveFromProjectAsync(project, call.Id));
+            return;
+        }
         asked = (call.Id, Question(call));
         Draw();
     }
@@ -396,7 +466,7 @@ public partial class CallsView : UserControl
     private sealed class RecordRow : Grid
     {
         private readonly CallsView list;
-        private readonly Button open, delete, action, find, rename;
+        private readonly Button open, delete, action, find, rename, expand;
         private readonly TextBlock title, meta, state, has;
         private readonly Border picture;
         private readonly RaySign ring, kind;
@@ -449,7 +519,11 @@ public partial class CallsView : UserControl
             inside.Children.Add(right);
             // Room on the right for the buttons of the row, as in the mock-up; more buttons lie over the state.
             open = new Button { Content = inside, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 8, 110, 8), MinHeight = 76 };
-            open.Click += (_, _) => list.Open(id, this.sign, ring.State);
+            open.Click += (_, _) =>
+            {
+                if (call.Sort != Kinds.Project && call.Project == null && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) list.Select(call);
+                else list.Open(id, this.sign, ring.State);
+            };
             open.PreviewKeyDown += (_, e) =>
             {
                 if (e.Key == Key.F2 && rename!.IsEnabled) list.Rename(call);
@@ -458,6 +532,7 @@ public partial class CallsView : UserControl
                 e.Handled = true;
             };
 
+            expand = Quiet("▸", () => { if (!list.expanded.Add(id)) list.expanded.Remove(id); list.Draw(); });
             rename = Quiet("Переименовать", () => list.Rename(call));
             action = Quiet("", () =>
             {
@@ -475,6 +550,11 @@ public partial class CallsView : UserControl
             this.shelf = shelf;
             Children.Add(open);
             Children.Add(shelf);
+            expand.HorizontalAlignment = HorizontalAlignment.Left;
+            expand.VerticalAlignment = VerticalAlignment.Center;
+            expand.Width = 26;
+            expand.Padding = new Thickness(0);
+            Children.Add(expand);
             // Buttons of a row show up under the mouse and the keyboard, as in the mock-up.
             MouseEnter += (_, _) => Lit();
             MouseLeave += (_, _) => Lit();
@@ -511,15 +591,23 @@ public partial class CallsView : UserControl
 
         public void Draw(SavedCall now, FileWork? work, DateTime today)
         {
+            Margin = new Thickness(now.Project != null && list.filter == ShelfFilter.All ? 36 : 0, 0, 0, 2);
             var client = list.client;
             var folder = client.Recordings?.Folder;
             var day = Shelf.Day(now.Started, today);
             var key = (now, work, client.Busy, client.Id, folder, day);
+            Show(expand, now.Sort == Kinds.Project);
+            expand.Content = list.expanded.Contains(now.Id) ? "▾" : "▸";
+            AutomationProperties.SetName(expand, "Раскрыть или свернуть записи проекта");
+            if (list.selection.Ids.Contains(now.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
+            else if (now.Id != client.Id) open.ClearValue(BackgroundProperty);
             if (drawn == key) return;
             (drawn, call, file) = (key, now, work);
             var name = Shelf.Title(call);
             title.Text = name;
             meta.Text = Shelf.Meta(call, work, today);
+            if (call.Project is { } owner) meta.Text += $". В проекте «{Shelf.Title(list.client.Calls!.First(c => c.Id == owner))}»";
+            delete.Content = call.Project == null ? "Удалить" : "Убрать из проекта";
             has.Text = Shelf.Has(call);
             has.Visibility = has.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             state.Text = Shelf.State(work, client.Busy);
@@ -539,17 +627,19 @@ public partial class CallsView : UserControl
             sign.VerticalAlignment = image == null ? VerticalAlignment.Center : VerticalAlignment.Bottom;
             sign.Margin = image == null ? default : new Thickness(0, 0, -5, -9);
             ring.State = Shelf.Sign(call, work);
+            ring.Number = call.Sort == Kinds.Project ? call.Items?.Count ?? 0 : null;
+            kind.Visibility = call.Sort == Kinds.Project ? Visibility.Collapsed : Visibility.Visible;
             kind.State = new RaySignState { Form = Shelf.Form(call), Count = 12, Quiet = true };
 
-            open.IsEnabled = !client.Busy; // A row with progress is not dimmed: it is there to be read.
+            open.IsEnabled = !client.Busy && !call.Missing;
             open.ToolTip ??= client.Busy ? "Можно будет открыть после звонка" : null;
             ToolTipService.SetShowOnDisabled(open, true);
-            if (call.Id == client.Id) open.SetResourceReference(BackgroundProperty, "Tint");
+            if (call.Id == client.Id || list.selection.Ids.Contains(call.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
             else open.ClearValue(BackgroundProperty);
             AutomationProperties.SetName(open, string.Join(". ", new[] { name, meta.Text, has.Text, state.Text, open.ToolTip as string ?? "" }
                 .Where(text => text != "")) + (call.Id == client.Id ? ". Открыта сейчас" : ""));
             AutomationProperties.SetHelpText(open, "F2 — переименовать, Delete — удалить");
-            AutomationProperties.SetName(delete, $"Удалить: {name}");
+            AutomationProperties.SetName(delete, $"{delete.Content}: {name}");
             AutomationProperties.SetName(rename, $"Переименовать: {name}");
             var focused = Keyboard.FocusedElement as Button;
             delete.IsEnabled = work is not { Active: true };

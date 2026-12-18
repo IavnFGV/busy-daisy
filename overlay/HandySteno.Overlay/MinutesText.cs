@@ -156,7 +156,8 @@ internal static class MinutesText
 
     /// <summary>The conversation for another program.</summary>
     public static string Copy(IEnumerable<FeedRow> feed) => string.Join(Environment.NewLine,
-        feed.Select(row => $"[{Time(row.Part.Start)}] {row.Part.Label}: {Words(row)}"));
+        feed.Select(row => (row.Heading is { } heading ? heading + Environment.NewLine : "") +
+            $"[{Time(row.Part.Start)}] {row.Part.Label}: {Words(row)}"));
 
     /// <summary>The minutes for another program.</summary>
     public static string Copy(IReadOnlyList<MinuteItem> items) => string.Join(Environment.NewLine + Environment.NewLine,
@@ -189,6 +190,7 @@ internal static class MinutesText
         text.AddRange(["", "## Разговор", ""]);
         // An empty line between the phrases, or Markdown would join them.
         text.Add(string.Join(Environment.NewLine + Environment.NewLine, feed.Select(row =>
+            (row.Heading is { } heading ? $"### {heading}" + Environment.NewLine + Environment.NewLine : "") +
             $"[{Time(row.Part.Start)}] **{row.Part.Label}:** {Words(row)}{(row.Part.Overlap ? " [говорят одновременно]" : "")}")));
         return string.Join(Environment.NewLine, text);
     }

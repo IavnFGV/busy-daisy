@@ -5,6 +5,7 @@ namespace HandySteno.Overlay;
 /// <summary>The file being transcribed, as both windows see it.</summary>
 internal sealed class FileDesk
 {
+    public IReadOnlyList<string> LastImported { get; private set; } = [];
     private readonly CallClient client;
     private readonly Func<string?> refusal;
     private readonly HashSet<(string? Call, string? State)> dismissed = [];
@@ -74,7 +75,9 @@ internal sealed class FileDesk
     public async Task<ImportOutcome> ImportAsync(IReadOnlyList<string> paths, IReadOnlyList<string> refused)
     {
         if (refusal() is { } why) throw new CoreException(why);
-        return FileText.Outcome(await client.ImportFilesAsync(paths), refused);
+        var result = await client.ImportFilesAsync(paths);
+        LastImported = result.Select(item => item.Call ?? item.Same).OfType<string>().Distinct().ToArray();
+        return FileText.Outcome(result, refused);
     }
 
     public Task FindAsync(string call, string path) => client.RelinkFileAsync(call, path);

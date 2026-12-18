@@ -17,6 +17,7 @@
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
+                        <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол" Margin="0,0,4,0"/>
@@ -109,6 +110,22 @@
             </Grid>
         </DockPanel>
         <local:RayFlight x:Name="Flight"/>
+        <Grid x:Name="ProjectSheet" Visibility="Collapsed" Background="#66000000" Margin="0,51,0,0"
+              KeyboardNavigation.TabNavigation="Cycle" KeyDown="ProjectSheetKey">
+          <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="24">
+            <DockPanel Margin="18">
+                <DockPanel DockPanel.Dock="Top">
+                    <Button DockPanel.Dock="Right" Content="Готово" Click="CloseProjectSheet"/>
+                    <TextBlock Text="Порядок и состав" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                </DockPanel>
+                <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
+                    <Button Content="Добавить запись" Click="AddProjectRecording"/>
+                    <Button Content="Разобрать проект" Click="DissolveProject"/>
+                </WrapPanel>
+                <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProjectRows"/></ScrollViewer>
+            </DockPanel>
+          </Border>
+        </Grid>
       </Grid>
     </Border>
 </Window>

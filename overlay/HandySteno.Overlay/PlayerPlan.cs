@@ -81,7 +81,7 @@ internal static class PlayerPlan
     /// <summary>The length shown under the player: the recording, or its words if they go further.</summary>
     public static double Length(double elapsed, double? measured, IReadOnlyList<FeedRow> feed)
     {
-        var words = feed.Count == 0 ? 0 : feed.Max(row => row.Part.End ?? row.Part.Start);
+        var words = feed.Count == 0 ? 0 : feed.Max(row => row.End ?? row.Start);
         return Math.Max(measured is > 0 ? measured.Value : elapsed, words);
     }
 
@@ -90,13 +90,13 @@ internal static class PlayerPlan
     {
         var heard = -1;
         for (var i = 0; i < feed.Count; i++)
-            if (feed[i].Part.Start <= position + Lead) heard = i;
+            if (feed[i].Start <= position + Lead) heard = i;
         return heard;
     }
 
     /// <summary>The speaker whose color the sign takes: whoever is heard now. Null for me or nobody known.</summary>
     public static int? Voice(IReadOnlyList<FeedRow> feed, double position) =>
-        Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.Part.End is not { } end || position <= end + 1)
+        Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.End is not { } end || position <= end + 1)
             ? row.Mine ? 0 : row.Part.Speaker
             : null;
 }

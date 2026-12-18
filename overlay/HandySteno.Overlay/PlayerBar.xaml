@@ -78,8 +78,11 @@
                 <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>
                 <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
                            VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
-                <Slider x:Name="Seek" Style="{StaticResource Seek}" VerticalAlignment="Center" AutomationProperties.Name="Место записи"
-                        ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
+                <Grid VerticalAlignment="Center">
+                    <Slider x:Name="Seek" Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
+                            ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
+                    <Canvas x:Name="Seams" IsHitTestVisible="False"/>
+                </Grid>
             </DockPanel>
             <TextBlock x:Name="Silence" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>

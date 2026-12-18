@@ -12,6 +12,11 @@
         <DataTemplate x:Key="FeedRow">
             <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
                 <StackPanel>
+                    <TextBlock Text="{Binding Heading}" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource Ink}">
+                        <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
+                            <DataTrigger Binding="{Binding Heading}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
+                        </Style.Triggers></Style></TextBlock.Style>
+                    </TextBlock>
                     <StackPanel Orientation="Horizontal">
                         <Grid x:Name="Name" Margin="0,0,6,0">
                             <Rectangle x:Name="Unsure" Stroke="{DynamicResource Muted}" StrokeDashArray="3,3" Opacity="0.6"

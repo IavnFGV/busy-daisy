@@ -52,6 +52,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public string? Title { get; private set; }
     /// <summary>call, video or audio. Null when the core does not say.</summary>
     public string? Kind { get; private set; }
+    public IReadOnlyList<SavedCall> Items { get; private set; } = [];
+    public bool Project => Kind == Kinds.Project;
     public bool Marked { get; private set; }
     /// <summary>The text of a file is still being recognised: it can be read, but speakers cannot be changed.</summary>
     public bool ReadOnly { get; private set; }
@@ -217,6 +219,15 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
     public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
+    public async Task<string> CreateProjectAsync(IEnumerable<string> calls, string? title = null) =>
+        (await Request("create_project", new { calls = calls.ToArray(), title })).GetProperty("project").GetString()!;
+    public Task<bool> RenameProjectAsync(string project, string title) => Command("rename_project", new { project, title });
+    public Task<bool> AddToProjectAsync(string project, IEnumerable<string> calls) => Command("add_to_project", new { project, calls = calls.ToArray() });
+    public Task<bool> RemoveFromProjectAsync(string project, string call) => Command("remove_from_project", new { project, call });
+    public Task<bool> MoveInProjectAsync(string project, string call, int index) => Command("move_in_project", new { project, call, index });
+    public Task<bool> DissolveProjectAsync(string project) => Command("dissolve_project", new { project });
+    public Task<bool> DeleteProjectWithCallsAsync(string project) => Command("delete_project_with_calls", new { project });
+    public Task<bool> OpenProjectAsync(string project) => Command("open_project", new { project });
     /// <summary>Throws away the whole folder of a call.</summary>
     public Task<bool> DeleteCallAsync(string call) => Command("delete_call", new { call });
 
@@ -356,10 +367,27 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         FeedChanging?.Invoke();
         Feed.Clear();
         File = null; // Only a recording from a file has it.
+        Items = [];
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
         ReadSession(session);
-        foreach (var utterance in Read<Utterance[]>(session, "utterances"))
-            Place(utterance);
+        if (Project)
+        {
+            foreach (var item in Items)
+            {
+                var first = true;
+                foreach (var utterance in session.GetProperty("utterances").EnumerateArray().Where(u => u.GetProperty("call").GetString() == item.Id))
+                    foreach (var part in Read<Part[]>(utterance, "parts"))
+                    {
+                        Feed.Add(new(utterance.GetProperty("utterance").GetInt32(), utterance.GetProperty("track").GetString()!,
+                            item.StartS + part.Start, part, item.Id, item.StartS, first ? item.Title ?? item.Topic ?? "Запись" : null));
+                        first = false;
+                    }
+                if (first) Feed.Add(new(-1, Tracks.System, item.StartS,
+                    new(0, 0, null, item.Error?.Message ?? (item.Missing ? "Запись недоступна" : "Текста пока нет"), null, "", null, null, false, false, false, false),
+                    item.Id, item.StartS, item.Title ?? item.Topic ?? "Запись"));
+            }
+        }
+        else foreach (var utterance in Read<Utterance[]>(session, "utterances")) Place(utterance);
     }
 
     private void Leave()
@@ -367,6 +395,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         FeedChanging?.Invoke();
         Feed.Clear();
         (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
+        Items = [];
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
     }
@@ -395,7 +424,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "kind": Kind = field.Value.GetString(); break;
                 case "marked": Marked = field.Value.GetBoolean(); break;
                 case "read_only": ReadOnly = field.Value.GetBoolean(); break;
-                case "parts": Parts = field.Value.Deserialize<SpeakerShare[]?>(Json); break;
+                case "parts": Parts = RecordingSharesConverter.Read(field.Value, Json); break;
+                case "items": Items = field.Value.Deserialize<SavedCall[]>(Json) ?? []; break;
                 case "frames": Frames = field.Value.Deserialize<RecordingFrame[]?>(Json); break;
                 case "loudness": Loudness = field.Value.Deserialize<double[]?>(Json); break;
                 case "drafts":
