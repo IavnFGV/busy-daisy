@@ -852,6 +852,36 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(status({**state, 'total': 5})['progress'], 100)
         for stage in ('loading', 'speakers', 'done'):
             self.assertIsNone(status({**state, 'total': 40, 'stage': stage})['progress'])
+        voices = {**state, 'total': 40, 'stage': 'speakers', 'voices': 4 * RATE}
+        self.assertEqual(status(voices)['progress'], 10)
+        self.assertIsNone(status({**voices, 'stage': 'done'})['progress'])
+
+    def test_voices_report_their_own_progress_and_start_over(self):
+        folder = self.make_import()
+        seen = []
+
+        class Watched(Speakers):
+            def push(inner, pcm, final=False):
+                for item in super().push(pcm, final):
+                    yield item
+                    seen.append(status(imported(folder))['progress'])
+
+        def diarizer(_):
+            self.assertIsNone(status(imported(folder))['progress'])
+            return Watched()
+
+        with patch('file_transcription.VOICES_REPORT_S', 0):
+            self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), diarizer=diarizer), 0)
+        self.assertTrue(seen)
+        self.assertEqual(seen, sorted(seen))
+        self.assertGreater(seen[-1], 0)
+        self.assertNotIn('voices', imported(folder))
+
+        self.set_stage(folder, 'speakers')
+        with store(folder) as db:
+            checkpoint(db, {**imported(folder), 'voices': RATE})
+        self.assertIsNotNone(status(imported(folder))['progress'])
+        self.assertEqual(transcribe(folder, self.settings, diarizer=diarizer), 0)
 
     def test_interrupted_model_loading_can_resume_old_and_new_checkpoints(self):
         for stage in ('loading', 'speech'):

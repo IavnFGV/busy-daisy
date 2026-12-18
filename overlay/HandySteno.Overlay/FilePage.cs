@@ -81,7 +81,7 @@ internal sealed class FilePage : UserControl
         sign.State = new RaySignState
         {
             Count = 72,
-            Progress = work.Stage == "speakers" && work.State != "failed" ? .97 : (share ?? 0) / 100.0,
+            Progress = Shelf.Filled(work),
             Working = work.State == "running",
             Failed = work.State == "failed",
         };

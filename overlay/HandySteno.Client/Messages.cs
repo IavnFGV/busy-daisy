@@ -196,7 +196,7 @@ public sealed record ImportedFile(string Path, bool Changed, string? Call = null
 
 /// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: loading, speech, speakers, done.</summary>
 /// <param name="Call">Comes with the progress only, which in turn has no source.</param>
-/// <param name="Progress">Percent from 0 to 100 while speech is recognised and the length is known, otherwise null.</param>
+/// <param name="Progress">Percent from 0 to 100 of the current pass, speech or speakers, when it is known, otherwise null.</param>
 public sealed record FileWork(
     string State, string Stage, double ProcessedS, double? DurationS, FileError? Error, FileSource? Source = null, string? Call = null,
     string? Name = null, double? Progress = null)

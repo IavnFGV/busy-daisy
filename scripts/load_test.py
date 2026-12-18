@@ -169,6 +169,8 @@ class Npu:
             name = item.name or ''
             if not name.lower().endswith('engtype_neural') or item.status not in (0, 1):
                 continue
+            if not 0 <= item.value <= 200:  # Windows sometimes returns garbage.
+                continue
             self.seen = True
             parts = name.split('_')
             engine = '_'.join(parts[2:])  # Drop pid_<n>.
@@ -335,6 +337,8 @@ class Run:
         self.core_exit = None
         self.interrupted = False
         self.last_line = 0.0
+        self.settings_same = None  # Known at the end.
+        self.saved = 0, time.monotonic()  # Finished files in the last report, and when.
 
     # Preparation.
 
@@ -415,7 +419,7 @@ class Run:
         row['_state'], row['_stage'] = state, stage
         if job.get('duration_s'):
             row['duration_s'] = round(job['duration_s'], 1)
-        progress = (job.get('processed_s'), stage)
+        progress = (job.get('processed_s'), stage, job.get('progress'))
         if progress != row.get('_progress'):
             row['_progress'], row['_moved'] = progress, now
         if state == 'running':
@@ -518,10 +522,12 @@ class Run:
         current = next((row for row in self.files if row.get('_state') == 'running' and row['outcome'] not in TERMINAL), None)
         where = ''
         if current:
-            processed, stage = current.get('_progress') or (None, None)
+            processed, stage, percent = current.get('_progress') or (None, None, None)
             where = f' | сейчас {current["id"]}: {STAGES.get(stage, stage or "?")}'
             if stage == 'speech' and processed is not None:
                 where += f' {processed:.0f} из {current.get("duration_s") or "?"} с'
+            elif stage == 'speakers' and percent is not None:
+                where += f' {percent:.0f} %'
         say(f'[{(now - self.started) / 60:6.1f} мин] обработано {finished}/{len(self.files)}: готово {done}, ошибок {bad},'
             f' в очереди {waiting}{where} | {self.forecast()}')
 
@@ -562,6 +568,18 @@ class Run:
             self.clean(temp)
         say(f'Готово. Сводка: {out / "summary.md"}')
         return 0
+
+    def save_so_far(self):
+        """A killed run must not lose what it has measured."""
+        finished = sum(row['outcome'] in TERMINAL for row in self.files)
+        now = time.monotonic()
+        if finished == self.saved[0] or now - self.saved[1] < 30:
+            return
+        self.saved = finished, now
+        try:
+            self.write_report(self.args.out)
+        except OSError:
+            pass  # Open in Excel, for example. The next save or the final report will do.
 
     def shut_down(self):
         if self.core is not None:
@@ -647,6 +665,7 @@ class Run:
                         self.finish(row, 'stalled', 'no_answer')
                 return
             self.show()
+            self.save_so_far()
             if all(row['outcome'] in TERMINAL for row in self.files) and not self.pending and self.opening is None and not self.to_open:
                 return
 
@@ -671,7 +690,7 @@ class Run:
             writer.writeheader()
             for row in self.files:
                 writer.writerow({key: value for key, value in row.items() if not key.startswith('_')})
-        timeline = self.monitor.rows
+        timeline = list(self.monitor.rows)
         if timeline:
             with (out / 'timeline.csv').open('w', encoding='utf-8', newline='') as file:
                 writer = csv.DictWriter(file, list(timeline[0]))
@@ -684,7 +703,7 @@ class Run:
         done = [row for row in rows if row['outcome'] == 'done']
         outcomes = {}
         for row in rows:
-            key = row['outcome'] + (f' ({row["error_code"]})' if row['error_code'] else '')
+            key = (row['outcome'] or 'ещё не готов') + (f' ({row["error_code"]})' if row['error_code'] else '')
             outcomes[key] = outcomes.get(key, 0) + 1
 
         def numbers(key, source=done):
@@ -711,8 +730,9 @@ class Run:
             'Только числа и коды, без путей, имён и текстов. Файлы названы по номерам.',
             '',
             '## Прогон',
-            f'- Длительность прогона: {wall / 60:.1f} мин' + (' (прерван Ctrl+C)' if self.interrupted else ''),
-            f'- Ядро завершилось само: код {self.core_exit}' if self.core_exit is not None else '- Ядро работало до конца прогона',
+            f'- Длительность прогона: {wall / 60:.1f} мин' + (' (прерван Ctrl+C)' if self.interrupted else '')
+            + (' (промежуточный отчёт, прогон ещё шёл)' if self.settings_same is None else ''),
+            f'- Ядро завершилось само: код {self.core_exit}' if self.core_exit is not None else '- Ядро само не завершалось',
             f'- Файлов: {len(rows)}; не открытых папок (только в облаке или ссылки): {len(self.skipped_folders)}',
         ]
         lines += [f'  - {key}: {value}' for key, value in sorted(outcomes.items())]
@@ -746,7 +766,7 @@ class Run:
             f'- Логических процессоров: {psutil.cpu_count()}, памяти: {round(psutil.virtual_memory().total / 1024 ** 3)} ГБ,'
             f' encoder_device: {self.encoder_device}, модель голосов: {"есть" if self.speakers_model else "нет"}',
             f'- Python {platform.python_version()}, Windows {platform.release()}',
-            f'- Ваши настройки после прогона прежние: {"да" if self.settings_same else "НЕТ, проверьте"}',
+            f'- Ваши настройки после прогона прежние: {"ещё не проверено" if self.settings_same is None else "да" if self.settings_same else "НЕТ, проверьте"}',
             '',
             '## Как читать',
             '- files.csv: строка на файл. outcome: done, failed (код ошибки ядра), skipped (cloud — только в облаке,'
@@ -767,7 +787,7 @@ def main():
     parser.add_argument('--limit', type=int, default=0, help='взять не больше N файлов; начните с 5')
     parser.add_argument('--out', type=Path, help='папка отчёта, по умолчанию load-test\\<дата-время> рядом с программой')
     parser.add_argument('--stall-min', type=float, default=60,
-                        help='через сколько минут без движения бросить файл (разбор голосов идёт без хода, не ставьте мало)')
+                        help='через сколько минут без движения бросить файл (загрузка моделей идёт без хода, не ставьте мало)')
     parser.add_argument('--sample-s', type=float, default=2, help='как часто замерять память и процессор')
     parser.add_argument('--keep-temp', action='store_true', help='не удалять временную папку с расшифровками')
     args = parser.parse_args()
