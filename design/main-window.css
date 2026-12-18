@@ -1,0 +1,91 @@
+/* Главное окно и окно звонка поверх recording-window.html. Подключается только с ?main. */
+:root{--record:light-dark(#d1242f,#ff6b6b);--warning:light-dark(#a22830,#ff9b9b);--warning-tint:light-dark(#d1242f14,#ff6b6b24)}
+#kinds,#sizes,.top label:has(#flowers),.top label:has(#turn),.top .states:has(#slow){display:none}
+.top .states button{min-height:38px;padding:0 12px;font-size:14px}
+.top{max-width:1300px}
+
+/* Рабочий стол: только для макета. */
+.stage{position:relative;box-sizing:border-box;min-height:900px;padding:28px 20px 84px;background:light-dark(#d6dadd,#303336)}
+.win{min-width:0}
+.stage[data-main=off] .win{display:none}
+.taskbar{position:absolute;left:0;right:0;bottom:0;display:flex;align-items:center;justify-content:flex-end;gap:10px;height:44px;padding:0 20px;background:light-dark(#f3f4f5,#1b1c1e);font-size:13px}
+.taskbar button{position:relative;width:36px;height:36px;padding:6px;border:0;border-radius:6px;background:none;cursor:pointer}.taskbar button:hover{background:#8883}
+.taskbar canvas{display:block;width:24px;height:24px}
+.taskbar button[data-rec]::after{content:"";position:absolute;right:4px;bottom:4px;width:10px;height:10px;border-radius:50%;background:var(--record);box-shadow:0 0 0 2px light-dark(#f3f4f5,#1b1c1e)}
+.tray-menu{position:absolute;right:16px;bottom:50px;z-index:9;width:250px;padding:6px;background:var(--raised);border:1px solid var(--line);border-radius:9px;box-shadow:0 6px 20px #0003;font:15px/21px "Segoe UI Variable Text","Segoe UI",sans-serif}
+.tray-menu button{display:block;width:100%;min-height:36px;padding:0 10px;font:inherit;color:inherit;text-align:left;background:none;border:0;border-radius:6px;cursor:pointer}.tray-menu button:hover{background:var(--line)}.tray-menu button:disabled{color:var(--muted);background:none;cursor:default}
+.taskbar :focus-visible,.tray-menu :focus-visible,.call-win :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+
+/* Шапка и полоса сообщения */
+.tools-main{display:flex;gap:2px}.win:not([data-list=on]) .tools-main{display:none}
+.gear{position:relative}.gear::after{content:"";position:absolute;right:7px;top:8px;width:8px;height:8px;border-radius:50%;background:var(--accent)}
+.band{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;margin:10px 18px 0;padding:6px 6px 6px 14px;border-radius:9px;background:var(--warning-tint);color:var(--warning);font-size:14px}.band span{flex:1 1 220px}.band button{color:inherit;font-weight:600}
+
+/* Начало записи */
+.begin{flex:none;display:grid;grid-template-columns:auto minmax(0,1fr);align-items:end;gap:8px 18px;padding:16px 18px 6px}
+.win .begin .go-rec{min-height:44px;min-width:190px;padding:0 22px}
+.win button:disabled{opacity:.45;cursor:default}
+.picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.picks label{position:relative;display:grid;gap:4px;min-width:0}.picks small,.begin .say{font-size:13px;color:var(--muted)}
+.picks select{box-sizing:border-box;width:100%;height:44px;padding:0 34px 0 12px;font:inherit;color:inherit;border:1px solid var(--line);border-radius:9px;appearance:none;text-overflow:ellipsis;background:var(--raised)}
+.picks label::after{content:"";position:absolute;right:15px;bottom:19px;width:7px;height:7px;border:solid var(--ink);border-width:0 1.6px 1.6px 0;rotate:45deg;pointer-events:none}
+.picks .bad small{color:var(--warning)}.picks .bad select{border-color:var(--warning);color:var(--warning)}.picks option{color:var(--ink)}
+.begin #where:empty{display:none}.begin .under{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:2px 18px;min-height:30px}
+.begin .agree{display:flex;align-items:center;gap:8px;min-height:30px;cursor:pointer}.agree input{flex:none;width:17px;height:17px;margin:0;accent-color:var(--accent)}
+.win .begin .brief{display:none}
+.finder{padding-top:8px}
+
+/* Звонок идёт или сохраняется: та же строка, другое содержимое */
+.going{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;min-height:72px;padding:14px 18px 6px;box-sizing:border-box}
+.going>div{flex:1 1 200px;min-width:0}.going b{display:block;font-size:17px;line-height:24px;font-weight:600;font-variant-numeric:tabular-nums}.going small{display:block;font-size:13px;color:var(--muted)}
+.going canvas{flex:none;width:56px;height:56px}.dot-rec{flex:none;width:10px;height:10px;border-radius:50%;background:var(--record)}
+.win .going button{min-height:44px;padding:0 18px}
+
+/* Модели ещё не скачаны */
+.models{flex:1;min-height:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;padding:16px 24px 40px;text-align:center}
+.models h2{margin:0;font-size:20px;line-height:27px;font-weight:600}.models p{margin:4px 0 0;max-width:52ch;color:var(--muted)}.models canvas{width:210px;height:210px;margin:10px 0}
+.win .models button{min-height:44px;min-width:240px;margin-top:12px}
+.models.small{flex:none;flex-flow:row wrap;justify-content:flex-start;gap:8px 14px;padding:14px 18px 6px;text-align:left}.models.small h2{font-size:17px;line-height:24px}.models.small canvas{width:56px;height:56px;margin:0}.models.small>div{flex:1 1 220px}.models.small p{font-size:13px;max-width:none}.win .models.small button{min-width:0;margin:0}
+
+/* Запись, которая ещё идёт */
+.win[data-live=on] :is(.player,.make){display:none}
+.live-foot{opacity:var(--reveal,0);display:none;flex:none;align-items:center;gap:10px;min-height:56px;padding:0 12px 0 18px;border-top:1px solid var(--line);font-size:14px;color:var(--muted)}.live-foot span{flex:1}
+.win[data-live=on][data-list=off] .live-foot{display:flex}
+
+@container (max-width:860px){
+ .begin{grid-template-columns:minmax(0,1fr)}.win .begin .go-rec{width:100%}
+ .win .begin .brief{display:flex;align-items:center;gap:6px;width:calc(100% + 20px);margin:0 -10px;text-align:left;font-size:13px;color:var(--muted)}.brief span{overflow:hidden;text-overflow:ellipsis}.brief svg{flex:none;rotate:90deg}.brief[aria-expanded=true] svg{rotate:-90deg}
+ .picks{display:none}.begin.open .picks{display:grid}
+}
+@container (max-width:600px){
+ .begin.open .picks{grid-template-columns:minmax(0,1fr)}
+ .win .models.small button,.win .going button{flex:1 0 auto}
+ .finder{padding-inline:14px}.finder input{max-width:none;flex:1 1 130px}#filters{order:3;width:100%;overflow-x:auto;scrollbar-width:none}.finder .gap{display:none}
+ .win #filters button{padding:0 9px}
+ .win .rec .go{grid-template-columns:72px minmax(0,1fr);padding-right:8px;gap:0 12px}
+ .cover,.cover .still{width:72px}.cover .still{height:41px}.cover canvas{width:54px;height:54px}.cover .still+.type{width:26px;height:26px;padding:5px}
+ .win .rec .fold,.win .rec .pick{left:-4px}.win .rec .del{top:auto;bottom:4px}
+ .rec b{overflow-wrap:anywhere}
+ .player{gap:2px}.player .play span{display:none}.head{padding-left:12px}
+ .bar{flex-wrap:wrap;gap:4px}.bar .quiet{display:none}
+ .sheet .acts{flex-direction:column;align-items:stretch}
+ .live-foot{flex-wrap:wrap;padding-block:8px}.live-foot span{flex-basis:100%}
+}
+
+/* Окно звонка */
+.call-win{position:absolute;z-index:8;right:max(20px,calc(50% - 600px));top:60px;box-sizing:border-box;display:flex;flex-direction:column;width:420px;max-width:calc(100% - 40px);height:600px;overflow:hidden;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #0006;font:15px/21px "Segoe UI Variable Text","Segoe UI",sans-serif}
+.call-win button{min-height:36px;padding:0 10px;font:inherit;color:inherit;white-space:nowrap;background:none;border:0;border-radius:9px;cursor:pointer}.call-win button:hover{background:var(--line)}
+.call-win button.primary{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 14px}
+.call-win svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.cw-head{flex:none;display:flex;align-items:center;gap:4px;height:52px;padding:0 8px 0 14px}.cw-head .time{margin:0 auto 0 6px;font-weight:600;font-variant-numeric:tabular-nums}
+.cw-last{display:none;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
+.cw-sound{flex:none;display:grid;grid-template-columns:80px 1fr 1fr 80px;align-items:center;gap:8px;padding:8px 14px;border-block:1px solid var(--line)}.cw-sound canvas{width:80px;height:80px}.cw-sound div+div{text-align:right}.cw-sound b{display:block;font-weight:600}.cw-sound small{font-size:13px;color:var(--muted)}
+.cw-band{flex:none;margin:0;padding:8px 14px;font-size:14px;color:var(--warning);background:var(--warning-tint)}
+.cw-feed{flex:1;min-height:0;overflow:auto;padding:14px;scrollbar-width:thin}.cw-feed p{margin:0}.cw-feed div{max-width:88%;margin-bottom:14px}.cw-feed small{font-size:13px;color:var(--muted)}.cw-feed small b{font-weight:600}.cw-feed .mine{box-sizing:border-box;width:fit-content;margin-left:auto;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--raised)}
+.cw-feed .cw-wait{display:grid;justify-items:center;align-content:center;gap:8px;height:100%;max-width:none;margin:0;text-align:center;color:var(--muted)}.cw-wait canvas{width:150px;height:150px}
+.cw-minutes,.cw-foot{flex:none;display:flex;align-items:center;gap:8px;min-height:44px;padding:0 6px 0 14px;border-top:1px solid var(--line)}.cw-minutes span{flex:1;color:var(--muted)}.cw-minutes b{font-weight:600}.cw-foot{font-size:13px;color:var(--muted)}.cw-foot span{flex:1}
+.cw-bars{display:none;gap:2px}.cw-bars canvas{width:32px;height:32px}
+.call-win.slim{width:560px;height:52px;border-radius:26px;padding-inline:4px}.call-win.slim>:not(.cw-head){display:none}.call-win.slim .cw-bars{display:flex}.call-win.slim .cw-last{display:block}.call-win.slim .time{margin-right:6px}.call-win.slim .fold svg{rotate:180deg}
+.stage:has(.call-win.slim:not([hidden])){padding-top:84px}.stage .call-win.slim{top:16px;right:max(20px,calc(50% - 280px))}
+@media(max-width:560px){.call-win.slim .cw-last{display:none}.call-win.slim .time{margin-right:auto}}
+.stage[data-main=on] .call-win [data-act=toMain]{display:none}
