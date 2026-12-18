@@ -6,6 +6,9 @@ namespace HandySteno.Overlay;
 /// <summary>Where the window with the minutes was. Talk: the conversation is shown beside them.</summary>
 public sealed record MinutesPlace(double Left, double Top, double Width, double Height, bool Maximized, bool Talk);
 
+/// <summary>Where the separate video window was.</summary>
+public sealed record VideoPlace(double Left, double Top, double Width, double Height, bool Maximized);
+
 /// <summary>Locked: the file is there and may be whole. Broken: there is nothing to keep in it.</summary>
 public enum SettingsLoss { None, Locked, Broken }
 
@@ -47,6 +50,7 @@ public sealed record Preferences
 
     /// <summary>The window with the minutes.</summary>
     public MinutesPlace? MinutesWindow { get; init; }
+    public VideoPlace? VideoWindow { get; init; }
 
     public static (Preferences Options, SettingsLoss Loss) Load(string path)
     {

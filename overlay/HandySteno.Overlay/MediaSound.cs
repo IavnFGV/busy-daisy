@@ -3,15 +3,16 @@ using System.Windows.Media;
 namespace HandySteno.Overlay;
 
 /// <summary>
-/// Sound of a file the program does not read itself, played by Windows. Only the sound: the picture of a video is not shown.
-/// The file is opened at the first play, not when the recording is shown.
+/// Sound of a file the program does not read itself, played by Windows. The same player also supplies the video drawing.
+/// The file is opened at the first play or when the video window needs a paused picture.
 /// </summary>
 internal sealed class MediaSound
 {
     private MediaPlayer? media;
     private string? path;
-    private bool opened, playing;
-    private double from, speed = 1;
+    private bool opened;
+    private readonly MediaTransport transport = new();
+    private bool playing { get => transport.Playing; set => transport.Playing = value; }
 
     /// <summary>Started or stopped, also at the end of the file.</summary>
     public event Action? Changed;
@@ -20,44 +21,63 @@ internal sealed class MediaSound
     public event Action<string>? Refused;
 
     public bool Playing => playing;
+    public MediaPlayer? Player => media;
+    public bool Opened => opened;
 
-    public double Position => opened ? media!.Position.TotalSeconds : from;
+    public double Position => opened ? media!.Position.TotalSeconds : transport.Position;
 
     /// <summary>Known once Windows has opened the file.</summary>
     public double? Length => opened && media!.NaturalDuration.HasTimeSpan ? media.NaturalDuration.TimeSpan.TotalSeconds : null;
 
     public string? Path => path;
 
-    public void Start(string file, double at, double rate)
+    public void Start(string file, double at, double rate) => Prepare(file, at, rate, true);
+
+    public void Prepare(string file, double at, double rate, bool play = false)
     {
         if (file != path) Close();
-        (path, from, speed, playing) = (file, at, rate, true);
+        path = file;
+        transport.Prepare(at, rate, play);
         if (media == null)
         {
-            media = new MediaPlayer { ScrubbingEnabled = false };
+            media = new MediaPlayer { ScrubbingEnabled = true, Volume = 0 };
+            var current = media;
             media.MediaOpened += (_, _) =>
             {
+                if (media != current) return;
                 opened = true;
-                if (playing) Go();
+                Go();
+                media.Volume = .5;
                 Changed?.Invoke();
             };
             media.MediaEnded += (_, _) =>
             {
+                if (media != current) return;
                 media.Pause();
                 playing = false;
                 Changed?.Invoke();
             };
             media.MediaFailed += (_, _) =>
             {
+                if (media != current) return;
                 var refused = path!;
                 Close();
                 Changed?.Invoke();
                 Refused?.Invoke(refused);
             };
             media.Open(new Uri(file));
+            // Some Windows decoders finish opening only after the transport starts.
+            // Keep it silent until MediaOpened applies the pending position and pause.
+            media.Play();
         }
         else if (opened) Go();
         Changed?.Invoke();
+    }
+
+    public void Seek(double at, double rate)
+    {
+        transport.Seek(at, rate);
+        if (opened) Go();
     }
 
     public void Stop()
@@ -65,7 +85,7 @@ internal sealed class MediaSound
         if (!playing) return;
         if (opened)
         {
-            from = media!.Position.TotalSeconds;
+            transport.Seek(media!.Position.TotalSeconds, transport.Speed);
             media.Pause();
         }
         playing = false;
@@ -85,8 +105,9 @@ internal sealed class MediaSound
 
     private void Go()
     {
-        media!.SpeedRatio = speed;
-        media.Position = TimeSpan.FromSeconds(from);
-        media.Play();
+        media!.SpeedRatio = transport.Speed;
+        media.Position = TimeSpan.FromSeconds(transport.Position);
+        if (playing) media.Play();
+        else media.Pause();
     }
 }

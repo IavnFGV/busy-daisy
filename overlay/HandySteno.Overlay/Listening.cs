@@ -17,6 +17,8 @@ internal sealed class Listening
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private readonly HashSet<string> refused = [];
     private string? shown;
+    private FileSource? shownSource;
+    private VideoWindow? video;
     private double position, speed = 1;
     private SoundFrom playing;
 
@@ -25,7 +27,7 @@ internal sealed class Listening
         (this.client, this.starting) = (client, starting);
         call.Changed += Ended;
         call.Failed += message => Failed?.Invoke(message);
-        media.Changed += Ended;
+        media.Changed += () => { Ended(); Changed?.Invoke(); };
         media.Refused += file =>
         {
             refused.Add(file);
@@ -44,6 +46,29 @@ internal sealed class Listening
 
     /// <summary>The user has chosen a place: the text follows the sound again.</summary>
     public event Action? Jumped;
+
+    public bool HasVideo => VideoPlan.Button(client.Kind, starting() || client.Phase != Phase.Done);
+    internal MediaSound Media => media;
+    internal bool Recording => starting() || client.Phase != Phase.Done;
+
+    public void OpenVideo()
+    {
+        if (!HasVideo) return;
+        video ??= new VideoWindow(client, this);
+        video.Open();
+    }
+
+    public void CloseVideo() => video?.CloseForGood();
+
+    internal void PrepareVideo()
+    {
+        if (!HasVideo || client.File?.Source == null || media.Path != null || !Choice.Playable) return;
+        try { media.Prepare(Soundtrack.Locate(client.File!.Source), position, speed); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+        {
+            Failed?.Invoke(VideoPlan.Cannot);
+        }
+    }
 
     public bool Playing => playing != SoundFrom.None;
 
@@ -80,8 +105,8 @@ internal sealed class Listening
         if (client.File is { } file)
         {
             var problem = Soundtrack.Problem(file);
-            var failed = problem is { Code: "format" } && Locate(file) is { } path && refused.Contains(path);
-            return new(false, folder, file, Source: problem, WindowsFailed: failed);
+            var failed = (problem is { Code: "format" } || client.Kind == "video") && Locate(file) is { } path && refused.Contains(path);
+            return new(false, folder, file, Source: problem, WindowsFailed: failed, Video: client.Kind == "video");
         }
         var sound = Soundtrack.Files(folder).Any();
         return new(false, folder, CallSound: sound, SoundRemoved: !sound && Soundtrack.Removed(folder));
@@ -134,6 +159,7 @@ internal sealed class Listening
         if (again) Begin(Choice.From, position);
         else
         {
+            media.Seek(position, speed);
             Changed?.Invoke();
             Moved?.Invoke();
         }
@@ -145,7 +171,7 @@ internal sealed class Listening
     {
         speed = PlayerPlan.NextSpeed(speed);
         if (Playing) Go(Position);
-        else Changed?.Invoke();
+        else { media.Seek(position, speed); Changed?.Invoke(); }
     }
 
     /// <summary>Silence at once: a recording begins, a window closes, files are thrown away.</summary>
@@ -154,14 +180,16 @@ internal sealed class Listening
     /// <summary>The shown recording has changed or a call has begun: what sounded stops, a new one starts from its beginning.</summary>
     public void Follow()
     {
-        if (shown != client.Id)
+        if (shown != client.Id || shownSource != client.File?.Source)
         {
             Halt();
             media.Close();
             (shown, position, Placed) = (client.Id, 0, false);
+            shownSource = client.File?.Source;
             Changed?.Invoke();
         }
-        else if (Playing && (starting() || client.Phase != Phase.Done)) Pause();
+        else if (Playing && Recording) Pause();
+        if (Recording) media.Close();
     }
 
     private void Begin(SoundFrom from, double at)

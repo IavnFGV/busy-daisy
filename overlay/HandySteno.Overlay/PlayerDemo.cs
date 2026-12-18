@@ -56,12 +56,103 @@ internal sealed class PlayerDemo
         window = new MinutesWindow(client, listening, files, _ => { }, () => false) { Width = 1180, Height = 760 };
         listening.Failed += message => log.AppendLine("Сообщение: " + message);
         await Shown(Path.GetFileName(call));
+        var args = Environment.GetCommandLineArgs();
+        if (Array.IndexOf(args, "--video-test") is var videoAt and >= 0 && videoAt + 1 < args.Length)
+        {
+            try { await CheckVideo(call, args[videoAt + 1]); }
+            catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
+            if (shots != null)
+            {
+                Directory.CreateDirectory(shots);
+                await File.WriteAllTextAsync(Path.Combine(shots, "video.txt"), log.ToString());
+            }
+            window.CloseForGood();
+            Application.Current.Shutdown(Environment.ExitCode);
+            return;
+        }
         if (shots == null) return;
         try { await Shoot(call); }
         catch (Exception error) { log.AppendLine("Сбой: " + error); }
         await File.WriteAllTextAsync(Path.Combine(shots, "player.txt"), log.ToString());
         window.CloseForGood();
         Application.Current.Shutdown();
+    }
+
+    private async Task CheckVideo(string call, string source)
+    {
+        void Check(bool success, string name)
+        {
+            log.AppendLine($"{name}: {success}");
+            if (!success) throw new InvalidOperationException(name);
+        }
+        var folder = Folder("20261218-120000-video");
+        await Open(folder, source);
+        core.Say(new { type = "session", session = new { kind = "video", title = "Выдуманное видео" } });
+        await Task.Delay(150);
+        Check(listening.HasVideo, "Кнопка видео");
+        listening.Go(2);
+        listening.OpenVideo();
+        await Task.Delay(1600);
+        var video = Application.Current.Windows.OfType<VideoWindow>().Single();
+        Check(listening.Media.Opened && listening.Media.Player?.HasVideo == true, "Windows открыл картинку");
+        Check(!listening.Playing && Math.Abs(listening.Media.Position - 2) < .3, "Кадр на паузе");
+        listening.Play();
+        await Task.Delay(650);
+        Check(listening.Playing && listening.Position > 2.2, "Звук и видео идут");
+        listening.Pause();
+        var at = listening.Position;
+        await Task.Delay(300);
+        Check(Math.Abs(listening.Media.Position - at) < .2, "Пауза общая");
+        listening.Go(5);
+        listening.NextSpeed();
+        await Task.Delay(250);
+        Check(Math.Abs(listening.Media.Position - 5) < .2 && listening.Media.Player?.SpeedRatio == 1.25, "Перемотка и скорость");
+        if (shots != null)
+        {
+            Directory.CreateDirectory(shots);
+            SaveVideo(video, "video.png");
+            (video.Width, video.Height) = (420, 300);
+            SaveVideo(video, "narrow.png");
+            (video.Width, video.Height) = (720, 500);
+        }
+        await Open(call, null);
+        await Task.Delay(250);
+        Check(video.IsVisible && !listening.HasVideo, "Окно остаётся у звука");
+        if (shots != null) SaveVideo(video, "audio.png");
+        await Open(folder, Path.Combine(call, "mic.wav"));
+        core.Say(new { type = "session", session = new { kind = "video" } });
+        await Task.Delay(1200);
+        listening.Play();
+        for (var attempt = 0; attempt < 50 && !listening.Media.Opened && listening.Playing; attempt++) await Task.Delay(100);
+        await Task.Delay(350);
+        Note("Файл без картинки");
+        log.AppendLine($"Windows: открыт {listening.Media.Opened}, картинка {listening.Media.Player?.HasVideo}, вид {client.Kind}");
+        Check(listening.Playing && listening.Position > .1 && listening.Media.Opened && listening.Media.Player?.HasVideo == false,
+            "Нет картинки — доступный звук играет");
+        if (shots != null) SaveVideo(video, "no-picture.png");
+        var broken = Path.Combine(root, "broken-video.mp4");
+        await File.WriteAllTextAsync(broken, "Invented broken video");
+        await Open(Folder("20261218-121000-broken"), broken);
+        core.Say(new { type = "session", session = new { kind = "video" } });
+        await Task.Delay(1300);
+        Check(!listening.Playing && !listening.Choice.Playable && client.Feed.Count > 0, "Отказ Windows сохраняет текст");
+        if (shots != null) SaveVideo(video, "refused.png");
+        core.Say(new { type = "session", session = new { phase = "live" } });
+        await Task.Delay(200);
+        listening.Play();
+        Check(!listening.Playing && listening.Media.Player == null, "Защита живого звонка");
+    }
+
+    private void SaveVideo(VideoWindow video, string name)
+    {
+        video.UpdateLayout();
+        var content = (FrameworkElement)video.Content;
+        var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(content);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var output = File.Create(Path.Combine(shots!, name));
+        png.Save(output);
     }
 
     private async Task Shoot(string call)

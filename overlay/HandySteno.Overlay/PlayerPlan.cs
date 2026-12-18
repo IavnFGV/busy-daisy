@@ -34,7 +34,7 @@ internal readonly record struct PlayerChoice(SoundFrom From, string? Message)
 /// <param name="WindowsFailed">Windows has already refused this file.</param>
 internal sealed record PlayerFacts(
     bool Recording, string? Folder, FileWork? File = null, bool CallSound = false, bool SoundRemoved = false,
-    FileError? Source = null, bool WindowsFailed = false);
+    FileError? Source = null, bool WindowsFailed = false, bool Video = false);
 
 /// <summary>Rules of the player that need no window: what can be heard, places, steps and speed.</summary>
 internal static class PlayerPlan
@@ -61,7 +61,7 @@ internal static class PlayerPlan
         {
             if (facts.Source is { Code: not "format" } problem)
                 return new(SoundFrom.None, FileText.Silent(file, problem) ?? problem.Message);
-            if (facts.Source == null) return new(SoundFrom.Wave, null);
+            if (facts.Source == null && !facts.Video) return new(SoundFrom.Wave, null);
             return facts.WindowsFailed ? new(SoundFrom.None, WindowsCannot) : new(SoundFrom.Windows, null);
         }
         if (facts.CallSound) return new(SoundFrom.Call, null);
