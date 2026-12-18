@@ -105,6 +105,46 @@ class FileTranscriptionTests(unittest.TestCase):
         folder.mkdir(parents=True)
         return folder
 
+    def test_pieces_encoded_ahead_stay_with_their_sound(self):
+        """Also after a resume in the middle of speech, and when one early piece fails."""
+        class Early(Words):
+            def __init__(self, broken=None, **kwargs):
+                super().__init__(**kwargs)
+                self.broken, self.early, self.plain = broken, 0, 0
+
+            def encode(self, samples):
+                self.early += 1
+                if self.early == self.broken:
+                    raise RuntimeError('NPU')
+                return samples.copy()
+
+            def decode(self, samples, origin, encoded=None):
+                if encoded is None:
+                    self.plain += 1
+                elif not np.array_equal(encoded, samples):
+                    raise AssertionError('someone else\'s piece')
+                return super().decode(samples, origin)
+
+        noise = np.random.default_rng(0).integers(-3000, 3000, 39 * RATE, dtype=np.int16)
+        soundfile.write(self.path, noise, RATE)
+        reference, early, broken, resumed = (self.make_import() for _ in range(4))
+        self.assertEqual(self.work(reference, Words()), 0)
+        model = Early()
+        self.assertEqual(self.work(early, model), 0)
+        self.assertEqual((model.early, model.plain), (3, 0))
+        model = Early(broken=2)
+        self.assertEqual(self.work(broken, model), 0)
+        self.assertEqual(model.plain, 1)
+        with self.assertRaises(Interrupted):
+            self.work(resumed, Early(fail_at=2, interruption=Interrupted()))
+        self.assertGreater(imported(resumed)['done'], 0)
+        model = Early()
+        self.assertEqual(self.work(resumed, model), 0)
+        self.assertEqual((model.early, model.plain), (2, 0))
+        expected = load_utterances(reference / 'session.json')
+        for folder in (early, broken, resumed):
+            self.assertEqual(load_utterances(folder / 'session.json'), expected)
+
     def test_interruption_restores_split_and_final_diarization(self):
         folder = self.make_import()
         reference = self.make_import()
@@ -1376,7 +1416,7 @@ class Engine(Speakers):
         yield from super().push(block, final)
 
 ft.models_for = lambda _: (Speech(), Model())
-ft.DiarizationModels = lambda *_: object()
+ft.DiarizationModels = lambda *_args, **_kwargs: object()
 ft.OnlineDiarization = lambda *_args, **_kwargs: Engine()
 os._exit(ft.run_worker())
 """, encoding='utf-8')

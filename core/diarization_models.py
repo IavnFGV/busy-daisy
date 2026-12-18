@@ -1,6 +1,7 @@
-"""CPU inference for the local PyanNet and WeSpeaker models."""
+"""Inference for the local PyanNet and WeSpeaker models: CPU, for files also the graphics card."""
 
 import json
+import queue
 
 import numpy as np
 
@@ -29,7 +30,7 @@ def fbank(pcm):
 
 
 class DiarizationModels:
-    def __init__(self, path, threads=2):
+    def __init__(self, path, threads=2, device='CPU', parallel=1):
         import openvino as ov
 
         config = json.loads((path / 'community1.json').read_text(encoding='utf-8'))
@@ -39,17 +40,57 @@ class DiarizationModels:
         self.powerset = np.array(config['powerset'], dtype=bool)
         core = ov.Core()
         options = dict(INFERENCE_NUM_THREADS=threads, NUM_STREAMS=1, INFERENCE_PRECISION_HINT='f32')
-        self.segmentation = core.compile_model(path / 'community1_segmentation.xml', 'CPU', options)
+        segmentation = core.compile_model(path / 'community1_segmentation.xml', 'CPU', {
+            **options, 'INFERENCE_NUM_THREADS': threads * parallel, 'NUM_STREAMS': parallel})
+        self.parallel = parallel
+        self.requests = queue.SimpleQueue()  # One request cannot serve two threads.
+        for _ in range(parallel):
+            self.requests.put(segmentation.create_infer_request())
         self.embedding = core.compile_model(path / 'community1_embedding.xml', 'CPU', options)
+        # The longest voice piece and by far the most frequent one, see OnlineDiarization.window.
+        self.full = 3 * 16000 // self.frame_step * self.frame_step
+        self.fast = None
+        if device == 'GPU' or device == 'AUTO' and any(name.split('.')[0] == 'GPU' for name in core.available_devices):
+            try:
+                self.fast = self.graphics(core, path / 'community1_embedding.xml')
+            except Exception:
+                pass  # No usable card: everything stays on the CPU.
+
+    def graphics(self, core, path):
+        # The card builds its program anew for every input length, so it gets one length only.
+        # No CACHE_DIR: a model from that cache has once given other results.
+        probe = fbank(np.random.default_rng(0).normal(0, 3000, self.full).astype(np.int16))[None]
+        model = core.read_model(path)
+        model.reshape(list(probe.shape))
+        fast = core.compile_model(model, 'GPU', dict(INFERENCE_PRECISION_HINT='f32'))
+        for features in (probe, probe[:, ::-1].copy()):
+            ours, right = fast(features)[0][0], self.embedding(features)[0][0]
+            if not ours @ right >= 0.9999 * np.linalg.norm(ours) * np.linalg.norm(right) > 0:
+                raise ValueError('Different embedding')
+        return fast
 
     def segment(self, pcm):
-        scores = self.segmentation(pcm[None, None].astype(np.float32) / 32768)[0][0]
+        request = self.requests.get()
+        try:
+            scores = request.infer([pcm[None, None].astype(np.float32) / 32768])[0][0]
+        finally:
+            self.requests.put(request)
         if not np.isfinite(scores).all():
             raise ValueError('Non-finite segmentation')
         return self.powerset[scores.argmax(axis=-1)], np.exp(scores.max(axis=-1))
 
     def embed(self, pcm):
-        vector = self.embedding(fbank(pcm)[None])[0][0]
+        features = fbank(pcm)[None]
+        if self.fast is not None and len(pcm) == self.full:
+            try:
+                vector = self.fast(features)[0][0]
+                norm = np.linalg.norm(vector)
+                if np.isfinite(norm) and norm:
+                    return vector / norm
+            except Exception:
+                pass
+            self.fast = None
+        vector = self.embedding(features)[0][0]
         norm = np.linalg.norm(vector)
         if not np.isfinite(norm) or norm == 0:
             raise ValueError('Invalid embedding')

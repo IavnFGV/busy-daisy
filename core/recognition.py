@@ -4,6 +4,7 @@ import importlib
 from pathlib import Path
 import re
 import sys
+import threading
 
 import numpy as np
 
@@ -44,6 +45,7 @@ class Parakeet:
             line.rsplit(' ', 1) for line in (assets / 'vocab.txt').read_text(encoding='utf-8').splitlines())}
         self.blank = next(index for index, piece in self.vocab.items() if piece == '<blk>')
         self.core = ov.Core()
+        self.encoding = threading.Lock()
         device = settings['encoder_device']
         params = {'INFERENCE_NUM_THREADS': settings['asr_threads']}
         options = ort.SessionOptions()
@@ -82,9 +84,8 @@ class Parakeet:
                 model, device, params if device == 'CPU' else cache).create_infer_request()
             progress(len(self.encoders) + 1, total)
 
-    def decode(self, samples, origin, progress=lambda: None):
-        if not len(samples):
-            return []
+    def encode(self, samples, progress=lambda: None):
+        """The part for the NPU. May run for the next piece while decode() works on this one."""
         audio = (samples.astype(np.float32) / 32768)[None]
         features, length = self.pre.run(None, dict(zip(self.inputs, (audio, np.array([len(samples)], np.int64)))))
         progress()
@@ -93,10 +94,17 @@ class Parakeet:
             bucket = next(b for b in self.buckets if b >= features.shape[2])
             features = np.pad(features, ((0, 0), (0, 0), (0, bucket - features.shape[2])))
         encoder = self.encoders[bucket]
-        encoder.infer([np.ascontiguousarray(features), length.astype(np.int64)])
+        with self.encoding:
+            encoder.infer([np.ascontiguousarray(features), length.astype(np.int64)])
+            encoded = encoder.get_output_tensor(0).data.copy()
+            frames = min(int(encoder.get_output_tensor(1).data[0]), encoded.shape[2])
         progress()
-        encoded = encoder.get_output_tensor(0).data
-        frames = min(int(encoder.get_output_tensor(1).data[0]), encoded.shape[2])
+        return encoded, frames
+
+    def decode(self, samples, origin, progress=lambda: None, encoded=None):
+        if not len(samples):
+            return []
+        encoded, frames = encoded or self.encode(samples, progress)
         states = [np.zeros((2, 1, 640), np.float32) for _ in range(2)]
         previous, frame, emissions = self.blank, 0, 0
         group = []

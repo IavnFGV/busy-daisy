@@ -63,6 +63,7 @@ class OnlineDiarization:
     def __init__(self, models, *, step_s=2.0, lookahead_s=1.5, clean_s=1.05, short_s=0.55,
                  clean_score=0.55, cluster_similarity=0.39, min_voice_s=2.4, refresh_s=15.0):
         self.models = models
+        self.segment = models.segment
         hop = models.frame_step
         self.step = max(hop, round(step_s * RATE / hop) * hop)
         self.lookahead = max(hop * 2, round(lookahead_s * RATE / hop) * hop)
@@ -104,7 +105,7 @@ class OnlineDiarization:
         self.offset = keep
 
     def window(self, pcm, origin, edge):
-        active, certainty = self.models.segment(pcm)
+        active, certainty = self.segment(pcm)
         hop = self.models.frame_step
         boundaries = origin + self.models.frame_center - hop // 2 + np.arange(len(active) + 1) * hop
         first = max(0, int(np.searchsorted(boundaries, self.edge, side='right') - 1))

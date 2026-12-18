@@ -308,7 +308,7 @@ def share(utterances):
     total = empty = partial = 0.0
     for utterance in utterances:
         for part in utterance.get('parts', []):
-            length = max(0.0, float(part.get('end', 0)) - float(part.get('start', 0)))
+            length = max(0.0, float(part.get('end') or part.get('start') or 0) - float(part.get('start') or 0))
             total += length
             if not str(part.get('text') or '').strip():
                 empty += length
