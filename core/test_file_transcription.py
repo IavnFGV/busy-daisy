@@ -905,9 +905,9 @@ os._exit(0)
             loads.append(1)
             return Speech(), Words()
         replies = []
-        serve_files([json.dumps(dict(folder=str(folder), settings={})) for folder in folders], replies.append,
+        serve_files([json.dumps(dict(id=i, folder=str(folder), settings={})) for i, folder in enumerate(folders)], replies.append,
                     loaded=Loaded(models, lambda _: None))
-        self.assertEqual(replies, [0, 0, 0])
+        self.assertEqual(replies, [dict(id=i, code=0) for i in range(3)])
         self.assertEqual(len(loads), 1)
         expected = load_utterances(reference / 'session.json')
         for folder in folders:
@@ -927,11 +927,440 @@ os._exit(0)
         loaded = Loaded(lambda _: (Speech(), Words()), speakers)
         replies = []
         with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
-            serve_files([json.dumps(dict(folder=str(folder), settings=dict(diarization_models='x')))
-                         for folder in folders], replies.append, loaded=loaded)
-        self.assertEqual(replies, [0, 0])
+            serve_files([json.dumps(dict(id=i, folder=str(folder), settings=dict(diarization_models='x')))
+                         for i, folder in enumerate(folders)], replies.append, loaded=loaded)
+        self.assertEqual(replies, [dict(id=i, code=0) for i in range(2)])
         self.assertEqual(len(made), 2)
         self.assertEqual(imported(folders[1])['error']['code'], 'speakers')
+
+    def test_pipeline_overlaps_stages_and_keeps_each_files_words(self):
+        from file_transcription import create_import
+
+        folders, references = [], []
+        for number in (1, 2, 3):
+            path = self.folder / f'{number}.wav'
+            soundfile.write(path, np.full((30 + 3 * number) * RATE, number * 100, dtype=np.int16), RATE)
+            for group in (folders, references):
+                folder = self.call_folder(self.root)
+                create_import(folder, identify(str(path)))
+                group.append(folder)
+
+        class ContentWords(Words):
+            def decode(self, samples, origin):
+                return [Word(f'{int(samples[0])}:{word.text}', word.start, word.end)
+                        for word in super().decode(samples, origin)]
+
+        class ContentSpeakers(Speakers):
+            def push(self, block, final=False):
+                for end, spans in super().push(block, final):
+                    yield end, [Span(span.start, span.end, span.speaker + int(block[0]) // 100)
+                                for span in spans]
+
+        for folder in references:
+            self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), ContentWords()),
+                                       diarizer=lambda _: ContentSpeakers()), 0)
+        labeling, recognizing, release = (threading.Event() for _ in range(3))
+        active = set()
+        guard = threading.Lock()
+        seen = []
+
+        class PipelineWords(ContentWords):
+            def decode(self, samples, origin):
+                value = int(samples[0])
+                with guard:
+                    self_test.assertNotIn('speech', active)
+                    active.add('speech')
+                    seen.append(value)
+                try:
+                    if value == 200:
+                        self_test.assertTrue(labeling.wait(5))
+                        recognizing.set()
+                        self_test.assertTrue(release.wait(5))
+                    return super().decode(samples, origin)
+                finally:
+                    with guard:
+                        active.remove('speech')
+
+        class PipelineSpeakers(ContentSpeakers):
+            def push(self, block, final=False):
+                with guard:
+                    self_test.assertNotIn('speakers', active)
+                    active.add('speakers')
+                try:
+                    if len(block) and int(block[0]) == 100:
+                        labeling.set()
+                        self_test.assertTrue(recognizing.wait(5))
+                        self_test.assertTrue(release.wait(5))
+                    yield from super().push(block, final)
+                finally:
+                    with guard:
+                        active.remove('speakers')
+
+        self_test = self
+        requests = [json.dumps(dict(id=i, folder=str(folder), settings=dict(diarization_models='x')))
+                    for i, folder in enumerate(folders)]
+        replies = []
+        loaded = Loaded(lambda _: (Speech(), PipelineWords()), lambda _: object())
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: PipelineSpeakers()):
+            with ThreadPoolExecutor() as pool:
+                task = pool.submit(serve_files, requests, replies.append, loaded=loaded)
+                try:
+                    self.assertTrue(recognizing.wait(5))
+                    with guard:
+                        self.assertEqual(active, {'speech', 'speakers'})
+                        self.assertNotIn(300, seen)
+                finally:
+                    release.set()
+                task.result(timeout=10)
+        self.assertEqual(sorted(replies, key=lambda reply: reply['id']),
+                         [dict(id=i, code=0) for i in range(3)])
+        for folder, reference in zip(folders, references):
+            self.assertEqual(load_utterances(folder / 'session.json'),
+                             load_utterances(reference / 'session.json'))
+
+    def test_pipeline_speaker_stage_exception_is_file_local(self):
+        first, second = [self.make_import() for _ in range(2)]
+        replies = []
+
+        def work(folder, settings, *, speech_only=False, **models):
+            if folder == first and not speech_only:
+                raise RuntimeError('invented speaker stage failure')
+            return transcribe(folder, settings, speech_only=speech_only, **models)
+
+        requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
+                    for i, folder in enumerate((first, second), 1)]
+        serve_files(requests, replies.append, work=work, loaded=Loaded(lambda _: (Speech(), Words())))
+        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+        self.assertEqual(imported(first)['stage'], 'speakers')
+        self.assertEqual(imported(second)['stage'], 'done')
+
+    def test_pipeline_speaker_model_is_dropped_after_failed_code(self):
+        first, second = [self.make_import() for _ in range(2)]
+        replies = []
+        loaded = Loaded(lambda _: (Speech(), Words()))
+        model = object()
+
+        def work(folder, settings, *, speech_only=False, **models):
+            if not speech_only:
+                self.assertIsNone(loaded.speakers)
+                loaded.speakers = model
+                if folder == first:
+                    return 1
+            return transcribe(folder, settings, speech_only=speech_only, **models)
+
+        requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
+                    for i, folder in enumerate((first, second), 1)]
+        serve_files(requests, replies.append, work=work, loaded=loaded)
+        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+
+    def test_pipeline_replies_out_of_order_when_speech_fails(self):
+        first, second = [self.make_import() for _ in range(2)]
+        speaking, failure, release = (threading.Event() for _ in range(3))
+        replies = []
+
+        def work(folder, settings, *, speech_only=False, **models):
+            if folder == first and not speech_only:
+                speaking.set()
+                if not release.wait(5):
+                    raise RuntimeError('timed out waiting for failure')
+            elif folder == second:
+                if not speaking.wait(5):
+                    raise RuntimeError('speaker thread did not start')
+                raise RuntimeError('invented speech failure')
+            return transcribe(folder, settings, speech_only=speech_only, **models)
+
+        def reply(result):
+            replies.append(result)
+            if result['id'] == 2:
+                failure.set()
+
+        requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
+                    for i, folder in enumerate((first, second), 1)]
+        with ThreadPoolExecutor() as pool:
+            task = pool.submit(serve_files, requests, reply, work=work,
+                               loaded=Loaded(lambda _: (Speech(), Words())))
+            try:
+                self.assertTrue(failure.wait(5))
+                self.assertEqual(replies, [dict(id=2, code=1)])
+                self.assertEqual(imported(first)['stage'], 'speakers')
+            finally:
+                release.set()
+            task.result(timeout=10)
+        self.assertEqual(replies, [dict(id=2, code=1), dict(id=1, code=0)])
+        self.assertEqual(imported(first)['stage'], 'done')
+
+    def pipeline_queue(self, before_second=None):
+        service, jobs = self.manual_queue()
+        workers = Workers(spawn=FakeWorker)
+        jobs.start = workers
+        folders = [self.root / item['call'] for item in
+                   service.import_files(list(map(str, self.batch_paths())))['files']]
+        jobs.tick()
+        front = jobs.process
+        self.set_stage(folders[0], 'speakers')
+        jobs.tick()
+        if before_second is not None:
+            before_second(front.worker)
+        jobs.tick()
+        second = jobs.slots[1].process
+        self.assertIs(front.worker, second.worker)
+        self.assertEqual(jobs.pending, folders[2:])
+        return service, jobs, workers, folders, front, second
+
+    def set_stage(self, folder, stage):
+        data = imported(folder)
+        data['stage'] = stage
+        with store(folder) as db:
+            checkpoint(db, data)
+
+    def complete(self, folder, job):
+        self.set_stage(folder, 'done')
+        job.worker.results[job.request[0]] = 0
+
+    def test_pipeline_contract_and_stage_failure(self):
+        service, jobs, workers, folders, front, second = self.pipeline_queue()
+        self.set_stage(folders[1], 'speech')
+        jobs.tick()
+        self.assertEqual([(job['state'], job['stage']) for job in service.state['file_jobs']],
+                         [('running', 'speakers'), ('running', 'speech'), ('waiting', 'loading')])
+        self.assertEqual(service.state['file_job']['call'], folders[0].name)
+        self.assertTrue(jobs.owns(folders[1]))
+        front.worker.results[front.request[0]] = 1
+        jobs.tick()
+        self.assertEqual(service.state['file_job']['call'], folders[1].name)
+        self.assertFalse(front.worker.closed)
+        self.set_stage(folders[1], 'speakers')
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(workers.started, 1)
+        self.complete(folders[1], second)
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(workers.started, 2)
+        self.assertTrue(front.worker.closed)
+
+    def test_pipeline_late_pause_does_not_kill_running_peer(self):
+        service, jobs, workers, folders, front, second = self.pipeline_queue()
+        self.complete(folders[0], front)
+        self.assertFalse(service.pause_file(folders[0].name))
+        self.assertIsNone(second.poll())
+        jobs.tick()
+        self.assertEqual(jobs.folder, folders[1])
+        self.assertFalse(second.worker.closed)
+        self.complete(folders[1], second)
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[1]]['state'], 'done')
+
+    def test_pipeline_second_file_storage_failure_does_not_stop_front(self):
+        service, jobs, workers, folders, front, second = self.pipeline_queue()
+        (folders[1] / DATABASE).write_bytes(b'broken database')
+        second.worker.results[second.request[0]] = 1
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[1]]['state'], 'failed')
+        self.assertEqual(jobs.jobs[folders[1]]['error']['code'], 'storage')
+        self.assertEqual(service.state['file_job']['call'], folders[0].name)
+        self.assertFalse(front.worker.closed)
+        self.complete(folders[0], front)
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[0]]['state'], 'done')
+        self.assertEqual(workers.started, 2)
+
+    def test_pipeline_native_exit_is_retried_without_overlap(self):
+        _, jobs, workers, folders, front, second = self.pipeline_queue()
+        front.worker.exit = 27
+        jobs.tick()
+        self.assertEqual([jobs.jobs[folder]['state'] for folder in folders[:2]], ['waiting', 'waiting'])
+        jobs.tick()
+        retry = jobs.process
+        self.assertNotEqual(retry.worker, front.worker)
+        jobs.tick()
+        self.assertIsNone(jobs.slots[1].process)
+        retry.worker.exit = 27
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[0]]['state'], 'failed')
+        self.assertEqual(jobs.folder, folders[1])
+        self.complete(folders[1], jobs.process)
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[1]]['state'], 'done')
+
+    def test_pipeline_send_failure_after_native_exit_retries_both(self):
+        def break_send(worker):
+            def send(_):
+                worker.exit = 27
+                raise OSError('broken pipe')
+            worker.send = send
+
+        _, jobs, workers, folders, front, second = self.pipeline_queue(break_send)
+        jobs.tick()
+        self.assertEqual([jobs.jobs[folder]['state'] for folder in folders[:2]], ['waiting', 'waiting'])
+        jobs.tick()
+        self.assertIsNone(jobs.slots[1].process)
+        self.assertIsNot(jobs.process.worker, front.worker)
+        self.complete(folders[0], jobs.process)
+        jobs.tick()
+        self.assertEqual(jobs.folder, folders[1])
+        self.complete(folders[1], jobs.process)
+        jobs.tick()
+        self.assertEqual([jobs.jobs[folder]['state'] for folder in folders[:2]], ['done', 'done'])
+
+    def test_pipeline_native_exit_during_pause_retries_peer(self):
+        _, jobs, workers, folders, front, second = self.pipeline_queue()
+        front.worker.exit = 27
+        self.assertTrue(jobs.pause(folders[0]))
+        jobs.slots[0].stopping.wait(2)
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[0]]['state'], 'paused')
+        self.assertEqual(jobs.jobs[folders[1]]['state'], 'waiting')
+        jobs.tick()
+        self.assertIsNot(jobs.process.worker, second.worker)
+        self.complete(folders[1], jobs.process)
+        jobs.tick()
+        self.assertEqual(jobs.jobs[folders[1]]['state'], 'done')
+
+    def test_pipeline_missing_running_and_queued_imports_fail(self):
+        service, jobs, workers, folders, front, second = self.pipeline_queue()
+        (folders[0] / DATABASE).unlink()
+        (folders[2] / DATABASE).unlink()
+        with patch.object(service.media_jobs, 'enqueue') as media:
+            jobs.tick()
+            jobs.slots[0].stopping.wait(2)
+            jobs.tick()
+            self.assertEqual(jobs.jobs[folders[0]]['state'], 'failed')
+            self.assertEqual(jobs.jobs[folders[0]]['error']['code'], 'storage')
+            jobs.tick()
+            self.complete(folders[1], jobs.process)
+            jobs.tick()
+            jobs.tick()
+            self.assertEqual(jobs.jobs[folders[2]]['state'], 'failed')
+            self.assertEqual(jobs.jobs[folders[2]]['error']['code'], 'storage')
+            self.assertFalse(jobs.slots)
+            media.assert_called_once_with(folders[1])
+
+    def test_pipeline_settings_change_waits_for_running_second_file(self):
+        _, jobs, workers, folders, front, second = self.pipeline_queue()
+        jobs.settings = lambda: dict(device='CPU')
+        self.complete(folders[0], front)
+        self.set_stage(folders[1], 'speakers')
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(workers.started, 1)
+        self.assertIsNone(jobs.slots[1].process)
+        self.assertFalse(second.worker.closed)
+        self.complete(folders[1], second)
+        jobs.tick()
+        self.assertEqual(workers.started, 2)
+        self.assertTrue(second.worker.closed)
+        self.assertEqual(jobs.folder, folders[2])
+
+    def test_pipeline_live_start_restarts_both_in_order(self):
+        _, jobs, workers, folders, front, second = self.pipeline_queue()
+        with jobs.live_start():
+            jobs.tick()
+            self.assertEqual([jobs.jobs[folder]['state'] for folder in folders[:2]], ['waiting', 'waiting'])
+            self.assertEqual(workers.started, 1)
+        jobs.live = False
+        jobs.tick()
+        self.assertEqual(jobs.folder, folders[0])
+        self.assertEqual(workers.started, 2)
+        jobs.tick()
+        self.assertIs(jobs.process.worker, jobs.slots[1].process.worker)
+
+    def test_pipeline_pause_resume_delete_either_slot(self):
+        for index in (0, 1):
+            with self.subTest(index=index):
+                # Each run has its own archive to avoid duplicate imports.
+                self.root = self.folder / f'archive-{index}'
+                self.calls = Recordings(self.root, self.folder / f'settings-{index}.json')
+                service, jobs, workers, folders, front, second = self.pipeline_queue()
+                paused, other = folders[index], folders[1-index]
+                self.assertTrue(service.pause_file(paused.name))
+                jobs.slots[index].stopping.wait(2)
+                jobs.tick()
+                self.assertFalse(jobs.busy(paused))
+                self.assertEqual(jobs.jobs[paused]['state'], 'paused')
+                self.assertEqual(jobs.folder, other)
+                self.assertTrue(service.resume_file(paused.name))
+                jobs.tick()
+                self.assertTrue(jobs.busy(paused))
+                self.assertTrue(service.pause_file(paused.name))
+                service.delete_call(paused.name)
+                self.assertFalse(paused.exists())
+                self.complete(other, jobs.process)
+                jobs.tick()
+                self.assertEqual(jobs.jobs[other]['state'], 'done')
+
+    def test_real_pipeline_overlap_and_close(self):
+        script = self.folder / 'pipeline_worker.py'
+        script.write_text(
+            """import os
+from pathlib import Path
+import time
+import file_transcription as ft
+from test_file_transcription import Speech, Words, Speakers
+
+root = Path(__file__).parent
+def signal(name):
+    (root / name).touch()
+
+def wait(name):
+    deadline = time.monotonic() + 15
+    while not (root / name).exists():
+        if time.monotonic() > deadline:
+            raise RuntimeError(name)
+        time.sleep(.01)
+
+class Model(Words):
+    def decode(self, samples, origin):
+        if int(samples[0]) == 200:
+            wait('speaker-entered')
+            signal('speech-entered')
+            wait('release')
+        return super().decode(samples, origin)
+
+class Engine(Speakers):
+    def push(self, block, final=False):
+        if len(block) and int(block[0]) == 100:
+            signal('speaker-entered')
+            wait('speech-entered')
+            wait('release')
+        yield from super().push(block, final)
+
+ft.models_for = lambda _: (Speech(), Model())
+ft.DiarizationModels = lambda *_: object()
+ft.OnlineDiarization = lambda *_args, **_kwargs: Engine()
+os._exit(ft.run_worker())
+""", encoding='utf-8')
+        service, jobs = self.manual_queue()
+        workers = Workers(spawn=lambda folder, settings: Worker(folder, settings, script))
+        jobs.start = workers
+        jobs.settings = lambda: dict(diarization_models='fake')
+        paths = []
+        for number in (1, 2, 3):
+            path = self.folder / f'{number}.wav'
+            soundfile.write(path, np.full(39 * RATE, number * 100, dtype=np.int16), RATE)
+            paths.append(str(path))
+        service.import_files(paths)
+        deadline = time.monotonic() + 15
+        try:
+            while not (self.folder / 'speech-entered').exists() and time.monotonic() < deadline:
+                jobs.tick()
+                time.sleep(.02)
+            self.assertTrue((self.folder / 'speech-entered').exists())
+            self.assertEqual(len(jobs.slots), 2)
+            self.assertEqual(len(jobs.pending), 1)
+            self.assertIs(jobs.process.worker, jobs.slots[1].process.worker)
+            worker = jobs.process.worker
+            started = time.monotonic()
+            jobs.close()
+            self.assertLess(time.monotonic() - started, 1)
+            self.assertIsNotNone(worker.wait(timeout=5))
+        finally:
+            (self.folder / 'release').touch()
+            if workers.worker is not None:
+                workers.worker.close()
+                workers.worker.wait(timeout=5)
 
     def test_real_worker_process_serves_the_whole_queue_then_leaves(self):
         script = self.folder / 'shared_worker.py'
@@ -969,15 +1398,26 @@ os._exit(0)
 class FakeWorker:
     def __init__(self, folder, settings):
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
-        self.result = self.exit = None
-        self.folders = [folder]
+        self.results = {}
+        self.exit = None
+        self.folders = []
+        self.request = self.ask(folder, settings)
         self.closed = False
 
     def ask(self, folder, settings):
         self.folders.append(folder)
-        self.result = None
+        return len(self.folders), b''
 
     def poll(self):
+        return self.exit
+
+    def send(self, request):
+        pass
+
+    def wait(self, timeout=None):
+        return self.exit
+
+    def exit_after_replies(self):
         return self.exit
 
     def kill(self):
@@ -1002,8 +1442,7 @@ class WorkerPoolTests(unittest.TestCase):
         workers = self.pool()
         for folder in ('a', 'b', 'c'):
             job = workers(folder, dict(device='NPU'))
-            job.send = lambda: None
-            job.worker.result = 0
+            job.worker.results[job.request[0]] = 0
             self.assertEqual(job.poll(), 0)
             job.close()
             self.now += 59
@@ -1021,29 +1460,52 @@ class WorkerPoolTests(unittest.TestCase):
     def test_failure_pause_and_new_settings_start_fresh_models(self):
         workers = self.pool()
         job = workers('a', {})
-        job.worker.result = 1
+        job.worker.results[job.request[0]] = 1
         job.close()
         self.assertTrue(self.spawned[0].closed)
         job = workers('b', {})
-        job.worker.result = 0
+        job.stop_group()
         job.kill()
+        self.assertEqual(job.poll(), KILLED)
         job.close()
         self.assertTrue(self.spawned[1].closed)
         job = workers('c', {})
-        job.worker.result = 0
+        job.worker.results[job.request[0]] = 0
         job.close()
         workers('d', dict(device='CPU'))
         self.assertTrue(self.spawned[2].closed)
         self.assertEqual(len(self.spawned), 4)
 
+    def test_overlap_settings_failure_and_late_stop(self):
+        workers = self.pool()
+        front = workers('a', {})
+        self.assertIsNone(workers('b', {'device': 'CPU'}))
+        second = workers('b', {})
+        self.assertIs(front.worker, second.worker)
+        self.assertIsNone(workers('c', {}))
+        front.worker.results[front.request[0]] = 1
+        front.kill()
+        self.assertIsNone(second.poll())
+        front.close()
+        self.assertIsNone(workers('c', {}))
+        self.assertFalse(second.worker.closed)
+        second.worker.results[second.request[0]] = 0
+        second.close()
+        self.assertTrue(second.worker.closed)
+        third = workers('c', {'device': 'CPU'})
+        self.assertEqual(workers.started, 2)
+        front.kill()
+        self.assertIsNone(third.poll())
+
     def test_late_stop_does_not_reach_the_next_file(self):
         workers = self.pool()
         job = workers('a', {})
-        job.worker.result = 0
+        job.stop_group()
+        job.worker.results[job.request[0]] = 0
         job.close()
-        job.kill()
         following = workers('b', {})
-        self.assertIs(following.worker, self.spawned[0])
+        job.kill()
+        self.assertIsNot(following.worker, self.spawned[0])
         self.assertIsNone(following.poll())
 
     def test_live_call_releases_idle_models_at_once(self):
@@ -1051,7 +1513,7 @@ class WorkerPoolTests(unittest.TestCase):
         jobs = FileJobs(lambda: {}, threading.RLock(), Mock(), start=workers)
         self.addCleanup(jobs.close)
         job = workers('a', {})
-        job.worker.result = 0
+        job.worker.results[job.request[0]] = 0
         job.close()
         with jobs.live_start():
             self.assertTrue(self.spawned[0].closed)

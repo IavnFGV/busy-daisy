@@ -475,9 +475,10 @@ class CallService:
         if job is not None and job['state'] == 'done' and self.media_jobs is not None:
             self.media_jobs.enqueue(self.recordings.folder / job['call'])
         current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
-        if job is None or current is None or job['call'] == current.name:
-            self.state['file_job'] = job
-            self.send(type='file_job', file_job=job)
+        front = job if job is None or current is None else self.file_jobs.last
+        if front != self.state['file_job']:
+            self.state['file_job'] = front
+            self.send(type='file_job', file_job=front)
         jobs = {item['call']: item for item in self.state['file_jobs']}
         if job is not None:
             jobs[job['call']] = job
@@ -885,8 +886,7 @@ class CallService:
             raise CommandError('busy', 'Сначала остановите запись.')
         folder = self.call_folder(call)
         with self.lock:
-            own_job = (self.file_jobs is not None and self.file_jobs.folder == folder
-                       and self.file_jobs.process is not None)
+            own_job = (self.file_jobs is not None and self.file_jobs.owns(folder))
             own_job |= (self.media_jobs is not None and self.media_jobs.folder == folder)
         try:
             with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
