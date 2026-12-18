@@ -64,16 +64,18 @@ IDLE_S = 180  # Loaded models wait this long for the next queued file.
 
 
 class Worker(subprocess.Popen):
-    """One recognition process. It keeps its models and takes files one by one."""
+    """One recognition process. It keeps its models for the file pipeline."""
 
     def __init__(self, folder, settings, script=None):
         script = script or Path(__file__).with_name('file_transcription.py')
         self.gate = b'1'
-        self.result = None
-        self.ask(folder, settings)
+        self.results = {}
+        self.replies_done = threading.Event()
+        self.next_id = 0
+        self.request = self.ask(folder, settings)
         super().__init__([sys.executable, '-B', '-c', GATE, str(script)], stdin=subprocess.PIPE,
                          stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0,
-                         creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0)
+                         creationflags=(subprocess.CREATE_NO_WINDOW | subprocess.BELOW_NORMAL_PRIORITY_CLASS) if os.name == 'nt' else 0)
         self.close_job = None
         try:
             if os.name == 'nt':
@@ -86,16 +88,24 @@ class Worker(subprocess.Popen):
 
     def ask(self, folder, settings):
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
-        self.request = json.dumps(dict(folder=folder, settings=settings), default=os.fspath).encode() + b'\n'
-        self.result = None
+        self.next_id += 1
+        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings),
+                                        default=os.fspath).encode() + b'\n'
 
     def read(self):
-        with suppress(OSError, ValueError), self.stdout:
-            for line in self.stdout:
-                self.result = int(line)
+        try:
+            with suppress(OSError, ValueError), self.stdout:
+                for line in self.stdout:
+                    reply = json.loads(line)
+                    self.results[reply['id']] = reply['code']
+        finally:
+            self.replies_done.set()
 
-    def send(self):
-        write_all(self.stdin, self.gate + self.request)
+    def exit_after_replies(self):
+        return self.poll() if self.replies_done.is_set() else None
+
+    def send(self, request=None):
+        write_all(self.stdin, self.gate + (request or self.request)[1])
         self.gate = b''
 
     def close(self):
@@ -110,84 +120,129 @@ class Worker(subprocess.Popen):
 
 
 class Job:
-    """One file on a worker. A clean finish hands the worker back for the next file."""
+    """One request on a shared worker."""
 
-    def __init__(self, workers, worker):
-        self.workers, self.worker = workers, worker
-        self.lock = threading.Lock()
-        self.killed = self.parked = False
+    def __init__(self, workers, worker, request):
+        self.workers, self.worker, self.request = workers, worker, request
+        self.closed = False
+        self.result = None
 
     @property
     def pid(self):
         return self.worker.pid
 
     def send(self):
-        self.worker.send()
+        self.worker.send(self.request)
 
     def poll(self):
-        if self.worker.result is not None:
-            return self.worker.result
-        return self.worker.poll()
+        if self.closed:
+            return self.result
+        exit_code = self.worker.exit_after_replies()
+        return self.worker.results.get(self.request[0], exit_code)
+
+    def crashed(self):
+        return self.worker.exit_after_replies() is not None and self.request[0] not in self.worker.results
+
+    def stop_group(self):
+        # Prevent a new request from attaching before the asynchronous kill.
+        with self.workers.lock:
+            if self.workers.worker is self.worker:
+                self.workers.tainted = True
 
     def kill(self):
-        with self.lock:
-            # A late stop must not reach the next file on a parked worker.
-            if self.parked:
-                return
-            self.killed = True
-            self.worker.kill()
+        with self.workers.lock:
+            if self.workers.worker is self.worker and self.workers.tainted and self.worker.poll() is None:
+                self.worker.kill()
 
     def wait(self, timeout=None):
-        return self.worker.wait(timeout=timeout)
+        if self.worker.poll() is None or self.crashed():
+            return self.worker.wait(timeout=timeout)
 
     def close(self):
-        # After a failure the models may be broken, so the next file starts fresh.
-        with self.lock:
-            self.parked = not self.killed and self.worker.result == 0 and self.worker.poll() is None
-        if self.parked:
-            self.workers.park(self.worker)
-        else:
-            self.worker.close()
+        self.workers.finished(self)
 
 
 class Workers:
-    """Start file workers and keep the last one loaded while files keep coming."""
+    """At most one process and two outstanding requests."""
 
     def __init__(self, idle_s=IDLE_S, spawn=Worker, clock=time.monotonic):
         self.idle_s, self.spawn, self.clock = idle_s, spawn, clock
         self.lock = threading.Lock()
         self.parked, self.since = None, 0
+        self.worker = None
+        self.jobs = set()
+        self.tainted = False
+        self.retiring = None
         self.started = 0
+        self.spawning = False
 
     def __call__(self, folder, settings):
+        wanted = json.dumps(settings, default=os.fspath, sort_keys=True)
         with self.lock:
-            worker, self.parked = self.parked, None
-        if worker is not None:
-            wanted = json.dumps(settings, default=os.fspath, sort_keys=True)
-            if worker.settings == wanted and worker.poll() is None:
-                worker.ask(folder, settings)
-                return Job(self, worker)
-            worker.close()
-        worker = self.spawn(folder, settings)
-        self.started += 1
-        return Job(self, worker)
+            if self.spawning:
+                return None
+            if self.retiring is not None:
+                if self.retiring.poll() is None:
+                    return None
+                self.retiring = None
+            worker = self.worker
+            if worker is not None:
+                healthy = (not self.tainted and worker.settings == wanted and worker.poll() is None
+                           and all(job.poll() in (None, 0) for job in self.jobs))
+                if healthy and len(self.jobs) < 2:
+                    self.parked = None
+                    job = Job(self, worker, worker.ask(folder, settings))
+                    self.jobs.add(job)
+                    return job
+                if self.jobs:
+                    return None
+                self.retire()
+                if self.retiring.poll() is None:
+                    return None
+                self.retiring = None
+            self.spawning = True
+        try:
+            worker = self.spawn(folder, settings)
+        except BaseException:
+            with self.lock:
+                self.spawning = False
+            raise
+        with self.lock:
+            self.spawning = False
+            self.worker = worker
+            self.tainted = False
+            self.started += 1
+            job = Job(self, worker, worker.request)
+            self.jobs.add(job)
+            return job
 
-    def park(self, worker):
+    def retire(self):
+        self.retiring = self.worker
+        self.worker = self.parked = None
+        self.retiring.close()
+
+    def finished(self, job):
         with self.lock:
-            old, self.parked, self.since = self.parked, worker, self.clock()
-        if old is not None:
-            old.close()
+            if job.closed:
+                return
+            job.result = job.poll()
+            job.closed = True
+            self.tainted |= job.result != 0
+            self.jobs.remove(job)
+            job.worker.results.pop(job.request[0], None)
+            if self.jobs:
+                return
+            if self.tainted or job.worker.poll() is not None:
+                self.retire()
+            else:
+                self.parked, self.since = self.worker, self.clock()
 
     def trim(self):
         with self.lock:
-            worker = self.parked if self.parked is not None and self.clock() - self.since >= self.idle_s else None
-            if worker is not None:
-                self.parked = None
-        if worker is not None:
-            worker.close()
+            if self.parked is not None and self.clock() - self.since >= self.idle_s:
+                self.retire()
 
     def release(self):
         with self.lock:
-            worker, self.parked = self.parked, None
-        if worker is not None:
-            worker.close()
+            if self.parked is not None:
+                self.retire()

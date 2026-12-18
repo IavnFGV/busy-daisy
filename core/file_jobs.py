@@ -11,7 +11,7 @@ import threading
 
 from archive import NAME
 from file_audio import MediaError, identify, match, media_kind
-from file_process import Workers
+from file_process import Job, Workers
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
 from recording_info import write_info
 from session import new_recording_folder, recording_lock
@@ -42,21 +42,47 @@ def terminated(process, notified):
         notified.set()
 
 
+class Slot:
+    def __init__(self, folder):
+        self.folder = folder
+        self.process = None
+        self.wanted = True
+        self.starting = False
+        self.stopping = None
+        self.send_failed = False
+        self.isolated = False
+        self.retry_crash = False
+
+
 class FileJobs:
     def __init__(self, settings, lock, report, start=None, observe=None):
         self.settings, self.lock, self.report = settings, lock, report
         self.start = Workers() if start is None else start
         self.observe = observe
-        self.folder = self.process = self.last = None
+        self.slots = []
+        self.previous = None
         self.pending = []
         self.jobs = {}
-        self.live = self.wanted = False
-        self.starting = False
-        self.ticket = self.stopping = None
-        self.send_failed = False
+        self.live = False
         self.closed = threading.Event()
         self.thread = threading.Thread(target=self.watch, name='file imports', daemon=True)
         self.thread.start()
+
+    @property
+    def folder(self):
+        return self.slots[0].folder if self.slots else self.previous
+
+    @property
+    def process(self):
+        return self.slots[0].process if self.slots else None
+
+    @property
+    def last(self):
+        return self.jobs.get(self.folder)
+
+    def owns(self, folder):
+        with self.lock:
+            return any(slot.folder == folder and slot.process is not None for slot in self.slots)
 
     def watch(self):
         try:
@@ -65,188 +91,212 @@ class FileJobs:
                     self.tick()
                 self.unload(self.live)
         finally:
-            if self.process is not None:
-                with suppress(OSError):
-                    self.process.close()
-            self.unload(True)
+            self.release_jobs()
 
-    def publish(self, phase, data, error=None):
-        message = dict(call=self.folder.name, name=Path(data['source']['path']).name, state=phase, **status(data))
+    def release_jobs(self):
+        with self.lock:
+            for slot in self.slots:
+                if slot.process is not None:
+                    with suppress(OSError):
+                        slot.process.close()
+                    slot.process = None
+        self.unload(True)
+
+    def publish(self, slot, phase, data=None, error=None):
+        folder = slot.folder
+        message = ({**self.jobs[folder], 'state': phase} if data is None else
+                   dict(call=folder.name, name=Path(data['source']['path']).name, state=phase, **status(data)))
         if error is not None:
             message['error'] = dict(code=error.code, message=str(error))
-        if message != self.last:
-            self.last = message
-            self.jobs[self.folder] = message
-            self.report(message)
-
-    def phase(self, phase):
-        message = {**self.last, 'state': phase}
-        if message != self.last:
-            self.last = message
-            self.jobs[self.folder] = message
+        if message != self.jobs.get(folder):
+            self.jobs[folder] = message
             self.report(message)
 
     def tick(self):
-        try:
-            self.step()
-        except (*STORAGE, ValueError, TypeError) as error:
-            if isinstance(error, sqlite3.OperationalError) and getattr(error, 'sqlite_errorcode', None) in (sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+        with self.lock:
+            if not self.slots and self.pending:
+                self.slots.append(Slot(self.pending.pop(0)))
+                self.report(self.last)
+            slots = list(self.slots)
+        for slot in slots:
+            if self.closed.is_set():
                 return
-            with self.lock:
-                process = self.process
-                if process is not None and process.poll() is None:
-                    self.interrupt()
-                    return
-            if process is not None:
-                with suppress(OSError):
-                    process.close()
-            with self.lock:
-                self.process = self.stopping = None
-                self.starting = self.wanted = self.send_failed = False
-                if self.last:
-                    self.last = {**self.last, 'state': 'failed', 'error': dict(
-                        code='storage', message='Не удалось прочитать или сохранить данные файла.')}
-                    self.jobs[self.folder] = self.last
-                    self.report(self.last)
-        if self.observe is not None:
+            try:
+                self.step(slot)
+            except (*STORAGE, ValueError, TypeError, KeyError) as error:
+                if isinstance(error, sqlite3.OperationalError) and getattr(error, 'sqlite_errorcode', None) in (
+                        sqlite3.SQLITE_BUSY, sqlite3.SQLITE_LOCKED):
+                    continue
+                # A damaged checkpoint must not cancel the other file.
+                if slot.process is None or slot.process.poll() is not None:
+                    with self.lock:
+                        if slot not in self.slots:
+                            continue
+                        if slot.process is not None:
+                            with suppress(OSError):
+                                slot.process.close()
+                        slot.process = None
+                        self.finish(slot, 'failed', error=MediaError(
+                            'storage', 'Не удалось прочитать или сохранить данные файла.'))
+        with self.lock:
+            if (len(self.slots) == 1 and self.pending and not self.live and
+                    self.slots[0].process is not None and not self.slots[0].stopping and
+                    not self.slots[0].isolated and self.last['stage'] == 'speakers'):
+                self.slots.append(Slot(self.pending.pop(0)))
+        if self.observe is not None and not self.closed.is_set():
             with suppress(*STORAGE, ValueError, TypeError):
                 self.observe()
 
-    def step(self):
+    def ready(self, slot):
+        return slot in self.slots and slot.wanted and not self.live and not self.closed.is_set()
+
+    def step(self, slot):
         with self.lock:
-            if not self.wanted and not self.starting and self.process is None and self.pending:
-                self.folder = self.pending.pop(0)
-                self.last = self.jobs[self.folder]
-                self.wanted = True
-                self.ticket = object()
-                self.report(self.last)
-            folder, ticket, process = self.folder, self.ticket, self.process
-            if process is None and (not self.wanted or self.live):
-                if self.wanted:
-                    self.phase('waiting')
+            if slot not in self.slots:
                 return
-            if process is not None:
-                read_progress = self.stopping is None and not self.live
+            process = slot.process
+            if process is None:
+                if not slot.wanted:
+                    self.finish(slot, 'paused')
+                    return
+                if not self.ready(slot):
+                    self.publish(slot, 'waiting')
+                    return
+                if any(other.stopping for other in self.slots):
+                    return
+                if slot is not self.slots[0] and (self.slots[0].process is None or
+                        self.slots[0].isolated or self.last['stage'] != 'speakers'):
+                    return
         if process is not None:
             result = process.poll()
+            if self.closed.is_set():
+                return
             if result is not None:
-                self.reap(folder, process, result)
-            elif read_progress:
-                data = imported(folder)
+                self.reap(slot, result)
+            elif not slot.stopping and not self.live:
+                data = imported(slot.folder)
                 with self.lock:
-                    if self.stopping is None and not self.live and data is not None:
-                        self.publish('running', data)
+                    if not slot.stopping and not self.live:
+                        if data is None:
+                            self.interrupt()
+                        else:
+                            self.publish(slot, 'running', data)
             return
 
-        data = imported(folder)
+        data = imported(slot.folder)
         with self.lock:
-            if not self.ready(ticket):
+            if not self.ready(slot):
                 return
-            if data is None or data['stage'] == 'done':
-                self.finish(data, 'done')
+            if data is None:
+                raise FileNotFoundError(slot.folder / DATABASE)
+            if data['stage'] == 'done':
+                self.finish(slot, 'done', data)
                 return
         try:
             settings = self.settings()
+            with self.lock:
+                if not self.ready(slot):
+                    return
+                slot.starting = True
+            process = self.start(slot.folder, settings)
         except Exception:
-            self.launch_failed(ticket, data)
-            return
-        with self.lock:
-            if not self.ready(ticket):
-                return
-            self.starting = True
-        try:
-            process = self.start(folder, settings)
-        except Exception:
-            self.launch_failed(ticket, data)
+            with self.lock:
+                slot.starting = False
+                if self.ready(slot):
+                    self.finish(slot, 'failed', data, MediaError('processing', 'Не удалось запустить обработку файла.'))
             return
 
         with self.lock:
-            self.starting = False
-            self.process = process
-            if not self.ready(ticket):
+            slot.starting = False
+            slot.process = process
+            if process is None:
+                return
+            if not self.ready(slot) or any(other.stopping for other in self.slots):
                 self.interrupt()
                 return
         try:
             process.send()
         except OSError:
             with self.lock:
-                self.send_failed = self.stopping is None
+                active = [other for other in self.slots if other.process is not None]
+                if len(active) > 1:
+                    for other in active:
+                        other.isolated = other.retry_crash = True
+                else:
+                    slot.send_failed = not slot.stopping
                 self.interrupt()
         else:
             with self.lock:
-                if self.stopping is None:
-                    self.publish('running', data)
+                if not slot.stopping and not self.closed.is_set():
+                    self.publish(slot, 'running', data)
 
-    def ready(self, ticket):
-        return self.ticket is ticket and self.wanted and not self.live and not self.closed.is_set()
-
-    def launch_failed(self, ticket, data):
+    def reap(self, slot, result):
+        process = slot.process
         with self.lock:
-            self.starting = False
-            if self.ready(ticket):
-                self.finish(data, 'failed', MediaError('processing', 'Не удалось запустить обработку файла.'))
-            elif self.ticket is ticket and not self.wanted:
-                self.publish('paused', data)
-
-    def reap(self, folder, process, result):
-        with self.lock:
-            interrupted = self.stopping is not None and result == KILLED and not self.send_failed
+            interrupted = (slot.stopping is not None and result == KILLED and not slot.send_failed
+                           and (not isinstance(process, Job) or process.crashed()))
+            if isinstance(process, Job) and process.crashed() and not interrupted:
+                peers = [other for other in self.slots if isinstance(other.process, Job)
+                         and other.process.worker is process.worker and other.process.crashed()]
+                if len(peers) == 2:
+                    for other in peers:
+                        other.isolated = True
+                        other.retry_crash = True
+        retry = interrupted or slot.retry_crash
         error = None
-        if interrupted or result == 2:
-            data = imported(folder)
-            if result == 2 and not interrupted:
+        if retry or result == 2:
+            data = imported(slot.folder)
+            if result == 2 and not retry:
                 error = MediaError('busy', 'Этот файл обрабатывает другая копия программы.')
         else:
-            try:
-                with recording_lock(folder) as free:
-                    if not free:
-                        return
-                    data = imported(folder)
-                    if data and data['stage'] != 'done' and not data['error']:
-                        data['error'] = dict(code='processing', message=(
-                            f'Процесс обработки завершился с кодом {result}. Обработку можно продолжить.'))
-                        with store(folder) as db:
-                            checkpoint(db, data)
-            except FileNotFoundError:
-                data = None
-        process.close()
-        with self.lock:
-            self.process = self.stopping = None
-            self.send_failed = False
-            if data is None or data['stage'] == 'done':
-                self.finish(data, 'done')
-            elif not interrupted or data['error']:
-                self.finish(data, 'failed', error)
-            elif self.wanted:
-                self.publish('waiting', data)
-            else:
-                self.publish('paused', data)
-
-    def finish(self, data, phase, error=None):
-        self.wanted = False
+            with recording_lock(slot.folder) as free:
+                if not free:
+                    return
+                data = imported(slot.folder)
+                if data and data['stage'] != 'done' and not data['error']:
+                    data['error'] = dict(code='processing', message=(
+                        f'Процесс обработки завершился с кодом {result}. Обработку можно продолжить.'))
+                    with store(slot.folder) as db:
+                        checkpoint(db, data)
         if data is None:
-            self.folder = self.last = None
-            self.report(None)
-            return
-        self.publish(phase, data, error)
+            raise FileNotFoundError(slot.folder / DATABASE)
+        with self.lock:
+            process.close()
+            slot.process = slot.stopping = None
+            slot.send_failed = slot.retry_crash = False
+            if data['stage'] == 'done':
+                self.finish(slot, 'done', data)
+            elif not retry or data['error']:
+                self.finish(slot, 'failed', data, error)
+            elif slot.wanted:
+                self.publish(slot, 'waiting', data)
+            else:
+                self.finish(slot, 'paused', data)
+
+    def finish(self, slot, phase, data=None, error=None):
+        front = slot is self.slots[0]
+        self.slots.remove(slot)
+        if front:
+            self.previous = slot.folder
+        self.publish(slot, phase, data, error)
+        if front and self.slots:
+            self.report(self.last)
 
     def busy(self, folder):
         with self.lock:
-            return folder in self.pending or (folder == self.folder and (self.wanted or self.starting or self.process is not None))
+            return folder in self.pending or any(slot.folder == folder for slot in self.slots)
 
     def enqueue(self, folder, data):
         with self.lock:
             if self.busy(folder):
                 return False
-            if self.wanted or self.starting or self.process is not None or self.pending:
+            slot = Slot(folder)
+            if self.slots or self.pending:
                 self.pending.append(folder)
-                message = dict(call=folder.name, name=Path(data['source']['path']).name, state='waiting', **status(data))
-                self.jobs[folder] = message
-                self.report(message)
-                return True
-            self.folder, self.wanted = folder, True
-            self.ticket = object()
-            self.publish('waiting' if self.live else 'running', data)
+                self.publish(slot, 'waiting', data)
+            else:
+                self.slots.append(slot)
+                self.publish(slot, 'waiting' if self.live else 'running', data)
         return True
 
     def add(self, root, path):
@@ -315,12 +365,17 @@ class FileJobs:
                 self.jobs[folder] = {**self.jobs[folder], 'state': 'paused'}
                 self.report(self.jobs[folder])
                 return True
-            if folder != self.folder or not self.wanted:
+            slot = next((slot for slot in self.slots if slot.folder == folder and slot.wanted), None)
+            if slot is None:
                 return False
-            self.wanted = False
-            self.interrupt()
-            if self.process is None and not self.starting:
-                self.phase('paused')
+            if (isinstance(slot.process, Job) and not slot.stopping and
+                    slot.process.poll() is not None and not slot.process.crashed()):
+                return False
+            slot.wanted = False
+            if slot.process is not None:
+                self.interrupt()
+            elif not slot.starting:  # A starting file has not joined the worker yet: step() looks at it next.
+                self.finish(slot, 'paused')
             return True
 
     def relink(self, folder, path):
@@ -343,8 +398,8 @@ class FileJobs:
     def forget(self, folder):
         with self.lock:
             self.jobs.pop(folder, None)
-            if folder == self.folder:
-                self.folder = self.last = None
+            if folder == self.previous:
+                self.previous = None
 
     def unload(self, now):
         # Idle models leave after a quiet spell; a live call takes the memory and NPU at once.
@@ -354,10 +409,24 @@ class FileJobs:
                 action()
 
     def interrupt(self):
-        if self.process is not None and self.stopping is None:
-            self.stopping = threading.Event()
-            threading.Thread(target=terminated, args=(self.process, self.stopping), daemon=True).start()
-        return self.stopping
+        active = [slot for slot in self.slots if slot.process is not None]
+        if not active:
+            return None
+        notified = next((slot.stopping for slot in active if slot.stopping is not None), None)
+        if notified is None:
+            notified = threading.Event()
+            running = [slot.process for slot in active if slot.process.poll() is None]
+            target = next((slot.process for slot in active if isinstance(slot.process, Job)),
+                          running[0] if running else None)
+            if target is not None:
+                if isinstance(target, Job):
+                    target.stop_group()
+                threading.Thread(target=terminated, args=(target, notified), daemon=True).start()
+            else:
+                notified.set()
+        for slot in active:
+            slot.stopping = notified
+        return notified
 
     @contextmanager
     def live_start(self):
@@ -382,3 +451,5 @@ class FileJobs:
         if notified is not None:
             notified.wait(STOP_TIMEOUT)
         self.thread.join(STOP_TIMEOUT)
+        if not self.thread.is_alive():
+            self.release_jobs()

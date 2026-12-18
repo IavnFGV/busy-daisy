@@ -702,6 +702,9 @@ class Run:
         cpu = [item['cpu_system_pct'] for item in timeline]
         cpu_tree = [item['cpu_tree_pct'] for item in timeline]
         wall = time.monotonic() - self.started
+        # Two files overlap in the queue, so the speed of the whole queue needs the time between its first start and last end.
+        spans = [(row['_running'], row['_running'] + row['processing_s']) for row in done if row.get('processing_s')]
+        busy = max(end for _, end in spans) - min(start for start, _ in spans) if spans else 0
         lines = [
             '# Нагрузочный прогон Стенографа',
             '',
@@ -714,9 +717,10 @@ class Run:
         ]
         lines += [f'  - {key}: {value}' for key, value in sorted(outcomes.items())]
         lines += [
-            f'- Звука в готовых файлах: {audio / 60:.1f} мин, время обработки: {work / 60:.1f} мин',
+            f'- Звука в готовых файлах: {audio / 60:.1f} мин, от начала первого до конца последнего: {busy / 60:.1f} мин',
+            f'- Общая скорость очереди: {round(audio / busy, 2) if busy else "нет данных"}× реального времени',
             f'- Быстрее реального времени, в среднем по файлам: {mean(numbers("realtime_x"))}×'
-            f' (по сумме: {round(audio / work, 2) if work else "нет данных"}×), только этап речи: {mean(numbers("speech_realtime_x"))}×',
+            f' (по сумме времени файлов, они перекрываются: {round(audio / work, 2) if work else "нет данных"}×), только этап речи: {mean(numbers("speech_realtime_x"))}×',
             f'- Ожидание в очереди, в среднем: {mean(numbers("wait_s", rows), 1)} с;'
             f' загрузка моделей: {mean(numbers("loading_s", rows), 1)} с; разбор голосов: {mean(numbers("speakers_s", rows), 1)} с',
             f'- Нераспознанное (пустой текст модели), доля времени реплик, в среднем: {mean(numbers("unrecognized_share"), 4)};'

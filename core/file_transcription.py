@@ -1,6 +1,6 @@
 """Resume and transcribe a single mixed track. No live capture or service."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -202,13 +202,16 @@ def diarizer_for(settings):
     return OnlineDiarization(models, **settings.get('diarization_options', {}))
 
 
-def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for):
-    with recording_lock(folder) as free:
+def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
+               locked=False):
+    with nullcontext(True) if locked else recording_lock(folder) as free:
         if not free:
             return 2
         with store(folder) as db:
             state = state_of(db)
             if state['stage'] == 'done':
+                return 0
+            if speech_only and state['stage'] == 'speakers':
                 return 0
             state['error'] = None
             try:
@@ -223,6 +226,8 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                             state['stage'] = 'speech'
                             checkpoint(db, state)
                             recognize(db, state, blocks, *loaded)
+                    if speech_only:
+                        return 0
                     rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
                     if settings.get('diarization_models') and rows:
                         try:
@@ -247,8 +252,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 return 1
 
 
-def request_of(line):
-    request = json.loads(line)
+def request_of(request):
     settings = request['settings']
     for name in ('gigaam_vad_assets', 'parakeet_assets', 'encoder', 'model_cache', 'diarization_models'):
         if settings.get(name):
@@ -266,27 +270,69 @@ class Loaded:
         self.make_speakers = speakers or (lambda settings: DiarizationModels(
             settings['diarization_models'], settings.get('diarization_threads', 2)))
         self.speech = self.speakers = None
+        self.loading = threading.Lock()
 
     def models(self, settings):
         if self.speech is None:
-            self.speech = self.make_models(settings)
+            with self.loading:
+                self.speech = self.make_models(settings)
         return self.speech
 
     def diarizer(self, settings):
         if self.speakers is None:
-            self.speakers = self.make_speakers(settings)
+            with self.loading:
+                self.speakers = self.make_speakers(settings)
         return OnlineDiarization(self.speakers, **settings.get('diarization_options', {}))
 
 
 def serve_files(requests, reply, work=transcribe, loaded=None):
     loaded = loaded or Loaded()
-    for line in requests:
-        folder, settings = request_of(line)
-        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer)
-        if not code and (imported(folder) or {}).get('error'):
-            # The speaker pass failed but the text is saved; reload that model next time.
-            loaded.speakers = None
-        reply(code)
+    speakers = queue.Queue()
+    slots = threading.Semaphore(2)
+    writing = threading.Lock()
+
+    def finish(request, code):
+        with writing:
+            reply(dict(id=request, code=code))
+        slots.release()
+
+    def label_files():
+        while (item := speakers.get()) is not None:
+            request, folder, settings, lock = item
+            try:
+                with lock:
+                    code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True)
+                if code or (imported(folder) or {}).get('error'):
+                    loaded.speakers = None
+            except Exception:
+                code = 1
+                loaded.speakers = None
+            finish(request, code)
+
+    thread = threading.Thread(target=label_files, name='file speakers')
+    thread.start()
+    try:
+        for line in requests:
+            slots.acquire()
+            message = json.loads(line)
+            request = message['id']
+            try:
+                folder, settings = request_of(message)
+                with ExitStack() as lock:
+                    code = 2
+                    if lock.enter_context(recording_lock(folder)):
+                        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
+                                    speech_only=True, locked=True)
+                    if not code and (imported(folder) or {}).get('stage') == 'speakers':
+                        # The file stays locked while it waits for the other thread.
+                        speakers.put((request, folder, settings, lock.pop_all()))
+                        continue
+            except Exception:
+                code = 1
+            finish(request, code)
+    finally:
+        speakers.put(None)
+        thread.join()
 
 
 def run_worker():
@@ -301,8 +347,8 @@ def run_worker():
         os._exit(1)
 
     threading.Thread(target=watch_parent, daemon=True).start()
-    # The core closes this worker after a failure, so the next file loads fresh models.
-    serve_files(iter(requests.get, None), lambda code: write_all(replies, b'%d\n' % code))
+    # The core drains outstanding requests before replacing a tainted worker.
+    serve_files(iter(requests.get, None), lambda result: write_all(replies, json.dumps(result).encode() + b'\n'))
     return 0
 
 
