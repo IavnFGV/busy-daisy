@@ -19,7 +19,7 @@ import numpy as np
 from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, PCM, WaveOutput, WasapiInput, capture, prepare_com
 from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
-from session import Jobs, Session, uncovered
+from session import EarlyCancelled, Jobs, ModelStalled, Session, uncovered
 from settings import Recordings, load_settings
 
 
@@ -617,6 +617,174 @@ class StreamTests(unittest.TestCase):
 
     def test_uncovered_speech_counts_union(self):
         self.assertEqual(uncovered([(1, 5), (7, 9)], [(0, 3), (2, 4), (7, 8)]), 2)
+
+
+class EarlyTests(unittest.TestCase):
+    def run_phrase(self, *, early=True, resume=False, both=False, failure=None, close=False, timeout=False):
+        entered, release, sent = threading.Event(), threading.Event(), threading.Event()
+        unblock_model = threading.Event()
+        calls = []
+        prefix = np.concatenate((np.ones(int(.8 * RATE), dtype=np.int16), np.zeros(int(.4 * RATE), dtype=np.int16)))
+        suffix = np.concatenate((np.ones(int(.4 * RATE), dtype=np.int16) if resume else EMPTY_PCM,
+                                 np.zeros(RATE, dtype=np.int16)))
+
+        def decode(pcm, origin, progress):
+            calls.append((origin, pcm.copy()))
+            if len(calls) == 1:
+                entered.set()
+                if timeout:
+                    release.wait(5)
+                if close:
+                    unblock_model.wait(5)
+                    progress()
+                if failure is not None:
+                    raise failure()
+            return [Word(str(int(pcm.sum())), origin, origin + len(pcm))]
+
+        def recorder(clock, folder, audio, events, stats, feed, meter):
+            clock.started -= 4
+            audio.put(('mic', prefix))
+            if both:
+                audio.put(('system', prefix * 2))
+            release.wait(5)
+            if not close:
+                audio.put(('mic', suffix))
+                if both:
+                    audio.put(('system', suffix * 2))
+            audio.put(('mic', None))
+            audio.put(('system', None))
+            sent.set()
+
+        model = Parakeet.__new__(Parakeet)
+        model.decode = decode
+        with workspace_temp() as folder:
+            session = Session({'recordings': folder}, {}, models=(TestVAD(), model),
+                              recorder=recorder, early=early)
+            try:
+                if early:
+                    self.assertTrue(entered.wait(3), 'No recognition during the pause')
+                    if timeout:
+                        deadline = time.perf_counter() + 3
+                        while not session.jobs.early_disabled and time.perf_counter() < deadline:
+                            time.sleep(.005)
+                        self.assertTrue(session.jobs.early_disabled)
+                    elif not close:
+                        deadline = time.perf_counter() + 3
+                        while time.perf_counter() < deadline:
+                            with session.jobs.ready:
+                                candidates = list(session.jobs.early.values())
+                                if len(candidates) == (2 if both else 1) and (
+                                        failure or all(candidate.words is not None for candidate in candidates)):
+                                    break
+                            time.sleep(.005)
+                        self.assertEqual(len(candidates), 2 if both else 1)
+                        if failure is None:
+                            self.assertTrue(all(candidate.words is not None for candidate in candidates))
+                if close:
+                    candidate = session.jobs.running_early
+                    session.stop()
+                    release.set()
+                    deadline = time.perf_counter() + 3
+                    while not candidate.cancelled and time.perf_counter() < deadline:
+                        time.sleep(.005)
+                    self.assertTrue(candidate.cancelled)
+            finally:
+                release.set()
+                unblock_model.set()
+                session.worker.join(5)
+                session.stop()
+            self.assertFalse(session.worker.is_alive())
+            self.assertTrue(sent.is_set())
+            self.assertEqual(session.errors, 0)
+            self.assertEqual(len(session.results), 2 if both else 1)
+            self.assertTrue(all(not row['incomplete'] for row in session.results))
+            metrics = json.loads((session.folder / 'metrics.json').read_text(encoding='utf-8'))
+            for i, row in enumerate(session.results):
+                self.assertAlmostEqual(sum(parts[i] for parts in session.latency_parts.values()), row['delay_s'])
+                self.assertTrue(all(parts[i] >= 0 for parts in session.latency_parts.values()))
+            for name in session.latency_parts:
+                self.assertEqual(metrics[f'latency_{name}_s']['n'], len(session.results))
+            if not early:
+                self.assertTrue(all(value > 0 for value in session.latency_parts['recognition']))
+            if early and not (resume or both or failure or timeout or close):
+                self.assertEqual(session.latency_parts['recognition'], [0])
+            self.assertTrue(all(value > 0 for value in session.latency_parts['waiting']))
+            return sorted([{k: v for k, v in row.items() if k not in ('delay_s', 'utterance_id')}
+                           for row in session.results], key=lambda row: row['track']), calls
+
+    def test_early_result_matches_normal(self):
+        expected, _ = self.run_phrase(early=False)
+        actual, calls = self.run_phrase()
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(calls), 1)
+
+    def test_resumed_speech_discards_early_result(self):
+        expected, _ = self.run_phrase(early=False, resume=True)
+        actual, calls = self.run_phrase(resume=True)
+        self.assertEqual(actual, expected)
+        self.assertGreaterEqual(len(calls), 2)
+        self.assertTrue(all(len(pcm) > len(calls[0][1]) for _, pcm in calls[1:]))
+
+    def test_both_tracks(self):
+        expected, _ = self.run_phrase(early=False, both=True)
+        actual, calls = self.run_phrase(both=True)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(calls), 2)
+        self.assertEqual({int(pcm.max()) for _, pcm in calls}, {1, 2})
+
+    def test_early_failure_retries(self):
+        expected, _ = self.run_phrase(early=False)
+        actual, calls = self.run_phrase(failure=ValueError)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(calls), 2)
+
+    def test_early_stall_retries(self):
+        expected, _ = self.run_phrase(early=False)
+        actual, calls = self.run_phrase(failure=ModelStalled)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(calls), 2)
+
+    def test_early_watchdog_retries_on_same_worker(self):
+        expected, _ = self.run_phrase(early=False)
+        with patch('session.MODEL_IDLE_S', .15):
+            actual, calls = self.run_phrase(timeout=True)
+        self.assertEqual(actual, expected)
+        self.assertEqual(len(calls), 2)
+
+    def test_close_during_early_work(self):
+        actual, calls = self.run_phrase(close=True)
+        self.assertEqual(len(actual), 1)
+        self.assertEqual(len(calls), 2)
+
+    def test_required_and_drafts_take_priority(self):
+        jobs = Jobs()
+        piece = Piece('final', 0, np.ones(640, dtype=np.int16), 0, 640, None)
+        jobs.offer('mic', piece)
+        jobs.put('system', Piece('draft', 0, EMPTY_PCM, 0, 0, None))
+        jobs.put('mic', Piece('split', 0, EMPTY_PCM, 0, 0, None))
+        jobs.offer('mic', piece)
+        self.assertEqual(jobs.get()[1].kind, 'split')
+        jobs.done()
+        self.assertEqual(jobs.get()[1].kind, 'draft')
+        jobs.done()
+        self.assertIs(jobs.get()[1], piece)
+        candidate = jobs.running_early
+        jobs.put('system', piece)
+        with self.assertRaises(EarlyCancelled):
+            jobs.early_progress(candidate)
+
+    def test_different_samples_cannot_reuse_result(self):
+        jobs = Jobs()
+        piece = Piece('final', 0, np.ones(640, dtype=np.int16), 0, 640, None)
+        jobs.offer('mic', piece)
+        jobs.get()
+        candidate = jobs.running_early
+        candidate.words = [Word('early', 0, 640)]
+        final = Piece('final', 0, np.zeros(640, dtype=np.int16), 0, 640, None)
+        jobs.put('mic', final)
+        self.assertIs(jobs.get()[1], final)
+        self.assertIsNone(jobs.running_early)
+        self.assertTrue(candidate.cancelled)
 
 
 class EncoderTests(unittest.TestCase):

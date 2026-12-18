@@ -2,7 +2,7 @@
 
 from collections import deque
 from contextlib import ExitStack, contextmanager, suppress
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 import errno
 from heapq import merge
 import json
@@ -34,6 +34,10 @@ class ModelStalled(TimeoutError):
     pass
 
 
+class EarlyCancelled(Exception):
+    pass
+
+
 class ModelCalls:
     def __init__(self, clock, idle=None):
         self.clock = clock
@@ -52,6 +56,8 @@ class ModelCalls:
         while (request := self.requests.get()) is not None:
             fn, args, kwargs, done, result = request
             try:
+                if self.closed:
+                    raise ModelStalled()
                 result.append((True, fn(*args, **kwargs)))
             except BaseException as error:
                 result.append((False, error))
@@ -59,7 +65,7 @@ class ModelCalls:
                 done.set()
             del request, fn, args, kwargs, done, result
 
-    def call(self, fn, *args, **kwargs):
+    def call(self, fn, *args, speculative=False, **kwargs):
         if self.closed:
             raise ModelStalled()
         done, result = threading.Event(), []
@@ -67,10 +73,14 @@ class ModelCalls:
         self.requests.put((fn, args, kwargs, done, result))
         while not done.wait(MODEL_POLL_S):
             # Sleeping does not count as a series of idle polls.
-            if self.clock.target()[1] and beats == self.beats:
+            stopped = self.clock.target()[1]
+            if speculative and stopped:
+                raise EarlyCancelled()
+            if (speculative or stopped) and beats == self.beats:
                 quiet += MODEL_POLL_S
                 if quiet >= self.idle:
-                    self.close()
+                    if not speculative:
+                        self.close()
                     raise ModelStalled()
             else:
                 beats, quiet = self.beats, 0
@@ -85,11 +95,30 @@ class ModelCalls:
             self.requests.put(None)
 
 
+@dataclass
+class Early:
+    piece: Piece
+    started: bool = False
+    cancelled: bool = False
+    words: list | None = None
+    decoding_from: float = 0
+    decoding_until: float = 0
+
+
+def same_piece(a, b):
+    return ((a.origin, a.speech_start, a.speech_end, a.seam) ==
+            (b.origin, b.speech_start, b.speech_end, b.seam) and np.array_equal(a.samples, b.samples))
+
+
 class Jobs:
     def __init__(self):
         self.ready = threading.Condition()
         self.required = deque()
         self.drafts = {}
+        self.early = {}
+        self.running_early = None
+        self.queued_at = None
+        self.early_disabled = False
         self.closed = False
         self.running_since = None
         self.waits = []
@@ -98,27 +127,61 @@ class Jobs:
 
     def put(self, track, piece):
         with self.ready:
-            job = time.perf_counter(), track, piece
+            job = time.perf_counter(), track, piece, None
             if piece.kind == 'draft':
                 self.drafts[track] = job
             else:
                 self.drafts.pop(track, None)
+                candidate = self.early.pop(track, None)
+                if candidate is not None:
+                    if piece.kind == 'final' and candidate.started and same_piece(candidate.piece, piece):
+                        job = (*job[:3], candidate)
+                    else:
+                        candidate.cancelled = True
                 self.required.append(job)
                 self.pending_peak = max(self.pending_peak, len(self.required))
             self.ready.notify()
 
+    def offer(self, track, piece):
+        with self.ready:
+            old = self.early.get(track)
+            if old is not None:
+                if piece is not None and same_piece(old.piece, piece):
+                    return
+                old.cancelled = True
+                del self.early[track]
+            if piece is not None and not self.closed and not self.early_disabled:
+                self.early[track] = Early(piece)
+                self.ready.notify()
+
+    def early_progress(self, candidate):
+        with self.ready:
+            if (candidate.cancelled or (self.required and self.required[0][3] is not candidate)
+                    or (not self.required and (self.closed or self.drafts))):
+                raise EarlyCancelled()
+
     def get(self):
         with self.ready:
-            self.ready.wait_for(lambda: self.required or self.drafts or self.closed)
+            self.ready.wait_for(lambda: self.required or self.drafts or self.closed or
+                                any(not item.started for item in self.early.values()))
+            self.running_early = None
+            self.queued_at = None
             if self.required:
-                queued, track, piece = self.required.popleft()
+                queued, track, piece, self.running_early = self.required.popleft()
+                self.queued_at = queued
                 self.running_since = time.perf_counter()
                 self.waits.append(self.running_since - queued)
             elif self.drafts:
                 track = min(self.drafts, key=lambda lane: self.drafts[lane][0])
-                _, track, piece = self.drafts.pop(track)
-            else:
+                _, track, piece, _ = self.drafts.pop(track)
+            elif self.closed:
                 return None
+            else:
+                track, candidate = next((track, item) for track, item in self.early.items() if not item.started)
+                candidate.started = True
+                self.running_early = candidate
+                piece = candidate.piece
+                return track, piece
             return track, piece
 
     def done(self):
@@ -130,6 +193,9 @@ class Jobs:
     def finish(self):
         with self.ready:
             self.drafts.clear()
+            for candidate in self.early.values():
+                candidate.cancelled = True
+            self.early.clear()
             self.closed = True
             self.ready.notify_all()
 
@@ -312,7 +378,7 @@ def new_recording_folder(root):
 
 
 class Session:
-    def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None, recorder=None):
+    def __init__(self, settings, sources, *, duration=None, models=None, diar_factory=None, reference=None, recorder=None, early=True):
         self.settings = settings
         self.sources = sources
         self.recorder = recorder
@@ -321,6 +387,8 @@ class Session:
         self.events = SimpleQueue()
         self.audio = SimpleQueue()
         self.jobs = Jobs()
+        self.jobs.early_disabled = not early
+        self.latency_parts = {name: [] for name in ('waiting', 'queue', 'recognition', 'rest')}
         self.stats = {}
         self.progress = dict.fromkeys(TRACKS, 0)
         self.results = []
@@ -704,7 +772,8 @@ class Session:
 
     def analyze_tracks(self, vad, calls):
         segments = {track: Segmenter(vad, lambda piece, track=track: self.jobs.put(track, piece),
-                                     probabilities=lambda pcm: calls.call(vad.probabilities, pcm))
+                                     probabilities=lambda pcm: calls.call(vad.probabilities, pcm),
+                                     final_clock=time.perf_counter)
                     for track in TRACKS} if vad else {}
         finished = set()
         tails = dict.fromkeys(TRACKS, 0)
@@ -720,14 +789,18 @@ class Session:
                 try:
                     segment.push(samples if samples is not None else EMPTY_PCM, final=samples is None)
                     self.progress[track] = segment.edge
+                    if not self.jobs.early_disabled:
+                        self.jobs.offer(track, segment.candidate() if samples is not None else None)
                 except ModelStalled:
                     if not unavailable:
                         self.events.put(('error', 'Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.'))
                     start = segment.speech_start if segment.speech_start is not None else segment.edge
                     unavailable[track] = (start, segment.seam)
                     self.vad_stalled = True
+                    self.jobs.offer(track, None)
                     del segments[track]
                 except Exception as error:
+                    self.jobs.offer(track, None)
                     del segments[track]
                     self.failure(f'{LABEL[track]}: VAD остановлен', error)
             if samples is None and track in unavailable:
@@ -751,11 +824,41 @@ class Session:
         empty = dict.fromkeys(TRACKS, 0)
         while (job := self.jobs.get()) is not None:
             track, piece = job
+            candidate = self.jobs.running_early
+            queued = self.jobs.queued_at
+            if candidate is not None and queued is None:
+                if model is not None and not self.clock.target()[1]:
+                    try:
+                        def progress(candidate=candidate):
+                            calls.progress()
+                            self.jobs.early_progress(candidate)
+
+                        progress()
+                        kwargs = {'progress': progress} if isinstance(model, Parakeet) else {}
+                        candidate.decoding_from = time.perf_counter()
+                        words = calls.call(model.decode, piece.samples, piece.origin, speculative=True, **kwargs)
+                        candidate.decoding_until = time.perf_counter()
+                        self.jobs.early_progress(candidate)
+                        candidate.words = words
+                    except ModelStalled:
+                        # A native call may still be running. The same worker serializes the retry.
+                        with self.jobs.ready:
+                            candidate.cancelled = True
+                            self.jobs.early_disabled = True
+                            for item in self.jobs.early.values():
+                                item.started = True
+                    except EarlyCancelled:
+                        candidate.cancelled = True
+                    except Exception:
+                        pass
+                continue
+            recognition_start = time.perf_counter()
             try:
                 if model is None or piece.kind == 'unavailable':
                     raise RuntimeError('модель не загружена')
                 kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
-                current = calls.call(model.decode, piece.samples, piece.origin, **kwargs)
+                current = (candidate.words if candidate is not None and candidate.words is not None else
+                           calls.call(model.decode, piece.samples, piece.origin, **kwargs))
                 if piece.kind != 'draft':
                     self.covered[track].append((piece.origin / RATE, (piece.origin + len(piece.samples)) / RATE))
                     if not current and (piece.seam is None or piece.speech_end > piece.seam):
@@ -771,6 +874,7 @@ class Session:
                     if model is not None and piece.kind != 'unavailable':
                         self.failure(f'{LABEL[track]}: сбой распознавания', error)
                 current = []
+            recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
                 last_start, last_end, last_words = drafts[track]
@@ -801,6 +905,18 @@ class Session:
                              delay_s=max(0.0, time.perf_counter() - self.clock.started - piece.speech_end / RATE),
                              status='ok' if combined else 'unrecognized', failed_chunks=failed[track],
                              empty_chunks=empty[track], incomplete=bool(using_preview or failed[track] or empty[track]))
+                delay = final['delay_s']
+                confirmed = piece.confirmed_at if piece.confirmed_at is not None else queued
+                waiting = min(delay, max(0, confirmed - self.clock.started - piece.speech_end / RATE))
+                queue = min(delay - waiting, max(0, self.jobs.running_since - queued))
+                recognition = min(delay - waiting - queue, recognition_end - recognition_start)
+                if candidate is not None and candidate.words is not None:
+                    recognition = min(queue, max(0, candidate.decoding_until - max(queued, candidate.decoding_from)))
+                    queue -= recognition
+                parts = dict(waiting=waiting, queue=queue, recognition=recognition,
+                             rest=max(0, delay - waiting - queue - recognition))
+                for name, value in parts.items():
+                    self.latency_parts[name].append(value)
                 with self.lock:
                     key = len(self.results)
                     final['utterance_id'] = key
@@ -1004,6 +1120,7 @@ class Session:
                        memory_bytes=dict(rss=mem.rss, private=mem.private, peak_rss=mem.peak_wset,
                                          peak_private_commit=mem.peak_pagefile,
                                          system_used_delta=self.initial_available - psutil.virtual_memory().available))
+        metrics.update({f'latency_{name}_s': distribution(values) for name, values in self.latency_parts.items()})
         for track, info in self.stats.items():
             utterances = [result for result in self.results if result['track'] == track]
             info['latency_s'] = distribution([r['delay_s'] for r in utterances])
