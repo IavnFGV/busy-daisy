@@ -39,6 +39,7 @@
             </Border>
             <local:MinutesBar x:Name="Strip" DockPanel.Dock="Bottom"/>
             <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
+            <local:PlayerBar x:Name="Player" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <Grid>
                 <Grid x:Name="CallPage">
                     <Grid.ColumnDefinitions>

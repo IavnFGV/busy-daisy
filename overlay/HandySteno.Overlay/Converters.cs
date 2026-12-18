@@ -39,3 +39,12 @@ public sealed class CallTime : IValueConverter
 
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
 }
+
+/// <summary>Visible when false: the plain time stands where the button to listen cannot.</summary>
+public sealed class Hidden : IValueConverter
+{
+    public object Convert(object value, Type type, object? parameter, CultureInfo culture) =>
+        value is true ? Visibility.Collapsed : Visibility.Visible;
+
+    public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();
+}

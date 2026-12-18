@@ -13,7 +13,7 @@ public partial class CallsView : UserControl
     private readonly Dictionary<string, CallRow> rows = [];
     private readonly ArchiveRefresh refresh = new();
     private CallClient client = null!;
-    private CallPlayer player = null!;
+    private Listening listening = null!;
     private FileDesk files = null!;
     private Action<Func<Task>> run = null!;
     private (string Call, Border Question)? asked;
@@ -27,8 +27,8 @@ public partial class CallsView : UserControl
     /// <summary>The chosen call is shown now.</summary>
     internal event Action? Opened;
 
-    internal void Use(CallClient value, Action<Func<Task>> command, CallPlayer sound, FileDesk desk) =>
-        (client, run, player, files) = (value, command, sound, desk);
+    internal void Use(CallClient value, Action<Func<Task>> command, Listening sound, FileDesk desk) =>
+        (client, run, listening, files) = (value, command, sound, desk);
 
     internal void Begin() => asked = null;
 
@@ -92,7 +92,7 @@ public partial class CallsView : UserControl
 
     internal void Open(string call) => run(async () =>
     {
-        player.Stop();
+        listening.Stop();
         await client.OpenCallAsync(call);
         Opened?.Invoke();
     });
@@ -118,7 +118,7 @@ public partial class CallsView : UserControl
         delete.Click += (_, _) => run(async () =>
         {
             asked = null;
-            player.Stop(); // Open files cannot be thrown away.
+            listening.Stop(); // Open files cannot be thrown away.
             try
             {
                 await client.DeleteCallAsync(call.Id);

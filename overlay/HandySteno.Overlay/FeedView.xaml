@@ -7,6 +7,7 @@
         <local:CallTime x:Key="CallTime"/>
         <local:RowName x:Key="RowName"/>
         <BooleanToVisibilityConverter x:Key="Visible"/>
+        <local:Hidden x:Key="Hidden"/>
 
         <DataTemplate x:Key="FeedRow">
             <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
@@ -20,15 +21,19 @@
                                     Foreground="{Binding Part.Speaker, Converter={StaticResource SpeakerBrush}}"/>
                         </Grid>
                         <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" FontSize="13"
-                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"/>
-                        <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
-                                   Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
-                        <Button Click="PlayRow" MinHeight="28" Padding="8,0" ToolTip="Послушать с этого места"
-                                AutomationProperties.Name="Послушать с этого места"
+                                   Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"
+                                   Typography.NumeralAlignment="Tabular"
+                                   Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
+                                       Converter={StaticResource Hidden}}"/>
+                        <Button Click="JumpToRow" MinHeight="28" Padding="4,0" Margin="-4,0,4,0" FontSize="13"
+                                Foreground="{DynamicResource Muted}" ToolTip="Слушать отсюда"
+                                AutomationProperties.Name="Слушать отсюда"
                                 Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
                                     Converter={StaticResource Visible}}">
-                            <Path x:Name="PlayIcon" Style="{StaticResource Icon}" Stroke="{DynamicResource Muted}" Data="M0,0 L8,5 0,10 Z"/>
+                            <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" Typography.NumeralAlignment="Tabular"/>
                         </Button>
+                        <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                                   Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
                     </StackPanel>
                     <TextBlock x:Name="Words" Text="{Binding Part.Text}" TextWrapping="Wrap" LineHeight="22"/>
                     <TextBlock x:Name="Gap" Text="часть реплики не распознана" FontSize="13" FontStyle="Italic"
@@ -66,6 +71,7 @@
             <RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <ItemsControl x:Name="FeedList" Focusable="False" ItemTemplate="{StaticResource FeedRow}"
+                      PreviewMouseWheel="WheeledByHand" ScrollBar.Scroll="DraggedByHand"
                       VirtualizingPanel.IsVirtualizing="True" VirtualizingPanel.VirtualizationMode="Recycling"
                       VirtualizingPanel.ScrollUnit="Pixel">
             <!-- The virtualizing panel remembers its widest layout, so rows take the visible width instead. -->
@@ -97,6 +103,9 @@
                 Visibility="Collapsed"/>
         <Button x:Name="StopButton" Click="StopSound" VerticalAlignment="Bottom" HorizontalAlignment="Center"
                 Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" Visibility="Collapsed"/>
+        <Button x:Name="BackButton" Click="BackToSound" Content="К текущему месту" VerticalAlignment="Bottom"
+                HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13"
+                Visibility="Collapsed"/>
         <StackPanel Grid.Row="1" Margin="14,4,14,10">
             <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
                        Margin="0,0,44,0"/>

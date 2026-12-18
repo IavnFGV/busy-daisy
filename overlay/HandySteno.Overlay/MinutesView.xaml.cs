@@ -20,9 +20,9 @@ public partial class MinutesView : UserControl
 
     private const double Columns = 520;
     private CallClient client = null!;
-    private CallPlayer player = null!;
+    private Listening listening = null!;
     private Action<Func<Task>> run = null!;
-    private (IReadOnlyList<MinuteItem> Items, bool Live, bool Roomy, bool Playable, string? Playing, string? State)? drawn;
+    private (IReadOnlyList<MinuteItem> Items, bool Live, bool Roomy, string? State)? drawn;
     private string? deleted, chosen;
 
     public MinutesView()
@@ -31,16 +31,13 @@ public partial class MinutesView : UserControl
         SizeChanged += (_, change) => { if (change.WidthChanged && client != null) Draw(); };
     }
 
-    /// <summary>Raised with the item whose words the user wants to see.</summary>
+    /// <summary>Raised with the item whose words the user wants to see. The sound moves there as well.</summary>
     internal event Action<MinuteItem>? Chosen;
 
     internal bool Editing => Editor.IsOpen;
 
-    internal void Use(CallClient value, Action<Func<Task>> command, CallPlayer sound)
-    {
-        (client, run, player) = (value, command, sound);
-        player.Changed += Draw;
-    }
+    internal void Use(CallClient value, Action<Func<Task>> command, Listening sound) =>
+        (client, run, listening) = (value, command, sound);
 
     internal void CloseEditor() => Editor.IsOpen = false;
 
@@ -56,7 +53,7 @@ public partial class MinutesView : UserControl
     internal void Draw()
     {
         var live = client.Busy;
-        var state = (client.MinuteItems, live, ActualWidth >= Columns, FeedView.CanPlay(client), player.Key, client.Minutes?.State);
+        var state = (client.MinuteItems, live, ActualWidth >= Columns, client.Minutes?.State);
         if (drawn == state) return;
         drawn = state;
         // The list is small, so it is made again. The keyboard must stay where it was.
@@ -97,19 +94,6 @@ public partial class MinutesView : UserControl
         var more = Small(dots, item.Id + " edit", "Изменить или удалить", $"Изменить: {item.Text}");
         more.Click += (_, _) => Edit(item, more);
         row.Children.Add(more);
-        if (drawn!.Value.Playable && client.FindRow(item.Utterance, item.Offset) is { } said)
-        {
-            var key = "item " + item.Id;
-            var playing = player.Key == key;
-            var hint = playing ? "Остановить" : "Послушать";
-            var listen = Small(new Path { Data = playing ? FeedView.Halt : FeedView.Play }, item.Id + " play", hint, $"{hint}: {item.Text}");
-            listen.Click += (_, _) =>
-            {
-                if (!playing) Choose(item);
-                player.Toggle(client.Folder!, client.File, said.Part.Start, key);
-            };
-            row.Children.Add(listen);
-        }
 
         var text = new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
         if (item.Open || item.Kind == "topic") text.FontWeight = FontWeights.SemiBold;
@@ -121,7 +105,7 @@ public partial class MinutesView : UserControl
         }
         var jump = new Button
         {
-            Content = item.Kind == "action" && drawn.Value.Roomy ? Line(item, text) : Block(item, text),
+            Content = item.Kind == "action" && drawn!.Value.Roomy ? Line(item, text) : Block(item, text),
             Tag = item.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7),
             ToolTip = "Показать в разговоре",
         };

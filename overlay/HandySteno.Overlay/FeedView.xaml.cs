@@ -15,15 +15,14 @@ namespace HandySteno.Overlay;
 /// <summary>The conversation: who said what, corrections of speakers and listening. Both windows show it.</summary>
 public partial class FeedView : UserControl
 {
-    internal static readonly Geometry Play = Geometry.Parse("M0,0 L8,5 0,10 Z"), Halt = Geometry.Parse("M0,1 H8 V9 H0 Z");
     public static readonly DependencyProperty PlayableProperty =
         DependencyProperty.Register(nameof(Playable), typeof(bool), typeof(FeedView));
 
     private ContentPresenter? marked;
     private CallClient client = null!;
-    private CallPlayer player = null!;
+    private Listening listening = null!;
     private Action<Func<Task>> run = null!;
-    private bool follow = true, resizing;
+    private bool follow = true, resizing, trail = true;
     private int heard = -1;
     private ScrollViewer? scroll;
     private (int Utterance, int Offset, double Top)? reading;
@@ -40,13 +39,21 @@ public partial class FeedView : UserControl
 
     internal bool MenuOpen => SpeakerPopup.IsOpen;
 
-    internal void Use(CallClient value, Action<Func<Task>> command, CallPlayer sound)
+    /// <summary>The window has its own player: a time only moves the place, and there is no button to stop.</summary>
+    internal bool HasBar { get; set; }
+
+    internal void Use(CallClient value, Action<Func<Task>> command, Listening sound)
     {
-        (client, run, player) = (value, command, sound);
+        (client, run, listening) = (value, command, sound);
         FeedList.ItemsSource = client.Feed;
         client.FeedChanging += () => ((App)Application.Current).Guard(RememberPosition);
-        player.Changed += () => { Mark(); DrawButtons(); };
-        player.Moved += () => { Mark(); DrawButtons(); };
+        listening.Changed += () => { Mark(); DrawButtons(); };
+        listening.Moved += () => { Mark(); DrawButtons(); };
+        listening.Jumped += () =>
+        {
+            trail = true;
+            heard = -1; // The row is brought into view even if it is the same.
+        };
         ((App)Application.Current).ThemeChanged += FeedList.Items.Refresh;
     }
 
@@ -55,7 +62,7 @@ public partial class FeedView : UserControl
     /// <summary>Another call is shown. A saved one is read from its beginning.</summary>
     internal void Reset(bool fromStart)
     {
-        (follow, reading) = (!fromStart, null);
+        (follow, reading, trail) = (!fromStart, null, true);
         CloseMenu();
         if (fromStart) scroll?.ScrollToTop();
         DrawButtons();
@@ -70,7 +77,7 @@ public partial class FeedView : UserControl
         Show(MicDraft, client.MicDraft != "");
         Show(EmptyText, client.Feed.Count == 0 && !loading);
         EmptyText.Text = client.Phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
-        Playable = CanPlay(client);
+        Playable = listening.Choice.Playable;
         DrawButtons();
     }
 
@@ -90,36 +97,56 @@ public partial class FeedView : UserControl
 
     private void DrawButtons()
     {
-        Show(StopButton, player.Playing);
-        StopButton.Content = $"Остановить, {CallTime.Format(player.Position)}";
+        Show(StopButton, !HasBar && listening.Playing);
+        StopButton.Content = $"Остановить, {CallTime.Format(listening.Position)}";
+        Show(BackButton, HasBar && !trail && listening.Playing);
         Show(LatestButton, !follow && client.Busy);
     }
 
     // Listening
 
-    /// <summary>Only after the call: the sound of the computer is being recorded until then.</summary>
-    internal static bool CanPlay(CallClient client) =>
-        client is { Phase: Phase.Done, Folder: { } folder } &&
-        (client.File is { } file ? Soundtrack.Problem(file) == null : Soundtrack.Files(folder).Any());
-
-    private void PlayRow(object sender, RoutedEventArgs e)
+    /// <summary>A click on the time moves the place there. Without a player of its own it also starts the sound.</summary>
+    private void JumpToRow(object sender, RoutedEventArgs e)
     {
         var row = (FeedRow)((Button)sender).DataContext;
-        if (heard >= 0 && heard < client.Feed.Count && client.Feed[heard] == row) player.Stop();
-        else if (client.Folder is { } folder) player.Toggle(folder, client.File, row.Part.Start, $"row {row.Utterance} {row.Part.Offset}");
+        listening.Go(row.Part.Start);
+        if (!HasBar && !listening.Playing) listening.Play();
     }
 
-    private void StopSound(object sender, RoutedEventArgs e) => player.Stop();
+    private void StopSound(object sender, RoutedEventArgs e) => listening.Stop();
 
-    /// <summary>Follows the sound: the row heard now is tinted and has a button to stop.</summary>
+    private void BackToSound(object sender, RoutedEventArgs e)
+    {
+        trail = true;
+        heard = -1;
+        Mark();
+        DrawButtons();
+    }
+
+    // Scrolling by hand: the text stops following the sound until asked.
+    private void WheeledByHand(object sender, MouseWheelEventArgs e) => LetGo();
+
+    private void DraggedByHand(object sender, System.Windows.Controls.Primitives.ScrollEventArgs e) => LetGo();
+
+    private void LetGo()
+    {
+        if (!listening.Playing || !trail) return;
+        trail = false;
+        DrawButtons();
+    }
+
+    /// <summary>Follows the sound: the row heard now is tinted, and the text moves to it unless scrolled by hand.</summary>
     private void Mark()
     {
         if (!IsVisible) return;
         var before = heard;
-        heard = -1;
-        if (player.Playing)
-            for (var i = 0; i < client.Feed.Count && client.Feed[i].Part.Start <= player.Position + 0.05; i++) heard = i;
-        if (heard >= 0 && heard != before) GoToHidden(heard);
+        heard = listening.Placed ? PlayerPlan.Heard(client.Feed, listening.Position) : -1;
+        if (heard >= 0 && heard != before && trail)
+        {
+            // While it sounds the text rides along; a place chosen in silence is only brought into view.
+            if (HasBar && listening.Playing) GoTo(heard);
+            else GoToHidden(heard);
+        }
         var now = heard < 0 ? null : FeedList.ItemContainerGenerator.ContainerFromIndex(heard) as ContentPresenter;
         if (marked != null && marked != now) Paint(marked, false);
         if (now != null) Paint(now, true);
@@ -130,17 +157,13 @@ public partial class FeedView : UserControl
             if (Bubble(place) is not { } bubble) return;
             if (on) bubble.SetResourceReference(Border.BackgroundProperty, "Tint");
             else bubble.ClearValue(Border.BackgroundProperty);
-            if (FeedList.ItemTemplate.FindName("PlayIcon", place) is Path icon) icon.Data = on ? Halt : Play;
         }
     }
 
     /// <summary>The list gives the same bubble to another row. The marks belong to the row, not to the bubble.</summary>
     private void RowChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
-        var bubble = (Border)sender;
-        bubble.ClearValue(Border.BackgroundProperty);
-        if (bubble.TemplatedParent is ContentPresenter place && FeedList.ItemTemplate.FindName("PlayIcon", place) is Path icon)
-            icon.ClearValue(Path.DataProperty);
+        ((Border)sender).ClearValue(Border.BackgroundProperty);
     }
 
     private void GoToHidden(int index)
@@ -232,7 +255,7 @@ public partial class FeedView : UserControl
         else if (follow)
             scroll.ScrollToEnd();
         DrawButtons();
-        if (player.Playing) Mark();
+        if (listening.Playing) Mark();
     }
 
     private void GoToLatest(object sender, RoutedEventArgs e)

@@ -1,0 +1,206 @@
+using System.IO;
+using System.Windows.Threading;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>
+/// The player of the shown recording, one for both windows: the place, play and pause, speed, and why it is silent.
+/// A call is read by <see cref="CallPlayer"/>, other files by Windows through <see cref="MediaSound"/>.
+/// </summary>
+internal sealed class Listening
+{
+    private readonly CallClient client;
+    private readonly Func<bool> starting;
+    private readonly CallPlayer call = new();
+    private readonly MediaSound media = new();
+    private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
+    private readonly HashSet<string> refused = [];
+    private string? shown;
+    private double position, speed = 1;
+    private SoundFrom playing;
+
+    public Listening(CallClient client, Func<bool> starting)
+    {
+        (this.client, this.starting) = (client, starting);
+        call.Changed += Ended;
+        call.Failed += message => Failed?.Invoke(message);
+        media.Changed += Ended;
+        media.Refused += file =>
+        {
+            refused.Add(file);
+            Changed?.Invoke();
+        };
+        clock.Tick += (_, _) => Moved?.Invoke();
+    }
+
+    /// <summary>Started, stopped, another speed or another reason to be silent.</summary>
+    public event Action? Changed;
+
+    /// <summary>The place has moved on while it sounds.</summary>
+    public event Action? Moved;
+
+    public event Action<string>? Failed;
+
+    /// <summary>The user has chosen a place: the text follows the sound again.</summary>
+    public event Action? Jumped;
+
+    public bool Playing => playing != SoundFrom.None;
+
+    public double Speed => speed;
+
+    /// <summary>The place has been chosen or heard in this recording: the row there can be marked.</summary>
+    public bool Placed { get; private set; }
+
+    public double Position => playing switch
+    {
+        SoundFrom.Windows => media.Position,
+        SoundFrom.None => position,
+        _ => call.Position,
+    };
+
+    public double Length => PlayerPlan.Length(client.Elapsed.TotalSeconds, media.Length, client.Feed);
+
+    /// <summary>How loud it is now, from 0 to 1. Windows does not tell, so then it is whether someone speaks.</summary>
+    public double Level => playing switch
+    {
+        SoundFrom.None => 0,
+        SoundFrom.Windows => PlayerPlan.Voice(client.Feed, Position) == null ? .1 : .6 + .4 * Math.Abs(Math.Sin(Environment.TickCount64 / 170.0)),
+        _ => call.Level,
+    };
+
+    /// <summary>What can be heard now, or why not.</summary>
+    public PlayerChoice Choice => PlayerPlan.Choose(Facts());
+
+    private PlayerFacts Facts()
+    {
+        var folder = client.Folder;
+        var recording = starting() || client.Phase != Phase.Done;
+        if (recording || folder == null) return new(recording, folder);
+        if (client.File is { } file)
+        {
+            var problem = Soundtrack.Problem(file);
+            var failed = problem is { Code: "format" } && Locate(file) is { } path && refused.Contains(path);
+            return new(false, folder, file, Source: problem, WindowsFailed: failed);
+        }
+        var sound = Soundtrack.Files(folder).Any();
+        return new(false, folder, CallSound: sound, SoundRemoved: !sound && Soundtrack.Removed(folder));
+    }
+
+    private static string? Locate(FileWork file)
+    {
+        try { return Soundtrack.Locate(file.Source); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException) { return null; }
+    }
+
+    public void Toggle()
+    {
+        if (Playing) Pause();
+        else Play();
+    }
+
+    public void Play()
+    {
+        Follow();
+        var choice = Choice;
+        if (!choice.Playable)
+        {
+            if (choice.Message != null) Failed?.Invoke(choice.Message);
+            return;
+        }
+        Placed = true;
+        var from = PlayerPlan.Clamp(position, Length);
+        if (from >= Length - .2) from = 0; // From the end, it starts again.
+        Begin(choice.From, from);
+    }
+
+    public void Pause()
+    {
+        if (!Playing) return;
+        position = Position;
+        Halt();
+        Changed?.Invoke();
+    }
+
+    /// <summary>Moves to a place. What sounds goes on from there.</summary>
+    public void Go(double seconds)
+    {
+        Follow();
+        var again = Playing;
+        Placed = true;
+        if (again) Halt();
+        position = PlayerPlan.Clamp(seconds, Length);
+        Jumped?.Invoke();
+        if (again) Begin(Choice.From, position);
+        else
+        {
+            Changed?.Invoke();
+            Moved?.Invoke();
+        }
+    }
+
+    public void Nudge(int steps) => Go(PlayerPlan.Nudge(Position, steps, Length));
+
+    public void NextSpeed()
+    {
+        speed = PlayerPlan.NextSpeed(speed);
+        if (Playing) Go(Position);
+        else Changed?.Invoke();
+    }
+
+    /// <summary>Silence at once: a recording begins, a window closes, files are thrown away.</summary>
+    public void Stop() => Pause();
+
+    /// <summary>The shown recording has changed or a call has begun: what sounded stops, a new one starts from its beginning.</summary>
+    public void Follow()
+    {
+        if (shown != client.Id)
+        {
+            Halt();
+            media.Close();
+            (shown, position, Placed) = (client.Id, 0, false);
+            Changed?.Invoke();
+        }
+        else if (Playing && (starting() || client.Phase != Phase.Done)) Pause();
+    }
+
+    private void Begin(SoundFrom from, double at)
+    {
+        try
+        {
+            if (from == SoundFrom.Windows) media.Start(Soundtrack.Locate(client.File!.Source), at, speed);
+            else call.Start(from == SoundFrom.Call ? new Soundtrack(client.Folder!) : new Soundtrack(client.File!.Source), at, speed);
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
+        {
+            Failed?.Invoke(client.File is { } file ? FileText.Silent(file, Soundtrack.Explain(error)) ?? PlayerPlan.WindowsCannot
+                : "Не удалось открыть звук этой записи.");
+            Changed?.Invoke();
+            return;
+        }
+        playing = from;
+        clock.Start();
+        Changed?.Invoke();
+    }
+
+    private void Halt()
+    {
+        var was = playing;
+        playing = SoundFrom.None;
+        clock.Stop();
+        if (was == SoundFrom.Windows) media.Stop();
+        else if (was != SoundFrom.None) call.Stop();
+    }
+
+    /// <summary>The sound itself has stopped: at the end of the file, or the device failed.</summary>
+    private void Ended()
+    {
+        if (playing == SoundFrom.None) return;
+        var still = playing == SoundFrom.Windows ? media.Playing : call.Playing;
+        if (still) return;
+        position = playing == SoundFrom.Windows ? media.Position : call.Position;
+        playing = SoundFrom.None;
+        clock.Stop();
+        Changed?.Invoke();
+    }
+}
