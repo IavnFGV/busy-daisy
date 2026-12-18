@@ -19,6 +19,7 @@ from file_audio import AWAY
 from file_transcription import DATABASE, has_import, imported, rows_of, source_view, state_of, status, store
 from segment import RATE
 from recording_info import read_info
+from recording_media import read_media
 from session import JOURNAL, Session, load_utterances, recording_lock
 
 
@@ -91,6 +92,9 @@ def describe(folder):
                     minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None,
                     from_file=DATABASE in info)
         call.update(title=None, kind='audio' if DATABASE in info else 'call', marked=False)
+        call.update(parts=[], frames=[])
+        if not call['away']:
+            call.update(read_media(folder, summary=True))
         with suppress(OSError, ValueError, sqlite3.Error):
             if not call['away']:
                 call.update(read_info(folder, from_file=DATABASE in info))

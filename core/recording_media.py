@@ -1,0 +1,183 @@
+"""Cached presentation data, calculated without recognition models."""
+
+from collections import Counter
+from contextlib import ExitStack
+import json
+import math
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from file_audio import CONTAINERS, hold_source, local_attributes, open_sound
+from segment import RATE
+
+
+MEDIA = 'media.json'
+POINTS = 1000
+
+
+def read_media(folder, *, summary=False):
+    empty = dict(parts=[], frames=[])
+    if not summary:
+        empty['loudness'] = []
+    try:
+        local_attributes(folder / MEDIA, strict=True)
+        data = json.loads((folder / MEDIA).read_text(encoding='utf-8'))
+        if not isinstance(data, dict) or data.get('version') != 1 or any(not isinstance(data.get(key), list) for key in empty):
+            return empty
+        return {key: data[key] for key in empty}
+    except (OSError, ValueError, KeyError, TypeError):
+        return empty
+
+
+def write_media(folder, data):
+    part = folder / (MEDIA + '.part')
+    part.write_text(json.dumps(dict(version=1, **data), ensure_ascii=False), encoding='utf-8')
+    part.replace(folder / MEDIA)
+
+
+def speaker_parts(rows, duration):
+    if not math.isfinite(duration) or duration <= 0:
+        return []
+    events = {}
+    for row in rows:
+        start = max(0, row['start'])
+        end = min(duration, row['end'] if row['end'] is not None else row.get('speech_end', row['start']))
+        if not math.isfinite(start + end) or end <= start:
+            continue
+        speaker = 0 if row['track'] == 'mic' else row['speaker_id']
+        events.setdefault(start, []).append((speaker, 1))
+        events.setdefault(end, []).append((speaker, -1))
+    active, parts, previous = Counter(), [], 0
+
+    def append(speaker, width):
+        if width <= 0:
+            return
+        if parts and parts[-1][0] == speaker:
+            parts[-1][1] += width
+        else:
+            parts.append([speaker, width])
+
+    for at in sorted({0, duration, *events}):
+        people = [key for key, count in active.items() if count > 0]
+        append(people[0] if len(people) == 1 else None, (at - previous) / duration)
+        for speaker, change in events.get(at, []):
+            active[speaker] += change
+        previous = at
+    while len(parts) > 1:
+        index = next((i for i, (_, width) in enumerate(parts) if width < .01), None)
+        if index is None:
+            break
+        target = index - 1 if index and (index == len(parts) - 1 or parts[index - 1][1] >= parts[index + 1][1]) else index + 1
+        parts[target][1] += parts[index][1]
+        del parts[index]
+        merged = []
+        for speaker, width in parts:
+            if merged and merged[-1][0] == speaker:
+                merged[-1][1] += width
+            else:
+                merged.append([speaker, width])
+        parts = merged
+    return parts
+
+
+def refresh_parts(folder, rows, duration):
+    data = read_media(folder)
+    data['parts'] = speaker_parts(rows, duration)
+    write_media(folder, data)
+    return data
+
+
+def envelope(paths, duration):
+    peaks = np.zeros(POINTS, dtype=np.float32)
+    if duration <= 0:
+        return []
+    for path in paths:
+        offset = 0
+        with open_sound(path) as (_, blocks):
+            for block in blocks:
+                bins = np.minimum(POINTS - 1, ((np.arange(len(block)) + offset) * POINTS / (duration * RATE)).astype(np.int64))
+                np.maximum.at(peaks, bins, np.abs(block.astype(np.float32)) / 32768)
+                offset += len(block)
+    return [round(float(value), 5) for value in np.minimum(peaks, 1)] if paths else []
+
+
+def video_frames(folder, path, duration):
+    import av
+
+    targets = sorted({round(duration * .1, 6), *np.linspace(0, max(0, duration - .001), min(59, max(1, math.ceil(duration / 10)))).tolist()})
+    result = []
+    with av.open(str(path), options={'protocol_whitelist': 'file', 'format_whitelist': CONTAINERS}) as container:
+        if not container.streams.video:
+            return []
+        stream = container.streams.video[0]
+        origin = (container.start_time or 0) / 1_000_000
+        for target in targets:
+            container.seek(round((origin + target) / float(stream.time_base)), stream=stream, backward=True)
+            chosen = None
+            for frame in container.decode(stream):
+                chosen = frame
+                if frame.time is None or frame.time - origin >= target:
+                    break
+            if chosen is None:
+                continue
+            width = min(320, chosen.width)
+            height = max(2, round(chosen.height * width / chosen.width / 2) * 2)
+            at_s = max(0, float(chosen.time if chosen.time is not None else origin) - origin)
+            image = chosen.reformat(width=width, height=height, format='yuvj420p')
+            encoder = av.CodecContext.create('mjpeg', 'w')
+            encoder.width, encoder.height, encoder.pix_fmt = width, height, 'yuvj420p'
+            encoder.time_base = stream.time_base
+            image.pts = 0
+            name = f'frame-{len(result):02d}.jpg'
+            content = b''.join(bytes(packet) for packet in [*encoder.encode(image), *encoder.encode(None)])
+            part = folder / (name + '.part')
+            part.write_bytes(content)
+            part.replace(folder / name)
+            result.append(dict(file=name, at_s=at_s, cover=target == round(duration * .1, 6)))
+    return result
+
+
+def build_media(folder):
+    from archive import PastSession, files, is_away
+    from file_transcription import imported
+    from recording_info import read_info
+    from session import recording_lock
+
+    with recording_lock(folder) as free:
+        if not free:
+            return 2
+        if any(is_away(info) for info in files(folder).values()):
+            return 1
+        session = PastSession(folder)
+        if session.file and session.file['stage'] != 'done':
+            return 0
+        rows = [part for _, parts in session.rows() for part in parts]
+        duration = session.clock.target()[0] / RATE
+        data = read_media(folder)
+        data['parts'] = speaker_parts(rows, duration)
+        write_media(folder, data)
+        with ExitStack() as stack:
+            if session.file:
+                source = imported(folder)['source']
+                stack.enter_context(hold_source(source))
+                paths = [Path(source['path'])]
+            else:
+                paths = [folder / name for name in ('mic.wav', 'system.wav') if (folder / name).exists()]
+                for path in paths:
+                    local_attributes(path, strict=True)
+            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration), frames=[])
+            if read_info(folder)['kind'] == 'video' and paths:
+                data['frames'] = video_frames(folder, paths[0], duration)
+            write_media(folder, data)
+    return 0
+
+
+if __name__ == '__main__':
+    request = json.loads(sys.stdin.readline())
+    try:
+        code = build_media(Path(request['folder']))
+    except Exception:
+        code = 1
+    sys.exit(code)
