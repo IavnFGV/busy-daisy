@@ -30,6 +30,7 @@ class Mirror:
         self.replies = {}
         self.meters = []
         self.microphone_logs = []
+        self.call_updates = []
 
     def __call__(self, message):
         message = json.loads(json.dumps(message))
@@ -51,6 +52,8 @@ class Mirror:
                 self.meters.append(message['levels'])
             elif kind == 'microphone_log':
                 self.microphone_logs.append(message)
+            elif kind == 'call_updated':
+                self.call_updates.append(message['call_updated'])
             elif kind == 'session_closed':
                 self.state['session'] = None
             elif kind == 'reply':

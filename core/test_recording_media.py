@@ -1,0 +1,214 @@
+from pathlib import Path
+import threading
+import unittest
+from unittest.mock import Mock, patch
+
+import av
+
+from archive import describe, PastSession
+from file_audio import identify
+from file_transcription import create_import, checkpoint, imported, store
+from media_jobs import MediaJobs
+from recording_info import write_info
+from recording_media import build_media, envelope, read_media, refresh_parts, speaker_parts, video_frames
+from session import write_transcript
+from test_file_audio import write_media
+from test_session import workspace_temp
+
+
+def row(start, end, speaker=1, track='system'):
+    return dict(start=start, end=end, speaker_id=speaker, track=track)
+
+
+class PartsTests(unittest.TestCase):
+    def test_silence_unknown_and_microphone(self):
+        parts = speaker_parts([row(1, 3), row(3, 5), row(6, 8, None), row(8, 10, None, 'mic')], 10)
+        self.assertEqual([speaker for speaker, _ in parts], [None, 1, None, 0])
+        for (_, width), expected in zip(parts, [.1, .4, .3, .2]):
+            self.assertAlmostEqual(width, expected)
+
+    def test_overlapping_people_are_unknown_but_same_person_is_not(self):
+        self.assertEqual(speaker_parts([row(0, 5), row(2, 4), row(4, 8, 2)], 10),
+                         [[1, .4], [None, .1], [2, .3], [None, .2]])
+
+    def test_short_parts_merge_and_normalize(self):
+        parts = speaker_parts([row(0, 50), row(50, 50.5, 2), row(50.5, 100)], 100)
+        self.assertEqual(parts, [[1, 1]])
+        self.assertEqual(speaker_parts([], 100), [[None, 1]])
+        self.assertEqual(speaker_parts([], 0), [])
+
+    def test_outside_duration_is_clipped(self):
+        self.assertEqual(speaker_parts([row(-10, 20)], 10), [[1, 1]])
+
+    def test_unrecognized_speech_uses_segment_end(self):
+        self.assertEqual(speaker_parts([{**row(0, None, 2), 'speech_end': 5}], 10), [[2, .5], [None, .5]])
+
+
+class MediaTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(workspace_temp())
+        self.folder = self.root / '20261218-120000-123456789'
+        self.folder.mkdir()
+
+    def test_two_wavs_use_common_clock_and_peaks(self):
+        one, two = self.folder / 'mic.wav', self.folder / 'system.wav'
+        write_media(one, seconds=1, rate=16000)
+        write_media(two, seconds=2, rate=16000)
+        values = envelope([one, two], 2)
+        self.assertEqual(len(values), 1000)
+        self.assertTrue(all(0 <= value <= 1 for value in values))
+        self.assertGreater(min(values), .5)
+        self.assertEqual(values, envelope([two], 2))
+
+    def test_video_frames_are_relative_small_jpegs_with_cover_and_times(self):
+        path = self.root / 'Пример.mp4'
+        write_media(path, 'aac', 'mpeg4', seconds=2)
+        frames = video_frames(self.folder, path, 2)
+        self.assertTrue(1 <= len(frames) <= 60)
+        self.assertEqual(sum(frame['cover'] for frame in frames), 1)
+        self.assertAlmostEqual(next(frame['at_s'] for frame in frames if frame['cover']), .2, delta=.05)
+        for frame in frames:
+            self.assertEqual(Path(frame['file']).name, frame['file'])
+            self.assertTrue((self.folder / frame['file']).read_bytes().startswith(b'\xff\xd8'))
+            with av.open(str(self.folder / frame['file'])) as image:
+                self.assertLessEqual(next(image.decode(video=0)).width, 320)
+
+    def test_old_call_builds_cache_without_models_and_list_omits_loudness(self):
+        write_media(self.folder / 'mic.wav', seconds=2, rate=16000)
+        write_transcript(self.folder, [])
+        self.assertEqual(read_media(self.folder), dict(parts=[], loudness=[], frames=[]))
+        self.assertIsNotNone(PastSession(self.folder))
+        self.assertEqual(build_media(self.folder), 0)
+        cached = read_media(self.folder)
+        self.assertEqual(cached['parts'], [[None, 1]])
+        self.assertEqual(len(cached['loudness']), 1000)
+        self.assertEqual(cached['frames'], [])
+        summary = describe(self.folder)
+        self.assertEqual(summary['parts'], cached['parts'])
+        self.assertNotIn('loudness', summary)
+
+    def test_import_video_cache_survives_speaker_edit(self):
+        source = self.root / 'video.mp4'
+        write_media(source, 'aac', 'mpeg4', seconds=2)
+        create_import(self.folder, identify(str(source)))
+        write_info(self.folder, dict(kind='video', title='Пример', marked=False))
+        data = imported(self.folder)
+        data.update(stage='done', total=2, position=32000)
+        with store(self.folder) as db:
+            checkpoint(db, data)
+        write_transcript(self.folder, [])
+        self.assertEqual(build_media(self.folder), 0)
+        before = read_media(self.folder)
+        self.assertTrue(before['frames'])
+        after = refresh_parts(self.folder, [row(0, 2, 5)], 2)
+        self.assertEqual(after['parts'], [[5, 1]])
+        self.assertEqual(before['frames'], after['frames'])
+        self.assertEqual(before['loudness'], after['loudness'])
+        self.assertEqual(describe(self.folder)['frames'], before['frames'])
+
+    def test_corrupt_cache_is_optional(self):
+        (self.folder / 'media.json').write_text('{', encoding='utf-8')
+        self.assertEqual(read_media(self.folder)['parts'], [])
+
+    def test_missing_import_keeps_text_and_parts(self):
+        source = self.root / 'gone.wav'
+        write_media(source, seconds=2)
+        create_import(self.folder, identify(str(source)))
+        data = imported(self.folder)
+        data.update(stage='done', total=2, position=32000)
+        with store(self.folder) as db:
+            checkpoint(db, data)
+        write_transcript(self.folder, [])
+        source.unlink()
+        with self.assertRaises(OSError):
+            build_media(self.folder)
+        self.assertEqual(read_media(self.folder)['parts'], [[None, 1]])
+        self.assertEqual(read_media(self.folder)['loudness'], [])
+        self.assertIsNotNone(PastSession(self.folder))
+
+    def test_real_background_worker_updates_service_and_reuses_cache(self):
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        write_media(self.folder / 'mic.wav', seconds=1, rate=16000)
+        write_transcript(self.folder, [])
+        mirror = Mirror()
+        service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
+        try:
+            service.snapshot()
+            service.open_call(self.folder.name)
+            self.assertTrue(mirror.wait(lambda m: len(m.state['session']['loudness']) == 1000, timeout=10))
+            self.assertEqual(mirror.call_updates[-1]['call'], self.folder.name)
+            before = (self.folder / 'media.json').stat().st_mtime_ns
+            service.open_call(self.folder.name)
+            service.media_jobs.tick()
+            self.assertEqual((self.folder / 'media.json').stat().st_mtime_ns, before)
+        finally:
+            service.close()
+
+    def test_partial_import_never_starts_decode(self):
+        source = self.root / 'unfinished.wav'
+        write_media(source)
+        create_import(self.folder, identify(str(source)))
+        with patch('recording_media.open_sound') as decode:
+            self.assertEqual(build_media(self.folder), 0)
+            decode.assert_not_called()
+        self.assertFalse((self.folder / 'media.json').exists())
+
+
+class SchedulingTests(unittest.TestCase):
+    def test_live_call_kills_work_and_defers_restart_until_saved(self):
+        with workspace_temp() as folder, patch.object(MediaJobs, 'watch'):
+            process = Mock()
+            process.poll.return_value = None
+            start = Mock(return_value=process)
+            jobs = MediaJobs(threading.RLock(), Mock(), start=start)
+            try:
+                jobs.enqueue(folder)
+                jobs.tick()
+                start.assert_called_once()
+                with jobs.live_start():
+                    process.kill.assert_called_once()
+                jobs.tick()
+                self.assertEqual(start.call_count, 1)
+                jobs.live = False
+                jobs.tick()
+                self.assertEqual(start.call_count, 2)
+            finally:
+                jobs.close()
+
+    def test_edit_interrupts_cache_write_and_requeues(self):
+        with workspace_temp() as folder, patch.object(MediaJobs, 'watch'):
+            process = Mock()
+            process.poll.return_value = None
+            jobs = MediaJobs(threading.RLock(), Mock(), start=Mock(return_value=process))
+            try:
+                jobs.enqueue(folder)
+                jobs.tick()
+                with jobs.edit(folder):
+                    jobs.tick()
+                    self.assertIsNone(jobs.process)
+                jobs.tick()
+                self.assertIs(jobs.process, process)
+            finally:
+                jobs.close()
+
+    def test_busy_recording_is_retried_after_lock_released(self):
+        with workspace_temp() as folder, patch.object(MediaJobs, 'watch'):
+            process = Mock()
+            process.poll.return_value = None
+            report = Mock()
+            jobs = MediaJobs(threading.RLock(), report, start=Mock(return_value=process))
+            try:
+                jobs.enqueue(folder)
+                jobs.tick()
+                process.poll.return_value = 2
+                jobs.tick()
+                self.assertEqual(jobs.pending, [folder])
+                report.assert_not_called()
+                process.poll.return_value = None
+                jobs.tick()
+                self.assertEqual(jobs.start.call_count, 2)
+            finally:
+                jobs.close()

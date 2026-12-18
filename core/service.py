@@ -26,6 +26,8 @@ from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
 from recording_info import read_info, write_info
+from recording_media import read_media, refresh_parts
+from media_jobs import MediaJobs
 from session import recording_lock, recover_recordings
 
 
@@ -137,6 +139,7 @@ class CallService:
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
                              resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
+        self.media_jobs = MediaJobs(self.lock, self.media_ready) if recordings else None
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
                                   observe=self.refresh_file) if file_settings and recordings else None
         self.tidying, self.closed = threading.Event(), False
@@ -415,8 +418,9 @@ class CallService:
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
         try:
-            with self.file_jobs.live_start() if self.file_jobs else nullcontext():
-                session = self.open_session(chosen)
+            with self.media_jobs.live_start() if self.media_jobs else nullcontext():
+                with self.file_jobs.live_start() if self.file_jobs else nullcontext():
+                    session = self.open_session(chosen)
         except OSError as error:
             raise CommandError('storage', f'Не удалось создать папку записи ({type(error).__name__}).') from error
         with self.lock:
@@ -430,6 +434,7 @@ class CallService:
             self.mic_logged = self.checks_logged = 0
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
+                                         parts=[], loudness=[], frames=[],
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
@@ -445,7 +450,16 @@ class CallService:
 
     # Saved calls
 
+    def media_ready(self, folder):
+        data = read_media(folder)
+        with self.lock:
+            if self.session is not None and self.session.folder == folder and not self.active:
+                self.update(self.session, **data)
+            self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames']))
+
     def file_progress(self, job):
+        if job is not None and job['state'] == 'done' and self.media_jobs is not None:
+            self.media_jobs.enqueue(self.recordings.folder / job['call'])
         current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
         if job is None or current is None or job['call'] == current.name:
             self.state['file_job'] = job
@@ -634,6 +648,7 @@ class CallService:
         with self.lock:
             own_job = (self.file_jobs is not None and self.file_jobs.folder == folder
                        and self.file_jobs.process is not None)
+            own_job |= (self.media_jobs is not None and self.media_jobs.folder == folder)
         try:
             with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
                 if not free:
@@ -642,12 +657,16 @@ class CallService:
                 if shown is not None and shown.folder == folder:
                     prior = getattr(shown, 'file', None)
                     if prior is None:
+                        if self.media_jobs is not None:
+                            self.media_jobs.enqueue(folder)
                         return False
                     details = file_details(folder)
                     if details and prior['stage'] == 'done' and details == prior:
                         with self.lock:
                             shown.file = details
                             self.update(shown, file=details)
+                        if self.media_jobs is not None:
+                            self.media_jobs.enqueue(folder)
                         return details != prior
                 self.settle(folder)
                 session = PastSession(folder)
@@ -675,6 +694,7 @@ class CallService:
                 read_only=bool(session.file and session.file['stage'] != 'done'),
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
             self.state['session'].update(session_info)
+            self.state['session'].update(read_media(folder))
             if session.file:
                 job = next((job for job in self.state['file_jobs'] if job['call'] == call), None)
                 if job and session.file['stage'] != 'done':
@@ -690,6 +710,8 @@ class CallService:
                     self.keeper.close()
                     self.keeper = None
                     self.notice('minutes_read', 'Не удалось прочитать протокол этого звонка. Файл minutes.json остался в папке.')
+        if self.media_jobs is not None and not self.state['session']['read_only']:
+            self.media_jobs.enqueue(folder)
         return True
 
     def leave(self):
@@ -1031,6 +1053,10 @@ class CallService:
         if session is None:
             raise CommandError('no_session', 'Записи ещё нет.')
         self.check_file_edit()
+        with self.media_jobs.edit(session.folder) if self.media_jobs and not self.active_for(session) else nullcontext():
+            return self.edit_session(session, change)
+
+    def edit_session(self, session, change):
         try:
             changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
@@ -1040,6 +1066,12 @@ class CallService:
                 with self.reading_events:
                     self.drain(session)
             self.publish_speakers(session)
+            if not self.active_for(session):
+                rows = [part for _, parts in session.rows() for part in parts] if hasattr(session, 'rows') else session.transcript_rows()
+                with recording_lock(session.folder) as free:
+                    if free:
+                        refresh_parts(session.folder, rows, session.clock.target()[0] / RATE)
+                self.media_ready(session.folder)
         return changed
 
     def known(self, speaker):
@@ -1147,6 +1179,9 @@ class CallService:
                         written_bytes=sum(session.written.values()))
             if self.session is session and self.file_jobs is not None:
                 self.file_jobs.live = False
+            if self.session is session and self.media_jobs is not None:
+                self.media_jobs.live = False
+                self.media_jobs.enqueue(session.folder)
             if self.session is session and self.keeper is not None:
                 self.keeper.finish()
 
@@ -1218,6 +1253,8 @@ class CallService:
                 request.stop()
         self.tidying.set()
         try:
+            if self.media_jobs is not None:
+                self.media_jobs.close()
             if self.file_jobs is not None:
                 self.file_jobs.close()
             self.stop()
