@@ -12,7 +12,8 @@ public partial class SettingsPage : UserControl
 {
     private CallClient? client;
     private Preparation? preparation;
-    private string failure = "", micFailure = "";
+    private string failure = "", micFailure = "", vdResult = "";
+    private bool importing;
     private bool drawing;
     private int? asked;
 
@@ -54,6 +55,20 @@ public partial class SettingsPage : UserControl
         MicNote.Visibility = MicButton.IsEnabled ? Visibility.Collapsed : Visibility.Visible;
         MicProblem.Text = micFailure;
         MicProblem.Visibility = micFailure != "" ? Visibility.Visible : Visibility.Collapsed;
+        VdPanel.Visibility = client.VdImport is { Found: true } && folder != null ? Visibility.Visible : Visibility.Collapsed;
+        VdButton.IsEnabled = !importing && !client.CoreLost;
+        VdResult.Text = importing ? VdText.Working : vdResult;
+        VdResult.Visibility = VdResult.Text != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private async void ImportVd(object sender, RoutedEventArgs e)
+    {
+        importing = true;
+        Draw();
+        try { vdResult = VdText.Report(await client!.ImportVdAsync()); }
+        catch (CoreException error) { vdResult = error.Message; }
+        finally { importing = false; }
+        Draw();
     }
 
     private async void CheckMic(object sender, RoutedEventArgs e)

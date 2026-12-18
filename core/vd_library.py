@@ -6,7 +6,7 @@ import math
 import os
 from pathlib import Path
 
-from file_audio import local_attributes
+from file_audio import MediaError, local_attributes
 
 
 VIDEO_EXTENSIONS = {
@@ -22,13 +22,29 @@ class _Bad(Exception):
     """A file cannot be read or does not look like the expected format."""
 
 
+class _Cloud(_Bad):
+    """The file is only in the cloud: reading it would download it."""
+
+
+CLOUD = 'Файл только в облаке'
+
+
+def _local(path):
+    try:
+        local_attributes(path)
+    except MediaError as error:
+        if error.code == 'offline':
+            raise _Cloud(f'{CLOUD}: {path.name}') from error
+        raise _Bad from error
+
+
 def _is_number(value):
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
 
 def _read_json(path):
+    _local(path)  # Raises for cloud-only files: reading would download them.
     try:
-        local_attributes(path)  # Raises for cloud-only files: reading would download them.
         text = path.read_text(encoding='utf-8-sig')
     except (OSError, UnicodeError) as error:
         raise _Bad from error
@@ -39,8 +55,8 @@ def _read_json(path):
 
 
 def _read_text(path):
+    _local(path)  # Raises for cloud-only files: reading would download them.
     try:
-        local_attributes(path)  # Raises for cloud-only files: reading would download them.
         return path.read_text(encoding='utf-8-sig')
     except (OSError, UnicodeError) as error:
         raise _Bad from error
@@ -210,6 +226,8 @@ def _manifest_record(workspace, folder, folder_name, titles, jobs):
     manifest_path = folder / 'manifest.json'
     try:
         manifest = _read_json(manifest_path)
+    except _Cloud:
+        raise
     except _Bad as error:
         if not manifest_path.exists():
             raise _Bad('Нет файла manifest.json') from error
@@ -337,6 +355,8 @@ def _first_text(folder, names):
             continue
         try:
             return _read_text(path), None
+        except _Cloud as cloud:
+            return None, str(cloud)
         except _Bad:
             return None, f'Не удалось прочитать {name}'
     return None, None
@@ -383,6 +403,9 @@ def read_record(workspace, record_id):
             if not isinstance(hidden_value, list):
                 raise _Bad
             hidden = list(hidden_value)
+        except _Cloud as cloud:
+            errors.append(str(cloud))
+            segments, speaker_names, hidden = [], {}, []
         except _Bad:
             errors.append('Не удалось прочитать speech.json')
             segments, speaker_names, hidden = [], {}, []
@@ -393,6 +416,9 @@ def read_record(workspace, record_id):
             if not isinstance(data, list):
                 raise _Bad
             segments = _normalise_segments(data, 'unknown')
+        except _Cloud as cloud:
+            errors.append(str(cloud))
+            segments = []
         except _Bad:
             errors.append('Не удалось прочитать transcript.json')
             segments = []
@@ -411,6 +437,8 @@ def read_record(workspace, record_id):
             if isinstance(names, dict):
                 speaker_names.update(names)
             segments = edited
+        except _Cloud as cloud:
+            errors.append(str(cloud))
         except _Bad:
             errors.append('Не удалось прочитать transcript-edits.json')
     notes, note_error = _first_text(folder, NOTES_NAMES)

@@ -69,13 +69,14 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
     from microphone import Microphone
     from minutes_models import Connections
     from service import CallService
+    from vd_import import default_workspace
 
     commands = private_stdin()
     output = Output(private_stdout())
     with ExitStack() as stack:
         if demo:
             from archive import erase
-            from demo import DEVICES, DemoConnections, DemoHeadset, DemoSession, demo_microphone
+            from demo import DEVICES, DemoConnections, DemoHeadset, DemoSession, demo_microphone, invent_vd
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
             if real_minutes:
@@ -96,7 +97,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
                 return headset.off if headset is not None else microphone.read(DEVICES['mic'][0]['name'])
             service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None),
                                   lambda: DEVICES, publish, recordings=recordings, connections=connections,
-                                  microphone=microphone, remove=erase)
+                                  microphone=microphone, remove=erase, vd_workspace=invent_vd(folder / 'vd'))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
@@ -108,7 +109,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
             service = CallService(open_session, wasapi_devices, output, recordings=recordings,
                                   connections=Connections(Keys(personal_settings().with_name('keys.json'))),
                                   microphone=Microphone(personal_settings().parent, watch=Headsets),
-                                  file_settings=reload or (lambda: settings))
+                                  file_settings=reload or (lambda: settings), vd_workspace=default_workspace())
         try:
             serve(service, output, commands)
         finally:

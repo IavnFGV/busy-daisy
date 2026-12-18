@@ -255,3 +255,40 @@ class DemoSession(Session):
             if track == 'system':
                 self.timeline.extend([Span(round(begin * RATE), round(end * RATE), speaker, 0.8)])
                 self.revise(row)
+
+
+def invent_vd(root):
+    """An invented Video Descriptor folder: a lecture with sound, one whose file has moved, one that cannot be read."""
+    import json
+
+    def write(path, data):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps(data, ensure_ascii=False), encoding='utf-8')
+
+    output = root / 'output'
+    media = root / 'data' / 'uploads'
+    media.mkdir(parents=True)
+    sound = media / 'лекция-про-карты.wav'
+    with wave.open(str(sound), 'wb') as file:
+        file.setnchannels(1)
+        file.setsampwidth(2)
+        file.setframerate(RATE)
+        file.writeframes(np.zeros(RATE * 40, dtype=np.int16).tobytes())
+    now = time.time()
+    write(output / 'speech-lecture' / 'manifest.json', dict(video=str(sound), processed_duration=40))
+    write(output / 'speech-lecture' / 'speech.json', dict(
+        speaker_names={'SPEAKER_00': 'Лектор'},
+        segments=[dict(start=1, end=8, text='Сегодня разберём, как читать горизонтали на карте.', speaker='SPEAKER_00'),
+                  dict(start=9, end=14, text='А чем они отличаются от изобат?', speaker='SPEAKER_01'),
+                  dict(start=15, end=-1, text='Изобаты показывают глубину, а не высоту.', speaker='SPEAKER_00')]))
+    (output / 'speech-lecture' / 'notes.md').write_text('# Горизонтали\n', encoding='utf-8')
+    write(output / 'jobs' / 'lecture' / 'job.json', dict(id='lecture', video=str(sound), title='Лекция про карты',
+                                                         created=now - 3 * 86400))
+    write(output / 'speech-moved' / 'manifest.json', dict(video=str(media / 'переехал.mp4'), processed_duration=95))
+    write(output / 'speech-moved' / 'transcript.json', [dict(start=0, end=6, text='Запись, у которой исходник переехал.')])
+    write(output / 'jobs' / 'moved' / 'job.json', dict(id='moved', video=str(media / 'переехал.mp4'),
+                                                       title='Разбор маршрута', created=now - 10 * 86400))
+    (output / 'speech-broken').mkdir()
+    write(output / 'projects.json', dict(revision=1, projects=[dict(
+        id='maps', title='Курс по картам', created=now, parts=[dict(video=str(media / 'переехал.mp4')), dict(video=str(sound))])]))
+    return root
