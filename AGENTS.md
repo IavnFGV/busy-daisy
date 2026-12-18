@@ -18,6 +18,7 @@ handy-steno.cmd --demo           окно с выдуманным звонком
 cd core && ..\runtime\python\python.exe -B -m unittest
 dotnet test overlay/HandySteno.Tests
 python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
+runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   нагрузочный прогон, отчёт без путей и текстов
 powershell -File package.ps1     пробный установщик в dist/
 ```
 Тестам ядра модели не нужны. На готовых записях: `runtime\python\python.exe -B core\main.py --simulate mic.wav system.wav`.
