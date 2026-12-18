@@ -73,7 +73,7 @@
 }
 
 /* Окно звонка */
-.call-win{position:absolute;z-index:8;right:max(20px,calc(50% - 600px));top:60px;box-sizing:border-box;display:flex;flex-direction:column;width:420px;max-width:calc(100% - 40px);height:600px;overflow:hidden;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #0006;font:15px/21px "Segoe UI Variable Text","Segoe UI",sans-serif}
+.call-win{position:absolute;z-index:8;right:max(20px,calc(50% - 600px));top:60px;box-sizing:border-box;display:flex;flex-direction:column;width:420px;max-width:calc(100% - 40px);height:600px;overflow:hidden;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:14px;box-shadow:0 18px 50px #0006;font:15px/21px "Segoe UI Variable Text","Segoe UI",sans-serif;transition:width .32s cubic-bezier(.22,1,.36,1),height .32s cubic-bezier(.22,1,.36,1),top .32s cubic-bezier(.22,1,.36,1),right .32s cubic-bezier(.22,1,.36,1),border-radius .32s cubic-bezier(.22,1,.36,1),padding-inline .32s cubic-bezier(.22,1,.36,1)}
 .call-win button{min-height:36px;padding:0 10px;font:inherit;color:inherit;white-space:nowrap;background:none;border:0;border-radius:9px;cursor:pointer}.call-win button:hover{background:var(--line)}
 .call-win button.primary{background:var(--accent);color:var(--on-accent);font-weight:600;padding:0 14px}
 .call-win svg{display:block;width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
@@ -89,3 +89,161 @@
 .stage:has(.call-win.slim:not([hidden])){padding-top:84px}.stage .call-win.slim{top:16px;right:max(20px,calc(50% - 280px))}
 @media(max-width:560px){.call-win.slim .cw-last{display:none}.call-win.slim .time{margin-right:auto}}
 .stage[data-main=on] .call-win [data-act=toMain]{display:none}
+
+/* Варианты начального экрана: list (как сейчас), home, split, tabs */
+.main-tabs{display:flex;align-items:center;gap:2px;margin-left:10px}
+.win:not([data-list=on]) .main-tabs{display:none}
+.win .main-tabs button{min-height:32px;padding:0 12px;color:var(--muted)}
+.win .main-tabs button[aria-selected=true]{color:var(--ink);font-weight:600;background:var(--tint)}
+.main-tabs #tabCount{font-weight:400;font-size:13px;color:var(--muted);margin-left:2px}
+.models-lead{margin:0 0 6px;max-width:46ch;font-size:16px;line-height:23px;color:var(--ink)}
+.home-stage{flex:1;min-height:0;display:flex;flex-direction:column}
+.archive-side{flex:1;min-height:0;display:flex;flex-direction:column}
+.hero-top,.drop-open,.recent-head,.home-queue{display:none}
+.win[data-layout=list] .home-card{flex:none}
+.win[data-layout=list] .hero-top,.win[data-layout=list] .drop-open,.win[data-layout=list] .recent-head,.win[data-layout=list] .home-queue{display:none!important}
+
+/* Общее спокойное оформление героя для home, split и tabs */
+.win:not([data-layout=list]) .models:not([hidden]) ~ .home-stage .home-card,
+.win:not([data-layout=list]) .going:not([hidden]) ~ .home-stage .home-card{display:none}
+.win:not([data-layout=list]) .home-card{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:28px 24px 20px;text-align:center}
+.win:not([data-layout=list]) .hero-top{display:flex;flex-direction:column;align-items:center;gap:6px}
+.win:not([data-layout=list]) .hero-top canvas{width:92px;height:92px;margin-bottom:2px}
+.win:not([data-layout=list]) .hero-top h2{margin:0;font-size:20px;line-height:27px;font-weight:600}
+.win:not([data-layout=list]) .hero-top p{margin:0;max-width:44ch;color:var(--muted);font-size:15px}
+.win:not([data-layout=list]) .begin{display:flex;flex-direction:column;align-items:center;gap:8px;width:100%;max-width:680px;padding:8px 0 0}
+.win:not([data-layout=list]) .begin .go-rec{min-width:220px;min-height:46px;padding:0 28px}
+.win:not([data-layout=list]) .begin .drop-open{display:inline-flex;align-items:center;min-height:36px;padding:0 14px;color:var(--muted);font-size:14px;border:1px dashed var(--line);border-radius:9px}
+.win:not([data-layout=list]) .begin .drop-open:hover{color:var(--ink);border-color:var(--accent);background:var(--tint)}
+.win:not([data-layout=list]) .begin .brief{display:inline-flex;align-items:center;justify-content:center;gap:6px;max-width:100%;margin:4px 0 0;font-size:13px;color:var(--muted)}
+.win:not([data-layout=list]) .begin .brief span{overflow:hidden;text-overflow:ellipsis}
+.win:not([data-layout=list]) .begin .brief svg{flex:none;rotate:90deg;transition:rotate .22s ease}
+.win:not([data-layout=list]) .begin .brief[aria-expanded=true] svg{rotate:-90deg}
+.win:not([data-layout=list]) .picks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;align-items:end;width:100%;text-align:left;max-height:0;opacity:0;visibility:hidden;overflow:hidden;margin-top:0;transform:translateY(-6px);pointer-events:none;transition:max-height .28s cubic-bezier(.22,1,.36,1),opacity .2s ease,transform .24s cubic-bezier(.22,1,.36,1),margin-top .24s ease,visibility 0s linear .28s}
+.win:not([data-layout=list]) .begin.open .picks{max-height:280px;opacity:1;visibility:visible;margin-top:4px;transform:translateY(0);pointer-events:auto;transition:max-height .28s cubic-bezier(.22,1,.36,1),opacity .22s ease .04s,transform .26s cubic-bezier(.22,1,.36,1),margin-top .24s ease,visibility 0s}
+.win:not([data-layout=list]) .picks label{align-content:end}
+.win:not([data-layout=list]) .begin .under{justify-content:center;text-align:center;min-height:0;margin-top:2px;gap:4px 14px}
+.win:not([data-layout=list]) .begin .under .say{font-size:13px}
+.win:not([data-layout=list]) .home-queue{display:flex;align-items:center;gap:8px;margin-top:8px;padding:6px 6px 6px 14px;border-radius:9px;background:var(--tint);font-size:14px}
+.win:not([data-layout=list]) .home-queue[hidden]{display:none}
+.win:not([data-layout=list]) .home-queue .quiet{color:var(--accent);font-size:14px}
+
+/* Вариант 1: Главная + недавние */
+.win[data-layout=home][data-home-page=start] .home-card{flex:none;padding-top:34px;padding-bottom:22px}
+.win[data-layout=home][data-home-page=start][data-empty=on] .home-card{flex:1;padding-bottom:44px}
+.win[data-layout=home][data-home-page=start][data-empty=on] .archive-side{display:none}
+.win[data-layout=home][data-home-page=start] .archive-side{border-top:1px solid var(--line);padding-top:4px}
+.win[data-layout=home][data-home-page=start] .finder{display:none}
+.win[data-layout=home][data-home-page=archive] .home-card{display:none}
+.win[data-layout=home] .recent-head{display:flex;align-items:center;gap:8px;padding:10px 16px 2px}
+.win[data-layout=home] .recent-head[hidden]{display:none}
+.win[data-layout=home] .recent-head b{font-size:15px;font-weight:600}
+.win[data-layout=home] .recent-head .back-home{margin-left:-8px}
+.win[data-layout=home] .recent-head #seeAll{color:var(--accent);font-size:13px}
+
+/* Вариант 2: Главная + список сбоку */
+.win[data-layout=split] .home-stage{display:grid;grid-template-columns:minmax(320px,360px) minmax(0,1fr)}
+.win[data-layout=split] .archive-side{grid-column:1;grid-row:1;min-width:0;border-right:1px solid var(--line)}
+.win[data-layout=split] .home-card{grid-column:2;grid-row:1;min-width:0;padding:32px 28px}
+.win[data-layout=split][data-empty=on] .home-stage,
+.win[data-layout=split] .models:not([hidden]) ~ .home-stage,
+.win[data-layout=split] .going:not([hidden]) ~ .home-stage{display:flex;flex-direction:column}
+.win[data-layout=split][data-empty=on] .archive-side{display:none}
+.win[data-layout=split] .finder{flex-wrap:wrap;gap:6px;padding:12px 12px 8px}
+.win[data-layout=split] .finder input{flex:1 1 100%;max-width:none}
+.win[data-layout=split] .finder .gap,.win[data-layout=split] #openFile{display:none}
+.win[data-layout=split] #filters{width:100%;overflow-x:auto;scrollbar-width:none;gap:2px}
+.win[data-layout=split] #filters button{min-height:30px;padding:0 8px;font-size:13px}
+.win[data-layout=split] #filters button canvas,.win[data-layout=split] #filters button svg{display:none}
+.win[data-layout=split] .rec .go{grid-template-columns:58px minmax(0,1fr);gap:0 10px;padding:8px 8px 8px 28px}
+.win[data-layout=split] .rec .fold,.win[data-layout=split] .rec .pick{left:0}
+.win[data-layout=split] .cover,.win[data-layout=split] .cover .still{width:58px}
+.win[data-layout=split] .cover .still{height:34px}
+.win[data-layout=split] .cover canvas{width:46px;height:46px}
+.win[data-layout=split] .cover .still+.type{width:22px;height:22px;padding:4px}
+.win[data-layout=split] .cover .still~canvas{width:24px;height:24px;right:-6px;bottom:-4px}
+.win[data-layout=split] .cover.working .still~canvas{width:34px;height:34px;right:-8px;bottom:-5px}
+.win[data-layout=split] .cover.working .still+.type{translate:-9px -2px}
+.win[data-layout=split] .rec .has{display:none}
+.win[data-layout=split] .rec .del{display:none}
+.win[data-layout=split] .rec.sub{margin-left:24px}
+.win[data-layout=split] .rec b{font-size:14px;line-height:19px}
+.win[data-layout=split] .rec small{font-size:12px}
+
+/* Вариант 3: Вкладки «Начало / Записи» */
+.win[data-layout=tabs][data-home-page=start] .home-card{flex:1;padding:32px 24px 48px}
+.win[data-layout=tabs][data-home-page=start] .archive-side{display:none}
+.win[data-layout=tabs][data-home-page=archive] .home-card{display:none}
+
+/* Узкие окна для новых вариантов */
+@container (max-width:860px){
+ .win:not([data-layout=list]) .begin.open .picks{grid-template-columns:minmax(0,1fr)}
+}
+@container (max-width:760px){
+ .win[data-layout=split] .home-stage{display:flex;flex-direction:column}
+ .win[data-layout=split] .archive-side{border-right:0;border-top:1px solid var(--line)}
+ .win[data-layout=split] .home-card{flex:none;padding:22px 16px 14px}
+ .win[data-layout=split] .hero-top canvas{width:64px;height:64px}
+ .win[data-layout=split] .finder .gap,.win[data-layout=split] #openFile{display:none}
+ .win[data-layout=split] .rec .has{display:block}
+ .win[data-layout=split] .rec .go{grid-template-columns:64px minmax(0,1fr) auto}
+}
+@container (max-width:600px){
+ .win:not([data-layout=list]) .home-card{padding:20px 16px 14px}
+ .win:not([data-layout=list]) .hero-top canvas{width:68px;height:68px}
+ .win:not([data-layout=list]) .begin .go-rec{width:100%}
+ .win:not([data-layout=list]) .begin .drop-open{width:100%;justify-content:center}
+ .win[data-layout=tabs][data-list=on] #title{display:none}
+ .win[data-layout=tabs] .main-tabs{margin-left:-4px;gap:0}
+ .win[data-layout=tabs] .main-tabs button{padding:0 8px;font-size:14px}
+ .win[data-layout=tabs] .main-tabs #tabCount{display:none}
+ .win[data-layout=tabs] .head{padding:0 4px 0 8px;gap:0}
+ .win[data-layout=tabs] .tools-main{gap:0}
+ .win[data-layout=tabs] .tools-main button,.win[data-layout=tabs] .head>button{min-width:30px;padding:0 5px}
+}
+
+/* Плавные переходы между состояниями и окнами */
+.models>:not(canvas){transition:opacity .26s ease,transform .26s ease}
+.models.leaving>:not(canvas){opacity:0;transform:translateY(6px)}
+.models.small.leaving{opacity:0;transform:translateY(-6px);transition:opacity .26s ease,transform .26s ease}
+.ring-glide{position:absolute;z-index:6;pointer-events:none;transform-origin:center;transition:transform .56s cubic-bezier(.22,1,.36,1)}
+.call-glide{z-index:12;transition:transform .48s cubic-bezier(.22,1,.36,1),opacity .18s ease .30s}
+.call-glide.fade{opacity:0}
+.win.to-call{opacity:0!important;transform:scale(.97);transition:opacity .26s ease,transform .28s cubic-bezier(.4,0,1,1);pointer-events:none}
+@keyframes winIn{from{opacity:0;transform:scale(.98) translateY(8px)}to{opacity:1;transform:scale(1) translateY(0)}}
+.win.win-in{animation:winIn .34s cubic-bezier(.22,1,.36,1) both}
+@keyframes callIn{from{opacity:0;transform:translateY(14px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes callOut{from{opacity:1;transform:translateY(0) scale(1)}to{opacity:0;transform:translateY(10px) scale(.97)}}
+.call-win.cw-entering{animation:callIn .40s cubic-bezier(.22,1,.36,1) both}
+.call-win.cw-leaving{animation:callOut .24s cubic-bezier(.4,0,1,1) both;pointer-events:none}
+.call-win.cw-entering .cw-sound,.call-win.cw-entering .cw-feed,.call-win.cw-entering .cw-minutes,.call-win.cw-entering .cw-foot{animation:arriveFade .34s ease .10s both}
+.call-win.slim .fold svg{transition:rotate .26s cubic-bezier(.22,1,.36,1)}.call-win .fold svg{transition:rotate .26s cubic-bezier(.22,1,.36,1)}
+@keyframes arriveUp{from{opacity:0;transform:translateY(12px)}to{opacity:1;transform:translateY(0)}}
+@keyframes arriveDown{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
+@keyframes arriveFade{from{opacity:0}to{opacity:1}}
+@keyframes pageIn{from{opacity:0;transform:translateY(8px)}to{opacity:1;transform:translateY(0)}}
+@keyframes popUp{from{opacity:0;transform:translateY(6px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes popDown{from{opacity:0;transform:translateY(-6px) scale(.97)}to{opacity:1;transform:translateY(0) scale(1)}}
+@keyframes goingOut{from{opacity:1;transform:translateY(0)}to{opacity:0;transform:translateY(-6px)}}
+.page-in{animation:pageIn .28s cubic-bezier(.22,1,.36,1) both}
+.going.going-in{animation:arriveUp .30s cubic-bezier(.22,1,.36,1) both}
+.going.going-out{animation:goingOut .22s ease both}
+.band:not([hidden]){animation:arriveDown .26s cubic-bezier(.22,1,.36,1) both}
+.agree:not([hidden]){animation:arriveUp .22s cubic-bezier(.22,1,.36,1) both}
+.tray-menu:not([hidden]){animation:popUp .16s cubic-bezier(.22,1,.36,1) both}
+.picker:not([hidden]){animation:popDown .16s cubic-bezier(.22,1,.36,1) both}
+.sheet:not([hidden]){animation:arriveFade .18s ease both}
+.sheet:not([hidden])>div{animation:callIn .22s cubic-bezier(.22,1,.36,1) both}
+.note:not([hidden]){animation:arriveUp .22s cubic-bezier(.22,1,.36,1) both}
+.win.arriving #heroTitle{animation:arriveUp .44s cubic-bezier(.22,1,.36,1) .14s both}
+.win.arriving #heroLead{animation:arriveUp .44s cubic-bezier(.22,1,.36,1) .20s both}
+.win.arriving #record{animation:arriveUp .46s cubic-bezier(.22,1,.36,1) .28s both}
+.win.arriving #dropOpen{animation:arriveUp .44s cubic-bezier(.22,1,.36,1) .36s both}
+.win.arriving .begin .brief,.win.arriving .begin .under{animation:arriveFade .40s ease .44s both}
+.win.arriving .main-tabs{animation:arriveFade .36s ease .22s both}
+.win.arriving .archive-side{animation:arriveUp .48s cubic-bezier(.22,1,.36,1) .24s both}
+.win[data-layout=list].arriving .begin{animation:arriveUp .42s cubic-bezier(.22,1,.36,1) .04s both}
+@media(prefers-reduced-motion:reduce){
+ .models>:not(canvas),.models.small.leaving,.ring-glide,.call-glide,.win.to-call,.call-win,.call-win .fold svg,.win:not([data-layout=list]) .picks,.win:not([data-layout=list]) .begin .brief svg{transition:none!important}
+ .win.arriving *,.win.win-in,.call-win.cw-entering,.call-win.cw-entering *,.call-win.cw-leaving,.page-in,.going.going-in,.going.going-out,.band,.agree,.tray-menu,.picker,.sheet,.sheet>div,.note{animation:none!important}
+}
