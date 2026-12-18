@@ -105,6 +105,11 @@ public sealed class RecordingsListTests
         Assert.Equal("Добавлено: 1 файл. Распознаем по очереди. Уже открывали: b.mp4. Не подошли: c.mp4, d.txt",
             FileText.Outcome([made, same, bad], ["d.txt"]).Strip);
         Assert.Equal("Ни один файл не подошёл: c.mp4, d.txt.", FileText.Outcome([bad], ["d.txt"]).Notice);
+
+        var away = new ImportedFile(@"C:\e.mp4", false, Error: new("offline", "Файл хранится только в облаке."));
+        Assert.Equal("Добавлено: 1 файл. Распознаем по очереди. Только в облаке, сначала скачайте: e.mp4, e.mp4, e.mp4 и ещё 2. Не аудио и не видео: 2 файла",
+            FileText.Outcome([made, away, away, away, away, away], [], 2).Strip);
+        Assert.Equal("Только в облаке, сначала скачайте: e.mp4, e.mp4.", FileText.Outcome([away, away], []).Notice);
     }
 
     [Fact]

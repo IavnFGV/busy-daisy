@@ -554,24 +554,24 @@ public partial class OverlayWindow : Window
 
     private void OpenFile(object sender, RoutedEventArgs e)
     {
-        if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(paths, []);
+        if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new FileChoice(paths, []));
     }
 
     /// <summary>Files go to the window of recordings. During a call they only wait in the queue, and this window tells about them.</summary>
-    private void Import(IReadOnlyList<string> taken, IReadOnlyList<string> refused)
+    private void Import(FileChoice choice)
     {
         if (closing) return;
         if (client.Busy)
             Run(async () =>
             {
-                var outcome = await files.ImportAsync(taken, refused);
+                var outcome = await files.ImportAsync(choice);
                 if (outcome is { Open: null, Strip: null, Notice: { } why }) Fail(why);
                 else if (outcome.Strip != null) Minutes().ShowAdded(outcome.Strip);
             });
         else
         {
             OpenMinutes(calls: true);
-            Minutes().Import(taken, refused);
+            Minutes().Import(choice);
         }
     }
 

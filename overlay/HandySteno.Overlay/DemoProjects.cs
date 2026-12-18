@@ -79,7 +79,7 @@ internal sealed partial class RecordingsDemo
         else
         {
             if (command == "create_project")
-                projects[id] = ("Новый проект", args.GetProperty("calls").EnumerateArray().Select(c => c.GetString()!).ToList());
+                projects[id] = (args.TryGetProperty("title", out var name) && name.GetString() is { } title ? title : "Новый проект", args.GetProperty("calls").EnumerateArray().Select(c => c.GetString()!).ToList());
             else if (command == "rename_project") projects[id] = (args.GetProperty("title").GetString()!, projects[id].Calls);
             else if (command == "add_to_project") projects[id].Calls.AddRange(args.GetProperty("calls").EnumerateArray().Select(c => c.GetString()!));
             else if (command == "remove_from_project") projects[id].Calls.Remove(args.GetProperty("call").GetString()!);
