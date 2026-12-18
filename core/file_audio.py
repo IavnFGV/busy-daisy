@@ -122,6 +122,8 @@ def identify(value):
 
 
 def match(saved, found):
+    if saved.get('size') is None and saved.get('mtime_ns') is None:
+        return found  # Moved from Video Descriptor while the file was away: nothing to compare with.
     if any(saved[key] != found[key] for key in ('size', 'mtime_ns')):
         raise MediaError('different_file', 'Размер или время изменения отличаются. Укажите исходный файл.')
     return found

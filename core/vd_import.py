@@ -1,5 +1,6 @@
 """One-time move of Video Descriptor records into our own format. The VD folder is only read, never changed."""
 
+from contextlib import suppress
 from datetime import datetime
 import json
 import os
@@ -14,11 +15,13 @@ from file_transcription import DATABASE, store
 from projects import ProjectError, Projects
 from recording_info import write_info
 from segment import RATE
-from session import write_transcript
+from session import recording_lock, write_transcript
 import vd_library
 
 
 LEDGER = 'video-descriptor.json'  # In the recordings folder: what has been moved, so nothing is moved twice.
+MARK = 'vd-record.json'  # In each moved recording: the ledger can be rebuilt from these.
+LOCK = '.vd-import'
 NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
 
 
@@ -110,6 +113,26 @@ def rows_of(data):
     return rows
 
 
+def marked(root):
+    """VD record → our folder, as the moved recordings themselves say. Survives a crash before the ledger is written."""
+    found = {}
+    try:
+        entries = sorted(entry.name for entry in os.scandir(root) if NAME.fullmatch(entry.name))
+    except FileNotFoundError:
+        return found
+    for name in entries:
+        with suppress(OSError, ValueError, KeyError, TypeError):
+            key = json.loads((root / name / MARK).read_text(encoding='utf-8'))['id']
+            if isinstance(key, str):
+                found.setdefault(key, name)
+    return found
+
+
+def overlap(a, b):
+    a, b = Path(os.path.abspath(a)), Path(os.path.abspath(b))
+    return a == b or a in b.parents or b in a.parents
+
+
 def write_record(root, record, data):
     """One VD record becomes one recording of ours, made from a file and already recognised."""
     rows = rows_of(data)
@@ -125,6 +148,7 @@ def write_record(root, record, data):
             db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
                 source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
                 segment=None, pending=[], error=None), ensure_ascii=False),))
+        (folder / MARK).write_text(json.dumps(dict(id=record['id']), ensure_ascii=False), encoding='utf-8')
         write_transcript(folder, rows)
         write_info(folder, dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False,
                                 length_s=duration))
@@ -139,7 +163,21 @@ def write_record(root, record, data):
 
 def run(workspace, root):
     """Moves what has not been moved yet. One unreadable record never stops the rest."""
+    if overlap(workspace, root):
+        raise ValueError('Папка записей совпадает с папкой Video Descriptor. Выберите другую папку записей.')
+    os.scandir(Path(workspace) / 'output').close()  # An unreachable folder is an error, not an empty one.
+    root.mkdir(parents=True, exist_ok=True)
+    (root / LOCK).mkdir(exist_ok=True)
+    with recording_lock(root / LOCK) as free:
+        if not free:
+            raise Busy
+        return moving(workspace, root)
+
+
+def moving(workspace, root):
     ledger = read_ledger(root) or dict(records={}, projects={})
+    for key, name in marked(root).items():
+        ledger['records'].setdefault(key, name)
     report = dict(moved=0, before=0, projects=0, failed=[], notes=[])
     records = vd_library.list_records(workspace)
     for record in records:
@@ -151,7 +189,16 @@ def run(workspace, root):
         if record.get('error'):
             report['failed'].append(dict(title=name, reason=record['error']))
             continue
-        data = vd_library.read_record(workspace, key)
+        try:
+            data = vd_library.read_record(workspace, key)
+            output = Path(workspace) / 'output' / key
+            ready = (output / 'speech.json').is_file() or (output / 'transcript.json').is_file()
+        except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+            report['failed'].append(dict(title=name, reason=f'Не удалось прочитать ({type(error).__name__}).'))
+            continue
+        if not ready:
+            report['failed'].append(dict(title=name, reason='Расшифровки ещё нет.'))
+            continue
         if data.get('error'):
             # A part missing, such as the edits, would give a wrong text: better not to move it now.
             report['failed'].append(dict(title=name, reason=data['error']))
@@ -180,8 +227,13 @@ def move_projects(workspace, root, ledger, report):
             if project.get('error'):
                 report['failed'].append(dict(title=title or 'Проект', reason=project['error']))
             continue
-        calls = [ledger['records'].get(part) for part in project['parts'] if part is not None]
-        calls = [call for call in calls if call and NAME.fullmatch(call) and (root / call).is_dir()]
+        known = [part for part in project['parts'] if part is not None]
+        if any(part not in ledger['records'] for part in known):
+            # Waits for all its records, so that it is not moved without some of them for good.
+            report['failed'].append(dict(title=title or 'Проект', reason='Проект перенесётся вместе с последней своей записью.'))
+            continue
+        calls = [ledger['records'][part] for part in known]
+        calls = [call for call in calls if NAME.fullmatch(call) and (root / call).is_dir()]
         if not calls:
             continue
         try:

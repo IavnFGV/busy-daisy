@@ -89,8 +89,39 @@ class VdImportTests(unittest.TestCase):
         failed = {item['title']: item['reason'] for item in report['failed']}
         self.assertEqual(failed['Лекция про карты'], 'Файл только в облаке: speech.json')
         self.assertEqual(report['moved'], 1)
+        self.assertEqual(report['projects'], 0)  # It waits for all its records.
+        self.assertIn('Курс по картам', failed)
         later = vd_import.run(self.vd, self.recordings)
-        self.assertEqual(later['moved'], 1)  # Once it is downloaded, it is moved.
+        self.assertEqual((later['moved'], later['projects']), (1, 1))  # Once it is downloaded, it is moved.
+        self.assertEqual(len(Projects(self.recordings).read()[0]['calls']), 2)
+
+    def test_lost_ledger_does_not_double_records(self):
+        vd_import.run(self.vd, self.recordings)
+        (self.recordings / vd_import.LEDGER).write_text('{broken', encoding='utf-8')
+        again = vd_import.run(self.vd, self.recordings)
+        self.assertEqual((again['moved'], again['before'], again['projects']), (0, 2, 0))
+        self.assertEqual(len(list_calls(self.recordings)), 2)
+        self.assertEqual(len(Projects(self.recordings).read()), 1)
+
+    def test_record_without_transcript_waits(self):
+        folder = self.vd / 'output' / 'speech-running'
+        folder.mkdir()
+        (folder / 'manifest.json').write_text(json.dumps({'video': str(self.vd / 'x.mp4')}), encoding='utf-8')
+        report = vd_import.run(self.vd, self.recordings)
+        failed = {item['title']: item['reason'] for item in report['failed']}
+        self.assertEqual(failed['x.mp4'], 'Расшифровки ещё нет.')
+
+    def test_recordings_inside_vd_are_refused(self):
+        with self.assertRaises(ValueError):
+            vd_import.run(self.vd, self.vd / 'output' / 'mine')
+        self.assertEqual(self.files(), self.before)
+
+    def test_moved_file_without_known_size_can_be_found(self):
+        from file_audio import match
+        found = dict(path='C:\\a.mp4', size=5, mtime_ns=7)
+        self.assertEqual(match(dict(path='C:\\old.mp4', size=None, mtime_ns=None), found), found)
+        with self.assertRaises(MediaError):
+            match(dict(path='C:\\a.mp4', size=4, mtime_ns=7), found)
 
     def test_failed_write_leaves_no_half_record(self):
         with patch('vd_import.write_transcript', side_effect=OSError('disk')):

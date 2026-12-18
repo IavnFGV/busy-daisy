@@ -671,7 +671,11 @@ class CallService:
             raise CommandError('busy', 'Записи Video Descriptor уже переносятся.')
         try:
             report = vd_import.run(self.vd_workspace, self.recordings.folder)
-        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+        except Busy:
+            raise CommandError('busy', 'Записи Video Descriptor уже переносит другая копия программы.') from None
+        except ValueError as error:
+            raise CommandError('storage', str(error)) from error
+        except (*FILE_STORAGE, KeyError, TypeError) as error:
             raise CommandError('storage', f'Не удалось перенести записи ({type(error).__name__}).') from error
         finally:
             self.importing.release()
