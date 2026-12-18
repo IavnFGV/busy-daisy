@@ -101,9 +101,14 @@ internal static class Shelf
 
     /// <summary>Percent of the work, from 0 to 100, or null when it cannot be measured honestly.</summary>
     public static int? Percent(FileWork work) =>
-        work.State is "done" || work.Stage != "speech" ? null
+        work.State is "done" || work.Stage is not ("speech" or "speakers") ? null
+        : work.Stage == "speakers" && work.State != "running" ? null // The voices will start over.
         : work.Progress is { } given ? (int)Math.Floor(Math.Clamp(given, 0, 100))
         : FileText.Share(work) is { } share ? (int)Math.Floor(share * 100) : null;
+
+    /// <summary>How much of the sign is lit. The voices are a second pass and fill it again; a stopped one has its text ready.</summary>
+    public static double Filled(FileWork work) =>
+        work is { Stage: "speakers", State: not ("running" or "failed") } ? .97 : Percent(work) / 100.0 ?? 0;
 
     /// <summary>What happens to the recording now. Empty when it is simply ready.</summary>
     /// <param name="call">A call is being recorded: files wait for its end.</param>
@@ -112,7 +117,7 @@ internal static class Shelf
         null => "",
         { State: "waiting" } => call ? "Ждёт конца звонка" : "Ждёт очереди",
         { State: "running", Stage: "loading" } => "Загружаем модели",
-        { State: "running", Stage: "speakers" } => "Разбираемся, кто говорит",
+        { State: "running", Stage: "speakers" } => "Разбираемся, кто говорит" + (Percent(work) is { } voices ? $", {voices}%" : ""),
         { State: "running" } => Percent(work) is { } percent ? $"Распознаётся, {percent}%"
             : work.ProcessedS > 0 ? $"Распознано {MinutesText.Time(work.ProcessedS)}" : "Распознаётся",
         { State: "paused" } => "Остановлено",
@@ -149,7 +154,7 @@ internal static class Shelf
             return new()
             {
                 Count = 48,
-                Progress = work.Stage == "speakers" ? .97 : Percent(work) / 100.0 ?? 0,
+                Progress = Filled(work),
                 Working = work.State == "running",
                 Failed = work.State == "failed",
             };
