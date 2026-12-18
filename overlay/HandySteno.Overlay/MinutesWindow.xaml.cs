@@ -21,13 +21,20 @@ public partial class MinutesWindow : Window
     private readonly Listening listening;
     private readonly Func<bool> starting;
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
+    private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
+    private readonly FileDesk files;
     private string failure = "";
     private string? shown;
-    private bool calls, talk = true, ending;
+    private bool calls, talk = true, ending, focusHeading;
+    // A recording that is still recognised: its text is read anyway, the page of progress was shown, it has just become ready.
+    private string? reading, intakeShown, finishing;
+    // The ring of a row that is being opened, where it flies from.
+    private (string Call, Point Center, double Radius, RaySignState State)? flying;
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
-        (this.client, this.listening) = (client, listening);
+        (this.client, this.listening, this.files) = (client, listening, files);
         this.starting = starting;
         InitializeComponent();
         Feed.Use(client, Run, listening);
@@ -36,11 +43,27 @@ public partial class MinutesWindow : Window
         MinutesList.Chosen += ShowWords;
         Player.Use(listening, client);
         CallsPage.Use(client, Run, listening, files);
-        CallsPage.Opened += () => ShowPage(false);
+        CallsPage.Opened += ShowRecord;
+        CallsPage.Opening += (call, sign, state) =>
+        {
+            var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
+            flying = (call, center, RayUnroll.RowRadius(sign.ActualWidth), state);
+        };
+        CallsPage.Picked += paths => Import(paths, []);
+        Intake.Use(client, files, Run);
+        Intake.Reading += () =>
+        {
+            reading = client.Id;
+            focusHeading = true;
+            Draw();
+        };
+        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : 1;
+        hintTimer.Tick += (_, _) => Say(null);
+        finishTimer.Tick += (_, _) => app.Guard(Finished);
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: true);
-        FileStrip.Opening += CallsPage.Open;
-        FilePicker.AcceptDrops(Frame, path => Run(() => files.ImportAsync(path)), Fail);
+        FileStrip.Opening += call => CallsPage.Open(call);
+        FilePicker.AcceptDrops(Frame, (taken, refused) => Import(taken, refused), Fail);
         Strip.Use(client, Run);
         Strip.Connect += connect;
         listening.Failed += message => { if (IsVisible) Fail(message); };
@@ -99,6 +122,147 @@ public partial class MinutesWindow : Window
         Draw();
     }
 
+    /// <summary>A recording has been opened: the keyboard goes to its name, not to a button that stops the work.</summary>
+    private void ShowRecord()
+    {
+        focusHeading = true;
+        ShowPage(false);
+    }
+
+    /// <summary>
+    /// Files from the window of Windows or dragged in. One is opened at once and nothing is asked; several wait in the
+    /// list with a line about them; a file opened before opens its earlier recording.
+    /// </summary>
+    /// <param name="show">The window may come forward. During a call the files only wait in the queue.</param>
+    internal void Import(IReadOnlyList<string> taken, IReadOnlyList<string> refused, bool show = true) => Run(async () =>
+    {
+        var outcome = await files.ImportAsync(taken, refused);
+        if (outcome.Open is { } call)
+        {
+            if (outcome.Notice != null) Say(outcome.Notice);
+            if (!show || client.Busy) return;
+            listening.Stop();
+            await client.OpenCallAsync(call);
+            if (!IsVisible) Open(calls: false);
+            ShowRecord();
+        }
+        else if (outcome.Strip != null)
+        {
+            CallsPage.ShowAdded(outcome.Strip);
+            if (show) ShowPage(true);
+        }
+        else if (outcome.Notice != null) Fail(outcome.Notice);
+    });
+
+    internal void ShowAdded(string text) => CallsPage.ShowAdded(text);
+
+    /// <summary>A calm word above the page: not a failure.</summary>
+    private void Say(string? text)
+    {
+        HintText.Text = text ?? "";
+        Hint.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+        hintTimer.Stop();
+        if (text != null) hintTimer.Start();
+    }
+
+    private string RecordTitle() => client.Title is { Length: > 0 } title ? title
+        : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : "Запись из файла"
+        : client.Started is { } started ? "Звонок, " + CallsText.Title(started, DateTime.Now).ToLower(CallsText.Russian) : "Звонок";
+
+    private string RecordKind() => client.Marked ? "Звонок" : client.Kind switch
+    {
+        Kinds.Video => "Видео",
+        Kinds.Audio => "Звук",
+        _ => client.File != null ? "Запись" : "Звонок",
+    };
+
+    /// <summary>The text of this file is not final yet.</summary>
+    private bool Partial => client.Past && (client.ReadOnly || client.File is { State: not "done" });
+
+    /// <summary>The file has become ready while its progress was shown: the ring gathers, then flies into the player.</summary>
+    private void Finished()
+    {
+        finishTimer.Stop();
+        if (finishing == null) return;
+        var ring = Intake.Ring(Flight);
+        if (finishing == client.Id && ring is { } from)
+            flying = (finishing, from.Center, from.Radius, new RaySignState { Speakers = Shelf.Speakers(client.Parts) });
+        finishing = intakeShown = null;
+        Intake.Reset();
+        Draw();
+    }
+
+    private Rect? Track() => Player.IsVisible && Player.Seek.ActualWidth > 0
+        ? new Rect(Player.Seek.TranslatePoint(new Point(), Flight), Player.Seek.RenderSize) : null;
+
+    /// <summary>Half the height of a ray along the line: loud places stand taller.</summary>
+    private double Loudness(double u) => client.Loudness is { Count: > 0 } peaks
+        ? 1.4 + 9.6 * Math.Clamp(peaks[Math.Clamp((int)(u * peaks.Count), 0, peaks.Count - 1)], 0, 1) : 4;
+
+    private void Fly()
+    {
+        if (flying is not { } f || f.Call != client.Id || calls) return;
+        var intake = Intake.IsVisible;
+        flying = null;
+        Dispatcher.BeginInvoke(() =>
+        {
+            if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
+            else if (Player.IsVisible)
+                Flight.Start(f.Center, f.Radius, client.Parts != null ? Shelf.Speakers(client.Parts) : f.State.Speakers ?? Shelf.Speakers(null),
+                    Track, Loudness);
+        }, DispatcherPriority.Loaded);
+    }
+
+    // The name of the recording
+
+    private void StartRename(object sender, RoutedEventArgs e) => StartRename();
+
+    private void StartRename()
+    {
+        if (!TitleButton.IsVisible) return;
+        TitleEdit.Text = RecordTitle();
+        TitleEdit.Visibility = Visibility.Visible;
+        TitleButton.Visibility = Visibility.Collapsed;
+        TitleEdit.Focus();
+        TitleEdit.SelectAll();
+    }
+
+    private void TitleKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key == Key.Enter) EndRename(save: true);
+        else if (e.Key == Key.Escape) EndRename(save: false);
+        else return;
+        e.Handled = true;
+    }
+
+    private void TitleLost(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (TitleEdit.IsVisible) EndRename(save: false);
+    }
+
+    private void EndRename(bool save)
+    {
+        var (name, id) = (TitleEdit.Text.Trim(), client.Id);
+        TitleEdit.Visibility = Visibility.Collapsed;
+        Draw();
+        TitleButton.Focus();
+        if (save && id != null && name != "" && name != RecordTitle()) Run(() => client.RenameCallAsync(id, name));
+    }
+
+    private void Mark(object sender, RoutedEventArgs e)
+    {
+        if (client.Id is { } id) Run(() => client.MarkCallAsync(id, !client.Marked));
+    }
+
+    private void ShowProgress(object sender, RoutedEventArgs e) => ShowProgressPage();
+
+    internal void ShowProgressPage()
+    {
+        reading = null;
+        focusHeading = true;
+        Draw();
+    }
+
     internal void RefreshArchive() =>
         CallsPage.Refresh(calls && IsVisible && WindowState != WindowState.Minimized, starting());
 
@@ -112,34 +276,64 @@ public partial class MinutesWindow : Window
             Feed.Reset(fromStart: client.Past);
             if (client.Id == null) calls = true;
             else if (client.Busy) calls = false; // A new recording has begun.
+            reading = finishing = null;
+            Intake.Reset();
+            if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         }
+        var partial = !calls && Partial;
+        if (!calls && intakeShown == client.Id && client.Id != null && !partial && finishing == null && reading != client.Id)
+        {
+            // It has just become ready under the eyes of the user.
+            finishing = client.Id;
+            Intake.Finish(Shelf.Speakers(client.Parts));
+            if (RayMotion.Current.Allows(RayRole.Morph)) finishTimer.Start();
+            else Dispatcher.BeginInvoke(Finished);
+        }
+        var intake = !calls && (partial && reading != client.Id || finishing != null && finishing == client.Id);
+        intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
-        TitleText.Text = calls ? "Звонки" : "Протокол";
+        var named = !calls && client.Past && client.Id != null;
+        TitleText.Text = calls ? "Записи" : "Протокол";
+        Show(TitleText, !named);
+        var title = RecordTitle();
+        TitleButtonText.Text = title;
+        AutomationProperties.SetName(TitleButton, $"{title}. Переименовать");
+        Show(TitleButton, named && !TitleEdit.IsVisible);
+        if (!named && TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
+        // A file still being recognised knows its whole length from the start.
+        var length = Shelf.Length((int)(Partial && client.File?.DurationS is { } whole ? whole : client.Elapsed.TotalSeconds));
         WhenText.Text = client.Busy ? CallTime.Format(client.Elapsed.TotalSeconds)
-            : (client.File?.Source is { } source ? source.Name + ", " : client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
+            : named ? RecordKind() + (length == "" ? "" : ", " + length)
+            : (client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
         Show(WhenText, !calls);
-        CallsButton.Content = calls ? client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все звонки";
+        MarkButton.Content = client.Marked ? "Это не звонок" : "Это звонок";
+        MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
+        Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
+        CallsButton.Content = calls ? client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
         Show(CallsButton, calls ? present : client.Recordings != null);
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
-        Show(TalkButton, !calls);
-        Show(CopyButton, !calls && client.MinuteItems.Count > 0);
+        Show(TalkButton, !calls && !intake);
+        Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
         CopyButton.Style = (Style)FindResource(client.Phase == Phase.Done ? "Primary" : typeof(Button));
-        Show(CallPage, !calls);
+        Show(CallPage, !calls && !intake);
         Show(CallsPage, calls);
-        Show(Strip, !calls && present);
+        Show(Intake, intake);
+        if (intake) Intake.Draw();
+        Show(ReadOnlyNote, !calls && !intake && partial);
+        Show(Strip, !calls && !intake && present);
         // While a call is recorded the player is not there at all: nothing may sound then.
-        Show(Player, !calls && client.Phase == Phase.Done);
+        Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
         Show(Talk, talk);
         TalkColumn.Width = new GridLength(talk ? 1 : 0, GridUnitType.Star);
-        Show(UndoButton, client.CanUndo);
+        Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
         Show(CopyTalkButton, client.Feed.Count > 0);
         Feed.Draw();
         MinutesList.Draw();
         Strip.Draw();
-        FileStrip.Draw(!calls);
+        FileStrip.Draw(!calls && !intake);
         if (calls) CallsPage.Draw();
         var problem = failure != "" ? failure
             : client.CoreLost && !ending ? "Обработка остановилась. Перезапустите программу."
@@ -147,6 +341,15 @@ public partial class MinutesWindow : Window
         ProblemText.Text = problem;
         Show(Problems, problem != "");
         RefreshArchive();
+        Fly();
+        if (focusHeading && !calls && IsVisible)
+        {
+            focusHeading = false;
+            Dispatcher.BeginInvoke(() =>
+            {
+                if (TitleButton.IsVisible) TitleButton.Focus();
+            }, DispatcherPriority.Input);
+        }
     }
 
     private void DrawSize()
@@ -186,7 +389,13 @@ public partial class MinutesWindow : Window
         if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }
 
-    private void SwitchPage(object sender, RoutedEventArgs e) => ShowPage(!calls);
+    private void SwitchPage(object sender, RoutedEventArgs e)
+    {
+        var back = client.Id;
+        ShowPage(!calls);
+        if (calls && back != null) Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
+        else if (!calls) focusHeading = true;
+    }
 
     private void SwitchTalk(object sender, RoutedEventArgs e) => SetTalk(!talk);
 
@@ -202,6 +411,12 @@ public partial class MinutesWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.F2 && !calls && TitleButton.IsVisible && Keyboard.Modifiers == ModifierKeys.None && !TitleEdit.IsKeyboardFocusWithin)
+        {
+            StartRename();
+            e.Handled = true;
+            return;
+        }
         if (Strip.MenuOpen || MinutesList.Editing || Feed.MenuOpen || CopyChoices.IsOpen || calls || client.Phase == Phase.Idle) return;
         if (Listen(e)) e.Handled = true;
         else Feed.Shortcut(e);

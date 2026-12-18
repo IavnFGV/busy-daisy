@@ -56,7 +56,7 @@ public partial class FileBar : UserControl
         OpenButton.IsEnabled = !client.Busy;
         OpenButton.ToolTip = client.Busy ? "Можно будет после звонка" : null;
         ToolTipService.SetShowOnDisabled(OpenButton, true);
-        Show(OpenButton, !shown && FileText.CanOpen(work));
+        Show(OpenButton, !shown);
         Show(CloseButton, !work.Active);
         // The button under the keyboard may have gone together with the state.
         if (keyboard) Dispatcher.BeginInvoke(KeepFocus, DispatcherPriority.Input);

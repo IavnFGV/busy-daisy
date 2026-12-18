@@ -1,0 +1,173 @@
+using System.Globalization;
+using System.IO;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>Which recordings the list shows.</summary>
+internal enum ShelfFilter { All, Calls, Video, Sound }
+
+/// <summary>Recordings of one day or one stretch of time, newest first.</summary>
+internal sealed record ShelfDay(string Name, IReadOnlyList<SavedCall> Calls);
+
+/// <summary>
+/// The list of recordings without the window: filters, days, words and signs, as in design/recording-window.html (?view=list).
+/// </summary>
+internal static class Shelf
+{
+    private static readonly CultureInfo Russian = CallsText.Russian;
+
+    public static bool Fits(SavedCall call, ShelfFilter filter) => filter switch
+    {
+        ShelfFilter.Calls => call.Call,
+        ShelfFilter.Video => call.Sort == Kinds.Video,
+        ShelfFilter.Sound => call.Sort == Kinds.Audio,
+        _ => true,
+    };
+
+    /// <summary>Newest first, in days as the mock-up groups them.</summary>
+    public static IReadOnlyList<ShelfDay> Group(IEnumerable<SavedCall> calls, ShelfFilter filter, DateTime now)
+    {
+        var days = new List<ShelfDay>();
+        foreach (var call in calls.Where(call => Fits(call, filter))
+                     .OrderByDescending(call => call.Started).ThenByDescending(call => call.Id, StringComparer.Ordinal))
+        {
+            var name = Day(call.Started, now);
+            if (days.Count > 0 && days[^1].Name == name) ((List<SavedCall>)days[^1].Calls).Add(call);
+            else days.Add(new(name, new List<SavedCall> { call }));
+        }
+        return days;
+    }
+
+    public static string Day(DateTime started, DateTime now)
+    {
+        var days = (now.Date - started.Date).Days;
+        if (days <= 0) return "Сегодня";
+        if (days == 1) return "Вчера";
+        var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
+        if (started.Date >= monday) return "На этой неделе";
+        if (started.Date >= monday.AddDays(-7)) return "На прошлой неделе";
+        var month = Russian.DateTimeFormat.MonthNames[started.Month - 1];
+        month = char.ToUpper(month[0], Russian) + month[1..];
+        return started.Year == now.Year ? month : $"{month} {started.Year}";
+    }
+
+    /// <summary>A file is known by its name, a call of this program by its topic.</summary>
+    public static string Title(SavedCall call) =>
+        call.Title is { Length: > 0 } title ? title
+        : call.Imported ? Path.GetFileNameWithoutExtension(call.File?.Source?.Name) is { Length: > 0 } name ? name : "Запись из файла"
+        : call.Topic is { Length: > 0 } topic ? topic : "Звонок";
+
+    public static string KindWord(SavedCall call) => call.Marked ? "звонок" : call.Sort switch
+    {
+        Kinds.Video => "видео",
+        Kinds.Audio => "звук",
+        _ => "звонок",
+    };
+
+    /// <summary>"14:20, видео, 48 минут". The day is said by the heading, older ones also name their date.</summary>
+    public static string Meta(SavedCall call, FileWork? work, DateTime now)
+    {
+        var recent = Day(call.Started, now) is "Сегодня" or "Вчера" or "На этой неделе" or "На прошлой неделе";
+        var when = call.Started.ToString(recent ? "H:mm" : "d MMMM, H:mm", Russian);
+        if (recent && (now.Date - call.Started.Date).Days is >= 2 and < 14)
+            when = call.Started.ToString("dddd", Russian) + ", " + when;
+        var length = Length(call.LengthS > 0 ? call.LengthS : (int)Math.Round(work?.DurationS ?? 0));
+        return string.Join(", ", new[] { when, KindWord(call), length }.Where(part => part != ""));
+    }
+
+    /// <summary>The length said in words: "1 минута 34 секунды", "33 минуты", "1 ч 6 мин". Empty when unknown.</summary>
+    public static string Length(int seconds)
+    {
+        if (seconds <= 0) return "";
+        if (seconds < 60) return $"{seconds} {MinutesText.Plural(seconds, "секунда", "секунды", "секунд")}";
+        if (seconds < 120)
+        {
+            var rest = seconds - 60;
+            return "1 минута" + (rest == 0 ? "" : $" {rest} {MinutesText.Plural(rest, "секунда", "секунды", "секунд")}");
+        }
+        if (seconds < 3600 - 30)
+        {
+            var minutes = (int)Math.Round(seconds / 60.0);
+            return $"{minutes} {MinutesText.Plural(minutes, "минута", "минуты", "минут")}";
+        }
+        var all = (int)Math.Round(seconds / 60.0);
+        return all % 60 == 0 ? $"{all / 60} ч" : $"{all / 60} ч {all % 60} мин";
+    }
+
+    /// <summary>Percent of the work, from 0 to 100, or null when it cannot be measured honestly.</summary>
+    public static int? Percent(FileWork work) =>
+        work.State is "done" || work.Stage != "speech" ? null
+        : work.Progress is { } given ? (int)Math.Floor(Math.Clamp(given, 0, 100))
+        : FileText.Share(work) is { } share ? (int)Math.Floor(share * 100) : null;
+
+    /// <summary>What happens to the recording now. Empty when it is simply ready.</summary>
+    /// <param name="call">A call is being recorded: files wait for its end.</param>
+    public static string State(FileWork? work, bool call = false) => work switch
+    {
+        null => "",
+        { State: "waiting" } => call ? "Ждёт конца звонка" : "Ждёт очереди",
+        { State: "running", Stage: "loading" } => "Загружаем модели",
+        { State: "running", Stage: "speakers" } => "Разбираемся, кто говорит",
+        { State: "running" } => Percent(work) is { } percent ? $"Распознаётся, {percent}%"
+            : work.ProcessedS > 0 ? $"Распознано {MinutesText.Time(work.ProcessedS)}" : "Распознаётся",
+        { State: "paused" } => "Остановлено",
+        { State: "failed" } => "Не распозналось",
+        { Error.Code: "speakers" } => "Не удалось понять, кто говорит",
+        { Source.Error.Code: "missing" } => "Исходный файл переехал",
+        { Source.Error.Code: "offline" } => "Исходный файл в облаке",
+        { Source.Error.Code: "different_file" } => "Исходный файл изменился",
+        _ => "",
+    };
+
+    /// <summary>What has been made from the recording.</summary>
+    public static string Has(SavedCall call) => call.Minutes ? "Протокол" : "";
+
+    public static RaySignForm Form(SavedCall call) => call.Call ? RaySignForm.Phone
+        : call.Sort == Kinds.Video ? RaySignForm.Camera : RaySignForm.Speaker;
+
+    /// <summary>
+    /// The ring of a row: 48 rays fill up while the file is recognised; a ready one has 24 rays in the colors of who spoke.
+    /// Without shares from the core it is one color.
+    /// </summary>
+    public static RaySignState Sign(SavedCall call, FileWork? work)
+    {
+        if (work is { State: not "done" })
+            return new()
+            {
+                Count = 48,
+                Progress = work.Stage == "speakers" ? .97 : Percent(work) / 100.0 ?? 0,
+                Working = work.State == "running",
+                Failed = work.State == "failed",
+            };
+        return new() { Speakers = Speakers(call.Parts) };
+    }
+
+    public static IReadOnlyList<RaySpeakerPart> Speakers(IReadOnlyList<SpeakerShare>? parts)
+    {
+        var known = parts?.Where(part => part.Share > 0 && double.IsFinite(part.Share)).ToList();
+        if (known is not { Count: > 0 }) return [new(0, 1)]; // One color: the accent.
+        var whole = known.Sum(part => part.Share);
+        return known.Select(part => new RaySpeakerPart(part.Speaker, part.Share / whole)).ToArray();
+    }
+
+    /// <summary>
+    /// The picture for the list: the cover, else the first frame. Null when there is none, the files are only in the cloud
+    /// or the name would lead out of the folder of the recording.
+    /// </summary>
+    public static string? Cover(string? recordings, SavedCall call)
+    {
+        if (recordings == null || call.Away || call.Frames is not { Count: > 0 } frames) return null;
+        var frame = frames.FirstOrDefault(item => item.Cover) ?? frames[0];
+        return Inside(Path.Combine(recordings, call.Id), frame.File);
+    }
+
+    /// <summary>A name relative to the folder, or null when it is not one.</summary>
+    public static string? Inside(string folder, string name)
+    {
+        if (string.IsNullOrWhiteSpace(name) || Path.IsPathRooted(name) || name.Contains(':')) return null;
+        var root = Path.GetFullPath(folder).TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar) + Path.DirectorySeparatorChar;
+        var full = Path.GetFullPath(Path.Combine(root, name));
+        return full.StartsWith(root, StringComparison.OrdinalIgnoreCase) ? full : null;
+    }
+}

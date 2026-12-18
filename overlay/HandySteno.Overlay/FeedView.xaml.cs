@@ -276,9 +276,9 @@ public partial class FeedView : UserControl
         var others = client.Speakers.Select((speaker, i) => (speaker, key: i < 9 ? $"{i + 1}" : ""))
             .Where(item => item.speaker != current).ToList();
         MenuItems.Children.Clear();
-        if (client.File is { State: not "done" })
+        if (client.ReadOnly || client.File is { State: not "done" })
         {
-            AddTitle("Собеседников можно будет назвать, когда файл распознается целиком.");
+            AddTitle("Распознавание ещё идёт, текст только для чтения. Собеседников можно будет назвать, когда файл распознается целиком.");
             OpenMenuAt(button, null);
             return;
         }
@@ -376,7 +376,7 @@ public partial class FeedView : UserControl
     /// <summary>Ctrl+Z takes back a correction, a digit names the speaker of the row under the mouse.</summary>
     internal void Shortcut(KeyEventArgs e)
     {
-        if (SpeakerPopup.IsOpen) return;
+        if (SpeakerPopup.IsOpen || client.ReadOnly || client.File is { State: not "done" }) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
         {
             run(client.UndoAsync);
