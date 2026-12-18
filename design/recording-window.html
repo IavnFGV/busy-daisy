@@ -351,6 +351,7 @@ function fly(from,to,p,arc=0){
  return {x:lerp(from.x,to.x,p)-dy*bend,y:lerp(from.y,to.y,p)+dx*bend,
   a:from.a+turn*p,h:lerp(from.h,to.h,p),width:lerp(from.width,to.width,p)};
 }
+const strokeRayAt=(...a)=>strokeRay(...a);
 function strokeRay(g,ray,color,opacity=1){
  if(opacity<=0||ray.width<=0)return;
  const dx=Math.cos(ray.a)*ray.h,dy=Math.sin(ray.a)*ray.h;
@@ -642,7 +643,7 @@ function edit(i){
 function change(i,v){past=[fixKey(i),fixes[fixKey(i)]];if(v)fixes[fixKey(i)]=v;else delete fixes[fixKey(i)]}
 function finish(save){const i=editing,v=$('feed').querySelector('textarea').value.trim(),[,n,x]=d.lines[i],old=fixes[fixKey(i)]||(n===null?'':x);editing=-1;
  if(save&&v&&v!==old){change(i,v===x?'':v);say('Реплика исправлена',true)}feed()}
-function undo(){if(removed){delete removed.gone;removed=null;$('note').hidden=true;shelf();return}if(!past||editing>=0)return;const[k,v]=past;if(v)fixes[k]=v;else delete fixes[k];past=null;$('note').hidden=true;feed()}
+function undo(){if(removed){const x=removed;delete x.gone;removed=null;$('note').hidden=true;x.fade=0;shelf();appear(x);return}if(!past||editing>=0)return;const[k,v]=past;if(v)fixes[k]=v;else delete fixes[k];past=null;$('note').hidden=true;feed()}
 
 const BUILD_WAIT=3.35,BUILD_END=4.85,ARTICLE_BARS=48;
 let build=null,buildTimer,articleLayout=null;
@@ -1104,13 +1105,16 @@ const signLayout={count:LOGO_BARS,x:0,cy:0,start:0,span:100,y:1000,h:2000,thin:2
 function signs(){
  if(!colors)return;
  document.querySelectorAll('#records .rec').forEach(row=>{
-  const x=recAt(row.dataset.i),canvas=row.querySelector('canvas'),state=x.items?x.items.map(y=>(y.error?'e':'')+Math.round((y.progress??1)*24)).join():x.progress;
+  const x=recAt(row.dataset.i),canvas=row.querySelector('canvas'),state=(x.items?x.items.map(y=>(y.error?'e':'')+Math.round((y.progress??1)*24)).join():x.progress)+'|'+(x.fade??'');
   if(canvas.colors===colors&&canvas.progress===state)return;
   const frame=canvasFrame(canvas);if(!frame)return;
   canvas.colors=colors;canvas.progress=state;
   const {g,w}=frame,tail=place(tailRay,0,0,R),pale=mix(colors.surfaceInk,colors.muted,.4);
   const count=x.progress===undefined?LOGO_BARS:48,rays=denseRays(count);
   g.translate(w/2,w/2);g.scale(w*SIGN/R,w*SIGN/R);
+  // Deleting: rays shrink to dots on a tighter ring, then the dots go out. Coming back runs it in reverse.
+  const k=x.fade===undefined?0:ease(clamp((1-x.fade)/.6)),fade=x.fade===undefined?1:clamp(x.fade/.45),ring=lerp(1,.6,k);
+  const strokeRay=(g,r,c,o=1)=>strokeRayAt(g,k?{...r,x:r.x*ring,y:r.y*ring,h:r.h*(1-k)}:r,c,o*fade);
   const own=x.items&&kinds[kindOf(x)];
   if(own){
    for(const ray of rays){
@@ -1289,13 +1293,16 @@ $('records').onclick=e=>{
  const x=recAt(row.dataset.i),q=$('find').value.trim().toLowerCase();
  if(e.target.closest('.fold')){x.open=!x.open;shelf();document.querySelector(`.rec[data-i="${x.id}"] .fold`).focus();return}
  if(e.target.closest('.pick')||!x.items&&!ownerOf(x)&&(e.ctrlKey||e.shiftKey)){x.picked=!x.picked;shelf();document.querySelector(`.rec[data-i="${x.id}"] .pick`).focus();return}
+ if(e.target.closest('.del')&&inWindow.has(x.id)){Frame.post('closeWindow',{rec:x.id});return}
  if(e.target.closest('.del')){
   if(row.classList.contains('sub'))takeOut(ownerOf(x),x);
   else if(x.items)sheet(`<h2>Что сделать с проектом?</h2><p>${esc(x.title)}. Исходные файлы в любом случае останутся на своих местах</p><div class="acts"><button data-do="close">Отмена</button><button data-do="all">Удалить вместе с записями (${x.items.length})</button><button class="primary" data-do="apart">Разобрать, записи оставить</button></div>`,act=>{if(act==='apart')takeApart(x);else{x.gone=true;removed=x;closeSheet();shelf();say('Запись удалена',true)}});
-  else{x.gone=true;removed=x;shelf();say('Запись удалена',true)}
+  else vanish(x,()=>{x.gone=true;removed=x;shelf();say('Запись удалена',true)});
  }
  else if(x.progress!==undefined)openPage(x,row.querySelector('canvas').getBoundingClientRect());
  else if(x.error){delete x.error;x.progress=0;const owner=ownerOf(x);if(owner)rebuild(owner);else shelf()}
+ else if(window.Frame?.mode==='records'&&wantWindow){const r=row.getBoundingClientRect(),c=row.querySelector('canvas'),cr=c?.getBoundingClientRect();let sign=null;try{sign=c?.toDataURL()}catch{}if(c){c.style.transition='opacity .2s';c.style.opacity=0}
+  Frame.post('openWindow',{rec:x.id,title:x.title,row:{x:r.left,y:r.top,w:r.width,h:r.height},sign,signAt:cr&&{x:cr.left-r.left,y:cr.top-r.top,w:cr.width,h:cr.height}})}
  else{
   const line=q&&!x.items&&kinds[kindOf(x)].lines.find(l=>l[1]!==null&&l[2].toLowerCase().includes(q));
   openRecord(x);if(line){$('seekText').value=$('find').value.trim();pos=at(line[0]);time();feed();hitAt=0;$('hits').textContent=`1 из ${$('feed').querySelectorAll('mark').length}`}
@@ -1517,6 +1524,78 @@ shelf();
 if(listed&&!opened&&!ask.has('still'))moveTypes(typeSigns());else drawTypes();
 if(ask.has('file')){take(ask.get('file'));if(page&&ask.has('done')){page.progress=shownProgress=parameter('done');pageText();drawIntake()}}
 if(ask.has('hint'))hint(true);
+// Deleting a record: the sign goes out (see signs), the row fades, then the rows below close the gap.
+function fadeSign(x,from,to,time){return new Promise(done=>{const t0=performance.now();const f=()=>{const p=clamp((performance.now()-t0)/time);x.fade=lerp(from,to,p);signs();if(p<1)requestAnimationFrame(f);else done()};f()})}
+// Everything in the row but the sign itself, the outermost such elements.
+const rowParts=row=>[...row.querySelectorAll('*')].filter(e=>e.tagName!=='CANVAS'&&!e.querySelector('canvas')&&e.parentElement.querySelector('canvas'));
+async function vanish(x,done){
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"]`);
+ if(!row||reduced.matches){done();return}
+ row.inert=true;const kids=rowParts(row);
+ for(const e of kids)e.animate([{opacity:1,transform:'none'},{opacity:0,transform:'translateX(-8px)'}],{duration:300,delay:120,fill:'forwards',easing:'ease-in'});
+ await fadeSign(x,1,0,560);
+ row.style.overflow='hidden';
+ await row.animate([{height:row.offsetHeight+'px'},{height:'0px',paddingTop:0,paddingBottom:0,marginTop:0,marginBottom:0}],{duration:240,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).finished;
+ delete x.fade;done();
+}
+async function appear(x){
+ const row=document.querySelector(`#records .rec[data-i="${x.id}"]`);
+ if(!row||reduced.matches){delete x.fade;signs();return}
+ const kids=rowParts(row);
+ row.style.overflow='hidden';
+ await row.animate([{height:'0px',paddingTop:0,paddingBottom:0},{height:row.offsetHeight+'px'}],{duration:240,easing:'cubic-bezier(.4,0,.2,1)'}).finished;
+ row.style.overflow='';
+ for(const e of kids)e.animate([{opacity:0,transform:'translateX(-8px)'},{opacity:1,transform:'none'}],{duration:300,delay:200,easing:'ease-out'});
+ await fadeSign(x,0,1,560);delete x.fade;signs();
+}
+// Right click or middle click: open in a new window (Shift and Ctrl already pick several records).
+let wantWindow=false;
+function rowMenu(row,cx,cy){
+ document.querySelector('.rowmenu')?.remove();
+ const x=recAt(row.dataset.i),m=document.createElement('div');m.className='menu rowmenu';
+ const framed=ask.get('frame')==='records',open=typeof inWindow!=='undefined'&&inWindow.has(x.id);
+ m.innerHTML=`<button data-m="here">Открыть</button>${framed&&!x.items?`<button data-m="new">${open?'Показать окно записи':'Открыть в новом окне'}</button>`:''}<button data-m="del">${open?'Закрыть окно':'Удалить'}</button>`;
+ const box=$('win').getBoundingClientRect();
+ Object.assign(m.style,{position:'fixed',left:Math.min(cx,innerWidth-240)+'px',top:Math.min(cy,innerHeight-130)+'px',right:'auto',zIndex:20});
+ m.onclick=e=>{const b=e.target.closest('[data-m]');if(!b)return;m.remove();
+  if(b.dataset.m==='here')row.click();
+  if(b.dataset.m==='new'){if(open)Frame.post('openWindow',{rec:x.id,again:true});else{wantWindow=true;row.click();wantWindow=false}}
+  if(b.dataset.m==='del')row.querySelector('.del')?.click()};
+ document.body.append(m);m.querySelector('button').focus();
+}
+$('records').addEventListener('contextmenu',e=>{const row=e.target.closest('.rec');if(!row)return;e.preventDefault();rowMenu(row,e.clientX,e.clientY)});
+$('records').addEventListener('auxclick',e=>{const row=e.target.closest('.rec');if(!row||e.button!==1||ask.get('frame')!=='records')return;e.preventDefault();wantWindow=true;row.click();wantWindow=false});
+addEventListener('pointerdown',e=>{if(!e.target.closest('.rowmenu'))document.querySelector('.rowmenu')?.remove()},true);
+addEventListener('keydown',e=>{if(e.key==='Escape')document.querySelector('.rowmenu')?.remove()});
+// Records opened in their own windows (only when this page is the list inside two-windows.html).
+const inWindow=new Set();
+function markOpen(){for(const b of document.querySelectorAll('#records .rec[data-i] .del')){const id=+b.closest('.rec').dataset.i,on=inWindow.has(id);
+ if(on){b.dataset.was??=b.textContent;b.textContent='Закрыть';b.title='Запись открыта в своём окне, удалить её можно там. Здесь — закрыть это окно'}else if(b.dataset.was!==undefined){b.textContent=b.dataset.was;delete b.dataset.was;b.title=''}}}
+if(ask.get('frame')==='records'){const plain=shelf;shelf=(...a)=>{const r=plain(...a);markOpen();return r};
+ addEventListener('DOMContentLoaded',()=>{
+  Frame.on('opened',m=>{inWindow.add(+m.rec);markOpen()});
+  Frame.on('restore',m=>{inWindow.delete(+m.rec);const c=document.querySelector(`.rec[data-i="${m.rec}"] canvas`);if(c)c.style.opacity='';markOpen()});
+  Frame.on('remove',m=>{inWindow.delete(+m.rec);const x=records.flatMap(r=>[r,...(r.items||[])]).find(r=>String(r.id)===String(m.rec));if(x)vanish(x,()=>{x.gone=true;removed=x;shelf();say('Запись удалена',true)})});
+ })}
+if(ask.get('frame')==='record'){const b=document.createElement('button');b.textContent='Удалить запись';b.onclick=()=>{menu(false);Frame.post('delete')};$('menu').append(b)}
+if(ask.has('open')){const x=records.flatMap(r=>[r,...(r.items||[])]).find(r=>String(r.id)===ask.get('open'));
+ if(x&&ask.get('frame')==='record'){
+  // Its own window: the list stays hidden, only the sign is seen, in the middle of the window.
+  // On 'land' the usual opening runs from there: the sign flies to the timeline and unfolds.
+  const row=()=>document.querySelector(`#records .rec[data-i="${x.id}"]`),sign=()=>row()?.querySelector('canvas');
+  const rect=e=>{const r=e.getBoundingClientRect();return{x:r.left,y:r.top,w:r.width,h:r.height}};
+  const hide=document.createElement('style');hide.textContent='#shelf{visibility:hidden}';document.head.append(hide);
+  addEventListener('DOMContentLoaded',()=>{
+   const c=sign();if(!c)return;
+   const r=c.getBoundingClientRect(),shelfEl=$('shelf');
+   shelfEl.style.transform=`translate(${innerWidth/2-(r.left+r.width/2)}px,${innerHeight/2-(r.top+r.height/2)}px)`;
+   // The sign itself stays hidden until the flying one lands on it.
+   const wait=document.createElement('style'),hold=on=>wait.textContent=`#records .rec[data-i="${x.id}"] canvas{visibility:visible;opacity:${on?0:1}}`;hold(true);document.head.append(wait);
+   Frame.on('land',()=>{hold(false);openRecord(x,0);setOpen(true)});
+   Frame.on('lift',()=>{toList();const t0=performance.now();const tick=()=>{if(age>-FADE&&performance.now()-t0<2500)return requestAnimationFrame(tick);Frame.post('lifted',{sign:rect(sign()||c)});hold(true)};requestAnimationFrame(tick)});
+   requestAnimationFrame(()=>requestAnimationFrame(()=>Frame.post('ready',{glyph:rect(c)})));
+  });
+ }else if(x){listed=true;openRecord(x,0);setOpen(true)}}
 if(ask.has('project')){const x=records.find(y=>y.items);if(ask.get('project')==='new'){x.made=0}if(ask.get('project')==='busy'){Object.assign(x,{made:2});x.items.push({id:++nextId,day:x.day,time:'Сейчас',type:'Звук',title:'Домашнее задание',length:'9 минут',parts:[[1,1]],progress:.3},{id:++nextId,day:x.day,time:'Сейчас',type:'Видео',title:'Обрыв',length:'14 минут',parts:[[1,1]],error:'Файл повреждён, прочитать его не удалось',frame:shots.stand})}if(ask.get('project')==='list')x.open=true;shelf();if(ask.get('project')!=='list'){openRecord(x,ask.has('t')?+ask.get('t'):0);opened=true;age=OPEN;heading();refresh();if(ask.get('project')==='order')orderSheet(x);if(ask.get('project')==='collect')collectSheet(x,'Конспект')}}
 const resized=new ResizeObserver(()=>{articleLayout=null;refresh()});
 for(const id of ['rays','result','track','popRays'])resized.observe($(id));
@@ -1524,6 +1603,7 @@ window.addEventListener('resize',()=>{refresh();drawTypes()});
 if(ask.get('video')==='pop'){movePop(540,60);$('pop').classList.add('show')}
 if(ask.has('edit')&&d.lines[+ask.get('edit')])edit(+ask.get('edit'));
 </script>
+<script src="frame.js"></script>
 <script>if(ask.has('main'))document.write('<link rel="stylesheet" href="main-window.css"><script src="download-ring.js"><\/script><script src="main-window.js"><\/script>')</script>
 </body>
 </html>
