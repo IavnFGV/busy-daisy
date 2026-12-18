@@ -13,7 +13,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     private static readonly PropertyChangedEventArgs Everything = new(null);
-    private readonly Dictionary<int, TaskCompletionSource<bool>> waiting = [];
+    private readonly Dictionary<int, TaskCompletionSource<JsonElement>> waiting = [];
     private int lastRequest;
     private bool installing;
 
@@ -48,6 +48,20 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public FileWork? FileJob { get; private set; }
     /// <summary>Where the recording is, when it is on this computer.</summary>
     public string? Folder { get; private set; }
+    /// <summary>Every file of this core in the order it was given, the finished ones too.</summary>
+    public IReadOnlyList<FileWork> FileJobs { get; private set; } = [];
+    /// <summary>The name given by the user or the file. Null for a call of this program: the design names it.</summary>
+    public string? Title { get; private set; }
+    /// <summary>call, video or audio. Null when the core does not say.</summary>
+    public string? Kind { get; private set; }
+    public bool Marked { get; private set; }
+    /// <summary>The text of a file is still being recognised: it can be read, but speakers cannot be changed.</summary>
+    public bool ReadOnly { get; private set; }
+    /// <summary>Who spoke how long. Null until the core knows.</summary>
+    public IReadOnlyList<SpeakerShare>? Parts { get; private set; }
+    public IReadOnlyList<RecordingFrame>? Frames { get; private set; }
+    /// <summary>Peaks of sound from 0 to 1 along the whole recording, for the strip of the player. Null when unknown.</summary>
+    public IReadOnlyList<double>? Loudness { get; private set; }
     public TimeSpan Elapsed { get; private set; }
     public double Lag { get; private set; }
     public string SpeakersState { get; private set; } = "off";
@@ -182,6 +196,18 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     /// <summary>Makes a new call out of an audio or video file. The file itself is only read.</summary>
     public Task<bool> ImportFileAsync(string path) => Command("import_file", new { path });
+
+    /// <summary>Several files at once, in the order the core puts them. Each one has its own answer.</summary>
+    public async Task<IReadOnlyList<ImportedFile>> ImportFilesAsync(IReadOnlyList<string> paths)
+    {
+        var reply = await Request("import_files", new { paths });
+        return reply.TryGetProperty("files", out var files) ? files.Deserialize<ImportedFile[]>(Json)! : [];
+    }
+
+    public Task<bool> RenameCallAsync(string call, string title) => Command("rename_call", new { call, title });
+
+    /// <summary>Says that a file is a call, or that it is not.</summary>
+    public Task<bool> MarkCallAsync(string call, bool marked) => Command("mark_call", new { call, marked });
     public Task<bool> PauseFileAsync(string call) => Command("pause_file", new { call });
     /// <summary>Goes on from the saved place. A shown part of this recording is closed.</summary>
     public Task<bool> ResumeFileAsync(string call) => Command("resume_file", new { call });
@@ -209,7 +235,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("assign_speaker", new Dictionary<string, object>
             { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["new"] = true });
 
-    private async Task<bool> Command(string command, object args)
+    private async Task<bool> Command(string command, object args) =>
+        (await Request(command, args)).GetProperty("changed").GetBoolean();
+
+    private async Task<JsonElement> Request(string command, object args)
     {
         if (installing)
             throw new CoreException("Стенограф готовится к обновлению.");
@@ -246,6 +275,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 MinutesOptions = state.TryGetProperty("minutes_options", out var options) ? options.Deserialize<MinutesOptions?>(Json) : null;
                 FileJob = state.TryGetProperty("file_job", out var job) ? job.Deserialize<FileWork?>(Json) : null;
+                FileJobs = state.TryGetProperty("file_jobs", out var jobs) ? jobs.Deserialize<FileWork[]>(Json) ?? [] : [];
                 if (state.GetProperty("session") is { ValueKind: JsonValueKind.Object } current)
                     Open(current);
                 break;
@@ -271,6 +301,15 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 return;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
+            case "file_jobs": FileJobs = message.GetProperty("file_jobs").Deserialize<FileWork[]>(Json) ?? []; break;
+            case "call_updated":
+                var updated = message.GetProperty("call_updated");
+                var (named, title, kind, marked) = (updated.GetProperty("call").GetString(), updated.GetProperty("title").GetString(),
+                    updated.GetProperty("kind").GetString(), updated.GetProperty("marked").GetBoolean());
+                if (Calls != null)
+                    Calls = Calls.Select(item => item.Id == named ? item with { Title = title, Kind = kind, Marked = marked } : item).ToArray();
+                if (Id == named) (Title, Kind, Marked) = (title, kind, marked);
+                break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
             case "file_linked":
                 var link = message.GetProperty("file_linked");
@@ -299,7 +338,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         try
         {
             if (message.GetProperty("ok").GetBoolean())
-                request.SetResult(message.GetProperty("changed").GetBoolean());
+            {
+                message.GetProperty("changed").GetBoolean(); // Every answer says whether something changed.
+                request.SetResult(message.Clone());
+            }
             else
                 request.SetException(new CoreException(message.GetProperty("error").GetProperty("message").GetString()!));
         }
@@ -317,6 +359,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Feed.Clear();
         (Kind, Title) = ("call", null);
         File = null; // Only a recording from a file has it.
+        (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
         ReadSession(session);
         foreach (var utterance in Read<Utterance[]>(session, "utterances"))
             Place(utterance);
@@ -329,6 +372,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         (Kind, Title) = ("call", null);
         (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
+        (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
     }
 
     private void ReadSession(JsonElement session)
@@ -353,6 +397,13 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "minutes": Minutes = field.Value.Deserialize<MinutesStatus?>(Json); break;
                 case "minutes_items": MinuteItems = field.Value.Deserialize<MinuteItem[]>(Json)!; break;
                 case "can_undo": CanUndo = field.Value.GetBoolean(); break;
+                case "title": Title = field.Value.GetString(); break;
+                case "kind": Kind = field.Value.GetString(); break;
+                case "marked": Marked = field.Value.GetBoolean(); break;
+                case "read_only": ReadOnly = field.Value.GetBoolean(); break;
+                case "parts": Parts = field.Value.Deserialize<SpeakerShare[]?>(Json); break;
+                case "frames": Frames = field.Value.Deserialize<RecordingFrame[]?>(Json); break;
+                case "loudness": Loudness = field.Value.Deserialize<double[]?>(Json); break;
                 case "drafts":
                     foreach (var draft in field.Value.EnumerateObject())
                         SetDraft(draft.Name, draft.Value.GetString()!);

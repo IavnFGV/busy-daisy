@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace HandySteno.Client;
 
 // The JSON contract from docs/architecture.md. Names are snake_case on the wire.
@@ -86,18 +89,71 @@ public sealed record MinuteAnswer(string Text);
 public sealed record MinutePlace(int? Utterance);
 
 /// <summary>A call in the folder. Topic and Words help to recognise it. Away: its files are only in the cloud.</summary>
+/// <param name="Title">Null for a call of this program: the design names it.</param>
+/// <param name="Kind">call, video or audio; an older core sends none.</param>
+/// <param name="Marked">The user said this file is a call. Its kind stays as it is.</param>
+/// <param name="Parts">Who spoke how long, in order. Null until the core knows.</param>
+/// <param name="Frames">Pictures of a video, in the folder of the recording.</param>
 public sealed record SavedCall(
     string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0,
-    FileWork? File = null, bool FromFile = false)
+    FileWork? File = null, bool FromFile = false, string? Title = null, string? Kind = null, bool Marked = false,
+    IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null)
 {
     public bool Imported => FromFile || File != null;
+
+    /// <summary>The kind, guessed for an older core: a file without a known picture is sound.</summary>
+    public string Sort => Kind ?? (Imported ? Kinds.Audio : Kinds.Call);
+
+    /// <summary>Shown among calls: one of this program or a file the user has called one.</summary>
+    public bool Call => Sort == Kinds.Call || Marked;
 }
 
-/// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: speech, speakers, done.</summary>
+public static class Kinds
+{
+    public const string Call = "call";
+    public const string Video = "video";
+    public const string Audio = "audio";
+}
+
+/// <summary>A share of the whole recording said by one speaker, null when nobody is known. On the wire: [speaker, share].</summary>
+[JsonConverter(typeof(SpeakerShareConverter))]
+public readonly record struct SpeakerShare(int? Speaker, double Share);
+
+/// <summary>A picture of a video. File is relative to the folder of the recording, Cover marks the one for the list.</summary>
+public sealed record RecordingFrame(string File, double AtS, bool Cover);
+
+public sealed class SpeakerShareConverter : JsonConverter<SpeakerShare>
+{
+    public override SpeakerShare Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        if (reader.TokenType != JsonTokenType.StartArray) throw new JsonException("A share is [speaker, share].");
+        reader.Read();
+        int? speaker = reader.TokenType == JsonTokenType.Null ? null : reader.GetInt32();
+        reader.Read();
+        var share = reader.GetDouble();
+        if (!reader.Read() || reader.TokenType != JsonTokenType.EndArray) throw new JsonException("A share has two values.");
+        return new(speaker, share);
+    }
+
+    public override void Write(Utf8JsonWriter writer, SpeakerShare value, JsonSerializerOptions options)
+    {
+        writer.WriteStartArray();
+        if (value.Speaker is { } speaker) writer.WriteNumberValue(speaker);
+        else writer.WriteNullValue();
+        writer.WriteNumberValue(value.Share);
+        writer.WriteEndArray();
+    }
+}
+
+/// <summary>One file of import_files. Call: a new recording; Same: the one made from this file before; Error: why not.</summary>
+public sealed record ImportedFile(string Path, bool Changed, string? Call = null, string? Same = null, FileError? Error = null);
+
+/// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: loading, speech, speakers, done.</summary>
 /// <param name="Call">Comes with the progress only, which in turn has no source.</param>
+/// <param name="Progress">Percent from 0 to 100 while speech is recognised and the length is known, otherwise null.</param>
 public sealed record FileWork(
     string State, string Stage, double ProcessedS, double? DurationS, FileError? Error, FileSource? Source = null, string? Call = null,
-    string? Name = null)
+    string? Name = null, double? Progress = null)
 {
     /// <summary>It is being transcribed or will be as soon as the call ends.</summary>
     public bool Active => State is "waiting" or "running";
