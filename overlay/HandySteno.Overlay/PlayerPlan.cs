@@ -1,0 +1,102 @@
+using System.Globalization;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>Where the sound of the shown recording comes from.</summary>
+internal enum SoundFrom
+{
+    /// <summary>Nothing can be heard: the player says why.</summary>
+    None,
+
+    /// <summary>mic.wav and system.wav of a call, read by the program itself.</summary>
+    Call,
+
+    /// <summary>An imported WAV of the same kind, read by the program itself.</summary>
+    Wave,
+
+    /// <summary>Any other file: Windows plays it.</summary>
+    Windows,
+}
+
+/// <summary>What the player can do now, or why not.</summary>
+internal readonly record struct PlayerChoice(SoundFrom From, string? Message)
+{
+    public bool Playable => From != SoundFrom.None;
+}
+
+/// <summary>What is known about the shown recording. Gathered by the window, so that the choice needs no disk.</summary>
+/// <param name="Recording">A call is being recorded or is about to be: its sound would get into it.</param>
+/// <param name="Folder">The folder of the recording, null with a core on another computer.</param>
+/// <param name="CallSound">mic.wav or system.wav is still there.</param>
+/// <param name="SoundRemoved">sound.json says the sound has gone by the time to keep it.</param>
+/// <param name="Source">Why the source of a file cannot be read, as <see cref="Soundtrack.Problem"/> says.</param>
+/// <param name="WindowsFailed">Windows has already refused this file.</param>
+internal sealed record PlayerFacts(
+    bool Recording, string? Folder, FileWork? File = null, bool CallSound = false, bool SoundRemoved = false,
+    FileError? Source = null, bool WindowsFailed = false);
+
+/// <summary>Rules of the player that need no window: what can be heard, places, steps and speed.</summary>
+internal static class PlayerPlan
+{
+    /// <summary>Arrows move by this many seconds.</summary>
+    public const double Step = 5;
+
+    /// <summary>A row is heard from a moment before its start, as the eye goes there first.</summary>
+    public const double Lead = .05;
+
+    public static readonly double[] Speeds = [1, 1.25, 1.5, 2];
+
+    public const string Recording = "Во время записи звук не играет, чтобы он не попал в запись.";
+    public const string Elsewhere = "Звук этой записи хранится на другом компьютере.";
+    public const string Removed = "Звук удалён по сроку хранения. Текст и время остались.";
+    public const string NoSound = "Звука у этой записи нет. Текст и время остались.";
+    public const string WindowsCannot = "Windows не может проиграть этот файл. Текст и время остаются.";
+
+    public static PlayerChoice Choose(PlayerFacts facts)
+    {
+        if (facts.Recording) return new(SoundFrom.None, Recording);
+        if (facts.Folder == null) return new(SoundFrom.None, Elsewhere);
+        if (facts.File is { } file)
+        {
+            if (facts.Source is { Code: not "format" } problem)
+                return new(SoundFrom.None, FileText.Silent(file, problem) ?? problem.Message);
+            if (facts.Source == null) return new(SoundFrom.Wave, null);
+            return facts.WindowsFailed ? new(SoundFrom.None, WindowsCannot) : new(SoundFrom.Windows, null);
+        }
+        if (facts.CallSound) return new(SoundFrom.Call, null);
+        return new(SoundFrom.None, facts.SoundRemoved ? Removed : NoSound);
+    }
+
+    public static double NextSpeed(double speed) => Speeds[(Array.IndexOf(Speeds, speed) + 1) % Speeds.Length];
+
+    /// <summary>1×, 1,25×: the way it is said in Russian.</summary>
+    public static string SpeedText(double speed) => speed.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + "×";
+
+    public static double Clamp(double seconds, double length) =>
+        Math.Clamp(double.IsFinite(seconds) ? seconds : 0, 0, Math.Max(0, length));
+
+    public static double Nudge(double position, int steps, double length) => Clamp(position + steps * Step, length);
+
+    /// <summary>The length shown under the player: the recording, or its words if they go further.</summary>
+    public static double Length(double elapsed, double? measured, IReadOnlyList<FeedRow> feed)
+    {
+        var words = feed.Count == 0 ? 0 : feed.Max(row => row.Part.End ?? row.Part.Start);
+        return Math.Max(measured is > 0 ? measured.Value : elapsed, words);
+    }
+
+    /// <summary>The row sounding at this place: the last one begun. -1 before the first.</summary>
+    public static int Heard(IReadOnlyList<FeedRow> feed, double position)
+    {
+        var heard = -1;
+        for (var i = 0; i < feed.Count; i++)
+            if (feed[i].Part.Start <= position + Lead) heard = i;
+        return heard;
+    }
+
+    /// <summary>The speaker whose color the sign takes: whoever is heard now. Null for me or nobody known.</summary>
+    public static int? Voice(IReadOnlyList<FeedRow> feed, double position) =>
+        Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.Part.End is not { } end || position <= end + 1)
+            ? row.Mine ? 0 : row.Part.Speaker
+            : null;
+}

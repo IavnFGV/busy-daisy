@@ -1,64 +1,52 @@
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows.Threading;
-using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-/// <summary>Plays a saved call through the usual speakers. Never during a call: that sound would get into the recording.</summary>
+/// <summary>
+/// Plays a saved call, or a WAV of the same kind, through the usual speakers, faster if asked.
+/// Whether it may sound at all is decided by <see cref="Listening"/>: never during a call.
+/// </summary>
 internal sealed class CallPlayer
 {
-    private const int Buffers = 4, BufferSamples = Soundtrack.Rate / 10;
+    // Whole pieces of the stretch, about 0.1 s.
+    private const int Buffers = 4, BufferSamples = 1680;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private Thread? thread;
     private AutoResetEvent? wake;
     private volatile bool stopping, ended;
     private volatile string? trouble;
-    private double begin;
+    private volatile float level;
+    private double begin, speed = 1;
     private long played;
 
     public CallPlayer() => clock.Tick += (_, _) =>
     {
         if (ended) Finish();
-        else Moved?.Invoke();
     };
 
-    /// <summary>Started or stopped.</summary>
+    /// <summary>Started or stopped, also at the end of the sound.</summary>
     public event Action? Changed;
-    /// <summary>The place has moved on.</summary>
-    public event Action? Moved;
     public event Action<string>? Failed;
 
-    /// <summary>Asked before every sound, whichever button was pressed.</summary>
-    public required Func<bool> Allowed { get; init; }
-
     public bool Playing => thread != null;
-    public string? Folder { get; private set; }
-    /// <summary>What the user has pressed to hear this.</summary>
-    public string? Key { get; private set; }
-    public double Position => begin + Interlocked.Read(ref played) / (double)Soundtrack.Rate;
 
-    /// <summary>The same button stops what it has started.</summary>
-    /// <param name="file">The sound is here and not in the folder.</param>
-    public void Toggle(string folder, FileWork? file, double from, string key)
+    /// <summary>The place in the recording, also after the sound has stopped.</summary>
+    public double Position => begin + Interlocked.Read(ref played) * speed / Soundtrack.Rate;
+
+    /// <summary>The peak of what sounds now, from 0 to 1.</summary>
+    public double Level => Playing ? level : 0;
+
+    /// <summary>Takes the sound and closes it when done.</summary>
+    public void Start(Soundtrack sound, double from, double rate)
     {
-        var again = Playing && Key == key;
         Stop();
-        if (again || !Allowed()) return;
-        Soundtrack sound;
-        try
-        {
-            sound = file == null ? new Soundtrack(folder) : new Soundtrack(file.Source);
-            sound.Seek(from);
-        }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
-        {
-            Failed?.Invoke(file == null ? "Не удалось открыть звук этой записи." : FileText.Silent(file, Soundtrack.Explain(error))!);
-            return;
-        }
-        (Folder, Key, begin, played, stopping, ended, trouble) = (folder, key, from, 0, false, false, null);
+        sound.Seek(from);
+        (begin, speed, played, stopping, ended, trouble, level) = (from, rate, 0, false, false, null, 0);
         wake = new AutoResetEvent(false);
-        thread = new Thread(() => Play(sound, wake)) { IsBackground = true, Name = "player" };
+        var stretch = rate == 1 ? null : new SpeechStretch(rate);
+        thread = new Thread(() => Play(sound, stretch, wake)) { IsBackground = true, Name = "player" };
         thread.Start();
         clock.Start();
         Changed?.Invoke();
@@ -78,14 +66,14 @@ internal sealed class CallPlayer
         clock.Stop();
         thread!.Join();
         wake!.Dispose();
-        (thread, wake, Key, Folder) = (null, null, null, null);
+        (thread, wake) = (null, null);
         Changed?.Invoke();
         if (trouble != null) Failed?.Invoke(trouble);
     }
 
     // The thread
 
-    private void Play(Soundtrack sound, AutoResetEvent ready)
+    private void Play(Soundtrack sound, SpeechStretch? stretch, AutoResetEvent ready)
     {
         var headers = new List<IntPtr>();
         var device = IntPtr.Zero;
@@ -108,20 +96,24 @@ internal sealed class CallPlayer
                 Check(waveOutPrepareHeader(device, header, size));
             }
             var samples = new short[BufferSamples];
+            var scratch = new short[BufferSamples];
+            var peaks = new Dictionary<IntPtr, float>();
             var free = new Queue<IntPtr>(headers);
             var queued = new Queue<IntPtr>();
             var more = true;
             while (!stopping && (more || queued.Count > 0))
             {
-                while (more && free.Count > 0 && (more = sound.Read(samples) > 0))
+                while (more && free.Count > 0 && (more = Fill(sound, stretch, samples, scratch) > 0))
                 {
                     var header = free.Dequeue();
                     Marshal.Copy(samples, 0, header + size, samples.Length);
+                    peaks[header] = samples.Max(sample => Math.Abs((float)sample)) / short.MaxValue;
                     Check(waveOutWrite(device, header, size));
                     queued.Enqueue(header);
                 }
                 ready.WaitOne(50);
                 while (queued.Count > 0 && (Marshal.PtrToStructure<WaveHeader>(queued.Peek()).Flags & 1) != 0) free.Enqueue(queued.Dequeue());
+                level = queued.Count > 0 ? peaks[queued.Peek()] : 0;
                 var time = new WaveTime { Type = 2 }; // In samples.
                 if (waveOutGetPosition(device, ref time, Marshal.SizeOf<WaveTime>()) == 0 && time.Type == 2)
                     Interlocked.Exchange(ref played, time.Value);
@@ -140,6 +132,24 @@ internal sealed class CallPlayer
             sound.Dispose();
             ended = true;
         }
+    }
+
+    /// <summary>The next buffer, stretched if faster. Returns 0 at the end; the rest of the buffer is silent.</summary>
+    private static int Fill(Soundtrack sound, SpeechStretch? stretch, short[] samples, short[] scratch)
+    {
+        if (stretch == null) return sound.Read(samples);
+        Array.Clear(samples);
+        var filled = 0;
+        while (filled < samples.Length)
+        {
+            var taken = stretch.Take(samples.AsSpan(filled));
+            filled += taken;
+            if (taken > 0) continue;
+            var read = sound.Read(scratch);
+            if (read == 0) break;
+            stretch.Add(scratch.AsSpan(0, read));
+        }
+        return filled;
     }
 
     private static void Check(uint result)

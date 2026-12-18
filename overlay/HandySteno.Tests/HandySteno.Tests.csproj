@@ -26,6 +26,8 @@
     <Compile Include="..\HandySteno.Overlay\MinutesText.cs" Link="MinutesText.cs" />
     <Compile Include="..\HandySteno.Overlay\CallsText.cs" Link="CallsText.cs" />
     <Compile Include="..\HandySteno.Overlay\Soundtrack.cs" Link="Soundtrack.cs" />
+    <Compile Include="..\HandySteno.Overlay\PlayerPlan.cs" Link="PlayerPlan.cs" />
+    <Compile Include="..\HandySteno.Overlay\SpeechStretch.cs" Link="SpeechStretch.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayState.cs" Link="TrayState.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayShell.cs" Link="TrayShell.cs" />
     <Compile Include="..\HandySteno.Overlay\Preferences.cs" Link="Preferences.cs" />

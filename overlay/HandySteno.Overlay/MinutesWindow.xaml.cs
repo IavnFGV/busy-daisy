@@ -5,6 +5,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
@@ -17,22 +18,24 @@ public partial class MinutesWindow : Window
 {
     private readonly App app = (App)Application.Current;
     private readonly CallClient client;
-    private readonly CallPlayer player;
+    private readonly Listening listening;
     private readonly Func<bool> starting;
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private string failure = "";
     private string? shown;
     private bool calls, talk = true, ending;
 
-    internal MinutesWindow(CallClient client, CallPlayer player, FileDesk files, Action<Button> connect, Func<bool> starting)
+    internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
-        (this.client, this.player) = (client, player);
+        (this.client, this.listening) = (client, listening);
         this.starting = starting;
         InitializeComponent();
-        Feed.Use(client, Run, player);
-        MinutesList.Use(client, Run, player);
+        Feed.Use(client, Run, listening);
+        Feed.HasBar = true;
+        MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
-        CallsPage.Use(client, Run, player, files);
+        Player.Use(listening, client);
+        CallsPage.Use(client, Run, listening, files);
         CallsPage.Opened += () => ShowPage(false);
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: true);
@@ -40,7 +43,7 @@ public partial class MinutesWindow : Window
         FilePicker.AcceptDrops(Frame, path => Run(() => files.ImportAsync(path)), Fail);
         Strip.Use(client, Run);
         Strip.Connect += connect;
-        player.Failed += message => { if (IsVisible) Fail(message); };
+        listening.Failed += message => { if (IsVisible) Fail(message); };
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
@@ -103,6 +106,7 @@ public partial class MinutesWindow : Window
         if (shown != client.Id)
         {
             shown = client.Id;
+            listening.Follow();
             MinutesList.Reset();
             Feed.Reset(fromStart: client.Past);
             if (client.Id == null) calls = true;
@@ -123,6 +127,9 @@ public partial class MinutesWindow : Window
         Show(CallPage, !calls);
         Show(CallsPage, calls);
         Show(Strip, !calls && present);
+        // While a call is recorded the player is not there at all: nothing may sound then.
+        Show(Player, !calls && client.Phase == Phase.Done);
+        Player.Draw();
         Show(Talk, talk);
         TalkColumn.Width = new GridLength(talk ? 1 : 0, GridUnitType.Star);
         Show(UndoButton, client.CanUndo);
@@ -175,6 +182,7 @@ public partial class MinutesWindow : Window
     {
         if (!talk) SetTalk(true);
         Feed.ShowWords(item);
+        if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }
 
     private void SwitchPage(object sender, RoutedEventArgs e) => ShowPage(!calls);
@@ -193,7 +201,36 @@ public partial class MinutesWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
-        if (!Strip.MenuOpen && !MinutesList.Editing && !calls && client.Phase != Phase.Idle) Feed.Shortcut(e);
+        if (Strip.MenuOpen || MinutesList.Editing || Feed.MenuOpen || CopyChoices.IsOpen || calls || client.Phase == Phase.Idle) return;
+        if (Listen(e)) e.Handled = true;
+        else Feed.Shortcut(e);
+    }
+
+    /// <summary>Space plays and pauses, arrows move by 5 seconds. Typing and the buttons of the header keep their keys.</summary>
+    private bool Listen(KeyEventArgs e)
+    {
+        if (Keyboard.Modifiers != ModifierKeys.None || !Player.IsVisible || !listening.Choice.Playable) return false;
+        if (Keyboard.FocusedElement is TextBoxBase or ComboBox or ComboBoxItem) return false;
+        var focused = Keyboard.FocusedElement as DependencyObject;
+        var ours = focused == null || focused == this || Within(focused, Feed) || Within(focused, MinutesList) || Within(focused, Player);
+        switch (e.Key)
+        {
+            case Key.Space when ours:
+                listening.Toggle();
+                return true;
+            case Key.Left or Key.Right when ours:
+                listening.Nudge(e.Key == Key.Left ? -1 : 1);
+                return true;
+            default:
+                return false;
+        }
+    }
+
+    private static bool Within(DependencyObject element, DependencyObject parent)
+    {
+        for (var at = element; at != null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
+            if (at == parent) return true;
+        return false;
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
@@ -270,7 +307,7 @@ public partial class MinutesWindow : Window
         base.OnClosing(e);
         if (ending) return;
         e.Cancel = true;
-        player.Stop();
+        listening.Stop();
         MinutesList.CloseEditor();
         Feed.CloseMenu();
         Strip.CloseMenu();

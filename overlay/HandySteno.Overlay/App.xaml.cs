@@ -49,6 +49,14 @@ public partial class App : Application
             new RaysGallery(shots).Show();
             return;
         }
+        // The player with an invented call and invented sound, also without the core.
+        if (e.Args.Contains("--player"))
+        {
+            var shots = Array.IndexOf(e.Args, "--shots") is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            new PlayerDemo(shots).Start();
+            return;
+        }
         // An invented call must not get into the journal of real ones.
         var demo = e.Args.Contains("--demo");
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");

@@ -42,7 +42,7 @@ public partial class OverlayWindow : Window
     private string failure = "";
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
-    private readonly CallPlayer player;
+    private readonly Listening sound;
     private readonly FileDesk files;
     private MinutesWindow? minutes;
 
@@ -77,9 +77,9 @@ public partial class OverlayWindow : Window
             preparation.Changed += settings.UpdateWorkChanged;
         }
         support.Watch(client);
-        player = new CallPlayer { Allowed = () => !starting && client.Phase == Phase.Done };
-        Feed.Use(client, Run, player);
-        player.Failed += Fail;
+        sound = new Listening(client, () => starting);
+        Feed.Use(client, Run, sound);
+        sound.Failed += Fail;
         MinutesStrip.Use(client, Run);
         MicStrip.Use(client, Run, BarMicMark);
         MicStrip.Changed += () => app.Guard(Draw);
@@ -96,7 +96,7 @@ public partial class OverlayWindow : Window
         FileStrip.Use(client, files, Run, reads: false);
         FileStrip.Opening += call => Run(async () =>
         {
-            player.Stop();
+            sound.Stop();
             await client.OpenCallAsync(call);
             OpenMinutes(calls: false);
         });
@@ -162,7 +162,7 @@ public partial class OverlayWindow : Window
     private void Draw()
     {
         DrawTray();
-        if (player.Playing && (client.Busy || client.Folder != player.Folder)) player.Stop();
+        sound.Follow();
         var phase = Idle ? Phase.Idle : client.Phase;
         var idle = phase == Phase.Idle;
         var panelVisible = !bar && WindowState != WindowState.Minimized;
@@ -560,7 +560,7 @@ public partial class OverlayWindow : Window
     private void OpenMinutes(bool calls)
     {
         if (closing) return;
-        minutes ??= new MinutesWindow(client, player, files, button =>
+        minutes ??= new MinutesWindow(client, sound, files, button =>
         {
             // The settings belong to this window, and Windows hides them together with it.
             if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
@@ -573,7 +573,7 @@ public partial class OverlayWindow : Window
     {
         if (starting || closing || client.Installing) return;
         starting = true;
-        player.Stop(); // Or the recording would begin with it.
+        sound.Stop(); // Or the recording would begin with it.
         AllowStart();
         var (mic, system) = (Chosen(MicBox), Chosen(SystemBox));
         var previousTracks = recordingTracks;
@@ -717,7 +717,7 @@ public partial class OverlayWindow : Window
         if (closing) return;
         closing = true;
         // None of this may get in the way of saving the call.
-        app.Guard(player.Stop);
+        app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(SavePlace);

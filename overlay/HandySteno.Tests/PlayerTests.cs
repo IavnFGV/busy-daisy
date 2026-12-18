@@ -1,0 +1,132 @@
+using HandySteno.Client;
+using HandySteno.Overlay;
+using Xunit;
+
+namespace HandySteno.Tests;
+
+public sealed class PlayerTests
+{
+    private static FeedRow Row(int utterance, double start, double? end, int? speaker = 1, string track = Tracks.System, int offset = 0) =>
+        new(utterance, track, start, new Part(offset, start, end, "слова", speaker, "Вера", "certain", null, false, false, false, false));
+
+    private static readonly FeedRow[] Talk =
+    [
+        Row(1, 0.5, 4), Row(2, 6, 9, track: Tracks.Mic, speaker: 0), Row(3, 12, 20, speaker: 2), Row(3, 15, 20, speaker: 3, offset: 4),
+    ];
+
+    private static FileWork File(FileSource? source = null) =>
+        new("done", "done", 1, 1, null, source ?? new FileSource("лекция.mp4", @"C:\x\лекция.mp4", null, 10, 10));
+
+    [Fact]
+    public void NothingSoundsWhileACallIsRecorded()
+    {
+        var choice = PlayerPlan.Choose(new(Recording: true, Folder: @"C:\calls\a", CallSound: true));
+        Assert.Equal(SoundFrom.None, choice.From);
+        Assert.Contains("во время записи", choice.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(SoundFrom.None, PlayerPlan.Choose(new(true, @"C:\calls\a", File())).From);
+    }
+
+    [Fact]
+    public void CallSoundIsHeardUntilItIsRemovedByTheTimeToKeepIt()
+    {
+        Assert.Equal(new PlayerChoice(SoundFrom.Call, null), PlayerPlan.Choose(new(false, @"C:\calls\a", CallSound: true)));
+        Assert.Equal(PlayerPlan.Removed, PlayerPlan.Choose(new(false, @"C:\calls\a", SoundRemoved: true)).Message);
+        Assert.Equal(PlayerPlan.NoSound, PlayerPlan.Choose(new(false, @"C:\calls\a")).Message);
+        Assert.Equal(PlayerPlan.Elsewhere, PlayerPlan.Choose(new(false, null, CallSound: true)).Message);
+    }
+
+    [Fact]
+    public void FilesGoToTheirPlayerOrSayWhyNot()
+    {
+        Assert.Equal(SoundFrom.Wave, PlayerPlan.Choose(new(false, "f", File())).From);
+        // The program does not read this kind itself, so Windows tries it.
+        Assert.Equal(SoundFrom.Windows, PlayerPlan.Choose(new(false, "f", File(), Source: new("format", ""))).From);
+        var refused = PlayerPlan.Choose(new(false, "f", File(), Source: new("format", ""), WindowsFailed: true));
+        Assert.Equal((SoundFrom.None, PlayerPlan.WindowsCannot), (refused.From, refused.Message));
+        var changed = PlayerPlan.Choose(new(false, "f", File(), Source: new("different_file", "")));
+        Assert.Equal(SoundFrom.None, changed.From);
+        Assert.Contains("изменился", changed.Message);
+        var lost = File(new FileSource("лекция.mp4", null, new("offline", "")));
+        Assert.Contains("облаке", PlayerPlan.Choose(new(false, "f", lost, Source: new("offline", ""))).Message);
+    }
+
+    [Fact]
+    public void PlacesStayInsideTheRecording()
+    {
+        Assert.Equal(0, PlayerPlan.Clamp(-3, 60));
+        Assert.Equal(60, PlayerPlan.Clamp(75, 60));
+        Assert.Equal(0, PlayerPlan.Clamp(double.NaN, 60));
+        Assert.Equal(15, PlayerPlan.Nudge(10, 1, 60));
+        Assert.Equal(0, PlayerPlan.Nudge(3, -1, 60));
+        Assert.Equal(60, PlayerPlan.Nudge(58, 1, 60));
+    }
+
+    [Fact]
+    public void LengthCoversTheWordsEvenWhenTheCallSaysLess()
+    {
+        Assert.Equal(20, PlayerPlan.Length(10, null, Talk));
+        Assert.Equal(30, PlayerPlan.Length(10, 30, Talk));
+        Assert.Equal(25, PlayerPlan.Length(25, 0, []));
+    }
+
+    [Fact]
+    public void TheRowHeardIsTheLastOneBegun()
+    {
+        Assert.Equal(-1, PlayerPlan.Heard(Talk, 0.2));
+        Assert.Equal(0, PlayerPlan.Heard(Talk, 0.46));
+        Assert.Equal(0, PlayerPlan.Heard(Talk, 5));
+        Assert.Equal(1, PlayerPlan.Heard(Talk, 6));
+        Assert.Equal(3, PlayerPlan.Heard(Talk, 16));
+        Assert.Equal(3, PlayerPlan.Heard(Talk, 500));
+    }
+
+    [Fact]
+    public void JumpingToARowOrAnItemLandsOnItsStart()
+    {
+        // A click on the time of a row moves to its start, and that row becomes the heard one.
+        foreach (var (row, i) in Talk.Select((row, i) => (row, i)))
+            Assert.Equal(i, PlayerPlan.Heard(Talk, PlayerPlan.Clamp(row.Part.Start, PlayerPlan.Length(0, null, Talk))));
+    }
+
+    [Fact]
+    public void TheSignTakesTheColorOfWhoeverSpeaks()
+    {
+        Assert.Equal(1, PlayerPlan.Voice(Talk, 2));
+        Assert.Equal(0, PlayerPlan.Voice(Talk, 7));
+        Assert.Null(PlayerPlan.Voice(Talk, 11)); // A pause between replies.
+        Assert.Equal(3, PlayerPlan.Voice(Talk, 16));
+    }
+
+    [Fact]
+    public void SpeedGoesRoundAndIsWrittenTheRussianWay()
+    {
+        Assert.Equal([1.25, 1.5, 2, 1], new[] { 1, 1.25, 1.5, 2 }.Select(PlayerPlan.NextSpeed));
+        Assert.Equal(1, PlayerPlan.NextSpeed(3));
+        Assert.Equal(["1×", "1,25×", "1,5×", "2×"], PlayerPlan.Speeds.Select(PlayerPlan.SpeedText));
+    }
+
+    [Theory]
+    [InlineData(1.25)]
+    [InlineData(1.5)]
+    [InlineData(2)]
+    public void FasterSpeechKeepsItsPitchAndLoudness(double speed)
+    {
+        const int rate = Soundtrack.Rate, seconds = 3;
+        var tone = Enumerable.Range(0, rate * seconds).Select(i => (short)(8000 * Math.Sin(2 * Math.PI * 220 * i / rate))).ToArray();
+        var stretch = new SpeechStretch(speed);
+        var heard = new List<short>();
+        var buffer = new short[1600];
+        for (var at = 0; at < tone.Length; at += 1000)
+        {
+            stretch.Add(tone.AsSpan(at, Math.Min(1000, tone.Length - at)));
+            int count;
+            while ((count = stretch.Take(buffer)) > 0) heard.AddRange(buffer.Take(count));
+        }
+        Assert.InRange(heard.Count, rate * seconds / speed - 1200, rate * seconds / speed + 10);
+        var middle = heard.Skip(800).Take(heard.Count - 1600).ToArray();
+        Assert.InRange(middle.Max(sample => Math.Abs((int)sample)), 7000, 8600);
+        // The same pitch: as many zero crossings per second as the tone has.
+        var crossings = middle.Zip(middle.Skip(1)).Count(pair => pair.First < 0 != pair.Second < 0);
+        Assert.InRange(crossings * (double)rate / middle.Length, 2 * 220 * .95, 2 * 220 * 1.05);
+    }
+}
