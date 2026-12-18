@@ -2,7 +2,7 @@ using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit }
+internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit, Menu }
 
 /// <summary>What the icon near the clock says and offers. None is shown as a gray line.</summary>
 internal sealed record TrayState(bool Recording, string Tip, string Window, string Record, TrayAction Action, string Exit)
