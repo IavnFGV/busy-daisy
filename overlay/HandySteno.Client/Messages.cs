@@ -114,7 +114,8 @@ public sealed record SavedCall(
 public sealed record VdImport(bool Found, bool Offered);
 
 /// <summary>How the move went. Before: moved by an earlier run. Notes: moved, but with something to know.</summary>
-public sealed record VdReport(int Moved, int Before, int Projects, IReadOnlyList<VdProblem> Failed, IReadOnlyList<VdProblem> Notes);
+/// <param name="Folder">Where the records were read. Shown to the user only, never sent with reports.</param>
+public sealed record VdReport(int Moved, int Before, int Projects, IReadOnlyList<VdProblem> Failed, IReadOnlyList<VdProblem> Notes, string? Folder = null);
 public sealed record VdProblem(string Title, string Reason);
 
 public static class Kinds

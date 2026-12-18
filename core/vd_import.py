@@ -178,7 +178,8 @@ def moving(workspace, root):
     ledger = read_ledger(root) or dict(records={}, projects={})
     for key, name in marked(root).items():
         ledger['records'].setdefault(key, name)
-    report = dict(moved=0, before=0, projects=0, failed=[], notes=[])
+    # The folder is for the window of the user only: it is never written to logs or reports.
+    report = dict(folder=str(workspace), moved=0, before=0, projects=0, failed=[], notes=[])
     records = vd_library.list_records(workspace)
     for record in records:
         key = record['id']

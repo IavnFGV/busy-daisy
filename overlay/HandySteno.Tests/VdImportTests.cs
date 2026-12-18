@@ -61,12 +61,17 @@ public sealed class VdImportTests
     [Fact]
     public void ReportSaysWhatMovedAndWhyNot()
     {
-        var full = VdText.Report(new(2, 0, 1, [new("speech-broken", "Нет файла manifest.json")], [new("Разбор маршрута", "Исходный файл не найден.")]));
-        Assert.Equal("Перенесено 2 записи и 1 проект.\nНе перенесено 1:\n«speech-broken» — Нет файла manifest.json\n«Разбор маршрута»: Исходный файл не найден.", full);
-        Assert.Equal("Новых записей нет: всё уже перенесено.", VdText.Report(new(0, 5, 0, [], [])));
-        Assert.Equal("В Video Descriptor нет записей.", VdText.Report(new(0, 0, 0, [], [])));
-        Assert.StartsWith("Ничего не перенесено.\nНе перенесено 1:", VdText.Report(new(0, 0, 0, [new("a", "Файл только в облаке: speech.json")], [])));
-        Assert.Equal("Перенесено 5 записей.", VdText.Report(new(5, 1, 0, [], [])));
+        var full = VdText.Report(new(2, 0, 1, [new("speech-broken", "Нет файла manifest.json")], [new("Разбор маршрута", "Исходный файл не найден.")], @"C:\VD\workspace"));
+        Assert.Equal("Записи взяты из папки C:\\VD\\workspace\nПеренесено 2 записи и 1 проект.\nНе перенесено 1:\n«speech-broken» — Нет файла manifest.json\n" +
+                     "«Разбор маршрута»: Исходный файл не найден.\nНе удаляйте Video Descriptor, пока не перенесены остальные записи. " +
+                     "Перенос можно повторить в настройках: уже перенесённое не повторится.", full);
+        Assert.StartsWith("Новых записей нет: всё уже перенесено.\nВсе записи перенесены.", VdText.Report(new(0, 5, 0, [], [])));
+        Assert.StartsWith("В Video Descriptor нет записей.", VdText.Report(new(0, 0, 0, [], [])));
+        var cloud = VdText.Report(new(0, 0, 0, [new("a", "Файл только в облаке: speech.json")], []));
+        Assert.StartsWith("Ничего не перенесено.\nНе перенесено 1:", cloud);
+        Assert.Contains("сначала скачайте, потом повторите перенос", cloud);
+        Assert.EndsWith("сохраните копию папки C:\\VD\\workspace: при удалении программы она может пропасть. Сами видео не пострадают.",
+            VdText.Report(new(5, 1, 0, [], [], @"C:\VD\workspace")));
     }
 
     private sealed class Replying(string body) : ICoreChannel

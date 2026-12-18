@@ -37,6 +37,7 @@ class VdImportTests(unittest.TestCase):
     def test_moves_text_speakers_source_notes_and_project(self):
         report = vd_import.run(self.vd, self.recordings)
         self.assertEqual((report['moved'], report['before'], report['projects']), (2, 0, 1))
+        self.assertEqual(report['folder'], str(self.vd))
         self.assertEqual([item['title'] for item in report['failed']], ['speech-broken'])
         self.assertEqual([item['title'] for item in report['notes']], ['Разбор маршрута'])
         calls = {call['title']: call for call in list_calls(self.recordings)}
