@@ -1,5 +1,7 @@
 """Resume and transcribe a single mixed track. No live capture or service."""
 
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext
 import json
 import os
@@ -92,12 +94,14 @@ class Pieces:
         self.pending = [Word(*word) for word in pending]
         self.committed = committed
         self.rows = []
+        self.encoded = deque()  # Of the next pieces, in their order.
 
     def __call__(self, piece):
         if piece.kind == 'draft':
             return
         try:
-            current = self.model.decode(piece.samples, piece.origin)
+            ready = dict(encoded=self.encoded.popleft().result()) if self.encoded else {}
+            current = self.model.decode(piece.samples, piece.origin, **ready)
         except Exception:
             try:
                 current = self.model.decode(piece.samples, piece.origin)
@@ -143,10 +147,96 @@ def committed_edge(db, seam):
             if boundary - SHIFT <= round(word['start'] * RATE) < boundary]
 
 
+class Listener(Segmenter):
+    """Cuts the same pieces as the real segmenter, so both models can start on them early."""
+
+    def __init__(self, vad, segment, encode=None):
+        super().__init__(vad, self.prepare)
+        for key in SEGMENT_STATE:
+            setattr(self, key, getattr(segment, key))
+        self.detect, self.probabilities = self.probabilities, self.remember
+        self.encode = encode
+        self.heard, self.encoded = [], []
+
+    def remember(self, window):
+        self.heard.append(self.detect(window))
+        return self.heard[-1]
+
+    def prepare(self, piece):
+        if self.encode is not None and piece.kind != 'draft':
+            self.encoded.append(self.encode(piece.samples))
+
+    def take(self):
+        taken = self.heard, self.encoded
+        self.heard, self.encoded = [], []
+        return taken
+
+
+def listen(blocks, listener, saved):
+    """Position, sound only for context, new sound, what the models already know and the end mark."""
+    position = 0
+    for block in blocks:
+        start, position = position, position + len(block)
+        lead = EMPTY_PCM
+        if start < saved:
+            lo, hi = max(start, listener.offset), min(saved, position)
+            if hi > lo:
+                lead = block[lo - start:hi - start]
+                listener.audio = np.concatenate((listener.audio, lead))
+            block = block[max(0, saved - start):]
+        if len(block):
+            listener.push(block)
+        yield position, lead, block, listener.take(), False
+    if position >= saved:  # Otherwise the file was cut short, and recognize() says so.
+        listener.push(EMPTY_PCM, final=True)
+    yield position, EMPTY_PCM, EMPTY_PCM, listener.take(), True
+
+
+@contextmanager
+def ahead(items, size=32):
+    """The same items, prepared on another thread. It has stopped by the time the block ends."""
+    ready, stop = queue.Queue(size), threading.Event()
+
+    def put(value):
+        while not stop.is_set():
+            try:
+                return ready.put(value, timeout=0.1)
+            except queue.Full:
+                pass
+
+    def work():
+        try:
+            for item in items:
+                put((item, None))
+                if stop.is_set():
+                    return
+            put((None, None))
+        except BaseException as error:
+            put((None, error))
+
+    def results():
+        while True:
+            item, error = ready.get()
+            if error is not None:
+                raise error
+            if item is None:
+                return
+            yield item
+
+    thread = threading.Thread(target=work, name='file sound', daemon=True)
+    thread.start()
+    try:
+        yield results()
+    finally:
+        stop.set()
+        thread.join()
+
+
 def recognize(db, state, blocks, vad, model):
     saved_segment = state['segment'] or {}
     pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')))
-    segment = Segmenter(vad, pieces)
+    heard = deque()
+    segment = Segmenter(vad, pieces, probabilities=lambda window: heard.popleft())
     position = 0
     saved = state['position']
     for key, value in saved_segment.items():
@@ -162,17 +252,20 @@ def recognize(db, state, blocks, vad, model):
         checkpoint(db, state, pieces.rows)
         pieces.rows.clear()
 
-    for block in blocks:
-        start, position = position, position + len(block)
-        if start < saved:
-            lo, hi = max(start, segment.offset), min(saved, position)
-            if hi > lo:
-                segment.audio = np.concatenate((segment.audio, block[lo - start:hi - start]))
-            block = block[max(0, saved - start):]
-        if len(block):
-            segment.push(block)
-            if pieces.rows or position - state['position'] >= CHECKPOINT:
-                save()
+    encode = getattr(model, 'encode', None)
+    with ThreadPoolExecutor(1) as pool, ahead(listen(blocks, Listener(
+            vad, segment, encode and (lambda samples: pool.submit(encode, samples))), saved)) as sound:
+        for position, lead, block, (probabilities, encoded), last in sound:
+            heard.extend(probabilities)
+            pieces.encoded.extend(encoded)
+            if last:
+                break
+            if len(lead):
+                segment.audio = np.concatenate((segment.audio, lead))
+            if len(block):
+                segment.push(block)
+                if pieces.rows or position - state['position'] >= CHECKPOINT:
+                    save()
     if position < saved:
         raise MediaError('different_file', 'Звук заканчивается раньше сохранённого места. Укажите исходный файл.')
     if not position:
@@ -181,13 +274,45 @@ def recognize(db, state, blocks, vad, model):
     save(final=True)
 
 
+class Scout(OnlineDiarization):
+    """Cuts the same windows as the real engine and hands them to the segmentation model early."""
+
+    def __init__(self, engine, pool):
+        super().__init__(engine.models)
+        self.step, self.lookahead = engine.step, engine.lookahead
+        self.pool, self.found = pool, deque()
+
+    def window(self, pcm, origin, edge):
+        self.found.append(self.pool.submit(self.models.segment, pcm))
+        return []
+
+    def walk(self, blocks):
+        for block in blocks:
+            for _ in self.push(block):
+                pass
+            yield block, False
+        for _ in self.push(EMPTY_PCM, final=True):
+            pass
+        yield EMPTY_PCM, True
+
+
 def label(rows, blocks, engine):
     timeline = SpeakerTimeline()
-    for block in blocks:
-        for _, spans in engine.push(block):
+    parallel = getattr(getattr(engine, 'models', None), 'parallel', 1)
+    if parallel == 1:
+        for block in blocks:
+            for _, spans in engine.push(block):
+                timeline.extend(spans)
+        for _, spans in engine.push(EMPTY_PCM, final=True):
             timeline.extend(spans)
-    for _, spans in engine.push(EMPTY_PCM, final=True):
-        timeline.extend(spans)
+    else:
+        with ThreadPoolExecutor(parallel) as pool:
+            scout = Scout(engine, pool)
+            engine.segment = lambda pcm: scout.found.popleft().result()
+            with ahead(scout.walk(blocks)) as sound:
+                for block, final in sound:
+                    for _, spans in engine.push(block, final=final):
+                        timeline.extend(spans)
     if hasattr(engine, 'recluster'):
         timeline.replace(engine.recluster())
     return [part for row in rows for part in timeline.partition(row)]
@@ -197,9 +322,13 @@ def models_for(settings):
     return GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']), Parakeet(settings)
 
 
+def speaker_models(settings):
+    return DiarizationModels(settings['diarization_models'], settings.get('diarization_threads', 2),
+                             settings.get('diarization_device', 'AUTO'), parallel=2)
+
+
 def diarizer_for(settings):
-    models = DiarizationModels(settings['diarization_models'], settings.get('diarization_threads', 2))
-    return OnlineDiarization(models, **settings.get('diarization_options', {}))
+    return OnlineDiarization(speaker_models(settings), **settings.get('diarization_options', {}))
 
 
 def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
@@ -267,8 +396,7 @@ class Loaded:
 
     def __init__(self, models=None, speakers=None):
         self.make_models = models or models_for
-        self.make_speakers = speakers or (lambda settings: DiarizationModels(
-            settings['diarization_models'], settings.get('diarization_threads', 2)))
+        self.make_speakers = speakers or speaker_models
         self.speech = self.speakers = None
         self.loading = threading.Lock()
 

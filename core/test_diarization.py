@@ -13,6 +13,8 @@ import numpy as np
 from audio import EMPTY_PCM, LABEL
 from clustering import average_clusters
 from diarization import Fragment, Observation, OnlineDiarization, Span, SpeakerTimeline, UNKNOWN, default_speaker
+from diarization_models import DiarizationModels
+from file_transcription import ahead, label
 from segment import RATE, Word
 from session import Session, load_utterances
 from test_session import Signal, TestVAD, workspace_temp
@@ -400,6 +402,74 @@ class DiarizationTests(unittest.TestCase):
             path.write_text(json.dumps({'utterances': [row([dict(text='да', start=0, end=None)])]}),
                             encoding='utf-8')
             self.assertEqual(load_utterances(path)[0]['speaker'], LABEL['system'])
+
+
+class AheadTests(unittest.TestCase):
+    """Files prepare sound and windows on other threads. The result must not notice."""
+
+    class Parallel(SyntheticDiarization):
+        parallel = 2
+
+        def segment(self, pcm):
+            # The first window of every pair is ready last.
+            time.sleep(0.01 * (pcm.sum() % 2))
+            return super().segment(pcm)
+
+    @staticmethod
+    def label(models, blocks):
+        engine = OnlineDiarization(models)
+        words = [dict(text=str(i), start=i / 2, end=i / 2 + 0.4) for i in range(50)]
+        return label([dict(row(words), speech_end=25)], blocks, engine)
+
+    def blocks(self):
+        pcm = np.concatenate([np.full(seconds * RATE + extra, voice, dtype=np.int16)
+                              for seconds, extra, voice in ((5, 160, 1), (6, 480, 2), (2, 0, 3), (4, 320, 1), (8, 160, 2))])
+        return [pcm[i:i + 7777] for i in range(0, len(pcm), 7777)]
+
+    def test_windows_prepared_ahead_give_the_same_labels(self):
+        expected = self.label(SyntheticDiarization(), self.blocks())
+        self.assertGreater(len({part['speaker_id'] for part in expected}), 1)
+        self.assertEqual(self.label(self.Parallel(), self.blocks()), expected)
+
+    def test_a_failed_window_or_source_reaches_the_caller(self):
+        class Broken(self.Parallel):
+            def segment(self, pcm):
+                raise ValueError('window')
+
+        def source():
+            yield self.blocks()[0]
+            raise OSError('source')
+
+        with self.assertRaisesRegex(ValueError, 'window'):
+            self.label(Broken(), self.blocks())
+        with self.assertRaisesRegex(OSError, 'source'):
+            self.label(self.Parallel(), source())
+        self.assertNotIn('file sound', [thread.name for thread in threading.enumerate()])
+
+    def test_preparation_stops_when_the_reader_leaves(self):
+        seen = []
+        with self.assertRaises(KeyError), ahead((seen.append(i) or i for i in range(10_000)), size=2) as items:
+            self.assertEqual([next(items), next(items)], [0, 1])
+            raise KeyError
+        self.assertLess(len(seen), 10)
+        self.assertNotIn('file sound', [thread.name for thread in threading.enumerate()])
+
+    def test_a_failing_card_gives_way_to_the_processor(self):
+        calls = []
+
+        def card(features):
+            calls.append(features.shape)
+            if len(calls) > 1:
+                raise RuntimeError('device lost')
+            return [np.array([[0, 2.0]])]
+
+        models = DiarizationModels.__new__(DiarizationModels)
+        models.full, models.fast, models.embedding = 48_000, card, lambda features: [np.array([[3.0, 0]])]
+        voice = np.arange(48_000, dtype=np.int16)
+        self.assertEqual(models.embed(voice[:32_000]).tolist(), [1, 0])  # Other lengths never go to the card.
+        self.assertEqual(calls, [])
+        self.assertEqual([models.embed(voice).tolist() for _ in range(3)], [[0, 1], [1, 0], [1, 0]])
+        self.assertEqual(len(calls), 2)
 
 
 if __name__ == '__main__':
