@@ -1,45 +1,99 @@
+using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shapes;
 using System.Windows.Threading;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-/// <summary>Calls in the folder: open one or throw it away. A file being transcribed shows its progress in its own line.</summary>
+/// <summary>
+/// All recordings, by days: calls of this program and files. Each row has its sign of rays, its name, length and state.
+/// Filters show calls, videos or sound. Opening never asks anything.
+/// </summary>
 public partial class CallsView : UserControl
 {
-    private readonly Dictionary<string, CallRow> rows = [];
+    private static readonly (ShelfFilter Filter, string Name, RaySignForm? Form)[] Choices =
+    [
+        (ShelfFilter.All, "Все", null), (ShelfFilter.Calls, "Звонки", RaySignForm.Phone),
+        (ShelfFilter.Video, "Видео", RaySignForm.Camera), (ShelfFilter.Sound, "Звук", RaySignForm.Speaker),
+    ];
+    private readonly Dictionary<string, RecordRow> rows = [];
+    private readonly Dictionary<string, TextBlock> days = [];
+    private readonly Dictionary<ShelfFilter, Button> filters = [];
     private readonly ArchiveRefresh refresh = new();
     private CallClient client = null!;
     private Listening listening = null!;
     private FileDesk files = null!;
     private Action<Func<Task>> run = null!;
-    private (string Call, Border Question)? asked;
+    private (string Call, FrameworkElement Question)? asked;
+    private ShelfFilter filter;
+    private string? failed;
 
     public CallsView()
     {
         InitializeComponent();
         FileBar.SuppressRepeats(this);
+        foreach (var (choice, name, form) in Choices)
+        {
+            var words = new StackPanel { Orientation = Orientation.Horizontal };
+            if (form is { } kind)
+                words.Children.Add(new RaySign { Width = 20, Height = 20, Margin = new Thickness(0, 0, 6, 0), State = new() { Form = kind, Count = 12 } });
+            words.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+            var button = new Button { Content = words, Margin = new Thickness(0, 0, 2, 0), Padding = new Thickness(10, 0, 10, 0) };
+            AutomationProperties.SetName(button, name);
+            button.Click += (_, _) => Choose(choice);
+            filters[choice] = button;
+            Filters.Children.Add(button);
+        }
+        DrawFilters();
     }
 
-    /// <summary>The chosen call is shown now.</summary>
+    /// <summary>The chosen recording is shown now.</summary>
     internal event Action? Opened;
+
+    /// <summary>A recording is about to be opened from this row. The sign of the row is where its ring starts.</summary>
+    internal event Action<string, FrameworkElement, RaySignState>? Opening;
+
+    /// <summary>The user has chosen files, the window takes them.</summary>
+    internal event Action<IReadOnlyList<string>>? Picked;
 
     internal void Use(CallClient value, Action<Func<Task>> command, Listening sound, FileDesk desk) =>
         (client, run, listening, files) = (value, command, sound, desk);
 
     internal void Begin() => asked = null;
 
+    /// <summary>Several files have been added: what has become of them, until it is put away.</summary>
+    internal void ShowAdded(string? text)
+    {
+        AddedText.Text = text ?? "";
+        Added.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void HideAdded(object sender, RoutedEventArgs e)
+    {
+        ShowAdded(null);
+        OpenButton.Focus();
+    }
+
     internal void Refresh(bool visible, bool starting)
     {
-        var job = client.FileJob;
-        if (!refresh.Take(visible, starting || client.Busy || client.CoreLost, client.Recordings?.Folder, job?.Call, job?.State)) return;
+        // Any file that changes its state may change the list: a new one, an end, an error.
+        var jobs = string.Join(";", client.FileJobs.Select(job => $"{job.Call}:{job.State}:{job.Stage}"));
+        if (!refresh.Take(visible, starting || client.Busy || client.CoreLost, client.Recordings?.Folder, jobs, client.FileJob?.State)) return;
         refresh.Pending = true;
         run(async () =>
         {
-            try { await client.ListCallsAsync(); }
+            try
+            {
+                await client.ListCallsAsync();
+                failed = null;
+            }
+            catch (CoreException error) { failed = error.Message; }
             finally
             {
                 refresh.Pending = false;
@@ -48,30 +102,72 @@ public partial class CallsView : UserControl
         });
     }
 
+    private void Choose(ShelfFilter value)
+    {
+        var changed = filter != value;
+        filter = value;
+        DrawFilters();
+        Draw();
+        if (changed && Choices.First(choice => choice.Filter == value).Form is { } form &&
+            ((StackPanel)filters[value].Content).Children[0] is RaySign sign)
+        {
+            // Pressing a filter folds its small sign into a ring and back.
+            sign.State = sign.State with { Form = RaySignForm.Ring };
+            var back = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(260) };
+            back.Tick += (_, _) =>
+            {
+                back.Stop();
+                sign.State = sign.State with { Form = form };
+            };
+            back.Start();
+        }
+    }
+
+    private void DrawFilters()
+    {
+        foreach (var (choice, button) in filters)
+        {
+            var on = choice == filter;
+            if (on) button.SetResourceReference(BackgroundProperty, "Tint");
+            else button.ClearValue(BackgroundProperty);
+            button.SetResourceReference(ForegroundProperty, on ? "Ink" : "Muted");
+            button.FontWeight = on ? FontWeights.SemiBold : FontWeights.Normal;
+            AutomationProperties.SetItemStatus(button, on ? "выбрано" : "");
+        }
+    }
+
     internal void Draw()
     {
         var viewport = Scroll.Template?.FindName("PART_ScrollContentPresenter", Scroll) as FrameworkElement;
         var first = IsVisible && viewport != null
-            ? ArchiveAnchor.Capture(Rows.Children.OfType<FrameworkElement>()
+            ? ArchiveAnchor.Capture(Rows.Children.OfType<FrameworkElement>().Where(row => row.Tag is string)
                 .Select(row => ((string)row.Tag, row.TranslatePoint(new Point(), viewport).Y, row.ActualHeight)), viewport.ActualHeight)
             : null;
 
-        Note.Text = client.Calls switch
-        {
-            _ when client.Busy => "Идёт запись. Открыть прошлый звонок можно будет после неё.",
-            null => "Читаем папку…",
-            { Count: 0 } => "В папке записей пока пусто.",
-            _ => "",
-        };
+        Note.Text = client.Busy ? "Идёт запись звонка. Открыть запись можно будет после неё, файлы подождут в очереди." : "";
         Note.Visibility = Note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        var now = DateTime.Now;
         var calls = client.Calls ?? [];
+        var shelf = Shelf.Group(calls, filter, now);
+        DrawEmpty(calls.Count, shelf.Count);
+
         foreach (var gone in rows.Keys.Except(calls.Select(call => call.Id)).ToList()) rows.Remove(gone);
         var wanted = new List<UIElement>();
-        foreach (var call in calls)
+        foreach (var day in shelf)
         {
-            if (!rows.TryGetValue(call.Id, out var row)) rows[call.Id] = row = new CallRow(this, call.Id);
-            row.Draw(call, files.Of(call.Id, call.File));
-            wanted.Add(asked?.Call == call.Id ? asked.Value.Question : row);
+            if (!days.TryGetValue(day.Name, out var heading))
+            {
+                days[day.Name] = heading = new TextBlock { Text = day.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 14, 8, 4) };
+                heading.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+                AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
+            }
+            wanted.Add(heading);
+            foreach (var call in day.Calls)
+            {
+                if (!rows.TryGetValue(call.Id, out var row)) rows[call.Id] = row = new RecordRow(this, call.Id);
+                row.Draw(call, files.Of(call.Id, call.File) ?? files.Job(call.Id), now);
+                wanted.Add(asked?.Call == call.Id ? asked.Value.Question : row);
+            }
         }
         for (var i = Rows.Children.Count - 1; i >= 0; i--)
             if (!wanted.Contains(Rows.Children[i])) Rows.Children.RemoveAt(i);
@@ -90,24 +186,78 @@ public partial class CallsView : UserControl
         }
     }
 
-    internal void Open(string call) => run(async () =>
+    /// <summary>Loading, a failure, nothing at all, nothing of this kind: each is said in words, with what to do.</summary>
+    private void DrawEmpty(int all, int shown)
+    {
+        var (title, text, button) = (client.Calls, failed) switch
+        {
+            (_, { } why) => ("Не удалось прочитать папку записей", why, "Повторить"),
+            (null, _) when client.Recordings == null => ("Записей здесь нет", "Эта обработка не хранит записи на компьютере.", ""),
+            (null, _) => ("Читаем папку записей…", "", ""),
+            _ when all == 0 => ("Здесь появятся записи", "Звонки попадают сюда сами. Готовый файл можно открыть кнопкой или перетащить в окно.", ""),
+            _ when shown == 0 => ("Ничего не нашлось", "Записей такого вида нет.", "Показать все"),
+            _ => ("", "", ""),
+        };
+        Empty.Visibility = title == "" ? Visibility.Collapsed : Visibility.Visible;
+        EmptyTitle.Text = title;
+        EmptyText.Text = text;
+        EmptyText.Visibility = text == "" ? Visibility.Collapsed : Visibility.Visible;
+        EmptyButton.Content = button;
+        EmptyButton.Visibility = button == "" ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private void EmptyAction(object sender, RoutedEventArgs e)
+    {
+        if (failed != null)
+        {
+            failed = null;
+            refresh.Invalidate();
+            if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
+            Draw();
+        }
+        else Choose(ShelfFilter.All);
+    }
+
+    internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null) => run(async () =>
     {
         listening.Stop();
+        if (sign != null && state != null) Opening?.Invoke(call, sign, state);
         await client.OpenCallAsync(call);
         Opened?.Invoke();
     });
 
     private void OpenFile(object sender, RoutedEventArgs e)
     {
-        if (FilePicker.Pick(Window.GetWindow(this)!, "Готовая запись") is { } path) run(() => files.ImportAsync(path));
+        if (FilePicker.PickMany(Window.GetWindow(this)!) is { Count: > 0 } paths) Picked?.Invoke(paths);
     }
 
-    private Border Question(SavedCall call)
+    /// <summary>The first recording in the list, for the keyboard after the window opens.</summary>
+    internal void FocusFirst()
+    {
+        if (Rows.Children.OfType<RecordRow>().FirstOrDefault() is { } row) row.FocusOpen();
+        else OpenButton.Focus();
+    }
+
+    /// <summary>For the demo: the same as pressing a filter.</summary>
+    internal void Filter(ShelfFilter value) => Choose(value);
+
+    /// <summary>For the demo: the same as pressing a row.</summary>
+    internal void OpenRow(string call)
+    {
+        if (rows.TryGetValue(call, out var row)) row.Press();
+    }
+
+    internal void FocusRow(string call)
+    {
+        if (rows.TryGetValue(call, out var row)) row.FocusOpen();
+    }
+
+    private FrameworkElement Question(SavedCall call)
     {
         var words = new StackPanel();
         words.Children.Add(new TextBlock
         {
-            Text = $"{(call.Imported ? "Удалить расшифровку?" : "Удалить звонок целиком?")} {CallsText.Name(call, DateTime.Now)}",
+            Text = $"{(call.Imported ? "Удалить расшифровку?" : "Удалить звонок целиком?")} {Shelf.Title(call)}",
             FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap,
         });
         words.Children.Add(new TextBlock
@@ -131,12 +281,7 @@ public partial class CallsView : UserControl
             }
         });
         var keep = new Button { Content = "Оставить", Margin = new Thickness(6, 0, 0, 0) };
-        keep.Click += (_, _) =>
-        {
-            asked = null;
-            Draw();
-            if (rows.TryGetValue(call.Id, out var row)) row.FocusOpen();
-        };
+        keep.Click += (_, _) => Back(call.Id);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
         actions.Children.Add(delete);
         actions.Children.Add(keep);
@@ -144,7 +289,67 @@ public partial class CallsView : UserControl
         Dispatcher.BeginInvoke(() => keep.Focus(), DispatcherPriority.Input);
         var frame = new Border { Tag = call.Id, Child = words, CornerRadius = new CornerRadius(9), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 4) };
         frame.SetResourceReference(Border.BackgroundProperty, "WarningTint");
+        frame.KeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            e.Handled = true;
+            Back(call.Id);
+        };
         return frame;
+    }
+
+    /// <summary>A new name in place of the row. Enter keeps it, Esc leaves the old one.</summary>
+    private FrameworkElement Renaming(SavedCall call)
+    {
+        var title = Shelf.Title(call);
+        var box = new TextBox { Text = title, MaxLength = 500, Height = 38, FontSize = 16, Margin = new Thickness(0, 0, 0, 6) };
+        AutomationProperties.SetName(box, "Название записи");
+        void Save()
+        {
+            var name = box.Text.Trim();
+            if (name == "" || name == title)
+            {
+                Back(call.Id);
+                return;
+            }
+            run(async () =>
+            {
+                try { await client.RenameCallAsync(call.Id, name); }
+                finally { Back(call.Id); }
+            });
+        }
+        box.KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Enter) Save();
+            else if (e.Key == Key.Escape) Back(call.Id);
+            else return;
+            e.Handled = true;
+        };
+        var save = new Button { Content = "Сохранить", Style = (Style)FindResource("Primary"), Padding = new Thickness(14, 0, 14, 0) };
+        save.Click += (_, _) => Save();
+        var cancel = new Button { Content = "Отмена", Margin = new Thickness(6, 0, 0, 0) };
+        cancel.Click += (_, _) => Back(call.Id);
+        var actions = new StackPanel { Orientation = Orientation.Horizontal };
+        actions.Children.Add(save);
+        actions.Children.Add(cancel);
+        var words = new StackPanel();
+        words.Children.Add(box);
+        words.Children.Add(actions);
+        Dispatcher.BeginInvoke(() =>
+        {
+            box.Focus();
+            box.SelectAll();
+        }, DispatcherPriority.Input);
+        var frame = new Border { Tag = call.Id, Child = words, CornerRadius = new CornerRadius(9), Padding = new Thickness(10), Margin = new Thickness(0, 0, 0, 4) };
+        frame.SetResourceReference(Border.BackgroundProperty, "Tint");
+        return frame;
+    }
+
+    private void Back(string call)
+    {
+        asked = null;
+        Draw();
+        FocusRow(call);
     }
 
     private void Ask(SavedCall call)
@@ -153,96 +358,199 @@ public partial class CallsView : UserControl
         Draw();
     }
 
-    private sealed class CallRow : DockPanel
+    private void Rename(SavedCall call)
+    {
+        asked = (call.Id, Renaming(call));
+        Draw();
+    }
+
+    /// <summary>Frames are read only from the disk of this computer and never from the cloud: that would start a download.</summary>
+    private static readonly Dictionary<string, ImageSource?> Pictures = [];
+
+    private static ImageSource? Picture(string? path)
+    {
+        if (path == null) return null;
+        if (Pictures.TryGetValue(path, out var known)) return known;
+        ImageSource? picture = null;
+        try
+        {
+            const FileAttributes cloud = FileAttributes.Offline | (FileAttributes)0x400000 | (FileAttributes)0x40000;
+            if (File.Exists(path) && (File.GetAttributes(path) & cloud) == 0)
+            {
+                var image = new BitmapImage();
+                image.BeginInit();
+                image.UriSource = new Uri(path);
+                image.DecodePixelWidth = 224;
+                image.CacheOption = BitmapCacheOption.OnLoad;
+                image.CreateOptions = BitmapCreateOptions.IgnoreColorProfile;
+                image.EndInit();
+                image.Freeze();
+                picture = image;
+            }
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException or NotSupportedException or ArgumentException
+                                          or InvalidOperationException or System.Runtime.InteropServices.COMException) { }
+        return Pictures[path] = picture;
+    }
+
+    private sealed class RecordRow : Grid
     {
         private readonly CallsView list;
-        private readonly Button open, delete, action, find;
-        private readonly TextBlock title, about, facts, progress;
-        private readonly Grid track;
-        private readonly ColumnDefinition done = new(), rest = new();
+        private readonly Button open, delete, action, find, rename;
+        private readonly TextBlock title, meta, state, has;
+        private readonly Border picture;
+        private readonly RaySign ring, kind;
+        private readonly Ellipse disc;
+        private readonly StackPanel buttons;
         private SavedCall call = null!;
         private FileWork? file;
-        private (SavedCall, FileWork?, bool Busy, string? Shown)? drawn;
+        private (SavedCall, FileWork?, bool Busy, string? Shown, string? Folder, string Day)? drawn;
 
-        public CallRow(CallsView list, string id)
+        public RecordRow(CallsView list, string id)
         {
             this.list = list;
             Tag = id;
-            Margin = new Thickness(0, 0, 0, 4);
-            delete = new Button { Content = "Удалить", Style = (Style)list.FindResource("Quiet") };
-            delete.Click += (_, _) => list.Ask(call);
-            action = new Button { Style = (Style)list.FindResource("Quiet") };
-            action.Click += (_, _) =>
+            Margin = new Thickness(0, 0, 0, 2);
+
+            picture = new Border { Width = 104, Height = 58, CornerRadius = new CornerRadius(7), HorizontalAlignment = HorizontalAlignment.Left };
+            disc = new Ellipse { Width = 38, Height = 38, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(0, 0, -2, -6) };
+            disc.SetResourceReference(Shape.FillProperty, "Surface");
+            ring = new RaySign { Width = 60, Height = 60, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            kind = new RaySign { Width = 22, Height = 22, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            var sign = new Grid();
+            sign.Children.Add(ring);
+            sign.Children.Add(kind);
+            var cover = new Grid { Width = 112, Height = 60 };
+            cover.Children.Add(picture);
+            cover.Children.Add(disc);
+            cover.Children.Add(sign);
+            this.sign = sign;
+
+            title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis };
+            meta = new TextBlock { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+            meta.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 14, 0) };
+            words.Children.Add(title);
+            words.Children.Add(meta);
+            has = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right };
+            has.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+            state = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
+            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            right.Children.Add(has);
+            right.Children.Add(state);
+            var inside = new Grid();
+            inside.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            inside.ColumnDefinitions.Add(new ColumnDefinition());
+            inside.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            SetColumn(words, 1);
+            SetColumn(right, 2);
+            inside.Children.Add(cover);
+            inside.Children.Add(words);
+            inside.Children.Add(right);
+            // Room on the right for the buttons of the row, as in the mock-up; more buttons lie over the state.
+            open = new Button { Content = inside, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(8, 8, 110, 8), MinHeight = 76 };
+            open.Click += (_, _) => list.Open(id, this.sign, ring.State);
+            open.PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key == Key.F2 && rename!.IsEnabled) list.Rename(call);
+                else if (e.Key == Key.Delete && delete!.IsEnabled) list.Ask(call);
+                else return;
+                e.Handled = true;
+            };
+
+            rename = Quiet("Переименовать", () => list.Rename(call));
+            action = Quiet("", () =>
             {
                 if (file != null) FileBar.Do(FileText.Action(file), id, list.client, list.files, list.run, list);
-            };
-            find = new Button { Content = "Указать файл", Style = (Style)list.FindResource("Quiet") };
-            find.Click += (_, _) =>
+            });
+            find = Quiet("Указать файл", () =>
             {
                 if (file != null && FileText.CanFind(file)) FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list);
-            };
-            var buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(4, 4, 0, 0) };
-            buttons.Children.Add(action);
-            buttons.Children.Add(find);
-            buttons.Children.Add(delete);
-            SetDock(buttons, Dock.Right);
-
-            title = new TextBlock { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis };
-            about = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
-            progress = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
-            facts = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 0) };
-            facts.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-            var filled = new Border { CornerRadius = new CornerRadius(4) };
-            filled.SetResourceReference(Border.BackgroundProperty, "Accent");
-            var whole = new Border { CornerRadius = new CornerRadius(4) };
-            whole.SetResourceReference(Border.BackgroundProperty, "Line");
-            Grid.SetColumnSpan(whole, 2);
-            track = new Grid { Height = 8, Margin = new Thickness(0, 6, 0, 2) };
-            track.ColumnDefinitions.Add(done);
-            track.ColumnDefinitions.Add(rest);
-            track.Children.Add(whole);
-            track.Children.Add(filled);
-            var words = new StackPanel();
-            foreach (var part in new UIElement[] { title, about, progress, track, facts }) words.Children.Add(part);
-            open = new Button { Content = words, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 8, 10, 8) };
-            open.Click += (_, _) =>
-            {
-                if (file == null || FileText.Closed(file) is not { } why) list.Open(id);
-                else list.run(() => throw new CoreException(why));
-            };
-            Children.Add(buttons);
+            });
+            delete = Quiet("Удалить", () => list.Ask(call));
+            buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
+            foreach (var button in new[] { action, find, rename, delete }) buttons.Children.Add(button);
+            var shelf = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(9), IsHitTestVisible = false };
+            this.shelf = shelf;
             Children.Add(open);
+            Children.Add(shelf);
+            // Buttons of a row show up under the mouse and the keyboard, as in the mock-up.
+            MouseEnter += (_, _) => Lit();
+            MouseLeave += (_, _) => Lit();
+            IsKeyboardFocusWithinChanged += (_, _) => Lit();
         }
 
-        public void Draw(SavedCall now, FileWork? work)
+        private readonly Grid sign;
+        private readonly Border shelf;
+
+        private Button Quiet(string text, Action click)
+        {
+            var button = new Button { Content = text, Style = (Style)list.FindResource("Quiet") };
+            button.Click += (_, _) => click();
+            return button;
+        }
+
+        private void Lit()
+        {
+            var lit = IsMouseOver || IsKeyboardFocusWithin;
+            buttons.Opacity = lit ? 1 : 0;
+            // The buttons cover the state only while they are seen.
+            shelf.IsHitTestVisible = lit;
+            if (lit)
+            {
+                SetResourceReference(BackgroundProperty, "Tint");
+                shelf.SetResourceReference(Border.BackgroundProperty, "Tint");
+            }
+            else
+            {
+                ClearValue(BackgroundProperty);
+                shelf.ClearValue(Border.BackgroundProperty);
+            }
+        }
+
+        public void Draw(SavedCall now, FileWork? work, DateTime today)
         {
             var client = list.client;
-            var state = (now, work, client.Busy, client.Id);
-            if (drawn == state) return;
-            (drawn, call, file) = (state, now, work);
-            var name = CallsText.Name(call, DateTime.Now);
+            var folder = client.Recordings?.Folder;
+            var day = Shelf.Day(now.Started, today);
+            var key = (now, work, client.Busy, client.Id, folder, day);
+            if (drawn == key) return;
+            (drawn, call, file) = (key, now, work);
+            var name = Shelf.Title(call);
             title.Text = name;
-            about.Text = call.Topic ?? call.Words ?? "";
-            Show(about, about.Text != "");
-            facts.Text = CallsText.Facts(call, call.Id == client.Id, DateTime.Now);
-            var moved = work is { Active: false, Source.Error: not null };
-            progress.Text = work switch
-            {
-                null or { State: "done", Error: null } when !moved => "",
-                { State: "done" } when moved => FileText.Silent(work, playback: null),
-                _ => FileText.Status(work!),
-            };
-            Show(progress, progress.Text != "");
-            progress.SetResourceReference(TextBlock.ForegroundProperty, work is { State: "failed" } ? "Warning" : "Muted");
-            var share = work == null ? null : FileText.Share(work);
-            Show(track, share != null);
-            (done.Width, rest.Width) = (new GridLength(share ?? 0, GridUnitType.Star), new GridLength(1 - (share ?? 0), GridUnitType.Star));
+            meta.Text = Shelf.Meta(call, work, today);
+            has.Text = Shelf.Has(call);
+            has.Visibility = has.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            state.Text = Shelf.State(work, client.Busy);
+            state.Visibility = state.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+            state.SetResourceReference(TextBlock.ForegroundProperty, work is { State: "failed" } ? "Warning" : "Muted");
+            open.ToolTip = work is { State: "failed", Error: { } error } ? error.Message : null;
 
-            open.IsEnabled = !client.Busy; // A line with progress is not dimmed: it is there to be read.
+            var image = Picture(Shelf.Cover(folder, call));
+            picture.Background = image == null ? null : new ImageBrush(image) { Stretch = Stretch.UniformToFill };
+            picture.Visibility = disc.Visibility = image == null ? Visibility.Collapsed : Visibility.Visible;
+            // With a picture the sign sits at its corner, without one it stands alone.
+            var size = image == null ? 60 : 44;
+            (ring.Width, ring.Height) = (size, size);
+            (kind.Width, kind.Height) = (size * .36, size * .36);
+            sign.Width = sign.Height = size;
+            sign.HorizontalAlignment = image == null ? HorizontalAlignment.Center : HorizontalAlignment.Right;
+            sign.VerticalAlignment = image == null ? VerticalAlignment.Center : VerticalAlignment.Bottom;
+            sign.Margin = image == null ? default : new Thickness(0, 0, -5, -9);
+            ring.State = Shelf.Sign(call, work);
+            kind.State = new RaySignState { Form = Shelf.Form(call), Count = 12, Quiet = true };
+
+            open.IsEnabled = !client.Busy; // A row with progress is not dimmed: it is there to be read.
+            open.ToolTip ??= client.Busy ? "Можно будет открыть после звонка" : null;
+            ToolTipService.SetShowOnDisabled(open, true);
             if (call.Id == client.Id) open.SetResourceReference(BackgroundProperty, "Tint");
             else open.ClearValue(BackgroundProperty);
-            AutomationProperties.SetName(open, string.Join(". ", new[] { name, progress.Text, facts.Text }.Where(text => text != "")));
+            AutomationProperties.SetName(open, string.Join(". ", new[] { name, meta.Text, has.Text, state.Text, open.ToolTip as string ?? "" }
+                .Where(text => text != "")) + (call.Id == client.Id ? ". Открыта сейчас" : ""));
+            AutomationProperties.SetHelpText(open, "F2 — переименовать, Delete — удалить");
             AutomationProperties.SetName(delete, $"Удалить: {name}");
+            AutomationProperties.SetName(rename, $"Переименовать: {name}");
             var focused = Keyboard.FocusedElement as Button;
             delete.IsEnabled = work is not { Active: true };
             var next = work == null ? FileAction.None : FileText.Action(work);
@@ -254,6 +562,8 @@ public partial class CallsView : UserControl
             if (focused != null && (focused == action || focused == find || focused == delete) &&
                 (!focused.IsVisible || !focused.IsEnabled)) FocusOpen();
         }
+
+        public void Press() => list.Open((string)Tag, sign, ring.State);
 
         public void FocusOpen()
         {

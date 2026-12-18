@@ -57,6 +57,14 @@ public partial class App : Application
             new PlayerDemo(shots).Start();
             return;
         }
+        // The list of recordings and opening files, with invented recordings and without the core.
+        if (e.Args.Contains("--recordings"))
+        {
+            var shots = Array.IndexOf(e.Args, "--shots") is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            new RecordingsDemo(shots).Start();
+            return;
+        }
         // An invented call must not get into the journal of real ones.
         var demo = e.Args.Contains("--demo");
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");

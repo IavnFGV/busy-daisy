@@ -124,7 +124,7 @@ public sealed class FileTests
         Assert.Null(client.Calls);
         desk.Dismiss(work);
         Assert.Null(desk.Subject(reading: false, playback: null));
-        Assert.Equal("Нельзя.", (await Assert.ThrowsAsync<CoreException>(() => desk.ImportAsync(@"C:\a.mp4"))).Message);
+        Assert.Equal("Нельзя.", (await Assert.ThrowsAsync<CoreException>(() => desk.ImportAsync([@"C:\a.mp4"], []))).Message);
         Assert.Empty(core.Sent);
         core.End();
         await running;
@@ -163,14 +163,18 @@ public sealed class FileTests
     }
 
     [Fact]
-    public void OneSuitableFileIsTaken()
+    public void SuitableFilesAreTakenAndTheOthersNamed()
     {
-        Assert.Equal((@"C:\a.MP4", null), FileText.Choose([@"C:\a.MP4"], _ => false));
+        var (taken, refused, problem) = FileText.Choose([@"C:\a.MP4", @"C:\b.wav", @"C:\Смета.xlsx", @"C:\Папка"], path => path.EndsWith("Папка"));
+        Assert.Equal([@"C:\a.MP4", @"C:\b.wav"], taken);
+        Assert.Equal(["Смета.xlsx", "Папка"], refused);
+        Assert.Null(problem);
         foreach (var (paths, folder, word) in new[]
-                 { (new string[0], false, "не файл"), (["a.mp4", "b.mp4"], false, "один"), (["a.mp4"], true, "папка"), (["a.docx"], false, "MP4, MKV"), (["a"], false, "не читает") })
+                 { (new string[0], false, "не файл"), (["a.mp4"], true, "папка"), (["a.docx"], false, "MP4, MKV"), (["a"], false, "не читает"),
+                   (["a.docx", "b.txt"], false, "Ни один") })
         {
-            var (path, problem) = FileText.Choose(paths, _ => folder);
-            Assert.Null(path);
+            (taken, _, problem) = FileText.Choose(paths, _ => folder);
+            Assert.Empty(taken);
             Assert.Contains(word, problem);
         }
     }
@@ -220,11 +224,6 @@ public sealed class FileTests
         Assert.Equal(FileAction.None, FileText.Action(Work("done", source: Lost("offline"))));
         Assert.False(FileText.CanFind(Work("running", source: Lost("offline"))));
         Assert.True(FileText.CanFind(Work("failed", error: "offline")));
-        Assert.Contains("остановите", FileText.Closed(Work("running")));
-        Assert.Contains("нечего", FileText.Closed(Work("failed", ready: 0)));
-        Assert.Null(FileText.Closed(Work("paused")));
-        Assert.Equal((false, true, false, true), (FileText.CanOpen(Work("running")), FileText.CanOpen(Work("paused")),
-            FileText.CanOpen(Work("paused", ready: 0)), FileText.CanOpen(Work("done", "done"))));
     }
 
     [Fact]

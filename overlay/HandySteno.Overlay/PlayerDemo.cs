@@ -295,7 +295,7 @@ internal sealed class PlayerDemo
     private static double Seconds(string at) => at.Split(':').Aggregate(0.0, (sum, part) => sum * 60 + double.Parse(part));
 
     /// <summary>A voice-like tone during the words of the chosen speakers, silence elsewhere.</summary>
-    private static void WriteWave(string path, int rate, int channels, Func<int?, bool> heard)
+    internal static void WriteWave(string path, int rate, int channels, Func<int?, bool> heard)
     {
         var samples = rate * Length;
         using var writer = new BinaryWriter(File.Create(path));

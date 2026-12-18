@@ -43,7 +43,11 @@ internal sealed class FileDesk
 
     /// <summary>A file as the list knows it, with the progress that has come since.</summary>
     public FileWork? Of(string call, FileWork? file) =>
-        file == null ? null : client.FileJob is { } job && job.Call == call ? job with { Source = file.Source } : file with { Call = call };
+        file == null ? null : Job(call) is { } job ? job with { Source = file.Source } : file with { Call = call };
+
+    /// <summary>The newest state of a file of this core.</summary>
+    public FileWork? Job(string call) =>
+        client.FileJobs.LastOrDefault(job => job.Call == call) ?? (client.FileJob is { } last && last.Call == call ? last : null);
 
     /// <summary>What to tell under a window. The shown recording itself matters only to the window where it is read.</summary>
     public FileWork? Subject(bool reading, FileError? playback)
@@ -66,10 +70,11 @@ internal sealed class FileDesk
         Changed?.Invoke();
     }
 
-    public async Task ImportAsync(string path)
+    /// <param name="refused">Names the window has not given to the core: they are told together with the rest.</param>
+    public async Task<ImportOutcome> ImportAsync(IReadOnlyList<string> paths, IReadOnlyList<string> refused)
     {
         if (refusal() is { } why) throw new CoreException(why);
-        await client.ImportFileAsync(path);
+        return FileText.Outcome(await client.ImportFilesAsync(paths), refused);
     }
 
     public Task FindAsync(string call, string path) => client.RelinkFileAsync(call, path);

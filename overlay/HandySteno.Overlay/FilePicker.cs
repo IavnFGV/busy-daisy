@@ -13,8 +13,16 @@ internal static class FilePicker
         return dialog.ShowDialog(owner) == true ? dialog.FileName : null;
     }
 
+    /// <summary>One file or several at once. Empty when nothing has been chosen.</summary>
+    public static IReadOnlyList<string> PickMany(Window owner)
+    {
+        var dialog = new OpenFileDialog { Title = "Готовые записи", Filter = FileText.Filter, Multiselect = true };
+        return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
+    }
+
+    /// <param name="take">Files that fit and names of those that do not.</param>
     /// <param name="problem">Told in words why nothing has been taken.</param>
-    public static void AcceptDrops(UIElement place, Action<string> take, Action<string> problem)
+    public static void AcceptDrops(UIElement place, Action<IReadOnlyList<string>, IReadOnlyList<string>> take, Action<string> problem)
     {
         place.AllowDrop = true;
         // A wrong file is accepted too, or the user would see only a crossed circle.
@@ -27,11 +35,11 @@ internal static class FilePicker
         place.Drop += (_, e) =>
         {
             e.Handled = true;
-            var (path, why) = FileText.Choose(e.Data.GetData(DataFormats.FileDrop) as string[] ?? [], Directory.Exists);
+            var (taken, refused, why) = FileText.Choose(e.Data.GetData(DataFormats.FileDrop) as string[] ?? [], Directory.Exists);
             // Explorer waits until this returns.
             place.Dispatcher.BeginInvoke(() =>
             {
-                if (path != null) take(path);
+                if (taken.Count > 0) take(taken, refused);
                 else problem(why!);
             });
         };

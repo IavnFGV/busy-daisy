@@ -100,7 +100,7 @@ public partial class OverlayWindow : Window
             await client.OpenCallAsync(call);
             OpenMinutes(calls: false);
         });
-        FilePicker.AcceptDrops(Card, path => Run(() => files.ImportAsync(path)), Fail);
+        FilePicker.AcceptDrops(Card, Import, Fail);
         var preferences = app.Options;
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
@@ -554,19 +554,38 @@ public partial class OverlayWindow : Window
 
     private void OpenFile(object sender, RoutedEventArgs e)
     {
-        if (FilePicker.Pick(this, "Готовая запись") is { } path) Run(() => files.ImportAsync(path));
+        if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(paths, []);
     }
+
+    /// <summary>Files go to the window of recordings. During a call they only wait in the queue, and this window tells about them.</summary>
+    private void Import(IReadOnlyList<string> taken, IReadOnlyList<string> refused)
+    {
+        if (closing) return;
+        if (client.Busy)
+            Run(async () =>
+            {
+                var outcome = await files.ImportAsync(taken, refused);
+                if (outcome is { Open: null, Strip: null, Notice: { } why }) Fail(why);
+                else if (outcome.Strip != null) Minutes().ShowAdded(outcome.Strip);
+            });
+        else
+        {
+            OpenMinutes(calls: true);
+            Minutes().Import(taken, refused);
+        }
+    }
+
+    private MinutesWindow Minutes() => minutes ??= new MinutesWindow(client, sound, files, button =>
+    {
+        // The settings belong to this window, and Windows hides them together with it.
+        if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
+        OpenSettings(button, SettingsSection.Minutes);
+    }, () => starting);
 
     private void OpenMinutes(bool calls)
     {
         if (closing) return;
-        minutes ??= new MinutesWindow(client, sound, files, button =>
-        {
-            // The settings belong to this window, and Windows hides them together with it.
-            if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
-            OpenSettings(button, SettingsSection.Minutes);
-        }, () => starting);
-        minutes.Open(calls);
+        Minutes().Open(calls);
     }
 
     private void Start(object sender, RoutedEventArgs e) => Run(async () =>

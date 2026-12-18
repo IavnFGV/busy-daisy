@@ -10,11 +10,13 @@
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>
     </WindowChrome.WindowChrome>
     <Border x:Name="Frame" Background="{DynamicResource Surface}">
+      <Grid>
         <DockPanel>
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
                 <DockPanel Height="51">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол" Margin="0,0,4,0"/>
@@ -30,12 +32,29 @@
                     </StackPanel>
                     <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"/>
                     <TextBlock x:Name="TitleText" FontWeight="SemiBold" VerticalAlignment="Center" Margin="18,0,10,0"/>
+                    <Button x:Name="TitleButton" Click="StartRename" Margin="8,0,4,0" Padding="10,0" FontWeight="SemiBold" MaxWidth="460"
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Переименовать запись (F2)" Visibility="Collapsed">
+                        <TextBlock x:Name="TitleButtonText" TextTrimming="CharacterEllipsis"/>
+                    </Button>
+                    <TextBox x:Name="TitleEdit" Width="360" Height="36" Margin="8,0,8,0" MaxLength="500" Visibility="Collapsed"
+                             WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Название записи"
+                             KeyDown="TitleKey" LostKeyboardFocus="TitleLost"/>
                     <TextBlock x:Name="WhenText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Typography.NumeralAlignment="Tabular"/>
                 </DockPanel>
             </Border>
             <Border x:Name="Problems" DockPanel.Dock="Top" Background="{DynamicResource WarningTint}" Padding="18,8" Visibility="Collapsed">
                 <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Assertive"/>
+            </Border>
+            <Border x:Name="Hint" DockPanel.Dock="Top" Background="{DynamicResource Tint}" Padding="18,8" Visibility="Collapsed">
+                <TextBlock x:Name="HintText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+            </Border>
+            <Border x:Name="ReadOnlyNote" DockPanel.Dock="Top" Background="{DynamicResource Tint}" Padding="18,2,8,2" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Click="ShowProgress" Content="Ход распознавания" Style="{StaticResource Quiet}"/>
+                    <TextBlock x:Name="ReadOnlyText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
+                               Text="Распознавание ещё идёт. Текст доступен только для чтения: собеседников можно будет поправить, когда файл распознается целиком."/>
+                </DockPanel>
             </Border>
             <local:MinutesBar x:Name="Strip" DockPanel.Dock="Bottom"/>
             <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
@@ -86,7 +105,10 @@
                     </Border>
                 </Grid>
                 <local:CallsView x:Name="CallsPage" Visibility="Collapsed"/>
+                <local:FilePage x:Name="Intake" Visibility="Collapsed"/>
             </Grid>
         </DockPanel>
+        <local:RayFlight x:Name="Flight"/>
+      </Grid>
     </Border>
 </Window>

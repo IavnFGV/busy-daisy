@@ -38,5 +38,7 @@
     <Compile Include="..\HandySteno.Overlay\FileDesk.cs" Link="FileDesk.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveRefresh.cs" Link="ArchiveRefresh.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveAnchor.cs" Link="ArchiveAnchor.cs" />
+    <Compile Include="..\HandySteno.Overlay\Shelf.cs" Link="Shelf.cs" />
+    <Compile Include="..\HandySteno.Overlay\RayUnroll.cs" Link="RayUnroll.cs" />
   </ItemGroup>
 </Project>

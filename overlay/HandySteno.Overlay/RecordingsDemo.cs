@@ -1,0 +1,377 @@
+using System.IO;
+using System.Text;
+using System.Text.Json;
+using System.Threading.Channels;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using AppSupport;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>
+/// The list of recordings and the opening of files without the core: handy-steno.cmd --demo --recordings.
+/// Recordings, frames, words and sound are invented and written to a temporary folder.
+/// With --shots folder it goes through the list, several files, the opening and the flight into the player, saves pictures there and closes.
+/// </summary>
+internal sealed class RecordingsDemo
+{
+    private static readonly (string At, int? Speaker, string Text)[] Lines =
+    [
+        ("0:06", 1, "Проложим маршрут. Не по прямой, а так, чтобы линии пересекались пореже."),
+        ("0:14", 2, "Как понять, сколько займёт подъём?"),
+        ("0:22", 1, "Час на четыре километра и ещё час на каждые шестьсот метров набора."),
+        ("0:31", 0, "А если тропа размыта после дождя?"),
+        ("0:40", 1, "Тогда закладываем запас. Лучше вернуться засветло, чем спешить."),
+        ("0:49", null, ""),
+        ("0:55", 2, "Посмотрите на левую сторону карты, там всё подписано."),
+    ];
+
+    private readonly string? shots;
+    private readonly string root = Path.Combine(Path.GetTempPath(), "handy-steno-recordings-demo");
+    private readonly StringBuilder log = new();
+    private readonly List<Dictionary<string, object?>> calls = [];
+    private readonly Dictionary<string, Dictionary<string, object?>> jobs = [];
+    private DemoCore core = null!;
+    private CallClient client = null!;
+    private MinutesWindow window = null!;
+    private bool empty;
+
+    public RecordingsDemo(string? shots) => this.shots = shots;
+
+    private string Recordings => Path.Combine(root, "recordings");
+
+    public async void Start()
+    {
+        if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
+        Directory.CreateDirectory(Recordings);
+        Invent();
+        core = new DemoCore(this);
+        client = new CallClient(core);
+        _ = client.RunAsync();
+        core.Say(new
+        {
+            type = "snapshot",
+            state = new
+            {
+                processing = "local", devices = new { mic = Array.Empty<object>(), system = Array.Empty<object>() }, notices = Array.Empty<object>(),
+                recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
+                session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
+            },
+        });
+        var listening = new Listening(client, () => false);
+        var files = new FileDesk(client, () => null);
+        while (!client.Connected) await Task.Delay(30);
+        window = new MinutesWindow(client, listening, files, _ => { }, () => false) { Width = 1180, Height = 780 };
+        window.Open(calls: true);
+        if (shots == null) return;
+        try { await Shoot(); }
+        catch (Exception error) { log.AppendLine("Сбой: " + error); }
+        await File.WriteAllTextAsync(Path.Combine(shots, "recordings.txt"), log.ToString());
+        window.CloseForGood();
+        Application.Current.Shutdown();
+    }
+
+    private async Task Shoot()
+    {
+        Directory.CreateDirectory(shots!);
+        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { Length: > 0 } named ? named
+            : ((App)Application.Current).Dark ? "dark" : "light";
+        var shot = (string name) => Save($"{name}-{theme}.png");
+        await Task.Delay(1500);
+        shot("list");
+
+        window.CallsPage.Filter(ShelfFilter.Video);
+        await Task.Delay(700);
+        shot("list-video");
+        window.CallsPage.Filter(ShelfFilter.All);
+
+        // Several files at once: one does not fit.
+        var dropped = new[] { "Выставка, осмотр площадки.mp4", "Выставка, голосовая заметка.m4a", "Выставка, вопросы.mp3" }
+            .Select(name => Path.Combine(root, name)).ToArray();
+        window.Import(dropped, ["Смета.xlsx"]);
+        await Task.Delay(1500);
+        shot("list-many");
+        Note("Несколько файлов");
+
+        // A file still being recognised opens with the big sign.
+        window.CallsPage.OpenRow("20000000-vitrina");
+        await Task.Delay(1200);
+        shot("open");
+        Note("Открыт распознаваемый файл");
+
+        window.Intake.ReadReady();
+        await Task.Delay(600);
+        shot("open-reading");
+        Note("Готовое, только для чтения");
+
+        // It becomes ready: the ring gathers and flies into the player.
+        window.ShowProgressPage(); // The page of progress comes back for the end.
+        await Task.Delay(300);
+        Finish("20000000-vitrina");
+        await Task.Delay(300);
+        shot("open-ready");
+        await Task.Delay(1000);
+        shot("open-flight");
+        await Task.Delay(1200);
+        shot("record");
+        Note("Распознано и открыто");
+
+        // From the list straight into the player.
+        foreach (var turn in new[] { 1, 2 })
+        {
+            window.Open(calls: true);
+            await Task.Delay(700);
+            window.CallsPage.OpenRow("20000000-lekcia");
+            await Task.Delay(420);
+            shot($"list-flight-{turn}");
+            await Task.Delay(1400);
+            Note($"Из списка в плеер, {turn}");
+        }
+        shot("record-list");
+
+        // The same file again.
+        window.Import([Path.Combine(root, "Лекция 3.mp4")], []);
+        await Task.Delay(1200);
+        shot("open-again");
+        Note("Тот же файл");
+
+        empty = true;
+        window.Open(calls: true);
+        window.RefreshArchive();
+        core.Say(new { type = "calls", calls = Array.Empty<object>() });
+        await Task.Delay(900);
+        shot("list-empty");
+    }
+
+    private void Note(string what) =>
+        log.AppendLine($"{what}: запись {client.Id}, только чтение {client.ReadOnly}, заданий {client.FileJobs.Count}, в фокусе {System.Windows.Input.Keyboard.FocusedElement?.GetType().Name}");
+
+    // Invented recordings
+
+    private void Invent()
+    {
+        var today = DateTime.Today;
+        Add("20000000-vitrina", today.AddHours(14).AddMinutes(20), "Разбор новой витрины", Kinds.Video, 2880, frame: 1, job: ("running", "speech", 1270));
+        Add("20000000-intervju", today.AddHours(14).AddMinutes(21), "Интервью с поставщиком", Kinds.Audio, 1260, job: ("waiting", "loading", 0));
+        Add("20000000-lekcia", today.AddHours(10).AddMinutes(5), "Лекция 3. Как читать карту", Kinds.Video, 1980, frame: 2,
+            parts: [[1, .34], [0, .12], [2, .2], [1, .22], [null, .04], [2, .08]], minutes: true);
+        Add("20000000-stend", today.AddDays(-1).AddHours(11).AddMinutes(30), null, Kinds.Call, 94, topic: "Подготовка стенда к выставке",
+            parts: [[1, .4], [0, .3], [3, .3]], minutes: true);
+        Add("20000000-planerka", today.AddDays(-1).AddHours(9), null, Kinds.Call, 1500, topic: "Планёрка", parts: [[0, .25], [1, .35], [2, .25], [3, .15]], minutes: true);
+        Add("20000000-podryadchik", today.AddDays(-5).AddHours(16), "Созвон с подрядчиком", Kinds.Video, 2400, frame: 3, marked: true, parts: [[0, .5], [1, .5]]);
+        Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 2000, parts: [[1, .7], [2, .3]]);
+        Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: ("failed", "speech", 30));
+        Add("20000000-staroe", today.AddDays(-40).AddHours(10), null, Kinds.Call, 3960, topic: "Итоги квартала", parts: [[0, .3], [1, .7]]);
+    }
+
+    private void Add(string id, DateTime started, string? title, string kind, int length, int frame = 0, double?[][]? parts = null,
+        bool minutes = false, bool marked = false, string? topic = null, (string State, string Stage, double Done)? job = null)
+    {
+        var folder = Path.Combine(Recordings, id);
+        Directory.CreateDirectory(folder);
+        var source = kind == Kinds.Call ? null : Path.Combine(root, (title ?? id) + ".wav");
+        if (source != null) PlayerDemo.WriteWave(source, 16000, 1, speaker => speaker != null);
+        if (frame > 0) Picture(Path.Combine(folder, "frames", "cover.png"), frame);
+        var file = source == null ? null : new Dictionary<string, object?>
+        {
+            ["state"] = job?.State ?? "done", ["stage"] = job?.Stage ?? "done", ["processed_s"] = job?.Done ?? length, ["duration_s"] = length,
+            ["progress"] = job is { Stage: "speech" } j && j.State != "failed" ? 100.0 * j.Done / length : null,
+            ["error"] = job?.State == "failed" ? new { code = "codec", message = "Файл повреждён: звук не читается дальше 0:30." } : null,
+            ["source"] = Source(source),
+        };
+        calls.Add(new()
+        {
+            ["id"] = id, ["started"] = started.ToString("s"), ["length_s"] = job == null ? length : 0, ["bytes"] = 1 << 20, ["sound"] = 1 << 20,
+            ["minutes"] = minutes, ["away"] = false, ["topic"] = topic, ["words"] = null, ["from_file"] = source != null, ["file"] = file,
+            ["title"] = title, ["kind"] = kind, ["marked"] = marked,
+            ["parts"] = job == null ? parts : null,
+            ["frames"] = frame > 0 ? new[] { new { file = "frames/cover.png", at_s = 60, cover = true } } : Array.Empty<object>(),
+        });
+        if (job != null)
+            jobs[id] = new(file!) { ["call"] = id, ["name"] = Path.GetFileName(source) };
+    }
+
+    private static object Source(string path)
+    {
+        var info = new FileInfo(path);
+        return new { name = Path.GetFileNameWithoutExtension(path) + ".mp4", path = info.FullName, size = info.Length,
+            mtime_ns = (info.LastWriteTimeUtc.Ticks - DateTime.UnixEpoch.Ticks) * 100, error = (object?)null };
+    }
+
+    /// <summary>A made-up still of a video: a map, a room or a screen.</summary>
+    private static void Picture(string path, int kind)
+    {
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        var visual = new DrawingVisual();
+        using (var g = visual.RenderOpen())
+        {
+            Brush back = kind switch
+            {
+                1 => new LinearGradientBrush(Color.FromRgb(0x3a, 0x2a, 0x22), Color.FromRgb(0x8a, 0x5a, 0x3a), 90),
+                2 => new SolidColorBrush(Color.FromRgb(0x1f, 0x33, 0x2e)),
+                _ => new LinearGradientBrush(Color.FromRgb(0x24, 0x3b, 0x5a), Color.FromRgb(0x6a, 0x8a, 0xaa), 45),
+            };
+            g.DrawRectangle(back, null, new Rect(0, 0, 320, 180));
+            var pen = new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0xff, 0xff, 0xff)), 3);
+            if (kind == 2)
+                for (var i = 0; i < 5; i++) g.DrawEllipse(null, pen, new Point(200 + i * 6, 110), 30 + i * 18, 18 + i * 11);
+            else if (kind == 1)
+            {
+                g.DrawRectangle(new SolidColorBrush(Color.FromRgb(0xf2, 0xc9, 0x8a)), null, new Rect(40, 40, 240, 70));
+                g.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x6a, 0x3a, 0x2a)), null, new Rect(70, 110, 40, 60));
+                g.DrawRectangle(new SolidColorBrush(Color.FromRgb(0x6a, 0x3a, 0x2a)), null, new Rect(220, 110, 30, 60));
+            }
+            else
+            {
+                g.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xe8, 0xd0, 0xb8)), null, new Point(110, 95), 34, 40);
+                g.DrawEllipse(new SolidColorBrush(Color.FromRgb(0xd8, 0xc0, 0xa8)), null, new Point(220, 100), 30, 36);
+            }
+        }
+        var bitmap = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path);
+        png.Save(file);
+    }
+
+    private object[] Jobs() => jobs.Values.ToArray<object>();
+
+    private Dictionary<string, object?> Find(string id) => calls.First(call => (string)call["id"]! == id);
+
+    private object Session(string id)
+    {
+        var call = Find(id);
+        var job = jobs.GetValueOrDefault(id);
+        var partial = job != null && (string)job["state"]! != "done";
+        var lines = partial ? Lines.Take(4).ToArray() : Lines;
+        var names = new[] { "Я", "Ведущий", "Собеседник 2", "Собеседник 3" };
+        var utterances = lines.Select((line, i) => new
+        {
+            id = i,
+            track = line.Speaker == 0 ? Tracks.Mic : Tracks.System,
+            parts = new[]
+            {
+                new
+                {
+                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = line.Text,
+                    speaker = partial && line.Speaker != 0 ? null : line.Speaker,
+                    label = partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
+                    certainty = partial || line.Speaker == null ? "unknown" : "certain",
+                    reason = (string?)null, overlap = false, manual = false, pending = false, incomplete = false,
+                },
+            },
+        });
+        var file = call["file"] is Dictionary<string, object?> saved ? new Dictionary<string, object?>(saved) : null;
+        if (file != null && job != null)
+            foreach (var key in new[] { "state", "stage", "processed_s", "progress", "error" }) file[key] = job[key];
+        return new
+        {
+            id, folder = Path.Combine(Recordings, id), past = true, phase = "done", elapsed_s = call["length_s"] is 0 ? (object?)95 : call["length_s"],
+            speakers_state = partial ? "pending" : "done",
+            speakers = partial ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
+            utterances, file, minutes = (object?)null, minutes_items = Array.Empty<object>(),
+            title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
+            parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
+            frames = call["frames"], loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
+        };
+    }
+
+    private void Finish(string id)
+    {
+        var job = jobs[id];
+        (job["state"], job["stage"], job["processed_s"], job["progress"]) = ("done", "done", job["duration_s"], null);
+        var call = Find(id);
+        (call["length_s"], call["parts"]) = (job["duration_s"], new double?[][] { [1, .3], [0, .15], [2, .25], [1, .2], [3, .1] });
+        ((Dictionary<string, object?>)call["file"]!)["state"] = "done";
+        ((Dictionary<string, object?>)call["file"]!)["stage"] = "done";
+        core.Say(new { type = "file_jobs", file_jobs = Jobs() });
+        core.Say(new { type = "session_started", session = Session(id) });
+    }
+
+    private static double Seconds(string at) => at.Split(':').Aggregate(0.0, (sum, part) => sum * 60 + double.Parse(part));
+
+    private object[] Imported(JsonElement paths)
+    {
+        var answers = new List<object>();
+        foreach (var path in paths.EnumerateArray().Select(item => item.GetString()!))
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            if (name == "Лекция 3")
+            {
+                answers.Add(new { path, changed = false, same = "20000000-lekcia" });
+                continue;
+            }
+            var id = $"20000000-new{calls.Count}";
+            Add(id, DateTime.Now, name, path.EndsWith(".mp4") ? Kinds.Video : Kinds.Audio, 720, frame: path.EndsWith(".mp4") ? 3 : 0,
+                job: (jobs.Count == 2 ? "running" : "waiting", "speech", 0));
+            calls.Insert(0, calls[^1]);
+            calls.RemoveAt(calls.Count - 1);
+            answers.Add(new { path, changed = true, call = id });
+        }
+        core.Say(new { type = "file_jobs", file_jobs = Jobs() });
+        return answers.ToArray();
+    }
+
+    private void Save(string name)
+    {
+        window.UpdateLayout();
+        var content = (FrameworkElement)window.Content;
+        var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
+        var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * scale), (int)(content.ActualHeight * scale),
+            96 * scale, 96 * scale, PixelFormats.Pbgra32);
+        var back = new DrawingVisual();
+        using (var context = back.RenderOpen())
+            context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        bitmap.Render(back);
+        bitmap.Render(content);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(Path.Combine(shots!, name));
+        png.Save(file);
+    }
+
+    /// <summary>Answers commands as the core would, with the invented recordings.</summary>
+    private sealed class DemoCore(RecordingsDemo demo) : ICoreChannel
+    {
+        private readonly Channel<string> lines = Channel.CreateUnbounded<string>();
+
+        public void Say(object message) => lines.Writer.TryWrite(JsonSerializer.Serialize(message));
+
+        public IAsyncEnumerable<string> ReadAsync() => lines.Reader.ReadAllAsync();
+
+        public Task SendAsync(string line)
+        {
+            var request = JsonDocument.Parse(line).RootElement;
+            var id = request.GetProperty("id").GetInt32();
+            var args = request.GetProperty("args");
+            object reply = new { type = "reply", id, ok = true, changed = true };
+            switch (request.GetProperty("command").GetString())
+            {
+                case "list_calls":
+                    Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.calls.ToArray<object>() });
+                    break;
+                case "open_call":
+                    Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
+                    break;
+                case "import_files":
+                    reply = new { type = "reply", id, ok = true, changed = true, files = demo.Imported(args.GetProperty("paths")) };
+                    break;
+                case "rename_call" or "mark_call":
+                    var call = demo.Find(args.GetProperty("call").GetString()!);
+                    if (args.TryGetProperty("title", out var title)) call["title"] = title.GetString();
+                    if (args.TryGetProperty("marked", out var marked)) call["marked"] = marked.GetBoolean();
+                    Say(new { type = "call_updated", call_updated = new { call = call["id"], title = call["title"], kind = call["kind"], marked = call["marked"] } });
+                    break;
+            }
+            Say(reply);
+            return Task.CompletedTask;
+        }
+
+        public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
