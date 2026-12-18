@@ -19,6 +19,9 @@
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\HandySteno.Overlay\MicText.cs" Link="MicText.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkShape.cs" Link="MicMarkShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\RaySignShape.cs" Link="RaySignShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\RaySignMotion.cs" Link="RaySignMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\RayMotion.cs" Link="RayMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkMotion.cs" Link="MicMarkMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MinutesText.cs" Link="MinutesText.cs" />
     <Compile Include="..\HandySteno.Overlay\CallsText.cs" Link="CallsText.cs" />

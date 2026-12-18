@@ -65,6 +65,8 @@ public partial class SettingsWindow : Window
         CaptureBox.IsChecked = app.Options.HideFromCapture;
         app.Privacy.Changed += DrawCapture;
         DrawCapture();
+        RayMotion.Current.Changed += DrawAnimation;
+        DrawAnimation();
     }
 
     internal event Action? UpdateChanged, MicCheckStarted;
@@ -98,6 +100,7 @@ public partial class SettingsWindow : Window
         UpdateScreen.Stop();
         app.ThemeChanged -= DrawSwatches;
         app.Privacy.Changed -= DrawCapture;
+        RayMotion.Current.Changed -= DrawAnimation;
         Close();
     }
 
@@ -127,6 +130,16 @@ public partial class SettingsWindow : Window
         app.HideFromCapture(CaptureBox.IsChecked == true);
         captureUnsaved = app.OptionsUnsaved;
         DrawCapture();
+    }
+
+    private void SwitchAnimation(object sender, RoutedEventArgs e) => app.ChooseAnimation(AnimationBox.IsChecked == true);
+
+    private void DrawAnimation()
+    {
+        AnimationBox.IsChecked = RayMotion.Current.User;
+        const string still = "Без анимации знаки из лучей сразу показывают итог: ход работы, говорящие и значки остаются.";
+        // The setting itself needs no explanation, the other reasons do.
+        AnimationText.Text = RayMotion.Current is { User: true, Reason: { } reason } ? $"{reason} {still}" : still;
     }
 
     private void DrawCapture()

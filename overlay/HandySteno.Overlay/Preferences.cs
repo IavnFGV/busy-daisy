@@ -39,6 +39,9 @@ public sealed record Preferences
     /// <summary>The windows are not seen in screen sharing and screenshots.</summary>
     public bool HideFromCapture { get; init; }
 
+    /// <summary>Signs of rays move. Off: they show the end of every change at once.</summary>
+    public bool Animation { get; init; } = true;
+
     /// <summary>Who kept the minutes last time. The consent to send text is asked for every call again.</summary>
     public string? Minutes { get; init; }
 
