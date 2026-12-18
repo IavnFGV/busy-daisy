@@ -35,6 +35,7 @@ class Piece:
     speech_start: int
     speech_end: int
     seam: int | None
+    confirmed_at: float | None = None
 
 
 def overlapping(a, b):
@@ -79,8 +80,9 @@ def stitch(left, right, seam, *, edge_slack=0):
 
 
 class Segmenter:
-    def __init__(self, vad, emit, probabilities=None):
+    def __init__(self, vad, emit, probabilities=None, final_clock=None):
         self.emit = emit
+        self.final_clock = final_clock
         self.probabilities = probabilities or vad.probabilities
         self.step = round(vad.step * RATE)
         self.audio = np.empty(0, dtype=np.int16)
@@ -139,12 +141,22 @@ class Segmenter:
             self.send('draft', end, end)
             self.last_draft = end
 
-    def send(self, kind, end, speech_end):
+    def send(self, kind, end, speech_end, confirmed_at=None):
         origin = max(self.origin, end - DRAFT_WINDOW) if kind == 'draft' else self.origin
         self.emit(Piece(kind, origin, self.slice(origin, end).copy(),
-                        self.speech_start, speech_end, self.seam))
+                        self.speech_start, speech_end, self.seam, confirmed_at))
+
+    def candidate(self):
+        if self.low is None or self.low - self.speech_start < MIN_SPEECH:
+            return None
+        end = self.low + PAD
+        if end > self.offset + len(self.audio) or end > self.origin + LIMIT:
+            return None
+        return Piece('final', self.origin, self.slice(self.origin, end).copy(),
+                     self.speech_start, self.low, self.seam)
 
     def finish(self, speech_end, available):
         if speech_end - self.speech_start >= MIN_SPEECH:
-            self.send('final', min(available, speech_end + PAD, self.origin + LIMIT), speech_end)
+            confirmed_at = self.final_clock() if self.final_clock is not None else None
+            self.send('final', min(available, speech_end + PAD, self.origin + LIMIT), speech_end, confirmed_at)
         self.speech_start = self.low = self.seam = None
