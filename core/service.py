@@ -137,7 +137,8 @@ class CallService:
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
                              resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
-        self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress) if file_settings and recordings else None
+        self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
+                                  observe=self.refresh_file) if file_settings and recordings else None
         self.tidying, self.closed = threading.Event(), False
         self.tidy_thread = None
         if recordings is not None:
@@ -464,6 +465,41 @@ class CallService:
         else:
             self.send(type='file_jobs', file_jobs=self.state['file_jobs'])
 
+    def refresh_file(self):
+        with self.lock:
+            shown = self.session
+            if shown is None or not self.state['session'].get('read_only'):
+                return
+            # Reread the whole transcript only after the worker saved a new checkpoint.
+            job = next((job for job in self.state['file_jobs'] if job['call'] == shown.folder.name), None)
+            seen = (shown.folder, job and (job['state'], job['stage'], job['processed_s']))
+            if job is not None and seen == getattr(self, 'refreshed', None):
+                return
+            self.refreshed = seen
+        latest = PastSession(shown.folder)
+        if latest.file['stage'] == 'done':
+            with suppress(CommandError):
+                self.show_call(shown.folder.name, expected=shown)
+            return
+        with self.lock:
+            if self.session is not shown or self.active:
+                return
+            job = next((job for job in self.state['file_jobs'] if job['call'] == shown.folder.name), None)
+            if job:
+                latest.file['state'] = job['state']
+            shown.file, shown.clock = latest.file, latest.clock
+            for key, rows in latest.rows():
+                item = dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
+                if self.utterances.get(key) != item:
+                    shown.groups[key] = rows
+                    if key not in self.utterances:
+                        shown.results.append(rows[0])
+                    if rows[0]['track'] == 'system':
+                        shown.take_speakers(key, rows)
+                    self.publish_utterance(key, rows)
+            self.update(shown, file=shown.file, elapsed_s=shown.clock.target()[0] // RATE)
+        self.publish_speakers(shown)
+
     def file_action(self, action, callback):
         if self.file_jobs is None:
             raise CommandError('unavailable', 'Здесь нельзя обрабатывать файлы.')
@@ -517,9 +553,7 @@ class CallService:
             changed = resume(folder)
             with self.lock:
                 if changed and self.session is not None and self.session.folder == folder:
-                    self.leave()
-                    self.send(type='notices', notices=[])
-                    self.send(type='session_closed')
+                    self.update(self.session, read_only=True)
             return changed
 
         return self.file_action('resume', resume_file)
@@ -590,14 +624,18 @@ class CallService:
             self.keepers = [k for k in self.keepers if k not in keepers]
 
     def open_call(self, call):
+        return self.show_call(call)
+
+    def show_call(self, call, *, expected=None):
         """Show a saved call in place of the finished one."""
         if self.active:
             raise CommandError('busy', 'Сначала остановите запись.')
         folder = self.call_folder(call)
-        if self.file_jobs is not None and self.file_jobs.busy(folder):
-            raise CommandError('busy', 'Сначала остановите обработку файла.')
+        with self.lock:
+            own_job = (self.file_jobs is not None and self.file_jobs.folder == folder
+                       and self.file_jobs.process is not None)
         try:
-            with recording_lock(folder) if has_import(folder) else nullcontext(True) as free:
+            with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
                 if not free:
                     raise CommandError('busy', 'Этот файл обрабатывает другая копия программы.')
                 shown = self.session
@@ -606,7 +644,7 @@ class CallService:
                     if prior is None:
                         return False
                     details = file_details(folder)
-                    if details and all(details[key] == prior[key] for key in ('stage', 'processed_s')):
+                    if details and prior['stage'] == 'done' and details == prior:
                         with self.lock:
                             shown.file = details
                             self.update(shown, file=details)
@@ -623,6 +661,8 @@ class CallService:
             raise CommandError('storage', f'Не удалось прочитать эту запись ({type(error).__name__}).') from error
         self.publish_options()
         with self.lock:
+            if expected is not None and (self.session is not expected or self.active):
+                return False
             self.leave()
             self.session = session
             for key, rows in session.rows():
@@ -632,9 +672,13 @@ class CallService:
                 id=folder.name, folder=self.local_folder(session), past=True, phase='done', elapsed_s=session.clock.target()[0] // RATE,
                 lag_s=0, queue=0, speakers_state=session.diar_state, can_undo=can_undo, drafts=dict.fromkeys(TRACKS, ''), stages=[],
                 speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
+                read_only=bool(session.file and session.file['stage'] != 'done'),
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
             self.state['session'].update(session_info)
             if session.file:
+                job = next((job for job in self.state['file_jobs'] if job['call'] == call), None)
+                if job and session.file['stage'] != 'done':
+                    session.file['state'] = job['state']
                 self.state['session']['file'] = session.file
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
@@ -986,8 +1030,7 @@ class CallService:
         session = self.session
         if session is None:
             raise CommandError('no_session', 'Записи ещё нет.')
-        if (getattr(session, 'file', None) or {}).get('state') in ('paused', 'failed'):
-            raise CommandError('busy', 'Сначала завершите распознавание файла.')
+        self.check_file_edit()
         try:
             changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
@@ -1000,9 +1043,14 @@ class CallService:
         return changed
 
     def known(self, speaker):
+        self.check_file_edit()
         if not whole(speaker) or self.session is None or speaker not in self.session.speakers()[0]:
             raise CommandError('unknown_speaker', 'Такого собеседника уже нет.')
         return speaker
+
+    def check_file_edit(self):
+        if (getattr(self.session, 'file', None) or {}).get('stage', 'done') != 'done':
+            raise CommandError('busy', 'Сначала завершите распознавание файла. Пока текст доступен только для чтения.')
 
     def rename_speaker(self, speaker, name):
         if not isinstance(name, str) or not name.strip() or len(name) > 100:

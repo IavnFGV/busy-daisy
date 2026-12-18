@@ -37,7 +37,7 @@ def create_import(folder, source):
         db.execute('CREATE TABLE state (data TEXT NOT NULL)')
         db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
         db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
-            source=source, stage='speech', position=0, done=0, total=None, segment=None, pending=[], error=None,
+            source=source, stage='loading', position=0, done=0, total=None, segment=None, pending=[], error=None,
         )),))
 
 
@@ -66,8 +66,11 @@ def source_view(source):
 
 
 def status(state):
+    progress = None
+    if state['stage'] == 'speech' and state['total'] is not None and state['total'] > 0:
+        progress = min(100, max(0, 100 * state['done'] / RATE / state['total']))
     return dict(processed_s=state['done'] / RATE, duration_s=state['total'], error=state['error'],
-                stage=state['stage'])
+                stage=state['stage'], progress=progress)
 
 
 def has_import(folder):
@@ -210,11 +213,15 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
             try:
                 with hold_source(state['source']):
                     path = state['source']['path']
-                    if state['stage'] == 'speech':
+                    if state['stage'] in ('loading', 'speech'):
                         with reader(path) as (duration, blocks):
                             state['total'] = duration
+                            state['stage'] = 'loading'
                             checkpoint(db, state)
-                            recognize(db, state, blocks, *models(settings))
+                            loaded = models(settings)
+                            state['stage'] = 'speech'
+                            checkpoint(db, state)
+                            recognize(db, state, blocks, *loaded)
                     rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
                     if settings.get('diarization_models') and rows:
                         try:
