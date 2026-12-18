@@ -110,6 +110,13 @@ public sealed record SavedCall(
     public bool Call => Sort == Kinds.Call || Marked;
 }
 
+/// <summary>Video Descriptor is on this computer. Offered: the user has answered the offer to move its records.</summary>
+public sealed record VdImport(bool Found, bool Offered);
+
+/// <summary>How the move went. Before: moved by an earlier run. Notes: moved, but with something to know.</summary>
+public sealed record VdReport(int Moved, int Before, int Projects, IReadOnlyList<VdProblem> Failed, IReadOnlyList<VdProblem> Notes);
+public sealed record VdProblem(string Title, string Reason);
+
 public static class Kinds
 {
     public const string Call = "call";

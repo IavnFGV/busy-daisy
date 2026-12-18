@@ -30,6 +30,7 @@ from recording_media import read_media, refresh_parts
 from media_jobs import MediaJobs
 from projects import Projects, ProjectError, ProjectSession
 from session import recording_lock, recover_recordings
+import vd_import
 
 
 PROTOCOL = 1
@@ -92,10 +93,12 @@ class CallService:
     """
 
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
-                 microphone=None, remove=recycle, file_settings=None):
+                 microphone=None, remove=recycle, file_settings=None, vd_workspace=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
+        self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
+        self.importing = threading.Lock()
         self.remove = remove
         self.microphone = microphone
         self.mic_events = Queue(MIC_LOG_LIMIT)
@@ -124,7 +127,8 @@ class CallService:
                           session=None, notices=notices, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), file_job=None, file_jobs=[],
                           minutes_options=self.connections.options.state(),
-                          microphone=microphone and {**microphone.state(), **self.mic_check.state()})
+                          microphone=microphone and {**microphone.state(), **self.mic_check.state()},
+                          vd_import=self.vd_state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
                              keep_sound=self.keep_sound, stop=self.stop, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
@@ -143,7 +147,8 @@ class CallService:
                              create_project=self.create_project, rename_project=self.rename_project,
                              add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
-                             delete_project_with_calls=self.delete_project_with_calls, open_project=self.open_project)
+                             delete_project_with_calls=self.delete_project_with_calls, open_project=self.open_project,
+                             import_vd=self.import_vd, decline_vd=self.decline_vd)
         self.media_jobs = MediaJobs(self.lock, self.media_ready) if recordings else None
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
                                   observe=self.refresh_file) if file_settings and recordings else None
@@ -638,6 +643,49 @@ class CallService:
         with self.project_storage() as projects:
             grouped = projects.grouped([call for call in calls if call['id'] != running])
         self.send(type='calls', calls=grouped)
+        return True
+
+    # Video Descriptor: its records are moved once into our own format, its folder is never changed.
+
+    def vd_state(self):
+        if self.recordings is None or not self.vd_workspace:
+            return None
+        try:
+            offered = vd_import.read_ledger(self.recordings.folder) is not None
+        except OSError:
+            offered = True
+        return dict(found=True, offered=offered)
+
+    def publish_vd(self):
+        with self.lock:
+            state = self.vd_state()
+            if state != self.state['vd_import']:
+                self.state['vd_import'] = state
+                self.send(type='vd_import', vd_import=state)
+
+    def import_vd(self):
+        """Moves what has not been moved yet and tells how it went."""
+        if self.recordings is None or not self.vd_workspace:
+            raise CommandError('unavailable', 'Папка Video Descriptor не найдена.')
+        if not self.importing.acquire(blocking=False):
+            raise CommandError('busy', 'Записи Video Descriptor уже переносятся.')
+        try:
+            report = vd_import.run(self.vd_workspace, self.recordings.folder)
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', f'Не удалось перенести записи ({type(error).__name__}).') from error
+        finally:
+            self.importing.release()
+        self.publish_vd()
+        return dict(changed=bool(report['moved'] or report['projects']), report=report)
+
+    def decline_vd(self):
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь записей нет.')
+        try:
+            vd_import.decline(self.recordings.folder)
+        except OSError as error:
+            raise CommandError('storage', f'Не удалось сохранить ответ ({type(error).__name__}).') from error
+        self.publish_vd()
         return True
 
     @contextmanager

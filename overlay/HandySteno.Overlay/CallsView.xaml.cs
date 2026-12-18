@@ -105,6 +105,45 @@ public partial class CallsView : UserControl
         Added.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
+    private string? vdReport;
+    private bool vdWorking;
+
+    /// <summary>The offer to move records of Video Descriptor, then what has become of them, until it is put away.</summary>
+    private void DrawVd()
+    {
+        var offered = VdText.Offered(client) && !client.Busy;
+        VdOffer.Visibility = offered || vdWorking || vdReport != null ? Visibility.Visible : Visibility.Collapsed;
+        VdOfferText.Text = vdWorking ? VdText.Working : vdReport ?? VdText.Offer;
+        var asking = vdReport == null && !vdWorking;
+        VdMove.Visibility = VdLater.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
+        VdDone.Visibility = vdReport != null ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void ImportVd(object sender, RoutedEventArgs e) => run(async () =>
+    {
+        vdWorking = true;
+        DrawVd();
+        try { vdReport = VdText.Report(await client.ImportVdAsync()); }
+        catch (CoreException error) { vdReport = error.Message; }
+        finally
+        {
+            vdWorking = false;
+            refresh.Invalidate();
+            if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
+            Draw();
+            VdDone.Focus();
+        }
+    });
+
+    private void DeclineVd(object sender, RoutedEventArgs e) => run(() => client.DeclineVdAsync());
+
+    private void CloseVd(object sender, RoutedEventArgs e)
+    {
+        vdReport = null;
+        Draw();
+        OpenButton.Focus();
+    }
+
     private void HideAdded(object sender, RoutedEventArgs e)
     {
         ShowAdded(null);
@@ -182,6 +221,7 @@ public partial class CallsView : UserControl
                 .Select(row => ((string)row.Tag, row.TranslatePoint(new Point(), viewport).Y, row.ActualHeight)), viewport.ActualHeight)
             : null;
 
+        DrawVd();
         Note.Text = client.Busy ? "Идёт запись звонка. Открыть запись можно будет после неё, файлы подождут в очереди." : "";
         Note.Visibility = Note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var now = DateTime.Now;

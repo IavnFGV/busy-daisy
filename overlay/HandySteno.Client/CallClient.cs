@@ -76,6 +76,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
     /// <summary>Null when this core does not let the folder be chosen.</summary>
     public RecordingsFolder? Recordings { get; private set; }
+    /// <summary>Video Descriptor is on this computer. Null when it is not or the core does not say.</summary>
+    public VdImport? VdImport { get; private set; }
     /// <summary>Null when this core cannot switch it.</summary>
     public Microphone? Microphone { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
@@ -217,6 +219,13 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> MarkMeAsync(int speaker) => Command("mark_file_me", new { speaker });
 
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
+
+    /// <summary>Moves the records of Video Descriptor not moved yet into the recordings. Its folder is only read.</summary>
+    public async Task<VdReport> ImportVdAsync() =>
+        (await Request("import_vd", new { })).GetProperty("report").Deserialize<VdReport>(Json)!;
+
+    /// <summary>The user does not want them now: the offer is not shown again.</summary>
+    public Task<bool> DeclineVdAsync() => Command("decline_vd", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
     public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
     public async Task<string> CreateProjectAsync(IEnumerable<string> calls, string? title = null) =>
@@ -281,6 +290,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Notices = Read<Notice[]>(state, "notices");
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
+                VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 MinutesOptions = state.TryGetProperty("minutes_options", out var options) ? options.Deserialize<MinutesOptions?>(Json) : null;
                 FileJob = state.TryGetProperty("file_job", out var job) ? job.Deserialize<FileWork?>(Json) : null;
@@ -302,6 +312,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
+            case "vd_import": VdImport = message.GetProperty("vd_import").Deserialize<VdImport?>(Json); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;
             case "microphone_log":
                 if (message.TryGetProperty("event", out var name) && name.ValueKind == JsonValueKind.String &&

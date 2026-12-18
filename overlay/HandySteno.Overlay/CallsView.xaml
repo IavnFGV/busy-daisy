@@ -17,6 +17,18 @@
                 <TextBlock x:Name="AddedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
+        <Border x:Name="VdOffer" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4"
+                Padding="14,8,8,8" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="VdOfferText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
+                    <Button x:Name="VdMove" Content="Перенести" Click="ImportVd" Style="{StaticResource Primary}" Padding="14,0"/>
+                    <Button x:Name="VdLater" Content="Не сейчас" Click="DeclineVd" Margin="6,0,0,0"
+                            ToolTip="Больше не спрашивать. Перенести можно в настройках"/>
+                    <Button x:Name="VdDone" Content="Понятно" Click="CloseVd" Visibility="Collapsed"/>
+                </StackPanel>
+            </StackPanel>
+        </Border>
         <StackPanel x:Name="SelectionBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,4" Visibility="Collapsed">
             <TextBlock x:Name="SelectionText" VerticalAlignment="Center"/>
             <Button Content="Собрать в проект" Click="GatherSelected"/>

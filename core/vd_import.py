@@ -1,0 +1,207 @@
+"""One-time move of Video Descriptor records into our own format. The VD folder is only read, never changed."""
+
+from datetime import datetime
+import json
+import os
+from pathlib import Path
+import shutil
+import sqlite3
+import time
+
+from archive import Busy, NAME
+from file_audio import AWAY, MediaError, identify
+from file_transcription import DATABASE, store
+from projects import ProjectError, Projects
+from recording_info import write_info
+from segment import RATE
+from session import write_transcript
+import vd_library
+
+
+LEDGER = 'video-descriptor.json'  # In the recordings folder: what has been moved, so nothing is moved twice.
+NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
+
+
+def default_workspace(environ=None):
+    """Where the installed Video Descriptor keeps its records, or None."""
+    environ = os.environ if environ is None else environ
+    appdata = environ.get('LOCALAPPDATA')
+    if not appdata:
+        return None
+    app = Path(appdata) / 'Programs' / 'VideoDescriptor' / 'windows-app'
+    configs = [app / 'config.example.json', environ.get('VIDEO_DESCRIPTOR_CONFIG') or app / 'config.local.json']
+    return vd_library.find_workspace(appdata, configs)
+
+
+def read_ledger(root):
+    """None until the user has answered the offer once."""
+    try:
+        data = json.loads((root / LEDGER).read_text(encoding='utf-8'))
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError):
+        return dict(records={}, projects={})
+    if not isinstance(data, dict):
+        return dict(records={}, projects={})
+    records = data.get('records') if isinstance(data.get('records'), dict) else {}
+    projects = data.get('projects') if isinstance(data.get('projects'), dict) else {}
+    return dict(records=records, projects=projects)
+
+
+def write_ledger(root, ledger):
+    root.mkdir(parents=True, exist_ok=True)
+    part = root / (LEDGER + '.part')
+    part.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf-8')
+    part.replace(root / LEDGER)
+
+
+def source_of(path):
+    """Size and time of the file as it is now, so that it plays as our own imports do. Never opened."""
+    try:
+        return identify(path), None
+    except MediaError as error:
+        if error.code != 'offline':
+            # Kept as it was: "Указать файл" finds it later.
+            return dict(path=str(path), size=None, mtime_ns=None), 'Исходный файл не найден: послушать можно будет, когда он будет указан.'
+    try:
+        info = os.lstat(path)  # Attributes only: this does not download the file.
+    except OSError:
+        return dict(path=str(path), size=None, mtime_ns=None), 'Исходный файл не найден.'
+    if getattr(info, 'st_file_attributes', 0) & AWAY:
+        note = 'Исходный файл только в облаке: послушать можно будет, когда он скачается.'
+    else:
+        note = None
+    return dict(path=str(path), size=info.st_size, mtime_ns=info.st_mtime_ns), note
+
+
+def folder_for(root, created):
+    """Named by the time Video Descriptor made the record, so the list puts it on its own day."""
+    when = created if isinstance(created, (int, float)) else time.time()
+    try:
+        stamp = datetime.fromtimestamp(when).strftime('%Y%m%d-%H%M%S')
+    except (OverflowError, OSError, ValueError):
+        stamp = time.strftime('%Y%m%d-%H%M%S')
+    for tail in range(1_000_000):
+        folder = root / f'{stamp}-{tail:09d}'
+        if not folder.exists():
+            folder.mkdir(parents=True)
+            return folder
+    raise OSError('no free name')
+
+
+def rows_of(data):
+    """Utterances in the shape of session.json. Speakers are numbered from 1 in the order they first speak."""
+    names, numbers, rows = data['speaker_names'], {}, []
+    for key, segment in enumerate(data['segments']):
+        speaker, number = segment['speaker'], None
+        if speaker is not None and speaker != 'unknown':
+            number = numbers.setdefault(speaker, len(numbers) + 1)
+        name = names.get(str(speaker)) if number is not None else None
+        label = name.strip() if isinstance(name, str) and name.strip() else (
+            f'Собеседник {number}' if number is not None else 'Собеседник ?')
+        start = segment['start'] or 0
+        text = segment['text']
+        rows.append(dict(
+            track='system', start=start, end=segment['end'], speech_start=start, speech_end=segment['end'] if segment['end'] is not None else start,
+            text=text, words=[], delay_s=0, status='ok' if text.strip() else 'unrecognized',
+            failed_chunks=0, empty_chunks=0, incomplete=False, utterance_id=key,
+            speaker=label, speaker_id=number, speaker_confidence=None, speaker_level=None, speaker_reason=None,
+            speaker_manual=False, overlap=False, speaker_pending=False))
+    return rows
+
+
+def write_record(root, record, data):
+    """One VD record becomes one recording of ours, made from a file and already recognised."""
+    rows = rows_of(data)
+    duration = record.get('duration_s')
+    if duration is None:
+        duration = max([0] + [row['end'] or row['start'] for row in rows])
+    source, note = source_of(record['source'])
+    folder = folder_for(root, record.get('created'))
+    try:
+        with store(folder, create=True) as db, db:
+            db.execute('CREATE TABLE state (data TEXT NOT NULL)')
+            db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+            db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
+                source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
+                segment=None, pending=[], error=None), ensure_ascii=False),))
+        write_transcript(folder, rows)
+        write_info(folder, dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False,
+                                length_s=duration))
+        for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])):
+            if text is not None:
+                (folder / name).write_text(text, encoding='utf-8')
+    except BaseException:
+        shutil.rmtree(folder, ignore_errors=True)
+        raise
+    return folder, note
+
+
+def run(workspace, root):
+    """Moves what has not been moved yet. One unreadable record never stops the rest."""
+    ledger = read_ledger(root) or dict(records={}, projects={})
+    report = dict(moved=0, before=0, projects=0, failed=[], notes=[])
+    records = vd_library.list_records(workspace)
+    for record in records:
+        key = record['id']
+        name = record.get('title') or key
+        if key in ledger['records']:
+            report['before'] += 1
+            continue
+        if record.get('error'):
+            report['failed'].append(dict(title=name, reason=record['error']))
+            continue
+        data = vd_library.read_record(workspace, key)
+        if data.get('error'):
+            # A part missing, such as the edits, would give a wrong text: better not to move it now.
+            report['failed'].append(dict(title=name, reason=data['error']))
+            continue
+        try:
+            folder, note = write_record(root, record, data)
+        except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+            report['failed'].append(dict(title=name, reason=f'Не удалось сохранить ({type(error).__name__}).'))
+            continue
+        ledger['records'][key] = folder.name
+        write_ledger(root, ledger)
+        report['moved'] += 1
+        if note:
+            report['notes'].append(dict(title=name, reason=note))
+    report['projects'] = move_projects(workspace, root, ledger, report)
+    write_ledger(root, ledger)
+    return report
+
+
+def move_projects(workspace, root, ledger, report):
+    moved = 0
+    projects = Projects(root)
+    for project in vd_library.list_projects(workspace):
+        key, title = project.get('id'), project.get('title')
+        if project.get('error') or not isinstance(key, str) or key in ledger['projects']:
+            if project.get('error'):
+                report['failed'].append(dict(title=title or 'Проект', reason=project['error']))
+            continue
+        calls = [ledger['records'].get(part) for part in project['parts'] if part is not None]
+        calls = [call for call in calls if call and NAME.fullmatch(call) and (root / call).is_dir()]
+        if not calls:
+            continue
+        try:
+            with projects.change() as data:
+                owned = {c for p in data for c in p['calls']}
+                calls = [call for call in calls if call not in owned]
+                if not calls:
+                    continue
+                made = projects.create(data, calls, title if isinstance(title, str) and title.strip() else None)
+                made['calls'] = calls  # The order of Video Descriptor, not by the numbers in the names.
+        except (ProjectError, Busy, OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
+            report['failed'].append(dict(title=title or 'Проект', reason=f'Проект не перенесён ({type(error).__name__}).'))
+            continue
+        ledger['projects'][key] = made['id']
+        moved += 1
+    return moved
+
+
+def decline(root):
+    """The user said no: do not offer again. The button in the settings still works."""
+    if read_ledger(root) is None:
+        write_ledger(root, dict(records={}, projects={}))
+
