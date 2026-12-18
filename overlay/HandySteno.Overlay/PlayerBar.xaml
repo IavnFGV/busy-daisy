@@ -62,6 +62,9 @@
     </UserControl.Resources>
     <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Height="64" Padding="12,0">
         <Grid>
+            <DockPanel>
+                <Button x:Name="VideoButton" DockPanel.Dock="Right" Content="Видео" Click="OpenVideo" FontSize="13" Visibility="Collapsed"/>
+                <Grid>
             <DockPanel x:Name="Controls">
                 <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
                         HorizontalContentAlignment="Left" ToolTip="Пробел">
@@ -80,6 +83,8 @@
             </DockPanel>
             <TextBlock x:Name="Silence" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0" TextWrapping="Wrap"
                        Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                </Grid>
+            </DockPanel>
         </Grid>
     </Border>
 </UserControl>

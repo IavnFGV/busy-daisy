@@ -13,6 +13,7 @@ public partial class PlayerBar : UserControl
     private CallClient client = null!;
     private bool placing, dragging;
     private int? voice = -1;
+    private bool videoButton = true;
 
     public PlayerBar()
     {
@@ -29,9 +30,10 @@ public partial class PlayerBar : UserControl
         }));
     }
 
-    internal void Use(Listening value, CallClient call)
+    internal void Use(Listening value, CallClient call, bool showVideo = true)
     {
         (listening, client) = (value, call);
+        videoButton = showVideo;
         listening.Changed += Draw;
         listening.Moved += Place;
     }
@@ -40,6 +42,7 @@ public partial class PlayerBar : UserControl
     {
         if (!IsVisible) return;
         var choice = listening.Choice;
+        VideoButton.Visibility = videoButton && listening.HasVideo ? Visibility.Visible : Visibility.Collapsed;
         Silence.Text = choice.Message ?? "";
         Silence.Visibility = choice.Playable ? Visibility.Collapsed : Visibility.Visible;
         Controls.Visibility = choice.Playable ? Visibility.Visible : Visibility.Collapsed;
@@ -75,6 +78,8 @@ public partial class PlayerBar : UserControl
         // The sign moves only while something sounds.
         if (listening.Playing) Sign.Push(listening.Level);
     }
+
+    private void OpenVideo(object sender, RoutedEventArgs e) => listening.OpenVideo();
 
     private void Toggle(object sender, RoutedEventArgs e) => listening.Toggle();
 

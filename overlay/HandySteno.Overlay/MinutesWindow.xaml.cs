@@ -82,6 +82,7 @@ public partial class MinutesWindow : Window
     internal void CloseForGood()
     {
         ending = true;
+        listening.CloseVideo();
         SavePlace();
         Close();
     }

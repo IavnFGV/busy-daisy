@@ -36,6 +36,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Phase Phase { get; private set; }
     /// <summary>The call shown now. The core names calls by their beginning.</summary>
     public string? Id { get; private set; }
+    public string Kind { get; private set; } = "call";
+    public string? Title { get; private set; }
     public DateTime? Started => DateTime.TryParseExact(Id?.Split('-') is [var day, var time, ..] ? day + time : null, "yyyyMMddHHmmss",
         CultureInfo.InvariantCulture, DateTimeStyles.None, out var started) ? started : null;
     /// <summary>A saved call was opened, nothing has been recorded just now.</summary>
@@ -313,6 +315,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     {
         FeedChanging?.Invoke();
         Feed.Clear();
+        (Kind, Title) = ("call", null);
         File = null; // Only a recording from a file has it.
         ReadSession(session);
         foreach (var utterance in Read<Utterance[]>(session, "utterances"))
@@ -323,6 +326,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     {
         FeedChanging?.Invoke();
         Feed.Clear();
+        (Kind, Title) = ("call", null);
         (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
     }
@@ -332,6 +336,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         foreach (var field in session.EnumerateObject())
             switch (field.Name)
             {
+                case "kind": Kind = field.Value.GetString() ?? "call"; break;
+                case "title": Title = field.Value.GetString(); break;
                 case "id": Id = field.Value.GetString(); break;
                 case "past": Past = field.Value.GetBoolean(); break;
                 case "file": File = field.Value.Deserialize<FileWork?>(Json); break;
