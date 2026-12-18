@@ -923,7 +923,7 @@ os._exit(0)
 
         def speakers(_):
             made.append(1)
-            return None
+            return object()
         loaded = Loaded(lambda _: (Speech(), Words()), speakers)
         replies = []
         with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
