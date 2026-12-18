@@ -87,7 +87,7 @@ def describe(folder):
         sizes = {name: item.st_size for name, item in info.items()}
         if not {'session.json', DATABASE, *SOUND} & set(info):
             return None
-        call = dict(id=folder.name, started=started(folder.name), length_s=int(length(folder, info)), bytes=sum(sizes.values()),
+        call = dict(id=folder.name, started=started(folder.name), length_s=length(folder, info), bytes=sum(sizes.values()),
                     sound=sum(sizes.get(name, 0) for name in SOUND),
                     minutes='minutes.json' in info, away=any(is_away(item) for item in info.values()), topic=None, words=None,
                     from_file=DATABASE in info)
@@ -101,7 +101,9 @@ def describe(folder):
         if DATABASE in info and not is_away(info[DATABASE]):
             call['file'] = file_details(folder)
             if call['file']:
-                call['length_s'] = int(call['file']['duration_s'] or call['file']['processed_s'])
+                call['length_s'] = call['file']['duration_s'] or call['file']['processed_s']
+        call['duration_s'] = call['length_s']
+        call['length_s'] = int(call['length_s'])
         for field, name, read in (('topic', 'minutes.json', topic), ('words', 'session.txt', first_words)):
             if name in info and not is_away(info[name]) and (name != 'minutes.json' or sizes[name] < MINUTES_MAX):
                 with suppress(OSError, ValueError, KeyError, TypeError):
@@ -226,6 +228,8 @@ class PastSession(Session):
         self.device = None
         self.written = {track: sizes.get(f'{track}.wav', 0) for track in TRACKS}
         duration = self.file and (self.file['duration_s'] if self.file['state'] == 'done' else self.file['processed_s'])
+        if not self.file:
+            duration = read_info(folder, from_file=False).get('length_s', duration)
         self.clock = End(max([duration or length(folder, info)] + [row['end'] or row['start'] for row in rows]))
         self.timeline = SpeakerTimeline()
         if self.file:
