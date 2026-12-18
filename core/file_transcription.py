@@ -2,13 +2,14 @@
 
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
-from contextlib import ExitStack, closing, contextmanager, nullcontext
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 import json
 import os
 from pathlib import Path
 import queue
 import sqlite3
 import threading
+import time
 
 import numpy as np
 
@@ -25,6 +26,7 @@ from session import recording_lock, seconds, text, write_transcript
 DATABASE = 'file-import.sqlite3'
 SEGMENT_STATE = ('offset', 'edge', 'speech_start', 'low', 'origin', 'last_draft', 'seam')
 CHECKPOINT = 2 * RATE
+VOICES_REPORT_S = 1
 
 
 @contextmanager
@@ -70,8 +72,9 @@ def source_view(source):
 
 def status(state):
     progress = None
-    if state['stage'] == 'speech' and state['total'] is not None and state['total'] > 0:
-        progress = min(100, max(0, 100 * state['done'] / RATE / state['total']))
+    ready = state['done'] if state['stage'] == 'speech' else state.get('voices') if state['stage'] == 'speakers' else None
+    if ready is not None and state['total'] is not None and state['total'] > 0:
+        progress = min(100, max(0, 100 * ready / RATE / state['total']))
     return dict(processed_s=state['done'] / RATE, duration_s=state['total'], error=state['error'],
                 stage=state['stage'], progress=progress)
 
@@ -296,13 +299,30 @@ class Scout(OnlineDiarization):
         yield EMPTY_PCM, True
 
 
-def label(rows, blocks, engine):
+def voices_progress(db, state):
+    """The voices always start over, so their place is only for the eyes."""
+    last = None
+
+    def report(position):
+        nonlocal last
+        now = time.monotonic()
+        if last is None or now - last >= VOICES_REPORT_S:
+            last = now
+            state['voices'] = position
+            with suppress(sqlite3.Error):  # The next report or the result is saved anyway.
+                checkpoint(db, state)
+
+    return report
+
+
+def label(rows, blocks, engine, report=lambda position: None):
     timeline = SpeakerTimeline()
     parallel = getattr(getattr(engine, 'models', None), 'parallel', 1)
     if parallel == 1:
         for block in blocks:
-            for _, spans in engine.push(block):
+            for edge, spans in engine.push(block):
                 timeline.extend(spans)
+                report(edge)
         for _, spans in engine.push(EMPTY_PCM, final=True):
             timeline.extend(spans)
     else:
@@ -311,8 +331,9 @@ def label(rows, blocks, engine):
             engine.segment = lambda pcm: scout.found.popleft().result()
             with ahead(scout.walk(blocks)) as sound:
                 for block, final in sound:
-                    for _, spans in engine.push(block, final=final):
+                    for edge, spans in engine.push(block, final=final):
                         timeline.extend(spans)
+                        report(edge)
     if hasattr(engine, 'recluster'):
         timeline.replace(engine.recluster())
     return [part for row in rows for part in timeline.partition(row)]
@@ -343,6 +364,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
             if speech_only and state['stage'] == 'speakers':
                 return 0
             state['error'] = None
+            state.pop('voices', None)
             try:
                 with hold_source(state['source']):
                     path = state['source']['path']
@@ -359,15 +381,20 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                         return 0
                     rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
                     if settings.get('diarization_models') and rows:
+                        checkpoint(db, state)  # Forgets the place of an interrupted pass.
                         try:
+                            engine = diarizer(settings)
+                            report = voices_progress(db, state)
+                            report(0)
                             with reader(path) as (_, blocks):
-                                rows = label(rows, blocks, diarizer(settings))
+                                rows = label(rows, blocks, engine, report)
                         except MediaError:
                             raise
                         except Exception:
                             state['error'] = dict(code='speakers', message='Не удалось различить собеседников. Текст сохранён.')
                     write_transcript(folder, rows)
                 state['stage'] = 'done'
+                state.pop('voices', None)
                 with db:
                     db.execute('DELETE FROM transcript')
                     db.execute('UPDATE state SET data = ?', (json.dumps(state, ensure_ascii=False),))

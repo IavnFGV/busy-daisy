@@ -165,7 +165,11 @@ public sealed class RecordingsListTests
         Assert.Equal(["Ждёт очереди", "Ждёт конца звонка", "Загружаем модели", "Разбираемся, кто говорит", "Остановлено", "Не распозналось", ""],
             new[] { Shelf.State(Work("waiting")), Shelf.State(Work("waiting"), call: true), Shelf.State(Work("running", "loading")),
                 Shelf.State(Work("running", "speakers")), Shelf.State(Work("paused")), Shelf.State(Work("failed")), Shelf.State(Work("done", "done")) });
-        Assert.Null(Shelf.Percent(Work("running", "speakers", progress: 100)));
+        Assert.Equal("Разбираемся, кто говорит, 37%", Shelf.State(Work("running", "speakers", progress: 37.8)));
+        Assert.Equal(.37, Shelf.Filled(Work("running", "speakers", progress: 37.8)), 3);
+        Assert.Equal(0, Shelf.Filled(Work("running", "speakers")));
+        Assert.Null(Shelf.Percent(Work("paused", "speakers", progress: 37.8)));
+        Assert.Equal(.97, Shelf.Filled(Work("paused", "speakers", progress: 37.8)));
     }
 
     [Fact]
