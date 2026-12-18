@@ -17,6 +17,17 @@ from test_session import workspace_temp
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_native_call_metadata_defaults_and_rename_survive_reopening(self):
+        call = self.call(minutes=False)
+        self.assertEqual((self.session['title'], self.session['kind'], self.session['marked']), (None, 'call', False))
+        self.service.rename_call(call, 'Встреча')
+        self.refuse('not_file', 'mark_call', call=call, marked=True)
+        self.service.leave()
+        self.service.open_call(call)
+        self.assertEqual(self.session['title'], 'Встреча')
+        self.service.list_calls()
+        self.assertEqual(self.mirror.state['calls'][0]['title'], 'Встреча')
+
     def setUp(self):
         self.folder = self.enterContext(workspace_temp())
         self.mirror = Mirror()

@@ -241,3 +241,14 @@ def open_sound(path):
         else:
             duration = float(stream.duration * stream.time_base) if stream.duration else None
         yield duration, normalized(samples_of(container, stream, duration))
+
+
+def media_kind(source):
+    import av
+
+    with hold_source(source):
+        try:
+            with av.open(source['path'], options={'protocol_whitelist': 'file', 'format_whitelist': CONTAINERS}) as container:
+                return 'video' if container.streams.video else 'audio'
+        except (av.FFmpegError, OSError, ValueError) as error:
+            raise MediaError('codec', 'Не удалось прочитать файл. Возможно, он повреждён.') from error

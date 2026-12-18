@@ -25,6 +25,7 @@ from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
+from recording_info import read_info, write_info
 from session import recording_lock, recover_recordings
 
 
@@ -118,7 +119,7 @@ class CallService:
                    for error in sorted(recovery_errors)]
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recordings=recordings and recordings.state(),
-                          minutes_models=self.connections.state(), file_job=None,
+                          minutes_models=self.connections.state(), file_job=None, file_jobs=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()})
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
@@ -133,7 +134,8 @@ class CallService:
                              list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
-                             limit_spending=self.limit_spending, import_file=self.import_file, pause_file=self.pause_file,
+                             limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
+                             rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
                              resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress) if file_settings and recordings else None
         self.tidying, self.closed = threading.Event(), False
@@ -426,7 +428,7 @@ class CallService:
             self.mic_events = Queue(MIC_LOG_LIMIT)
             self.mic_logged = self.checks_logged = 0
             self.state['notices'] = []
-            self.state['session'] = dict(id=session.folder.name, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
+            self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
@@ -443,8 +445,24 @@ class CallService:
     # Saved calls
 
     def file_progress(self, job):
-        self.state['file_job'] = job
-        self.send(type='file_job', file_job=job)
+        current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
+        if job is None or current is None or job['call'] == current.name:
+            self.state['file_job'] = job
+            self.send(type='file_job', file_job=job)
+        jobs = {item['call']: item for item in self.state['file_jobs']}
+        if job is not None:
+            jobs[job['call']] = job
+        self.state['file_jobs'] = list(jobs.values())
+        self.send(type='file_jobs', file_jobs=self.state['file_jobs'])
+
+    def forget_file(self, folder):
+        if self.file_jobs is not None:
+            self.file_jobs.forget(folder)
+        self.state['file_jobs'] = [job for job in self.state['file_jobs'] if job['call'] != folder.name]
+        if (self.state['file_job'] or {}).get('call') == folder.name:
+            self.file_progress(None)
+        else:
+            self.send(type='file_jobs', file_jobs=self.state['file_jobs'])
 
     def file_action(self, action, callback):
         if self.file_jobs is None:
@@ -458,6 +476,37 @@ class CallService:
 
     def import_file(self, path):
         return self.file_action('add', lambda add: add(self.recordings.folder, path))
+
+    def import_files(self, paths):
+        return self.file_action('add_many', lambda add: add(self.recordings.folder, paths))
+
+    def rename_call(self, call, title):
+        if not isinstance(title, str) or not title.strip() or len(title) > 500:
+            raise CommandError('bad_arguments', 'Укажите название от 1 до 500 знаков.')
+        return self.change_info(call, title=title.strip())
+
+    def mark_call(self, call, marked):
+        if not isinstance(marked, bool):
+            raise CommandError('bad_arguments', 'Укажите, является ли запись звонком.')
+        return self.change_info(call, marked=marked)
+
+    def change_info(self, call, **fields):
+        folder = self.call_folder(call)
+        with self.lock:
+            try:
+                data = read_info(folder)
+                if 'marked' in fields and data['kind'] == 'call':
+                    raise CommandError('not_file', 'Эта запись уже является звонком Стенографа.')
+                changed = any(data[key] != value for key, value in fields.items())
+                if changed:
+                    data.update(fields)
+                    write_info(folder, data)
+                if self.session is not None and self.session.folder == folder:
+                    self.update(self.session, **data)
+                self.send(type='call_updated', call_updated=dict(call=call, **data))
+                return changed
+            except (*FILE_STORAGE, ValueError, TypeError) as error:
+                raise CommandError('storage', 'Не удалось сохранить данные записи.') from error
 
     def pause_file(self, call):
         return self.file_action('pause', lambda pause: pause(self.call_folder(call)))
@@ -484,8 +533,7 @@ class CallService:
                 if self.session is not None and self.session.folder == folder:
                     self.session.file = details
                     self.update(self.session, file=details)
-                if (self.state['file_job'] or {}).get('call') == call:
-                    self.file_progress(None)
+                self.forget_file(folder)
                 self.send(type='file_linked', file_linked=dict(call=call, file=details))
             return changed
 
@@ -514,8 +562,7 @@ class CallService:
             raise CommandError('storage', f'Не удалось прочитать папку записей ({type(error).__name__}).') from error
         with self.lock:
             running = self.state['session']['id'] if self.active else None
-            job = self.state['file_job']
-            if job and job['state'] in ('waiting', 'running'):
+            for job in self.state['file_jobs']:
                 for call in calls:
                     if call['id'] == job['call'] and call.get('file'):
                         call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
@@ -566,6 +613,7 @@ class CallService:
                         return details != prior
                 self.settle(folder)
                 session = PastSession(folder)
+                session_info = read_info(folder)
                 minutes = None
                 if (folder / 'minutes.json').is_file():
                     minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
@@ -585,6 +633,7 @@ class CallService:
                 lag_s=0, queue=0, speakers_state=session.diar_state, can_undo=can_undo, drafts=dict.fromkeys(TRACKS, ''), stages=[],
                 speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
+            self.state['session'].update(session_info)
             if session.file:
                 self.state['session']['file'] = session.file
             self.send(type='notices', notices=[])
@@ -630,8 +679,7 @@ class CallService:
         except OSError as error:
             raise CommandError('storage', f'Не удалось удалить запись ({type(error).__name__}). Возможно, её файлы открыты.') from error
         with self.lock:
-            if (self.state['file_job'] or {}).get('call') == call:
-                self.file_progress(None)
+            self.forget_file(folder)
         return True
 
     # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
