@@ -133,6 +133,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 .hub-now canvas{flex:none;width:40px;height:40px}.hub-now b{display:block;font-weight:600}.hub-now.on{background:color-mix(in srgb,var(--record) 10%,transparent)}
 .hub-acts{display:grid;gap:2px;padding:10px 8px 4px}
 .wnd .hub-acts button{display:flex;align-items:center;gap:12px;min-height:46px;text-align:left;font-size:15px}
+.hub-acts canvas[data-ray]{flex:none;width:20px;height:20px}.icon canvas[data-ray]{width:18px;height:18px;display:block}.menu canvas[data-ray]{width:16px;height:16px;flex:none}
 .hub-acts svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
 .hub-acts small{display:block;font-size:12px;color:var(--muted);line-height:1.2}
 .wnd .hub-acts .primary{min-height:52px}.hub-acts .primary small{color:inherit;opacity:.8}
@@ -174,7 +175,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
   <!-- Manager -->
   <section class="wnd hub gone" id="hub" aria-label="Стенограф">
     <div class="head"><canvas class="logo" width="48" height="48" style="width:22px;height:22px" aria-hidden="true"></canvas><span class="title">Стенограф</span><span class="sp"></span>
-      <button class="icon" aria-label="Настройки" title="Настройки"><svg viewBox="0 0 18 18"><path d="M2 5h7m4 0h3m-3 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 12h3m4 0h7m-7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>
+      <button class="icon" aria-label="Настройки" title="Настройки"><canvas data-ray="gear" width="72" height="72" aria-hidden="true"></canvas></button>
       <button class="icon" id="hubMin" data-pult aria-label="Свернуть" title="Свернуть"><svg viewBox="0 0 18 18"><path d="M4 9h10"/></svg></button>
       <button class="icon" id="hubClose" data-pult aria-label="Закрыть" title="Закрыть"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button></div>
     <div class="hub-now" id="hubNow"></div>
@@ -194,7 +195,7 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
       <button id="openFile">Открыть файл</button>
       <button class="primary" id="newCall">Записать звонок</button>
       <button class="live-btn" id="showCall" hidden><span class="rec-dot"></span>Идёт звонок <span class="clock" data-clock>0:00</span></button>
-      <button class="icon" aria-label="Настройки" title="Настройки"><svg viewBox="0 0 18 18"><path d="M2 5h7m4 0h3m-3 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0ZM2 12h3m4 0h7m-7 0a2 2 0 1 1-4 0 2 2 0 0 1 4 0Z"/></svg></button>
+      <button class="icon" aria-label="Настройки" title="Настройки"><canvas data-ray="gear" width="72" height="72" aria-hidden="true"></canvas></button>
       <button class="icon" id="rwMin" aria-label="Свернуть" title="Свернуть"><svg viewBox="0 0 18 18"><path d="M4 9h10"/></svg></button>
       <button class="icon" id="rwClose" aria-label="Закрыть" title="Закрыть"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button>
     </div>
@@ -261,15 +262,15 @@ body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/
 
   <div class="menu" id="jump" hidden role="menu">
     <p>Задачи</p>
-    <button data-act="call"><span class="rec-dot"></span><span id="jumpCall">Записать звонок</span></button>
-    <button data-act="records">Все записи</button>
+    <button data-act="call"><canvas data-ray="rec" width="64" height="64" aria-hidden="true"></canvas><span id="jumpCall">Записать звонок</span></button>
+    <button data-act="records"><canvas data-ray="list" width="64" height="64" aria-hidden="true"></canvas>Все записи</button>
     <hr><p>Недавние</p><div id="jumpRecent"></div>
     <hr><button data-act="close-all">Закрыть окно</button>
   </div>
   <div class="menu" id="trayMenu" hidden role="menu" style="right:12px;bottom:52px">
-    <button data-act="call"><span class="rec-dot"></span><span id="trayCall">Записать звонок</span></button>
-    <button data-act="records">Все записи</button>
-    <hr><button>Настройки</button><button>Выйти</button>
+    <button data-act="call"><canvas data-ray="rec" width="64" height="64" aria-hidden="true"></canvas><span id="trayCall">Записать звонок</span></button>
+    <button data-act="records"><canvas data-ray="list" width="64" height="64" aria-hidden="true"></canvas>Все записи</button>
+    <hr><button><canvas data-ray="gear" width="64" height="64" aria-hidden="true"></canvas>Настройки</button><button>Выйти</button>
   </div>
 
   <footer class="taskbar">
@@ -382,9 +383,11 @@ function hubFill(){
  $('hubNow').className='hub-now'+(live?' on':'');
  $('hubNow').innerHTML=live?'<canvas class="lvl" data-side="they" width="96" height="96" aria-hidden="true"></canvas><span><b>Идёт звонок · <span data-clock>'+clock()+'</span></b><span class="muted">'+(S.strip?'свёрнут в полосу':S.rw==='open'?'окно рядом с «Записями»':'окно открыто')+'</span></span>'
   :S.part==='saving'?'<span><b>Сохраняем звонок</b><span class="muted">Запись появится в «Записях»</span></span>':'<span><b>Звонка нет</b><span class="muted">Модели скачаны, всё готово</span></span>';
- const b=(id,icon,t,sub,cls='')=>`<button class="${cls}" data-hub="${id}">${ic[icon]}<span>${t}<small>${sub}</small></span></button>`;
- $('hubActs').innerHTML=live?b('call','show','Показать звонок','кольца звука и текст','primary')+b('stop','call','Остановить звонок','сохранить и открыть в «Записях»')+b('records','list','Все записи','звонок продолжится')
+ // Icons are the author's chosen ray figures (ray-icons-chosen.js); white on the main button.
+ const b=(id,icon,t,sub,cls='')=>`<button class="${cls}" data-hub="${id}"><canvas data-ray="${({call:'rec'})[icon]||icon}" width="80" height="80" aria-hidden="true"></canvas><span>${t}<small>${sub}</small></span></button>`;
+ $('hubActs').innerHTML=live?b('call','show','Показать звонок','кольца звука и текст','primary')+b('stop','stop','Остановить звонок','сохранить и открыть в «Записях»')+b('records','list','Все записи','звонок продолжится')
   :b('call','call','Записать звонок','микрофон, звук, протокол','primary')+b('records','list','Записи и файлы','список, поиск, открыть файл, проекты');
+ setTimeout(rays);
  $('hubRecent').innerHTML=records.slice(0,3).map(r=>`<button data-open="${r.id}">${r.title} <span class="muted">· ${r.when}</span></button>`).join('');
 }
 const sign=k=>k==='file'?'<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg>':'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/><path d="M12 4v-2"/></svg>';
@@ -456,7 +459,7 @@ function trayDown(){
 // The button's icon (made of rays) turns into the sign, the window grows out of the button
 // and the sign flies into its title bar. ray-icons.js holds the icons and the morph.
 async function launchFrom(btn,kind,win,open){
- const svg=btn.querySelector('svg');
+ const svg=btn.querySelector('canvas[data-ray],svg');
  if(still.matches||!svg||!window.RayIcons){open();return}
  const d=desk.getBoundingClientRect(),r=svg.getBoundingClientRect(),br=btn.getBoundingClientRect(),big=26;
  const from={x:br.left-d.left,y:br.top-d.top,w:br.width,h:br.height};
@@ -474,6 +477,7 @@ async function launchFrom(btn,kind,win,open){
  if(logo)logo.style.visibility='';else await g.animate([{opacity:1},{opacity:0}],{duration:160,fill:'forwards'}).finished;
  g.remove();svg.style.visibility='';requestAnimationFrame(()=>win.style.transition='');
 }
+function rays(){document.querySelectorAll('canvas[data-ray]').forEach(c=>{if(c.style.visibility==='hidden')return;const main=c.closest('.primary');RayIcons.draw(c,c.dataset.ray,c.dataset.ray,1,main?{ink:isDark()?[12,20,51]:[255,255,255]}:{})})}
 function hubDone(){if(entry()==='tray'){S.hub='gone';$('trayBtn').querySelector('canvas').style.opacity=''}}
 function trayClick(){
  $('jump').hidden=true;

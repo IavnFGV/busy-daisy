@@ -53,7 +53,8 @@ function draw(c,from,to,t,{alpha=1,ink}={}){
  const own=k=>inks[k]?.[dk?1:0];if(!ink&&!isSign(from)&&own(from))I=own(from);const Ib=!ink&&own(to)?own(to):I;
  g.clearRect(0,0,n,n);g.lineCap='round';const e=ease(t),fa=get(from),fb=get(to),s=n/2,M=Math.max(fa.length,fb.length);
  const tint=(name,k,len)=>isSign(name)?(p=>A.map((x,j)=>x+(B[j]-x)*p))(.5+.5*Math.sin(TAU*k/len)):name===to?Ib:I;
- g.lineWidth=Math.max(1.3,n*lerp(width(fa),width(fb),e));
+ // Small icons: a line never gets thinner than 1.5 screen pixels, or 48 rays melt away.
+ const css=c.getBoundingClientRect().width||n;g.lineWidth=Math.max(1.5*n/css,n*lerp(width(fa),width(fb),e));
  for(let i=0;i<M;i++){const ia=Math.floor(i*fa.length/M),ib=Math.floor(i*fb.length/M),a=fa[ia],b=fb[ib],x=lerp(a.x,b.x,e),y=lerp(a.y,b.y,e),ang=turn(a.a,b.a,e),h=lerp(a.h,b.h,e);
   const ca=tint(from,ia,fa.length),cb=tint(to,ib,fb.length),col=`rgb(${ca.map((v,j)=>Math.round(lerp(v,cb[j],e)))})`;
   g.globalAlpha=alpha;g.strokeStyle=col;
