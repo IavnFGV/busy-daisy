@@ -35,6 +35,9 @@ internal sealed class Soundtrack : IDisposable
     public static IEnumerable<string> Files(string folder) =>
         new[] { "mic.wav", "system.wav" }.Select(name => Path.Combine(folder, name)).Where(File.Exists);
 
+    /// <summary>The sound of the call went by the time to keep it: only its length was left.</summary>
+    public static bool Removed(string folder) => File.Exists(Path.Combine(folder, "sound.json"));
+
     public Soundtrack(FileSource? source) : this(source, LocalSource(source)) { }
 
     private Soundtrack(FileSource? source, string path)
@@ -59,9 +62,9 @@ internal sealed class Soundtrack : IDisposable
         try
         {
             var source = work.Source;
-            var path = LocalSource(source);
-            var info = new FileInfo(path);
-            Verify(source!, info.Length, info.LastWriteTimeUtc);
+            var path = Locate(source);
+            // Other kinds are played by Windows.
+            if (!IsWave(path)) return new("format", "Звук в этом формате не поддерживается.");
             if (known is { } old && old.Source == source && old.Path == path) return old.Problem;
             FileError? problem = null;
             try { using var sound = new Soundtrack(source, path); }
@@ -90,13 +93,28 @@ internal sealed class Soundtrack : IDisposable
 
     private static string LocalSource(FileSource? source)
     {
+        var path = LocalAny(source);
+        if (!IsWave(path)) throw new InvalidDataException();
+        return path;
+    }
+
+    /// <summary>The local path of a source of any kind, once it is the same file as imported. Throws otherwise.</summary>
+    public static string Locate(FileSource? source)
+    {
+        var path = LocalAny(source);
+        var info = new FileInfo(path);
+        Verify(source!, info.Length, info.LastWriteTimeUtc);
+        return path;
+    }
+
+    private static bool IsWave(string path) => Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase);
+
+    private static string LocalAny(FileSource? source)
+    {
         if (source?.Error is { } error) throw new SourceException(error);
         if (source?.Path is not { } path || source.Size == null || source.MtimeNs == null)
             throw new SourceException(new("unreadable", "Сведения об исходном файле недоступны."));
-
-        path = LocalPath(path, File.GetAttributes, LinkTarget);
-        if (!Path.GetExtension(path).Equals(".wav", StringComparison.OrdinalIgnoreCase)) throw new InvalidDataException();
-        return path;
+        return LocalPath(path, File.GetAttributes, LinkTarget);
     }
 
     internal static string LocalPath(string path, Func<string, FileAttributes> attributes, Func<string, FileAttributes, string?> linkTarget)

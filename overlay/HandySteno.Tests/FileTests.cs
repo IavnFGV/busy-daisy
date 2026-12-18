@@ -231,7 +231,7 @@ public sealed class FileTests
     public void SilenceIsExplained()
     {
         Assert.Null(FileText.Silent(Work("done"), playback: null));
-        Assert.Contains("не проигрывает", FileText.Silent(Work("done"), new("format", "")));
+        Assert.Null(FileText.Silent(Work("done"), new("format", "")));
         Assert.Contains("переехал", FileText.Silent(Work("done", source: Lost("missing")), playback: null));
         Assert.Contains("облаке", FileText.Silent(Work("done", source: Lost("offline")), playback: null));
         Assert.Contains("Файл недоступен.", FileText.Silent(Work("done", source: Lost("unreadable")), playback: null));
