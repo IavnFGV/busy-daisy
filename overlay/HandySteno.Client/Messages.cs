@@ -95,9 +95,11 @@ public sealed record MinutePlace(int? Utterance);
 /// <param name="Parts">Who spoke how long, in order. Null until the core knows.</param>
 /// <param name="Frames">Pictures of a video, in the folder of the recording.</param>
 public sealed record SavedCall(
-    string Id, DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0,
+    string Id, [property: JsonConverter(typeof(RecordingDateConverter))] DateTime Started, int LengthS, long Bytes, bool Minutes, bool Away, string? Topic, string? Words, long Sound = 0,
     FileWork? File = null, bool FromFile = false, string? Title = null, string? Kind = null, bool Marked = false,
-    IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null)
+    [property: JsonConverter(typeof(RecordingSharesConverter))] IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null,
+    IReadOnlyList<SavedCall>? Items = null, double? DurationS = null, string? Project = null, int Index = 0,
+    double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null)
 {
     public bool Imported => FromFile || File != null;
 
@@ -113,6 +115,42 @@ public static class Kinds
     public const string Call = "call";
     public const string Video = "video";
     public const string Audio = "audio";
+    public const string Project = "project";
+}
+
+public sealed class RecordingDateConverter : JsonConverter<DateTime>
+{
+    public override DateTime Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
+        reader.GetString() is "" ? DateTime.MinValue : reader.GetDateTime();
+    public override void Write(Utf8JsonWriter writer, DateTime value, JsonSerializerOptions options) => writer.WriteStringValue(value);
+}
+
+public sealed class RecordingSharesConverter : JsonConverter<IReadOnlyList<SpeakerShare>>
+{
+    public override IReadOnlyList<SpeakerShare>? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+    {
+        using var document = JsonDocument.ParseValue(ref reader);
+        return Read(document.RootElement, options);
+    }
+
+    public static IReadOnlyList<SpeakerShare>? Read(JsonElement value, JsonSerializerOptions options)
+    {
+        if (value.ValueKind == JsonValueKind.Null) return null;
+        var entries = value.EnumerateArray().ToArray();
+        if (entries.Length == 0 || entries[0].ValueKind == JsonValueKind.Array)
+            return entries.Select(e => e.Deserialize<SpeakerShare>(options)).ToArray();
+        var total = entries.Sum(e => Math.Max(0, e.GetProperty("end_s").GetDouble() - e.GetProperty("start_s").GetDouble()));
+        return entries.SelectMany(e =>
+        {
+            var weight = total > 0 ? Math.Max(0, e.GetProperty("end_s").GetDouble() - e.GetProperty("start_s").GetDouble()) / total : 0;
+            var shares = e.GetProperty("parts").Deserialize<SpeakerShare[]>(options) ?? [];
+            return shares.Length == 0 ? new[] { new SpeakerShare(null, weight) }
+                : shares.Select(p => p with { Share = p.Share * weight });
+        }).ToArray();
+    }
+
+    public override void Write(Utf8JsonWriter writer, IReadOnlyList<SpeakerShare> value, JsonSerializerOptions options) =>
+        JsonSerializer.Serialize(writer, value.ToArray(), options);
 }
 
 /// <summary>A share of the whole recording said by one speaker, null when nobody is known. On the wire: [speaker, share].</summary>
@@ -170,9 +208,11 @@ public sealed record Part(
     string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete);
 
 /// <summary>One bubble of the conversation: a phrase, or a piece of it said by one person.</summary>
-public sealed record FeedRow(int Utterance, string Track, double Order, Part Part)
+public sealed record FeedRow(int Utterance, string Track, double Order, Part Part, string? Call = null, double StartS = 0, string? Heading = null)
 {
     public bool Mine => Track == Tracks.Mic;
+    public double Start => StartS + Part.Start;
+    public double? End => Part.End is { } end ? StartS + end : null;
 }
 
 public static class Tracks

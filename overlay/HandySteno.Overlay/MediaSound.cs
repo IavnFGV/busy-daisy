@@ -23,6 +23,7 @@ internal sealed class MediaSound
     public bool Playing => playing;
     public MediaPlayer? Player => media;
     public bool Opened => opened;
+    public bool Completed { get; private set; }
 
     public double Position => opened ? media!.Position.TotalSeconds : transport.Position;
 
@@ -35,6 +36,7 @@ internal sealed class MediaSound
 
     public void Prepare(string file, double at, double rate, bool play = false)
     {
+        Completed = false;
         if (file != path) Close();
         path = file;
         transport.Prepare(at, rate, play);
@@ -54,6 +56,7 @@ internal sealed class MediaSound
             {
                 if (media != current) return;
                 media.Pause();
+                Completed = true;
                 playing = false;
                 Changed?.Invoke();
             };
@@ -101,6 +104,7 @@ internal sealed class MediaSound
             media = null;
         }
         (path, opened, playing) = (null, false, false);
+        Completed = false;
     }
 
     private void Go()

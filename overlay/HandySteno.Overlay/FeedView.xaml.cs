@@ -25,7 +25,7 @@ public partial class FeedView : UserControl
     private bool follow = true, resizing, trail = true;
     private int heard = -1;
     private ScrollViewer? scroll;
-    private (int Utterance, int Offset, double Top)? reading;
+    private (string? Call, int Utterance, int Offset, double Top)? reading;
     private FeedRow? corrected;
 
     public FeedView() => InitializeComponent();
@@ -109,7 +109,7 @@ public partial class FeedView : UserControl
     private void JumpToRow(object sender, RoutedEventArgs e)
     {
         var row = (FeedRow)((Button)sender).DataContext;
-        listening.Go(row.Part.Start);
+        listening.Go(row.Start);
         if (!HasBar && !listening.Playing) listening.Play();
     }
 
@@ -226,7 +226,7 @@ public partial class FeedView : UserControl
             if (FeedList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement row &&
                 row.TranslatePoint(default, scroll).Y is var top && top + row.ActualHeight > 0)
             {
-                reading = (client.Feed[i].Utterance, client.Feed[i].Part.Offset, top);
+                reading = (client.Feed[i].Call, client.Feed[i].Utterance, client.Feed[i].Part.Offset, top);
                 Dispatcher.BeginInvoke(RestorePosition, DispatcherPriority.Loaded);
                 return;
             }
@@ -238,7 +238,7 @@ public partial class FeedView : UserControl
         reading = null;
         for (var i = client.Feed.Count - 1; i >= 0; i--)
         {
-            if (client.Feed[i].Utterance != was.Utterance || client.Feed[i].Part.Offset > was.Offset) continue;
+            if (client.Feed[i].Call != was.Call || client.Feed[i].Utterance != was.Utterance || client.Feed[i].Part.Offset > was.Offset) continue;
             if (FeedList.ItemContainerGenerator.ContainerFromIndex(i) is FrameworkElement now)
                 scroll.ScrollToVerticalOffset(scroll.VerticalOffset + now.TranslatePoint(default, scroll).Y - was.Top);
             return;
@@ -335,7 +335,7 @@ public partial class FeedView : UserControl
     private void ReturnFocus()
     {
         if (corrected is not { } was || !Window.GetWindow(this)!.IsActive) return;
-        var row = client.Feed.FirstOrDefault(row => row.Utterance == was.Utterance && row.Part.Offset == was.Part.Offset);
+        var row = client.Feed.FirstOrDefault(row => row.Call == was.Call && row.Utterance == was.Utterance && row.Part.Offset == was.Part.Offset);
         if (row != null && FeedList.ItemContainerGenerator.ContainerFromItem(row) is ContentPresenter place &&
             FeedList.ItemTemplate.FindName("Who", place) is Button who && who.Focus()) return;
         scroll?.Focus();

@@ -5,7 +5,7 @@ using HandySteno.Client;
 namespace HandySteno.Overlay;
 
 /// <summary>Which recordings the list shows.</summary>
-internal enum ShelfFilter { All, Calls, Video, Sound }
+internal enum ShelfFilter { All, Calls, Video, Sound, Projects }
 
 /// <summary>Recordings of one day or one stretch of time, newest first.</summary>
 internal sealed record ShelfDay(string Name, IReadOnlyList<SavedCall> Calls);
@@ -22,6 +22,7 @@ internal static class Shelf
         ShelfFilter.Calls => call.Call,
         ShelfFilter.Video => call.Sort == Kinds.Video,
         ShelfFilter.Sound => call.Sort == Kinds.Audio,
+        ShelfFilter.Projects => call.Sort == Kinds.Project,
         _ => true,
     };
 
@@ -29,7 +30,8 @@ internal static class Shelf
     public static IReadOnlyList<ShelfDay> Group(IEnumerable<SavedCall> calls, ShelfFilter filter, DateTime now)
     {
         var days = new List<ShelfDay>();
-        foreach (var call in calls.Where(call => Fits(call, filter))
+        foreach (var call in calls.SelectMany(call => filter is ShelfFilter.All or ShelfFilter.Projects || call.Items == null
+                         ? new[] { call } : call.Items.Select(item => item with { Project = call.Id })).Where(call => Fits(call, filter))
                      .OrderByDescending(call => call.Started).ThenByDescending(call => call.Id, StringComparer.Ordinal))
         {
             var name = Day(call.Started, now);
@@ -62,12 +64,14 @@ internal static class Shelf
     {
         Kinds.Video => "видео",
         Kinds.Audio => "звук",
+        Kinds.Project => "Проект",
         _ => "звонок",
     };
 
     /// <summary>"14:20, видео, 48 минут". The day is said by the heading, older ones also name their date.</summary>
     public static string Meta(SavedCall call, FileWork? work, DateTime now)
     {
+        if (call.Sort == Kinds.Project) return $"Проект, {call.Items?.Count ?? 0} {MinutesText.Plural(call.Items?.Count ?? 0, "запись", "записи", "записей")}, {Length(call.LengthS)}";
         var recent = Day(call.Started, now) is "Сегодня" or "Вчера" or "На этой неделе" or "На прошлой неделе";
         var when = call.Started.ToString(recent ? "H:mm" : "d MMMM, H:mm", Russian);
         if (recent && (now.Date - call.Started.Date).Days is >= 2 and < 14)
@@ -121,7 +125,13 @@ internal static class Shelf
     };
 
     /// <summary>What has been made from the recording.</summary>
-    public static string Has(SavedCall call) => call.Minutes ? "Протокол" : "";
+    public static string Has(SavedCall call)
+    {
+        if (call.Sort != Kinds.Project) return call.Minutes ? "Протокол" : "";
+        var items = call.Items ?? [];
+        var ready = items.Count(item => !item.Missing && item.Error == null && (item.File == null || item.File.State == "done"));
+        return ready == items.Count ? "" : $"Распознано {ready} из {items.Count}";
+    }
 
     public static RaySignForm Form(SavedCall call) => call.Call ? RaySignForm.Phone
         : call.Sort == Kinds.Video ? RaySignForm.Camera : RaySignForm.Speaker;
@@ -132,6 +142,9 @@ internal static class Shelf
     /// </summary>
     public static RaySignState Sign(SavedCall call, FileWork? work)
     {
+        if (call.Sort == Kinds.Project) return new() { Speakers = Speakers(call.Parts),
+            Seams = call.Items is { Count: > 1 and <= 6 } items && call.LengthS > 0
+                ? items.Skip(1).Select(item => item.StartS / (call.DurationS ?? call.LengthS)).ToArray() : null };
         if (work is { State: not "done" })
             return new()
             {

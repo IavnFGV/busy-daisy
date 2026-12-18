@@ -31,6 +31,7 @@ internal sealed class CallPlayer
     public event Action<string>? Failed;
 
     public bool Playing => thread != null;
+    public bool Completed => ended && !stopping && trouble == null;
 
     /// <summary>The place in the recording, also after the sound has stopped.</summary>
     public double Position => begin + Interlocked.Read(ref played) * speed / Soundtrack.Rate;

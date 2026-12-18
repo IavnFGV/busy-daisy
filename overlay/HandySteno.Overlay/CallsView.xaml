@@ -13,9 +13,15 @@
                 <Button DockPanel.Dock="Right" Click="HideAdded" ToolTip="Убрать строку" AutomationProperties.Name="Убрать строку о добавленных файлах">
                     <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                 </Button>
+                <Button x:Name="GatherAdded" DockPanel.Dock="Right" Content="Собрать в проект" Click="GatherFresh"/>
                 <TextBlock x:Name="AddedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
+        <StackPanel x:Name="SelectionBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,4" Visibility="Collapsed">
+            <TextBlock x:Name="SelectionText" VerticalAlignment="Center"/>
+            <Button Content="Собрать в проект" Click="GatherSelected"/>
+            <Button Content="Снять выбор" Click="ClearSelected"/>
+        </StackPanel>
         <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="10,0,10,18">
             <StackPanel>
                 <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="8,6,8,0" Visibility="Collapsed"/>

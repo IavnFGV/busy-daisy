@@ -117,6 +117,7 @@ public partial class MinutesWindow : Window
 
     private void ShowPage(bool list)
     {
+        if (list && sheetProject != null) CloseProjectOrder();
         calls = list || client.Phase == Phase.Idle;
         if (calls) CallsPage.Begin();
         Draw();
@@ -148,13 +149,18 @@ public partial class MinutesWindow : Window
         }
         else if (outcome.Strip != null)
         {
+            CallsPage.Fresh(files.LastImported);
             CallsPage.ShowAdded(outcome.Strip);
             if (show) ShowPage(true);
         }
         else if (outcome.Notice != null) Fail(outcome.Notice);
     });
 
-    internal void ShowAdded(string text) => CallsPage.ShowAdded(text);
+    internal void ShowAdded(string text)
+    {
+        CallsPage.Fresh(files.LastImported);
+        CallsPage.ShowAdded(text);
+    }
 
     /// <summary>A calm word above the page: not a failure.</summary>
     private void Say(string? text)
@@ -171,13 +177,14 @@ public partial class MinutesWindow : Window
 
     private string RecordKind() => client.Marked ? "Звонок" : client.Kind switch
     {
+        Kinds.Project => "Проект",
         Kinds.Video => "Видео",
         Kinds.Audio => "Звук",
         _ => client.File != null ? "Запись" : "Звонок",
     };
 
     /// <summary>The text of this file is not final yet.</summary>
-    private bool Partial => client.Past && (client.ReadOnly || client.File is { State: not "done" });
+    private bool Partial => !client.Project && client.Past && (client.ReadOnly || client.File is { State: not "done" });
 
     /// <summary>The file has become ready while its progress was shown: the ring gathers, then flies into the player.</summary>
     private void Finished()
@@ -246,7 +253,7 @@ public partial class MinutesWindow : Window
         TitleEdit.Visibility = Visibility.Collapsed;
         Draw();
         TitleButton.Focus();
-        if (save && id != null && name != "" && name != RecordTitle()) Run(() => client.RenameCallAsync(id, name));
+        if (save && id != null && name != "" && name != RecordTitle()) Run(() => client.Project ? client.RenameProjectAsync(id, name) : client.RenameCallAsync(id, name));
     }
 
     private void Mark(object sender, RoutedEventArgs e)
@@ -268,6 +275,7 @@ public partial class MinutesWindow : Window
 
     private void Draw()
     {
+        if (client.Project) listening.Follow();
         if (shown != client.Id)
         {
             shown = client.Id;
@@ -310,10 +318,10 @@ public partial class MinutesWindow : Window
         MarkButton.Content = client.Marked ? "Это не звонок" : "Это звонок";
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
-        CallsButton.Content = calls ? client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
+        CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
         Show(CallsButton, calls ? present : client.Recordings != null);
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
-        Show(TalkButton, !calls && !intake);
+        Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
         CopyButton.Style = (Style)FindResource(client.Phase == Phase.Done ? "Primary" : typeof(Button));
         Show(CallPage, !calls && !intake);
@@ -321,11 +329,16 @@ public partial class MinutesWindow : Window
         Show(Intake, intake);
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial);
-        Show(Strip, !calls && !intake && present);
+        Show(Strip, !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
-        Show(Talk, talk);
+        Show(ProjectButton, !calls && OwnerProject != null);
+        ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
+        Show(MinutesList, !client.Project);
+        Grid.SetColumn(Talk, client.Project ? 0 : 1);
+        Grid.SetColumnSpan(Talk, client.Project ? 2 : 1);
+        Show(Talk, talk || client.Project);
         TalkColumn.Width = new GridLength(talk ? 1 : 0, GridUnitType.Star);
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
@@ -411,6 +424,7 @@ public partial class MinutesWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
+        if (ProjectSheet.Visibility == Visibility.Visible) return;
         if (e.Key == Key.F2 && !calls && TitleButton.IsVisible && Keyboard.Modifiers == ModifierKeys.None && !TitleEdit.IsKeyboardFocusWithin)
         {
             StartRename();

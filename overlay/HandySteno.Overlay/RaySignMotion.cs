@@ -71,6 +71,7 @@ public sealed record RaySignState
 
     /// <summary>Known speakers color the rays once the work is done. Shares should add up to 1.</summary>
     public IReadOnlyList<RaySpeakerPart>? Speakers { get; init; }
+    public IReadOnlyList<double>? Seams { get; init; }
 
     /// <summary>Extra rays gather back onto the 24 of the logo once the work is done.</summary>
     public bool Gather { get; init; }
@@ -243,6 +244,8 @@ internal sealed class RaySignMotion
                     color = state.Failed ? palette.Pale : state.Quiet ? palette.Unknown : palette.Ink;
                     break;
             }
+            if (!tail && state.Form == RaySignForm.Ring && state.Seams?.Any(seam => Math.Abs(u - seam) <= .55 / count) == true)
+                stroke = stroke with { Opacity = 0 };
             rays[i] = new SignRay(stroke, color);
         }
         return rays;

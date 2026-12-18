@@ -18,6 +18,7 @@ public partial class PlayerBar : UserControl
     public PlayerBar()
     {
         InitializeComponent();
+        Seams.SizeChanged += (_, _) => DrawSeams();
         IsVisibleChanged += (_, _) =>
         {
             if (listening != null) Draw();
@@ -44,8 +45,12 @@ public partial class PlayerBar : UserControl
         var choice = listening.Choice;
         VideoButton.Visibility = videoButton && listening.HasVideo ? Visibility.Visible : Visibility.Collapsed;
         Silence.Text = choice.Message ?? "";
-        Silence.Visibility = choice.Playable ? Visibility.Collapsed : Visibility.Visible;
-        Controls.Visibility = choice.Playable ? Visibility.Visible : Visibility.Collapsed;
+        Silence.Visibility = choice.Playable || client.Project ? Visibility.Collapsed : Visibility.Visible;
+        Controls.Visibility = choice.Playable || client.Project ? Visibility.Visible : Visibility.Collapsed;
+        PlayButton.IsEnabled = choice.Playable;
+        PlayButton.ToolTip = choice.Message ?? "Пробел";
+        ToolTipService.SetShowOnDisabled(PlayButton, true);
+        DrawSeams();
         var playing = listening.Playing;
         PlayText.Text = playing ? "Пауза" : "Слушать";
         AutomationProperties.SetName(PlayButton, PlayText.Text);
@@ -56,10 +61,27 @@ public partial class PlayerBar : UserControl
         Place();
     }
 
+    private void DrawSeams()
+    {
+        Seams.Children.Clear();
+        if (client == null || !client.Project || listening.Length <= 0) return;
+        foreach (var item in client.Items.Skip(1))
+        {
+            var line = new System.Windows.Shapes.Rectangle { Width = 2, Height = 22 };
+            line.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted");
+            Canvas.SetLeft(line, 13 + Math.Max(0, Seams.ActualWidth - 26) * item.StartS / listening.Length);
+            Canvas.SetTop(line, 11);
+            Seams.Children.Add(line);
+        }
+    }
+
     private void Place()
     {
         if (!IsVisible) return;
         var position = listening.Position;
+        if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)
+            Seek.ToolTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
+                (listening.Choice.Message is { } why ? $". {why}" : "");
         NowText.Text = CallTime.Format(dragging ? Seek.Value : position);
         if (!dragging)
         {
