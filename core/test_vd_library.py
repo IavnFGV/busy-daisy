@@ -1,15 +1,14 @@
 import json
 from pathlib import Path
-import tempfile
 import unittest
 
 import vd_library
+from test_session import workspace_temp
 
 
 class VdLibraryTests(unittest.TestCase):
     def setUp(self):
-        self.temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(self.temp).resolve()  # The runner gives a short 8.3 name.
+        self.root = self.enterContext(workspace_temp())
         self.appdata = self.root / 'LocalAppData'
         self.workspace = self.root / 'VD' / 'workspace'
         self.output = self.workspace / 'output'

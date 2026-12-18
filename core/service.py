@@ -3,7 +3,7 @@
 The contract is described in docs/architecture.md. Everything published is plain JSON.
 """
 
-from contextlib import nullcontext, suppress
+from contextlib import contextmanager, nullcontext, suppress
 from inspect import signature
 from pathlib import Path
 import json
@@ -28,6 +28,7 @@ from segment import RATE
 from recording_info import read_info, write_info
 from recording_media import read_media, refresh_parts
 from media_jobs import MediaJobs
+from projects import Projects, ProjectError, ProjectSession
 from session import recording_lock, recover_recordings
 
 
@@ -138,7 +139,11 @@ class CallService:
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
-                             resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me)
+                             resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
+                             create_project=self.create_project, rename_project=self.rename_project,
+                             add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
+                             move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
+                             delete_project_with_calls=self.delete_project_with_calls, open_project=self.open_project)
         self.media_jobs = MediaJobs(self.lock, self.media_ready) if recordings else None
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
                                   observe=self.refresh_file) if file_settings and recordings else None
@@ -456,6 +461,10 @@ class CallService:
             if self.session is not None and self.session.folder == folder and not self.active:
                 self.update(self.session, **data)
             self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames']))
+            shown = self.session
+        if isinstance(shown, ProjectSession) and any(item['id'] == folder.name for item in shown.view['items']):
+            with suppress(CommandError):
+                self.open_project(shown.project, expected=shown)
 
     def file_progress(self, job):
         if job is not None and job['state'] == 'done' and self.media_jobs is not None:
@@ -484,6 +493,18 @@ class CallService:
             shown = self.session
             if shown is None or not self.state['session'].get('read_only'):
                 return
+            if isinstance(shown, ProjectSession):
+                calls = {item['id'] for item in shown.view['items']}
+                seen = [(job['call'], job['state'], job['stage'], job['processed_s'])
+                        for job in self.state['file_jobs'] if job['call'] in calls]
+                if seen == getattr(shown, 'file_checkpoints', []):
+                    return
+                shown.file_checkpoints = seen
+        if isinstance(shown, ProjectSession):
+            with suppress(CommandError):
+                self.open_project(shown.project, expected=shown)
+            return
+        with self.lock:
             # Reread the whole transcript only after the worker saved a new checkpoint.
             job = next((job for job in self.state['file_jobs'] if job['call'] == shown.folder.name), None)
             seen = (shown.folder, job and (job['state'], job['stage'], job['processed_s']))
@@ -614,7 +635,173 @@ class CallService:
                 for call in calls:
                     if call['id'] == job['call'] and call.get('file'):
                         call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
-            self.send(type='calls', calls=[call for call in calls if call['id'] != running])
+        with self.project_storage() as projects:
+            grouped = projects.grouped([call for call in calls if call['id'] != running])
+        self.send(type='calls', calls=grouped)
+        return True
+
+    @contextmanager
+    def project_storage(self):
+        if self.recordings is None:
+            raise CommandError('unavailable', 'Здесь прошлых звонков нет.')
+        try:
+            yield Projects(self.recordings.folder)
+        except ProjectError as error:
+            raise CommandError(error.code, str(error)) from error
+        except Busy:
+            raise CommandError('busy', 'Проекты изменяет другая копия программы. Попробуйте ещё раз.') from None
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', f'Не удалось прочитать или сохранить проекты ({type(error).__name__}).') from error
+
+    def project_changed(self, project):
+        shown = self.session
+        if isinstance(shown, ProjectSession) and shown.project == project and not self.active:
+            self.open_project(project)
+        self.list_calls()
+        return True
+
+    def create_project(self, calls, title=None):
+        with self.project_storage() as projects, projects.change() as data:
+            project = projects.create(data, calls, title)
+            if self.active and self.state['session']['id'] in project['calls']:
+                raise CommandError('busy', 'Сначала остановите запись.')
+        self.project_changed(project['id'])
+        return dict(changed=True, project=project['id'])
+
+    def rename_project(self, project, title):
+        from projects import title_of
+
+        with self.project_storage() as projects, projects.change() as data:
+            found = projects.get(data, project)
+            title = title_of(title)
+            if found['title'] == title:
+                return False
+            found['title'] = title
+        return self.project_changed(project)
+
+    def add_to_project(self, project, calls):
+        with self.project_storage() as projects, projects.change() as data:
+            found = projects.get(data, project)
+            items = projects.selection(data, calls)
+            if self.active and self.state['session']['id'] in calls:
+                raise CommandError('busy', 'Сначала остановите запись.')
+            found['calls'].extend(c['id'] for c in items)
+            found['saved'].update({c['id']: c for c in items})
+        return self.project_changed(project)
+
+    def remove_from_project(self, project, call):
+        with self.project_storage() as projects, projects.change() as data:
+            found = projects.get(data, project)
+            if not isinstance(call, str) or call not in found['calls']:
+                raise CommandError('unknown_call', 'В проекте нет этой записи.')
+            projects.detach(data, call)
+        return self.project_changed(project)
+
+    def move_in_project(self, project, call, index):
+        with self.project_storage() as projects, projects.change() as data:
+            found = projects.get(data, project)
+            if not isinstance(call, str) or call not in found['calls']:
+                raise CommandError('unknown_call', 'В проекте нет этой записи.')
+            if not whole(index) or not 0 <= index < len(found['calls']):
+                raise CommandError('bad_arguments', 'Номер места выходит за состав проекта.')
+            if found['calls'].index(call) == index:
+                return False
+            found['calls'].remove(call)
+            found['calls'].insert(index, call)
+        return self.project_changed(project)
+
+    def close_project(self, project):
+        with self.lock:
+            if isinstance(self.session, ProjectSession) and self.session.project == project:
+                self.leave()
+                self.send(type='notices', notices=[])
+                self.send(type='session_closed')
+
+    def dissolve_project(self, project):
+        with self.project_storage() as projects, projects.change() as data:
+            data.remove(projects.get(data, project))
+        self.close_project(project)
+        self.list_calls()
+        return True
+
+    def delete_project_with_calls(self, project):
+        try:
+            with self.project_storage() as projects, projects.change() as data:
+                found = projects.get(data, project)
+                calls = list(found['calls'])
+                # Refuse known busy recordings before recycling the first one.
+                for call in calls:
+                    folder = find_call(projects.root, call)
+                    if folder is None:
+                        continue
+                    if ((self.file_jobs and self.file_jobs.busy(folder))
+                            or (self.active and self.session.folder == folder)):
+                        raise CommandError('busy', 'Сначала остановите запись и обработку файлов проекта.')
+                    with recording_lock(folder) as free:
+                        if not free:
+                            raise CommandError('busy', 'Запись проекта обрабатывает другая копия программы.')
+                for call in calls:
+                    if find_call(projects.root, call) is not None:
+                        self.delete_saved_call(call, projects=projects, data=data)
+                data.remove(found)
+        except CommandError:
+            shown = self.session
+            if isinstance(shown, ProjectSession) and shown.project == project:
+                with suppress(CommandError):
+                    self.open_project(project, expected=shown)
+            raise
+        self.close_project(project)
+        self.list_calls()
+        return True
+
+    def open_project(self, project, *, expected=None):
+        if self.active:
+            raise CommandError('busy', 'Сначала остановите запись.')
+        with self.project_storage() as projects:
+            grouped = projects.grouped(list_calls(projects.root), people=False)
+            view = next((p for p in grouped if p['id'] == project and p['kind'] == 'project'), None)
+            if view is None:
+                projects.get(projects.read(), project)
+            for item in view['items']:
+                if not item['missing'] and not item.get('away'):
+                    self.settle(projects.root / item['id'])
+            session = ProjectSession(projects.root, view)
+            if self.state['processing'] != 'local':
+                for item in view['items']:
+                    item.pop('folder', None)
+        utterances = {}
+        for call, key, start, rows in session.utterances:
+            identity = f'{call}:{key}'
+            utterances[identity] = dict(id=identity, call=call, utterance=key, start_s=start,
+                                        track=rows[0]['track'], parts=[wire_part(row) for row in rows])
+        people, _ = session.speakers()
+        with self.lock:
+            if expected is not None and (self.session is not expected or self.active):
+                return False
+            if self.active:
+                raise CommandError('busy', 'Сначала остановите запись.')
+            self.leave()
+            self.session = session
+            calls = {item['id'] for item in view['items']}
+            for item in view['items']:
+                job = next((job for job in self.state['file_jobs'] if job['call'] == item['id']), None)
+                if job and item.get('file'):
+                    item['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
+            session.file_checkpoints = [(job['call'], job['state'], job['stage'], job['processed_s'])
+                                        for job in self.state['file_jobs'] if job['call'] in calls]
+            self.utterances = utterances
+            self.state['session'] = dict(
+                view, folder=None, past=True, phase='done', elapsed_s=view['duration_s'], lag_s=0, queue=0,
+                speakers_state=session.diar_state, speakers=[dict(id=i, name=n, count=c) for i, (n, c) in people.items()],
+                can_undo=False, drafts=dict.fromkeys(TRACKS, ''), stages=[], read_only=True,
+                written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[], loudness=[])
+            self.send(type='notices', notices=[])
+            self.send(type='session_started', session={**self.state['session'], 'utterances': list(utterances.values())})
+        if expected is None and self.media_jobs is not None:
+            for item in view['items']:
+                if (not item['missing'] and not item.get('away')
+                        and item.get('file', {}).get('stage', 'done') == 'done'):
+                    self.media_jobs.enqueue(projects.root / item['id'])
         return True
 
     def settle(self, folder, stop=False):
@@ -725,6 +912,9 @@ class CallService:
         self.state['session'] = None
 
     def delete_call(self, call):
+        return self.delete_saved_call(call)
+
+    def delete_saved_call(self, call, *, projects=None, data=None):
         """The whole folder: sound, text and minutes."""
         folder = self.call_folder(call)
         with self.lock:
@@ -739,13 +929,27 @@ class CallService:
                 self.send(type='session_closed')
         self.settle(folder, stop=True)
         try:
-            discard(folder, self.remove)
+            if projects is not None:
+                discard(folder, self.remove)
+                projects.detach(data, call)
+                projects.write(data)
+            else:
+                with self.project_storage() as storage:
+                    if storage.read():
+                        with storage.change() as saved:
+                            discard(folder, self.remove)
+                            storage.detach(saved, call)
+                    else:
+                        discard(folder, self.remove)
         except Busy:
             raise CommandError('busy', 'Эту запись сейчас пишет другая копия программы.') from None
         except OSError as error:
             raise CommandError('storage', f'Не удалось удалить запись ({type(error).__name__}). Возможно, её файлы открыты.') from error
         with self.lock:
             self.forget_file(folder)
+        shown = self.session
+        if projects is None and isinstance(shown, ProjectSession):
+            self.open_project(shown.project)
         return True
 
     # Minutes. The keeper shares our lock, so its state and the transcript never disagree.
@@ -952,6 +1156,8 @@ class CallService:
         session = self.session
         if session is None:
             raise CommandError('no_session', 'Записи ещё нет.')
+        if isinstance(session, ProjectSession):
+            raise CommandError('project_read_only', 'Откройте отдельную запись, чтобы включить протокол.')
         opened = self.open_model(provider, model, consent, address, place)
         self.publish_options()
         with self.lock:
@@ -1081,6 +1287,8 @@ class CallService:
         return speaker
 
     def check_file_edit(self):
+        if isinstance(self.session, ProjectSession):
+            raise CommandError('project_read_only', 'Откройте отдельную запись, чтобы исправить собеседников.')
         if (getattr(self.session, 'file', None) or {}).get('stage', 'done') != 'done':
             raise CommandError('busy', 'Сначала завершите распознавание файла. Пока текст доступен только для чтения.')
 

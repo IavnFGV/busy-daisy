@@ -981,6 +981,11 @@ class Session:
         try:
             write_transcript(self.folder, rows)
             if final:
+                from recording_info import read_info, write_info
+
+                info = read_info(self.folder, from_file=False)
+                info['length_s'] = self.clock.target()[0] / RATE
+                write_info(self.folder, info)
                 (self.folder / JOURNAL).unlink(missing_ok=True)
             self.events.put(('save_error', None))
         except Exception as error:

@@ -193,7 +193,10 @@ class DiarizationTests(unittest.TestCase):
             self.assertTrue(all(ref() is None for ref in vectors))
             self.assertEqual({path.name for path in session.folder.iterdir()},
                              {'system.wav', 'mic.wav', 'session.json', 'session.txt', 'metrics.json',
-                              'diarization-timing.json', '.transcript.lock'})
+                              'diarization-timing.json', '.transcript.lock', 'recording.json'})
+            info = json.loads((session.folder / 'recording.json').read_text(encoding='utf-8'))
+            self.assertEqual(set(info), {'title', 'kind', 'marked', 'length_s'})
+            self.assertEqual(info['length_s'], session.clock.target()[0] / RATE)
             for path in session.folder.iterdir():
                 data = path.read_bytes()
                 self.assertNotIn(b'0.123456789', data)

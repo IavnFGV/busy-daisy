@@ -1,6 +1,7 @@
 """User metadata independent of transcription checkpoints."""
 
 import json
+import math
 from pathlib import Path
 
 from file_audio import VIDEO, local_attributes
@@ -27,6 +28,9 @@ def read_info(folder, from_file=None):
     if saved.get('kind') in ('call', 'video', 'audio'):
         result['kind'] = saved['kind']
     result['marked'] = saved.get('marked') is True
+    duration = saved.get('length_s')
+    if isinstance(duration, (int, float)) and not isinstance(duration, bool) and math.isfinite(duration) and duration >= 0:
+        result['length_s'] = duration
     return result
 
 
