@@ -35,6 +35,7 @@
     <Compile Include="..\HandySteno.Overlay\Preferences.cs" Link="Preferences.cs" />
     <Compile Include="..\HandySteno.Overlay\FaultGuard.cs" Link="FaultGuard.cs" />
     <Compile Include="..\HandySteno.Overlay\FileText.cs" Link="FileText.cs" />
+    <Compile Include="..\HandySteno.Overlay\FileChoice.cs" Link="FileChoice.cs" />
     <Compile Include="..\HandySteno.Overlay\FileDesk.cs" Link="FileDesk.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveRefresh.cs" Link="ArchiveRefresh.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveAnchor.cs" Link="ArchiveAnchor.cs" />

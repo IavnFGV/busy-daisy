@@ -14,42 +14,77 @@ internal static class FileText
 
     public static string Filter => $"Аудио и видео|{string.Join(";", Formats.Select(format => "*." + format.ToLowerInvariant()))}";
 
-    /// <summary>
-    /// Files that have been dropped or chosen. Taken go to the core, Refused are names of those that do not fit.
-    /// Problem says why nothing has been taken.
-    /// </summary>
-    public static (IReadOnlyList<string> Taken, IReadOnlyList<string> Refused, string? Problem) Choose(
-        IReadOnlyList<string> paths, Func<string, bool> isFolder)
+    /// <summary>Most recordings taken at once: more is a mistake rather than a wish.</summary>
+    private const int Most = 500;
+
+    /// <summary>Sorts out dropped files and folders. Folders are read with everything inside them.</summary>
+    public static FileChoice Choose(IReadOnlyList<string> paths, Func<string, bool> isFolder, Func<string, FolderContents> read)
     {
-        if (paths.Count == 0) return ([], [], "Это не файл с диска. Сначала сохраните его на компьютер.");
-        var taken = paths.Where(path => !isFolder(path) && Readable(path)).ToList();
-        var refused = paths.Except(taken).Select(path => Path.GetFileName(path.TrimEnd('\\', '/'))).ToList();
-        if (taken.Count > 0) return (taken, refused, null);
-        if (paths.Count > 1) return ([], refused, $"Ни один файл не подошёл. Подойдут {string.Join(", ", Formats)}.");
-        return ([], refused, isFolder(paths[0]) ? "Это папка. Перетащите сами файлы с записями."
-            : $"Такой файл программа не читает. Подойдут {string.Join(", ", Formats)}.");
+        if (paths.Count == 0) return new([], [], "Это не файл с диска. Сначала сохраните его на компьютер.");
+        var (taken, refused, skipped, folders) = (new List<string>(), new List<string>(), 0, 0);
+        foreach (var path in paths)
+        {
+            if (!isFolder(path))
+            {
+                if (Readable(path)) taken.Add(path); else refused.Add(Name(path));
+                continue;
+            }
+            folders++;
+            var inside = read(path);
+            if (inside.TooMany) return new([], [], "В папке слишком много файлов. Перетащите папку поменьше или сами записи.");
+            var fit = inside.Files.Where(Readable).ToList();
+            taken.AddRange(fit);
+            refused.AddRange(inside.Unread);
+            skipped += inside.Files.Count - fit.Count;
+        }
+        taken = taken.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (taken.Count > Most)
+            return new([], [], $"Записей слишком много: {taken.Count}. За один раз можно добавить до {Most}.");
+        var folder = paths.Count == 1 && folders == 1 ? Name(paths[0]) : null;
+        if (taken.Count > 0) return new(taken, refused, null, folder, skipped);
+        var formats = string.Join(", ", Formats);
+        return new([], refused, folders > 0
+            ? refused.Count > 0 ? $"Записей не нашлось. Не удалось прочитать или не подошли: {Names(refused)}."
+                : $"В папке нет записей. Подойдут {formats}."
+            : paths.Count > 1 ? $"Ни один файл не подошёл. Подойдут {formats}."
+            : $"Такой файл программа не читает. Подойдут {formats}.", folder, skipped);
     }
+
+    private static string Name(string path) => Path.GetFileName(path.TrimEnd('\\', '/'));
+
+    /// <summary>A folder may bring dozens of names; the line stays readable.</summary>
+    private static string Names(IReadOnlyList<string> names) =>
+        names.Count <= 4 ? string.Join(", ", names) : $"{string.Join(", ", names.Take(3))} и ещё {names.Count - 3}";
 
     private static bool Readable(string path) => Formats.Contains(Path.GetExtension(path).TrimStart('.'), StringComparer.OrdinalIgnoreCase);
 
     /// <summary>What to do after the core has taken files: open one, tell in a strip, or say why nothing came of it.</summary>
-    public static ImportOutcome Outcome(IReadOnlyList<ImportedFile> files, IReadOnlyList<string> refused)
+    public static ImportOutcome Outcome(IReadOnlyList<ImportedFile> files, IReadOnlyList<string> refused, int skipped = 0)
     {
         var made = files.Where(file => file.Call != null).ToList();
         var same = files.Where(file => file.Call == null && file.Same != null).ToList();
-        var bad = files.Where(file => file.Call == null && file.Same == null)
+        // Nothing is wrong with these: the user only has to download them.
+        var away = files.Where(file => file.Error?.Code == "offline").Select(file => Path.GetFileName(file.Path)).ToList();
+        var bad = files.Where(file => file.Call == null && file.Same == null && file.Error?.Code != "offline")
             .Select(file => Path.GetFileName(file.Path)).Concat(refused).ToList();
-        if (files.Count + refused.Count == 1)
+        if (files.Count + refused.Count == 1 && skipped == 0)
             return files is [{ } one] && (one.Call ?? one.Same) is { } call
                 ? new(call, one.Same != null, null, one.Same != null ? "Этот файл уже открывали" : null)
                 : new(null, false, null, files is [{ Error.Message: { } message }] ? message : "Файл не подошёл.");
+        var cloud = $"Только в облаке, сначала скачайте: {Names(away)}";
         if (made.Count + same.Count == 0)
-            return new(null, false, null, $"Ни один файл не подошёл: {string.Join(", ", bad)}.");
+            return new(null, false, null, string.Join(" ", new[]
+            {
+                bad.Count > 0 ? $"Ни один файл не подошёл: {Names(bad)}." : "",
+                away.Count > 0 ? cloud + "." : "",
+            }.Where(text => text != "")));
         var said = new List<string>();
         if (made.Count > 0)
             said.Add($"Добавлено: {made.Count} {MinutesText.Plural(made.Count, "файл", "файла", "файлов")}. Распознаем по очереди");
-        if (same.Count > 0) said.Add($"Уже открывали: {string.Join(", ", same.Select(file => Path.GetFileName(file.Path)))}");
-        if (bad.Count > 0) said.Add($"{(bad.Count == 1 ? "Не подошёл" : "Не подошли")}: {string.Join(", ", bad)}");
+        if (same.Count > 0) said.Add($"Уже открывали: {Names(same.Select(file => Path.GetFileName(file.Path)).ToList())}");
+        if (away.Count > 0) said.Add(cloud);
+        if (bad.Count > 0) said.Add($"{(bad.Count == 1 ? "Не подошёл" : "Не подошли")}: {Names(bad)}");
+        if (skipped > 0) said.Add($"Не аудио и не видео: {skipped} {MinutesText.Plural(skipped, "файл", "файла", "файлов")}");
         return new(null, false, string.Join(". ", said), null);
     }
 

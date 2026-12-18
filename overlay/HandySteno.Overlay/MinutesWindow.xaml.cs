@@ -51,7 +51,7 @@ public partial class MinutesWindow : Window
             var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
             flying = (call, center, RayUnroll.RowRadius(sign.ActualWidth), state);
         };
-        CallsPage.Picked += paths => Import(paths, []);
+        CallsPage.Picked += paths => Import(new(paths, []));
         Intake.Use(client, files, Run);
         Intake.Reading += () =>
         {
@@ -65,7 +65,7 @@ public partial class MinutesWindow : Window
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: true);
         FileStrip.Opening += call => CallsPage.Open(call);
-        FilePicker.AcceptDrops(Frame, (taken, refused) => Import(taken, refused), Fail);
+        FilePicker.AcceptDrops(Frame, choice => Import(choice), Fail);
         Strip.Use(client, Run);
         Strip.Connect += connect;
         listening.Failed += message => { if (IsVisible) Fail(message); };
@@ -137,9 +137,9 @@ public partial class MinutesWindow : Window
     /// list with a line about them; a file opened before opens its earlier recording.
     /// </summary>
     /// <param name="show">The window may come forward. During a call the files only wait in the queue.</param>
-    internal void Import(IReadOnlyList<string> taken, IReadOnlyList<string> refused, bool show = true) => Run(async () =>
+    internal void Import(FileChoice choice, bool show = true) => Run(async () =>
     {
-        var outcome = await files.ImportAsync(taken, refused);
+        var outcome = await files.ImportAsync(choice);
         if (outcome.Open is { } call)
         {
             if (outcome.Notice != null) Say(outcome.Notice);
@@ -151,7 +151,7 @@ public partial class MinutesWindow : Window
         }
         else if (outcome.Strip != null)
         {
-            CallsPage.Fresh(files.LastImported);
+            CallsPage.Fresh(files.LastImported, files.LastFolder);
             CallsPage.ShowAdded(outcome.Strip);
             if (show) ShowPage(true);
         }
@@ -160,7 +160,7 @@ public partial class MinutesWindow : Window
 
     internal void ShowAdded(string text)
     {
-        CallsPage.Fresh(files.LastImported);
+        CallsPage.Fresh(files.LastImported, files.LastFolder);
         CallsPage.ShowAdded(text);
     }
 

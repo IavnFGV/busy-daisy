@@ -124,7 +124,7 @@ public sealed class FileTests
         Assert.Null(client.Calls);
         desk.Dismiss(work);
         Assert.Null(desk.Subject(reading: false, playback: null));
-        Assert.Equal("Нельзя.", (await Assert.ThrowsAsync<CoreException>(() => desk.ImportAsync([@"C:\a.mp4"], []))).Message);
+        Assert.Equal("Нельзя.", (await Assert.ThrowsAsync<CoreException>(() => desk.ImportAsync(new([@"C:\a.mp4"], [])))).Message);
         Assert.Empty(core.Sent);
         core.End();
         await running;
@@ -165,18 +165,56 @@ public sealed class FileTests
     [Fact]
     public void SuitableFilesAreTakenAndTheOthersNamed()
     {
-        var (taken, refused, problem) = FileText.Choose([@"C:\a.MP4", @"C:\b.wav", @"C:\Смета.xlsx", @"C:\Папка"], path => path.EndsWith("Папка"));
-        Assert.Equal([@"C:\a.MP4", @"C:\b.wav"], taken);
-        Assert.Equal(["Смета.xlsx", "Папка"], refused);
-        Assert.Null(problem);
+        var choice = FileText.Choose([@"C:\a.MP4", @"C:\b.wav", @"C:\Смета.xlsx"], _ => false, _ => throw new InvalidOperationException());
+        Assert.Equal([@"C:\a.MP4", @"C:\b.wav"], choice.Taken);
+        Assert.Equal(["Смета.xlsx"], choice.Refused);
+        Assert.Equal((null, null, 0), (choice.Problem, choice.Folder, choice.Skipped));
         foreach (var (paths, folder, word) in new[]
-                 { (new string[0], false, "не файл"), (["a.mp4"], true, "папка"), (["a.docx"], false, "MP4, MKV"), (["a"], false, "не читает"),
+                 { (new string[0], false, "не файл"), (["a"], true, "В папке нет записей"), (["a.docx"], false, "MP4, MKV"), (["a"], false, "не читает"),
                    (["a.docx", "b.txt"], false, "Ни один") })
         {
-            (taken, _, problem) = FileText.Choose(paths, _ => folder);
-            Assert.Empty(taken);
-            Assert.Contains(word, problem);
+            choice = FileText.Choose(paths, _ => folder, _ => new([], []));
+            Assert.Empty(choice.Taken);
+            Assert.Contains(word, choice.Problem);
         }
+    }
+
+    [Fact]
+    public void AFolderGivesItsRecordingsAndItsName()
+    {
+        bool IsFolder(string path) => !Path.HasExtension(path);
+        FolderContents Read(string _) => new([@"C:\Курс\1.mp4", @"C:\Курс\Ещё\2.mp3", @"C:\Курс\план.docx"], ["Закрытая"]);
+        var choice = FileText.Choose([@"C:\Курс\"], IsFolder, Read);
+        Assert.Equal([@"C:\Курс\1.mp4", @"C:\Курс\Ещё\2.mp3"], choice.Taken);
+        Assert.Equal(["Закрытая"], choice.Refused);
+        Assert.Equal(("Курс", 1), (choice.Folder, choice.Skipped));
+
+        // Together with something else the folder does not name the project, and no file goes twice.
+        choice = FileText.Choose([@"C:\Курс", @"C:\Курс\1.mp4"], IsFolder, Read);
+        Assert.Null(choice.Folder);
+        Assert.Equal(2, choice.Taken.Count);
+
+        choice = FileText.Choose([@"C:\Курс"], IsFolder, _ => new(Enumerable.Range(0, 501).Select(i => $"{i}.mp4").ToArray(), []));
+        Assert.Empty(choice.Taken);
+        Assert.Contains("501", choice.Problem);
+        choice = FileText.Choose([@"C:\Курс"], IsFolder, _ => new([], ["Закрытая"]));
+        Assert.Contains("Закрытая", choice.Problem);
+    }
+
+    [Fact]
+    public void AFolderIsReadWithSubfolders()
+    {
+        var root = Directory.CreateTempSubdirectory("steno-folder-").FullName;
+        try
+        {
+            Directory.CreateDirectory(Path.Combine(root, "a", "b"));
+            foreach (var name in new[] { "1.mp4", @"a\2.mp4", @"a\b\3.txt" }) File.WriteAllText(Path.Combine(root, name), "");
+            var inside = FolderContents.Read(root);
+            Assert.Equal(["1.mp4", @"a\2.mp4", @"a\b\3.txt"], inside.Files.Select(path => Path.GetRelativePath(root, path)).Order());
+            Assert.Empty(inside.Unread);
+            Assert.Equal(["нет"], FolderContents.Read(Path.Combine(root, "нет")).Unread);
+        }
+        finally { Directory.Delete(root, recursive: true); }
     }
 
     /// <summary>The window must not offer what the core refuses, or hide what it can read.</summary>

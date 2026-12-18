@@ -20,9 +20,9 @@ internal static class FilePicker
         return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
     }
 
-    /// <param name="take">Files that fit and names of those that do not.</param>
+    /// <param name="take">What fits, also from inside dropped folders.</param>
     /// <param name="problem">Told in words why nothing has been taken.</param>
-    public static void AcceptDrops(UIElement place, Action<IReadOnlyList<string>, IReadOnlyList<string>> take, Action<string> problem)
+    public static void AcceptDrops(UIElement place, Action<FileChoice> take, Action<string> problem)
     {
         place.AllowDrop = true;
         // A wrong file is accepted too, or the user would see only a crossed circle.
@@ -35,12 +35,19 @@ internal static class FilePicker
         place.Drop += (_, e) =>
         {
             e.Handled = true;
-            var (taken, refused, why) = FileText.Choose(e.Data.GetData(DataFormats.FileDrop) as string[] ?? [], Directory.Exists);
-            // Explorer waits until this returns.
-            place.Dispatcher.BeginInvoke(() =>
+            var paths = e.Data.GetData(DataFormats.FileDrop) as string[] ?? [];
+            // Explorer waits until this returns, and a big folder takes a while to read.
+            place.Dispatcher.BeginInvoke(async () =>
             {
-                if (taken.Count > 0) take(taken, refused);
-                else problem(why!);
+                FileChoice choice;
+                try { choice = await Task.Run(() => FileText.Choose(paths, Directory.Exists, FolderContents.Read)); }
+                catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
+                {
+                    problem("Не удалось прочитать папку.");
+                    return;
+                }
+                if (choice.Taken.Count > 0) take(choice);
+                else problem(choice.Problem!);
             });
         };
     }

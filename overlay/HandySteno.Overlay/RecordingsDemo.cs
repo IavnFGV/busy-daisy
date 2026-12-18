@@ -127,7 +127,7 @@ internal sealed partial class RecordingsDemo
         // Several files at once: one does not fit.
         var dropped = new[] { "Выставка, осмотр площадки.mp4", "Выставка, голосовая заметка.m4a", "Выставка, вопросы.mp3" }
             .Select(name => Path.Combine(root, name)).ToArray();
-        window.Import(dropped, ["Смета.xlsx"]);
+        window.Import(new(dropped, ["Смета.xlsx"], Folder: "Выставка", Skipped: 2));
         await Task.Delay(1500);
         shot("list-many");
         Note("Несколько файлов");
@@ -195,7 +195,7 @@ internal sealed partial class RecordingsDemo
         window.Width = 1180;
 
         // The same file again.
-        window.Import([Path.Combine(root, "Лекция 3.mp4")], []);
+        window.Import(new([Path.Combine(root, "Лекция 3.mp4")], []));
         await Task.Delay(1200);
         shot("open-again");
         Note("Тот же файл");

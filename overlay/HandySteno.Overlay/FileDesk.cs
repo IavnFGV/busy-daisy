@@ -6,6 +6,8 @@ namespace HandySteno.Overlay;
 internal sealed class FileDesk
 {
     public IReadOnlyList<string> LastImported { get; private set; } = [];
+    /// <summary>The folder they came from, if it was one folder.</summary>
+    public string? LastFolder { get; private set; }
     private readonly CallClient client;
     private readonly Func<string?> refusal;
     private readonly HashSet<(string? Call, string? State)> dismissed = [];
@@ -71,13 +73,14 @@ internal sealed class FileDesk
         Changed?.Invoke();
     }
 
-    /// <param name="refused">Names the window has not given to the core: they are told together with the rest.</param>
-    public async Task<ImportOutcome> ImportAsync(IReadOnlyList<string> paths, IReadOnlyList<string> refused)
+    /// <summary>Names the window has not given to the core are told together with the rest.</summary>
+    public async Task<ImportOutcome> ImportAsync(FileChoice choice)
     {
         if (refusal() is { } why) throw new CoreException(why);
-        var result = await client.ImportFilesAsync(paths);
+        var result = await client.ImportFilesAsync(choice.Taken);
         LastImported = result.Select(item => item.Call ?? item.Same).OfType<string>().Distinct().ToArray();
-        return FileText.Outcome(result, refused);
+        LastFolder = choice.Folder;
+        return FileText.Outcome(result, choice.Refused, choice.Skipped);
     }
 
     public Task FindAsync(string call, string path) => client.RelinkFileAsync(call, path);

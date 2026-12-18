@@ -37,18 +37,27 @@ public partial class CallsView : UserControl
     private readonly HashSet<string> expanded = [];
     private readonly ProjectSelection selection = new();
     private IReadOnlyList<string> fresh = [];
-    internal void Fresh(IReadOnlyList<string> ids) => fresh = ids;
+    private string? freshFolder;
+    /// <param name="folder">Where they came from: the title of their project.</param>
+    internal void Fresh(IReadOnlyList<string> ids, string? folder) => (fresh, freshFolder) = (ids, folder);
 
-    private void GatherFresh(object sender, RoutedEventArgs e) => Gather(fresh);
+    /// <summary>A folder may bring files opened before, and some of them already belong to a project.</summary>
+    private string[] Loose()
+    {
+        var owned = (client.Calls ?? []).SelectMany(call => call.Items ?? []).Select(item => item.Id).ToHashSet();
+        return fresh.Where(id => !owned.Contains(id)).ToArray();
+    }
+
+    private void GatherFresh(object sender, RoutedEventArgs e) => Gather(Loose(), freshFolder);
     private void GatherSelected(object sender, RoutedEventArgs e) => Gather(selection.Ids);
     private void ClearSelected(object sender, RoutedEventArgs e) { selection.Clear(); Draw(); }
-    private void Gather(IEnumerable<string> ids)
+    private void Gather(IEnumerable<string> ids, string? title = null)
     {
         var calls = ids.ToArray();
         if (calls.Length < 2) return;
         run(async () =>
         {
-            var id = await client.CreateProjectAsync(calls);
+            var id = await client.CreateProjectAsync(calls, title);
             selection.Clear();
             ShowAdded(null);
             expanded.Add(id);
@@ -214,7 +223,8 @@ public partial class CallsView : UserControl
         filters[ShelfFilter.Projects].Visibility = client.Calls?.Any(call => call.Sort == Kinds.Project) == true ? Visibility.Visible : Visibility.Collapsed;
         SelectionBar.Visibility = selection.Ids.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         SelectionText.Text = $"Выбрано {selection.Ids.Count}: ";
-        GatherAdded.IsEnabled = fresh.Count >= 2 && !client.Busy;
+        GatherAdded.IsEnabled = Loose().Length >= 2 && !client.Busy;
+        GatherAdded.ToolTip = freshFolder == null ? null : $"Проект будет называться «{freshFolder}»";
         var viewport = Scroll.Template?.FindName("PART_ScrollContentPresenter", Scroll) as FrameworkElement;
         var first = IsVisible && viewport != null
             ? ArchiveAnchor.Capture(Rows.Children.OfType<FrameworkElement>().Where(row => row.Tag is string)
