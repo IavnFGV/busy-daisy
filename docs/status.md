@@ -2,35 +2,24 @@
 
 На «продолжаем» начинай отсюда: прочитай файл, скажи коротко, что сделано, и предложи следующий шаг. В конце работы обнови. Здесь только текущее состояние; задачи лежат в [Issues](https://github.com/IavnFGV/handy-steno/issues), выводы в [decisions.md](decisions.md).
 
-## 17 декабря 2026 года
-**Последний выпуск:** [версия 0.7.0, сборка 0010](https://github.com/IavnFGV/handy-steno/releases/tag/v0.7.0-build.0010). Следующий запускается только по просьбе автора, для него нужен новый `docs/releases/next-build.md`.
+## 18 декабря 2026 года
+**Последний выпуск:** версия 0.9.0 (ночью 18 декабря, по просьбе автора). Описание — в `docs/releases/0.9.0-build.*.md`.
 
-**Вошло в 0.7.0:** журнал гарнитуры и сверка значка с микрофоном ([#47](https://github.com/IavnFGV/handy-steno/issues/47)). Проверено на Blackwire 3220. Гарнитуры без известного состояния и порог громкости на шуме вживую не проверены.
+**Вошло в 0.9.0** — окно записей по макету `design/recording-window.html` и плану `design/recording-window-plan.md` (сверен с ядром, раздел 8а):
+- Ядро: очередь из нескольких файлов, тот же файл, название и вид записи ([#53](https://github.com/IavnFGV/handy-steno/issues/53)); текст на ходу и честные этапы ([#54](https://github.com/IavnFGV/handy-steno/issues/54)); доли говорящих, громкость и кадры ([#55](https://github.com/IavnFGV/handy-steno/issues/55)); проекты ([#59](https://github.com/IavnFGV/handy-steno/issues/59)); читалка записей Video Descriptor без подключения к окну ([#51](https://github.com/IavnFGV/handy-steno/issues/51)).
+- Окно: ромашка из лучей ([#56](https://github.com/IavnFGV/handy-steno/issues/56)), список записей и открытие файла ([#57](https://github.com/IavnFGV/handy-steno/issues/57)), плеер, поиск, узкое окно ([#58](https://github.com/IavnFGV/handy-steno/issues/58)), видео в отдельном окне ([#60](https://github.com/IavnFGV/handy-steno/issues/60)), проекты.
+- Решено 18 декабря: готовые файлы играет Windows (MediaPlayer); FFmpeg для проигрывания — [#52](https://github.com/IavnFGV/handy-steno/issues/52), если будет время.
 
-**В работе:** обновление в один клик и анимация скачивания ([#45](https://github.com/IavnFGV/handy-steno/issues/45)).
+**Не сделано из окна записей:** полоса плеера по громкости и цветам говорящих (данные уже есть: `loudness`, `parts`), кадры над полосой, ромашки у реплик, кнопка-веер, «Сколько человек говорит», перетаскивание в «Порядке и составе», подхват записей VD в список (#51, шаг 2).
 
-**Вошло в 0.6.1:** значок микрофона берёт состояние из самой гарнитуры ([#23](https://github.com/IavnFGV/handy-steno/issues/23)). Пока только Blackwire 3220.
-
-**Вошло в 0.6.0:** все готовые записи читает FFmpeg ([#43](https://github.com/IavnFGV/handy-steno/issues/43)), форматов стало 20.
-
-**Вошло в 0.5.0:**
-- Копирование звонка для Claude и ChatGPT, срок хранения звука ([#11](https://github.com/IavnFGV/handy-steno/issues/11) закрыт).
-- Надёжность записи ([#38](https://github.com/IavnFGV/handy-steno/pull/38)): полный диск, зависшая модель, счётчики пропусков.
-- Окно ([#39](https://github.com/IavnFGV/handy-steno/pull/39)): значок у часов, скрытие от демонстрации экрана, сбой окна не обрывает запись.
-- Протокол ([#40](https://github.com/IavnFGV/handy-steno/pull/40)): Claude, ChatGPT и свой сервер, проверка подключения, частота, подробность, потолок расходов.
-- Открыть готовую запись ([#41](https://github.com/IavnFGV/handy-steno/pull/41)): аудио и видео с диска. Задача [#33](https://github.com/IavnFGV/handy-steno/issues/33) ждёт проверки на настоящем видео.
-
-Автор ставит 0.7.0 и проверяет. Сработает — закрыть #33, #17, #1.
-
-**Решено 17 декабря:** развивается только «Стенограф», нужное из Video Descriptor переносится сюда ([#37](https://github.com/IavnFGV/handy-steno/issues/37)). Порядок: #33, плеер [#34](https://github.com/IavnFGV/handy-steno/issues/34), правка слов [#35](https://github.com/IavnFGV/handy-steno/issues/35), конспект [#36](https://github.com/IavnFGV/handy-steno/issues/36).
-
-**Дальше:** плеер #34. Без него звук MP4, M4A и MP3 в программе не послушать: «Послушать» понимает только WAV 16 кГц моно.
+**Дальше:** правка слов [#35](https://github.com/IavnFGV/handy-steno/issues/35), конспект и статья [#36](https://github.com/IavnFGV/handy-steno/issues/36), подхват записей VD (#51).
 
 ## Проверить автору
 - Звонок дольше часа: пропуски звука ([#17](https://github.com/IavnFGV/handy-steno/issues/17)), наушники выдернуть и вернуть ([#6](https://github.com/IavnFGV/handy-steno/issues/6)), слышны ли обе стороны.
 - Протокол на настоящем звонке. Claude и ChatGPT проверены только на поддельном сервере, качество не измерено.
 - Скрытие окна на настоящей демонстрации в Teams, Zoom и Meet, масштаб 125–200 % и два монитора ([#1](https://github.com/IavnFGV/handy-steno/issues/1)).
 - Сверка значка на другой гарнитуре и на шуме ([#47](https://github.com/IavnFGV/handy-steno/issues/47)).
+- Версия 0.9.0 на настоящих файлах: список, открытие нескольких, плеер MP4/MP3 через Windows, видео в окне, проект из трёх кусков лекции. Всё проверено только на выдуманных данных и в демо.
 - Настоящее видео с телефона, из Teams или Zoom ([#33](https://github.com/IavnFGV/handy-steno/issues/33)). Форматы проверены на синтезированной речи, AMR не проверен.
 
 ## Не сделано
