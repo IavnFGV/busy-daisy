@@ -60,6 +60,19 @@
             <local:MinutesBar x:Name="Strip" DockPanel.Dock="Bottom"/>
             <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <local:PlayerBar x:Name="Player" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
+            <StackPanel x:Name="PaneTabs" DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,6,14,0" Visibility="Collapsed">
+                <Button x:Name="ConversationTab" Content="Разговор" Click="ChooseConversation"/>
+                <TextBlock Text="·" VerticalAlignment="Center" Margin="4,0" Foreground="{DynamicResource Muted}"/>
+                <Button x:Name="ProtocolTab" Content="Протокол" Click="ChooseProtocol"/>
+                <Button x:Name="NarrowCopyProtocol" Content="Скопировать протокол" Click="CopyMinutes" Style="{StaticResource Quiet}" Margin="14,0,0,0" Visibility="Collapsed"/>
+            </StackPanel>
+            <DockPanel x:Name="SearchBar" DockPanel.Dock="Top" Margin="14,6,14,6" Visibility="Collapsed">
+                <Button DockPanel.Dock="Right" Content="Закрыть" Click="CloseSearch" ToolTip="Esc" Style="{StaticResource Quiet}"/>
+                <Button DockPanel.Dock="Right" Content="↓" Click="NextMatch" AutomationProperties.Name="Следующее совпадение" ToolTip="Enter"/>
+                <Button DockPanel.Dock="Right" Content="↑" Click="PreviousMatch" AutomationProperties.Name="Предыдущее совпадение" ToolTip="Shift+Enter"/>
+                <TextBlock x:Name="SearchCount" DockPanel.Dock="Right" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+                <TextBox x:Name="SearchBox" MinWidth="80" Height="34" TextChanged="SearchTextChanged" AutomationProperties.Name="Найти в разговоре" ToolTip="Найти в разговоре"/>
+            </DockPanel>
             <Grid>
                 <Grid x:Name="CallPage">
                     <Grid.ColumnDefinitions>

@@ -71,6 +71,7 @@ public partial class FeedView : UserControl
     /// <param name="loading">Something else is shown in place of the empty conversation.</param>
     internal void Draw(bool loading = false)
     {
+        RefreshSearch();
         SystemDraft.Text = client.SystemDraft;
         MicDraft.Text = client.MicDraft;
         Show(SystemDraft, client.SystemDraft != "");

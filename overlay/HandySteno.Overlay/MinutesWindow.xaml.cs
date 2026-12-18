@@ -39,6 +39,8 @@ public partial class MinutesWindow : Window
         InitializeComponent();
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
+        Feed.SearchChanged += (index, count) => SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
+        SizeChanged += (_, _) => DrawReadingLayout();
         MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
         Player.Use(listening, client);
@@ -282,6 +284,8 @@ public partial class MinutesWindow : Window
             listening.Follow();
             MinutesList.Reset();
             Feed.Reset(fromStart: client.Past);
+            HideSearch();
+            protocolPane = false;
             if (client.Id == null) calls = true;
             else if (client.Busy) calls = false; // A new recording has begun.
             reading = finishing = null;
@@ -298,6 +302,7 @@ public partial class MinutesWindow : Window
             else Dispatcher.BeginInvoke(Finished);
         }
         var intake = !calls && (partial && reading != client.Id || finishing != null && finishing == client.Id);
+        if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
@@ -335,11 +340,7 @@ public partial class MinutesWindow : Window
         Player.Draw();
         Show(ProjectButton, !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
-        Show(MinutesList, !client.Project);
-        Grid.SetColumn(Talk, client.Project ? 0 : 1);
-        Grid.SetColumnSpan(Talk, client.Project ? 2 : 1);
-        Show(Talk, talk || client.Project);
-        TalkColumn.Width = new GridLength(talk ? 1 : 0, GridUnitType.Star);
+        DrawReadingLayout();
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
         Show(CopyTalkButton, client.Feed.Count > 0);
@@ -397,7 +398,9 @@ public partial class MinutesWindow : Window
 
     private void ShowWords(MinuteItem item)
     {
+        protocolPane = false;
         if (!talk) SetTalk(true);
+        DrawReadingLayout();
         Feed.ShowWords(item);
         if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }
@@ -425,6 +428,8 @@ public partial class MinutesWindow : Window
     private void Shortcut(object sender, KeyEventArgs e)
     {
         if (ProjectSheet.Visibility == Visibility.Visible) return;
+        if (SearchShortcut(e)) { e.Handled = true; return; }
+        if (SearchBox.IsKeyboardFocusWithin) return;
         if (e.Key == Key.F2 && !calls && TitleButton.IsVisible && Keyboard.Modifiers == ModifierKeys.None && !TitleEdit.IsKeyboardFocusWithin)
         {
             StartRename();
@@ -470,7 +475,7 @@ public partial class MinutesWindow : Window
         else Fail("Папка записи не найдена.");
     }
 
-    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems), CopyButton, "Скопировать протокол");
+    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems), (Button)sender, "Скопировать протокол");
 
     private void OpenCopyMenu(object sender, RoutedEventArgs e)
     {
