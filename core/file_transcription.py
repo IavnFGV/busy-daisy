@@ -1,6 +1,6 @@
 """Resume and transcribe a single mixed track. No live capture or service."""
 
-from contextlib import closing, contextmanager
+from contextlib import ExitStack, closing, contextmanager, nullcontext
 import json
 import os
 from pathlib import Path
@@ -202,8 +202,9 @@ def diarizer_for(settings):
     return OnlineDiarization(models, **settings.get('diarization_options', {}))
 
 
-def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False):
-    with recording_lock(folder) as free:
+def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
+               locked=False):
+    with nullcontext(True) if locked else recording_lock(folder) as free:
         if not free:
             return 2
         with store(folder) as db:
@@ -297,9 +298,10 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
 
     def label_files():
         while (item := speakers.get()) is not None:
-            request, folder, settings = item
+            request, folder, settings, lock = item
             try:
-                code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer)
+                with lock:
+                    code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True)
                 if code or (imported(folder) or {}).get('error'):
                     loaded.speakers = None
             except Exception:
@@ -316,10 +318,15 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
             request = message['id']
             try:
                 folder, settings = request_of(message)
-                code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, speech_only=True)
-                if not code and (imported(folder) or {}).get('stage') == 'speakers':
-                    speakers.put((request, folder, settings))
-                    continue
+                with ExitStack() as lock:
+                    code = 2
+                    if lock.enter_context(recording_lock(folder)):
+                        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
+                                    speech_only=True, locked=True)
+                    if not code and (imported(folder) or {}).get('stage') == 'speakers':
+                        # The file stays locked while it waits for the other thread.
+                        speakers.put((request, folder, settings, lock.pop_all()))
+                        continue
             except Exception:
                 code = 1
             finish(request, code)

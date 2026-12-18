@@ -1139,6 +1139,54 @@ os._exit(0)
         self.assertEqual(workers.started, 2)
         self.assertTrue(front.worker.closed)
 
+    def test_pipeline_keeps_the_lock_while_a_file_waits_for_speakers(self):
+        first, second = [self.make_import() for _ in range(2)]
+        waiting, release = threading.Event(), threading.Event()
+
+        def work(folder, settings, *, speech_only=False, **options):
+            if folder == first and not speech_only:
+                release.wait(10)
+            return transcribe(folder, settings, speech_only=speech_only, **options)
+
+        def requests():
+            for number, folder in enumerate((first, second), 1):
+                yield json.dumps(dict(id=number, folder=str(folder), settings={}))
+            waiting.set()  # Asked for more only after the second file was handed over.
+
+        replies = []
+        with ThreadPoolExecutor() as pool:
+            task = pool.submit(serve_files, requests(), replies.append, work=work,
+                               loaded=Loaded(lambda _: (Speech(), Words())))
+            try:
+                self.assertTrue(waiting.wait(10))
+                self.assertEqual(imported(second)['stage'], 'speakers')
+                for folder in (first, second):
+                    with recording_lock(folder) as free:
+                        self.assertFalse(free)
+            finally:
+                release.set()
+            task.result(timeout=10)
+        self.assertEqual(replies, [dict(id=1, code=0), dict(id=2, code=0)])
+        with recording_lock(second) as free:
+            self.assertTrue(free)
+
+    def test_pipeline_pause_while_second_file_starts_spares_the_first(self):
+        service, jobs, workers, folders, front, second = self.pipeline_queue()
+        self.complete(folders[0], front)
+        self.set_stage(folders[1], 'speakers')
+        jobs.settings = lambda: dict(device='CPU')
+
+        def start(folder, settings):
+            self.assertTrue(service.pause_file(folder.name))
+            return workers(folder, settings)
+        jobs.start = start
+        for _ in range(3):
+            jobs.tick()
+        self.assertEqual(jobs.jobs[folders[2]]['state'], 'paused')
+        self.assertFalse(jobs.busy(folders[2]))
+        self.assertIsNone(second.poll())
+        self.assertIsNone(jobs.slots[0].stopping)
+
     def test_pipeline_late_pause_does_not_kill_running_peer(self):
         service, jobs, workers, folders, front, second = self.pipeline_queue()
         self.complete(folders[0], front)

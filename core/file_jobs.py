@@ -372,9 +372,9 @@ class FileJobs:
                     slot.process.poll() is not None and not slot.process.crashed()):
                 return False
             slot.wanted = False
-            if slot.process is not None or slot.starting:
+            if slot.process is not None:
                 self.interrupt()
-            else:
+            elif not slot.starting:  # A starting file has not joined the worker yet: step() looks at it next.
                 self.finish(slot, 'paused')
             return True
 
