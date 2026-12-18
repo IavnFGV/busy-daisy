@@ -43,8 +43,9 @@ def terminated(process, notified):
 
 
 class FileJobs:
-    def __init__(self, settings, lock, report, start=Worker):
+    def __init__(self, settings, lock, report, start=Worker, observe=None):
         self.settings, self.lock, self.report, self.start = settings, lock, report, start
+        self.observe = observe
         self.folder = self.process = self.last = None
         self.pending = []
         self.jobs = {}
@@ -104,6 +105,9 @@ class FileJobs:
                         code='storage', message='Не удалось прочитать или сохранить данные файла.')}
                     self.jobs[self.folder] = self.last
                     self.report(self.last)
+        if self.observe is not None:
+            with suppress(*STORAGE, ValueError, TypeError):
+                self.observe()
 
     def step(self):
         with self.lock:

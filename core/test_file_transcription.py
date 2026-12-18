@@ -17,7 +17,7 @@ from archive import PastSession, describe, drop_sound, erase, list_calls
 from diarization import Span
 from file_audio import AWAY, identify
 from file_jobs import KILLED
-from file_transcription import DATABASE, checkpoint, imported, rows_of, store, transcribe
+from file_transcription import DATABASE, checkpoint, imported, rows_of, status, store, transcribe
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
 from session import load_utterances, recording_lock, write_transcript
@@ -442,7 +442,8 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertTrue(service.command('open_call', dict(call=folder.name)))
         self.assertTrue(self.events.state['session']['utterances'])
         self.assertTrue(service.command('resume_file', dict(call=folder.name)))
-        self.assertIsNone(self.events.state['session'])
+        self.assertEqual(self.events.state['session']['id'], folder.name)
+        self.assertTrue(self.events.state['session']['read_only'])
         self.assertTrue(service.command('pause_file', dict(call=folder.name)))
 
     def test_subprocess_failure_is_reported_without_models(self):
@@ -671,6 +672,157 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
                 service.command('open_call', dict(call=folder.name))
             self.assertEqual(error.exception.code, 'busy')
         self.assertTrue(service.command('open_call', dict(call=folder.name)))
+
+    def test_running_file_streams_rows_once_and_becomes_editable_when_done(self):
+        service, jobs = self.manual_queue()
+        folder = self.make_import()
+        jobs.start = Mock(return_value=Mock(poll=lambda: None))
+        jobs.enqueue(folder, imported(folder))
+        jobs.tick()
+        with recording_lock(folder):
+            self.assertTrue(service.open_call(folder.name))
+            self.assertTrue(self.events.state['session']['read_only'])
+            self.assertEqual(self.events.state['session']['file']['state'], 'running')
+            with self.assertRaises(Interrupted):
+                # The worker already owns the recording lock.
+                with patch('file_transcription.recording_lock', return_value=nullcontext(True)):
+                    self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+            with patch.object(service, 'send', wraps=service.send) as send:
+                jobs.tick()
+                utterances = [call.kwargs['utterance'] for call in send.call_args_list
+                              if call.kwargs.get('type') == 'utterance']
+                self.assertTrue(utterances)
+                send.reset_mock()
+                jobs.tick()
+                self.assertFalse(any(call.kwargs.get('type') == 'utterance' for call in send.call_args_list))
+            for command, args in [('rename_speaker', dict(speaker=1, name='Марта')),
+                                  ('merge_speakers', dict(speaker=1, into=2)),
+                                  ('assign_speaker', dict(utterance=0, offset=0, new=True)),
+                                  ('mark_file_me', dict(speaker=1)), ('undo_speaker', {})]:
+                with self.subTest(command=command), self.assertRaises(CommandError) as error:
+                    service.command(command, args)
+                self.assertEqual(error.exception.code, 'busy')
+                self.assertIn('только для чтения', str(error.exception))
+        self.assertEqual(self.work(folder, Words()), 0)
+        jobs.process.poll.return_value = 0
+        jobs.tick()
+        shown = self.events.state['session']
+        self.assertFalse(shown['read_only'])
+        self.assertEqual(shown['file']['stage'], 'done')
+        self.assertEqual(shown['utterances'], service.utterances)
+        self.assertEqual(len(shown['utterances']), len(PastSession(folder).rows()))
+        self.assertEqual({part['speaker'] for item in shown['utterances'].values() for part in item['parts']}, {1, 2})
+        self.assertTrue(service.rename_speaker(1, 'Марта'))
+
+    def test_slow_partial_read_does_not_delay_or_replace_live_call(self):
+        from demo import DEVICES, DemoSession
+
+        service, jobs = self.manual_queue()
+        folder = self.make_import()
+        service.open_call(folder.name)
+        service.open_session = lambda _: DemoSession(self.root, pace=0.1)
+        service.list_devices = lambda: DEVICES
+        service.refresh_devices()
+        entered, release = threading.Event(), threading.Event()
+
+        def delayed(folder):
+            entered.set()
+            release.wait(5)
+            return PastSession(folder)
+
+        with patch('service.PastSession', side_effect=delayed), ThreadPoolExecutor() as pool:
+            task = pool.submit(jobs.tick)
+            try:
+                self.assertTrue(entered.wait(5))
+                self.assertTrue(pool.submit(service.command, 'start', dict(mic='1')).result(timeout=1))
+                live = service.session
+            finally:
+                release.set()
+            task.result(timeout=5)
+        self.assertIs(service.session, live)
+        self.assertFalse(self.events.state['session']['past'])
+
+    def test_partial_text_survives_pause_failure_and_resume_without_closing(self):
+        for failed in (False, True):
+            with self.subTest(failed=failed):
+                service, jobs = self.manual_queue()
+                folder = self.make_import()
+                with self.assertRaises(Interrupted):
+                    self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+                process = Mock()
+                process.poll.return_value = None
+                process.kill.side_effect = lambda: setattr(process.poll, 'return_value', KILLED)
+                jobs.start = Mock(return_value=process)
+                jobs.enqueue(folder, imported(folder))
+                jobs.tick()
+                service.open_call(folder.name)
+                before = dict(service.utterances)
+                if failed:
+                    process.poll.return_value = 27
+                else:
+                    service.pause_file(folder.name)
+                    process.poll.return_value = KILLED
+                jobs.tick()
+                self.assertEqual(self.events.state['session']['file']['state'], 'failed' if failed else 'paused')
+                self.assertEqual(service.utterances, before)
+                self.assertTrue(service.utterances)
+                self.assertTrue(service.resume_file(folder.name))
+                self.assertEqual(service.utterances, before)
+                self.assertTrue(self.events.state['session']['read_only'])
+
+    def test_loading_speech_speakers_and_progress_are_durable_and_ordered(self):
+        folder = self.make_import()
+        seen = []
+
+        def capture(stage):
+            state = imported(folder)
+            self.assertEqual(state['stage'], stage)
+            seen.append(status(state))
+
+        class CheckedWords(Words):
+            def decode(inner, samples, origin):
+                capture('speech')
+                return super().decode(samples, origin)
+
+        def models(_):
+            capture('loading')
+            return Speech(), CheckedWords()
+
+        def diarizer(_):
+            capture('speakers')
+            return Speakers()
+
+        self.assertEqual(transcribe(folder, self.settings, models=models, diarizer=diarizer), 0)
+        self.assertEqual(list(dict.fromkeys(item['stage'] for item in seen)), ['loading', 'speech', 'speakers'])
+        for item in seen:
+            if item['stage'] == 'speech':
+                self.assertIsNotNone(item['progress'])
+            else:
+                self.assertIsNone(item['progress'])
+        self.assertIsNone(status(imported(folder))['progress'])
+
+    def test_progress_requires_known_positive_duration_and_speech_stage(self):
+        state = dict(done=10 * RATE, total=None, stage='speech', error=None)
+        for duration in (None, 0):
+            self.assertIsNone(status({**state, 'total': duration})['progress'])
+        self.assertEqual(status({**state, 'total': 40})['progress'], 25)
+        self.assertEqual(status({**state, 'total': 5})['progress'], 100)
+        for stage in ('loading', 'speakers', 'done'):
+            self.assertIsNone(status({**state, 'total': 40, 'stage': stage})['progress'])
+
+    def test_interrupted_model_loading_can_resume_old_and_new_checkpoints(self):
+        for stage in ('loading', 'speech'):
+            with self.subTest(stage=stage):
+                folder = self.make_import()
+                with store(folder) as db:
+                    checkpoint(db, {**imported(folder), 'stage': stage})
+                def interrupted(_):
+                    self.assertEqual(imported(folder)['stage'], 'loading')
+                    raise Interrupted()
+                with self.assertRaises(Interrupted):
+                    transcribe(folder, self.settings, models=interrupted)
+                self.assertEqual(self.work(folder, Words()), 0)
+                self.assertTrue(PastSession(folder).rows())
 
     def test_partial_session_reads_stage_and_rows_from_the_same_snapshot(self):
         folder = self.make_import()

@@ -35,6 +35,7 @@ internal static class FileText
         return work.State switch
         {
             "waiting" => "Ждёт конца звонка." + (text == "" ? "" : $" {text}."),
+            "running" when work.Stage == "loading" => "Загружаем модели",
             "running" when work.Stage == "speakers" => "Текст готов, различаем собеседников",
             "running" => text == "" ? "Готовимся распознавать" : text,
             "paused" when work.Stage == "speakers" => "Остановлено. Текст готов, собеседники ещё не различены." + lost,
