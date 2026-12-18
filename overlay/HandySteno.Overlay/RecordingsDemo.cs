@@ -69,10 +69,10 @@ internal sealed partial class RecordingsDemo
         window.Open(calls: true);
         if (shots == null) return;
         try { await Shoot(); }
-        catch (Exception error) { log.AppendLine("Сбой: " + error); }
+        catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
         await File.WriteAllTextAsync(Path.Combine(shots, "recordings.txt"), log.ToString());
         window.CloseForGood();
-        Application.Current.Shutdown();
+        Application.Current.Shutdown(Environment.ExitCode);
     }
 
     private async Task Shoot()
@@ -89,6 +89,10 @@ internal sealed partial class RecordingsDemo
         window.CallsPage.OpenRow("project-demo-lecture");
         await Task.Delay(900);
         shot("project-open");
+        window.FindConversation("карт");
+        await Task.Delay(350);
+        shot("project-search");
+        await CheckReadingSearch();
         listening.Go(94.8);
         listening.Play();
         await Task.Delay(1300);
@@ -150,6 +154,18 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1200);
         shot("record");
         Note("Распознано и открыто");
+        window.FindConversation("подъем");
+        await Task.Delay(350);
+        shot("record-search");
+        window.Width = 720;
+        await Task.Delay(350);
+        shot("record-search-narrow");
+        window.ProtocolTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        await Task.Delay(150);
+        CheckReading(window.MinutesList.IsVisible && !window.Talk.IsVisible && window.Player.IsVisible, "Узкий протокол: одна колонка, плеер остаётся");
+        shot("record-protocol-narrow");
+        window.ConversationTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        window.Width = 1180;
 
         // From the list straight into the player.
         foreach (var turn in new[] { 1, 2 })
@@ -163,6 +179,20 @@ internal sealed partial class RecordingsDemo
             Note($"Из списка в плеер, {turn}");
         }
         shot("record-list");
+        window.FindConversation("карт");
+        await Task.Delay(200);
+        shot("record-protocol-search");
+        window.Width = 759;
+        await Task.Delay(150);
+        CheckReading(window.Talk.IsVisible && !window.MinutesList.IsVisible && window.Player.IsVisible, "759: разговор в одну колонку");
+        window.ProtocolTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        await Task.Delay(150);
+        CheckReading(window.MinutesList.IsVisible && !window.Talk.IsVisible && window.Player.IsVisible, "759: переключение на готовый протокол");
+        shot("record-protocol-narrow");
+        window.Width = 760;
+        await Task.Delay(150);
+        CheckReading(window.Talk.IsVisible && window.MinutesList.IsVisible, "760: две колонки с готовым протоколом");
+        window.Width = 1180;
 
         // The same file again.
         window.Import([Path.Combine(root, "Лекция 3.mp4")], []);
@@ -305,7 +335,17 @@ internal sealed partial class RecordingsDemo
             id, folder = Path.Combine(Recordings, id), past = true, phase = "done", elapsed_s = call["length_s"] is 0 ? (object?)95 : call["length_s"],
             speakers_state = partial ? "pending" : "done",
             speakers = partial ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
-            utterances, file, minutes = (object?)null, minutes_items = Array.Empty<object>(),
+            utterances, file,
+            minutes = id == "20000000-lekcia" ? new
+            {
+                state = "done", provider = "ollama", model = "demo", place = "local", waiting = 0, held = 0, complete = true,
+                usage = new { requests = 1, cost_usd = (double?)null },
+            } : null,
+            minutes_items = id == "20000000-lekcia" ? new object[]
+            {
+                new { id = "D1", kind = "decision", text = "Прокладывать маршрут так, чтобы линии пересекались пореже", utterance = 0, offset = 0 },
+                new { id = "D2", kind = "decision", text = "Закладывать запас времени на плохую тропу", utterance = 4, offset = 0 },
+            } : Array.Empty<object>(),
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
             frames = call["frames"], loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),

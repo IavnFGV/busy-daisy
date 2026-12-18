@@ -40,7 +40,7 @@
                         <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
                     </StackPanel>
-                    <TextBlock x:Name="Words" Text="{Binding Part.Text}" TextWrapping="Wrap" LineHeight="22"/>
+                    <TextBlock x:Name="Words" Loaded="SearchWordsLoaded" DataContextChanged="SearchWordsChanged" TextWrapping="Wrap" LineHeight="22"/>
                     <TextBlock x:Name="Gap" Text="часть реплики не распознана" FontSize="13" FontStyle="Italic"
                                Foreground="{DynamicResource Muted}"
                                Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>

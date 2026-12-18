@@ -3,6 +3,8 @@
     <SolidColorBrush x:Key="Surface" Color="#F81D1C1B"/>
     <SolidColorBrush x:Key="Raised" Color="#2A2827"/>
     <SolidColorBrush x:Key="Ink" Color="#F6F3EF"/>
+    <SolidColorBrush x:Key="SearchMatch" Color="#62542F"/>
+    <SolidColorBrush x:Key="SearchCurrent" Color="#846527"/>
     <SolidColorBrush x:Key="Muted" Color="#B3ABA3"/>
     <SolidColorBrush x:Key="Line" Color="#24FFFFFF"/>
     <SolidColorBrush x:Key="Record" Color="#FF6B6B"/>
