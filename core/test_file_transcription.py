@@ -1,5 +1,6 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
+import json
 import os
 from pathlib import Path
 import subprocess
@@ -16,8 +17,10 @@ import soundfile
 from archive import PastSession, describe, drop_sound, erase, list_calls
 from diarization import Span
 from file_audio import AWAY, identify
-from file_jobs import KILLED
-from file_transcription import DATABASE, checkpoint, imported, rows_of, status, store, transcribe
+from file_jobs import FileJobs, KILLED
+from file_process import Worker, Workers
+from file_transcription import (DATABASE, Loaded, checkpoint, imported, rows_of, serve_files, status, store,
+                                transcribe)
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
 from session import load_utterances, recording_lock, write_transcript
@@ -890,3 +893,167 @@ os._exit(0)
                 self.fail('worker survived the core')
         except psutil.NoSuchProcess:
             pass
+
+
+    def test_worker_loads_models_once_for_several_files_with_the_same_words(self):
+        folders = [self.make_import() for _ in range(3)]
+        reference = self.make_import()
+        self.assertEqual(transcribe(reference, {}, models=lambda _: (Speech(), Words())), 0)
+        loads = []
+
+        def models(_):
+            loads.append(1)
+            return Speech(), Words()
+        replies = []
+        serve_files([json.dumps(dict(folder=str(folder), settings={})) for folder in folders], replies.append,
+                    loaded=Loaded(models, lambda _: None))
+        self.assertEqual(replies, [0, 0, 0])
+        self.assertEqual(len(loads), 1)
+        expected = load_utterances(reference / 'session.json')
+        for folder in folders:
+            self.assertEqual(load_utterances(folder / 'session.json'), expected)
+
+    def test_failed_speaker_pass_reloads_only_the_speaker_model(self):
+        folders = [self.make_import() for _ in range(2)]
+        made = []
+
+        class Broken:
+            def push(self, block, final=False):
+                raise RuntimeError('invented failure')
+
+        def speakers(_):
+            made.append(1)
+            return object()
+        loaded = Loaded(lambda _: (Speech(), Words()), speakers)
+        replies = []
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
+            serve_files([json.dumps(dict(folder=str(folder), settings=dict(diarization_models='x')))
+                         for folder in folders], replies.append, loaded=loaded)
+        self.assertEqual(replies, [0, 0])
+        self.assertEqual(len(made), 2)
+        self.assertEqual(imported(folders[1])['error']['code'], 'speakers')
+
+    def test_real_worker_process_serves_the_whole_queue_then_leaves(self):
+        script = self.folder / 'shared_worker.py'
+        script.write_text(
+            "import os\nfrom pathlib import Path\nimport file_transcription as ft\n"
+            "from test_file_transcription import Speech, Words\n"
+            "def models(_):\n"
+            "    with Path(__file__).with_suffix('.loads').open('a') as log:\n"
+            "        log.write(f'{os.getpid()}\\n')\n"
+            "    return Speech(), Words()\n"
+            "ft.models_for = models\n"
+            "os._exit(ft.run_worker())\n", encoding='utf-8')
+        workers = Workers(spawn=lambda folder, settings: Worker(folder, settings, script))
+        service, jobs = self.manual_queue()
+        jobs.start = workers
+        items = service.import_files(list(map(str, self.batch_paths())))['files']
+        deadline = time.monotonic() + 60
+        while time.monotonic() < deadline and [job['state'] for job in service.state['file_jobs']] != ['done'] * 3:
+            jobs.tick()
+            time.sleep(0.05)
+        self.assertEqual([job['state'] for job in service.state['file_jobs']], ['done'] * 3)
+        pids = script.with_suffix('.loads').read_text(encoding='utf-8').split()
+        self.assertEqual(len(pids), 1)
+        self.assertEqual(workers.started, 1)
+        rows = [load_utterances(self.root / item['call'] / 'session.json') for item in items]
+        self.assertEqual(rows[0], rows[1])
+        self.assertEqual(rows[0], rows[2])
+        worker = workers.parked
+        self.assertEqual(worker.pid, int(pids[0]))
+        workers.idle_s = 0
+        jobs.unload(False)
+        self.assertIsNone(workers.parked)
+        self.assertIsNotNone(worker.wait(timeout=5))
+
+class FakeWorker:
+    def __init__(self, folder, settings):
+        self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
+        self.result = self.exit = None
+        self.folders = [folder]
+        self.closed = False
+
+    def ask(self, folder, settings):
+        self.folders.append(folder)
+        self.result = None
+
+    def poll(self):
+        return self.exit
+
+    def kill(self):
+        self.exit = KILLED
+
+    def close(self):
+        self.closed = True
+        self.exit = KILLED if self.exit is None else self.exit
+
+
+class WorkerPoolTests(unittest.TestCase):
+    def pool(self):
+        self.now = 0.0
+        self.spawned = []
+
+        def spawn(folder, settings):
+            self.spawned.append(FakeWorker(folder, settings))
+            return self.spawned[-1]
+        return Workers(idle_s=60, spawn=spawn, clock=lambda: self.now)
+
+    def test_queue_loads_models_once_and_unloads_after_idle(self):
+        workers = self.pool()
+        for folder in ('a', 'b', 'c'):
+            job = workers(folder, dict(device='NPU'))
+            job.send = lambda: None
+            job.worker.result = 0
+            self.assertEqual(job.poll(), 0)
+            job.close()
+            self.now += 59
+            workers.trim()
+        self.assertEqual(len(self.spawned), 1)
+        self.assertEqual(self.spawned[0].folders, ['a', 'b', 'c'])
+        self.assertFalse(self.spawned[0].closed)
+        self.now += 1
+        workers.trim()
+        self.assertTrue(self.spawned[0].closed)
+        self.assertIsNone(workers.parked)
+        workers('d', dict(device='NPU')).close()
+        self.assertEqual(len(self.spawned), 2)
+
+    def test_failure_pause_and_new_settings_start_fresh_models(self):
+        workers = self.pool()
+        job = workers('a', {})
+        job.worker.result = 1
+        job.close()
+        self.assertTrue(self.spawned[0].closed)
+        job = workers('b', {})
+        job.worker.result = 0
+        job.kill()
+        job.close()
+        self.assertTrue(self.spawned[1].closed)
+        job = workers('c', {})
+        job.worker.result = 0
+        job.close()
+        workers('d', dict(device='CPU'))
+        self.assertTrue(self.spawned[2].closed)
+        self.assertEqual(len(self.spawned), 4)
+
+    def test_late_stop_does_not_reach_the_next_file(self):
+        workers = self.pool()
+        job = workers('a', {})
+        job.worker.result = 0
+        job.close()
+        job.kill()
+        following = workers('b', {})
+        self.assertIs(following.worker, self.spawned[0])
+        self.assertIsNone(following.poll())
+
+    def test_live_call_releases_idle_models_at_once(self):
+        workers = self.pool()
+        jobs = FileJobs(lambda: {}, threading.RLock(), Mock(), start=workers)
+        self.addCleanup(jobs.close)
+        job = workers('a', {})
+        job.worker.result = 0
+        job.close()
+        with jobs.live_start():
+            self.assertTrue(self.spawned[0].closed)
+            self.assertIsNone(workers.parked)
+
