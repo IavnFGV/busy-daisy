@@ -187,7 +187,8 @@ def listen(blocks, listener, saved):
         if len(block):
             listener.push(block)
         yield position, lead, block, listener.take(), False
-    listener.push(EMPTY_PCM, final=True)
+    if position >= saved:  # Otherwise the file was cut short, and recognize() says so.
+        listener.push(EMPTY_PCM, final=True)
     yield position, EMPTY_PCM, EMPTY_PCM, listener.take(), True
 
 
