@@ -80,6 +80,6 @@ public sealed class VideoTests
         core.End();
         await run;
         Assert.Contains(("video", "Выдуманная лекция"), seen);
-        Assert.Equal(("call", (string?)null), (client.Kind, client.Title));
+        Assert.Equal(((string?)null, (string?)null), (client.Kind, client.Title));
     }
 }
