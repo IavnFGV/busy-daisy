@@ -9,7 +9,7 @@ import vd_library
 class VdLibraryTests(unittest.TestCase):
     def setUp(self):
         self.temp = self.enterContext(tempfile.TemporaryDirectory())
-        self.root = Path(self.temp)
+        self.root = Path(self.temp).resolve()  # The runner gives a short 8.3 name.
         self.appdata = self.root / 'LocalAppData'
         self.workspace = self.root / 'VD' / 'workspace'
         self.output = self.workspace / 'output'
