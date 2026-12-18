@@ -283,6 +283,9 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
     for line in requests:
         folder, settings = request_of(line)
         code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer)
+        if not code and (imported(folder) or {}).get('error'):
+            # The speaker pass failed but the text is saved; reload that model next time.
+            loaded.speakers = None
         reply(code)
 
 

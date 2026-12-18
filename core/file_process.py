@@ -114,7 +114,8 @@ class Job:
 
     def __init__(self, workers, worker):
         self.workers, self.worker = workers, worker
-        self.killed = False
+        self.lock = threading.Lock()
+        self.killed = self.parked = False
 
     @property
     def pid(self):
@@ -129,15 +130,21 @@ class Job:
         return self.worker.poll()
 
     def kill(self):
-        self.killed = True
-        self.worker.kill()
+        with self.lock:
+            # A late stop must not reach the next file on a parked worker.
+            if self.parked:
+                return
+            self.killed = True
+            self.worker.kill()
 
     def wait(self, timeout=None):
         return self.worker.wait(timeout=timeout)
 
     def close(self):
         # After a failure the models may be broken, so the next file starts fresh.
-        if not self.killed and self.worker.result == 0 and self.worker.poll() is None:
+        with self.lock:
+            self.parked = not self.killed and self.worker.result == 0 and self.worker.poll() is None
+        if self.parked:
             self.workers.park(self.worker)
         else:
             self.worker.close()

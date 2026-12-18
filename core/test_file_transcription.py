@@ -913,6 +913,26 @@ os._exit(0)
         for folder in folders:
             self.assertEqual(load_utterances(folder / 'session.json'), expected)
 
+    def test_failed_speaker_pass_reloads_only_the_speaker_model(self):
+        folders = [self.make_import() for _ in range(2)]
+        made = []
+
+        class Broken:
+            def push(self, block, final=False):
+                raise RuntimeError('invented failure')
+
+        def speakers(_):
+            made.append(1)
+            return None
+        loaded = Loaded(lambda _: (Speech(), Words()), speakers)
+        replies = []
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
+            serve_files([json.dumps(dict(folder=str(folder), settings=dict(diarization_models='x')))
+                         for folder in folders], replies.append, loaded=loaded)
+        self.assertEqual(replies, [0, 0])
+        self.assertEqual(len(made), 2)
+        self.assertEqual(imported(folders[1])['error']['code'], 'speakers')
+
     def test_real_worker_process_serves_the_whole_queue_then_leaves(self):
         script = self.folder / 'shared_worker.py'
         script.write_text(
@@ -1015,6 +1035,16 @@ class WorkerPoolTests(unittest.TestCase):
         workers('d', dict(device='CPU'))
         self.assertTrue(self.spawned[2].closed)
         self.assertEqual(len(self.spawned), 4)
+
+    def test_late_stop_does_not_reach_the_next_file(self):
+        workers = self.pool()
+        job = workers('a', {})
+        job.worker.result = 0
+        job.close()
+        job.kill()
+        following = workers('b', {})
+        self.assertIs(following.worker, self.spawned[0])
+        self.assertIsNone(following.poll())
 
     def test_live_call_releases_idle_models_at_once(self):
         workers = self.pool()
