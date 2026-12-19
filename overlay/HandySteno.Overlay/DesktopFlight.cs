@@ -244,6 +244,8 @@ internal sealed class DesktopFlight : Window
             shown?.Invoke();
             if (reveal != null)
             {
+                // The flight's last frame first, exactly where the window is.
+                await Frames(1);
                 reveal();
                 // The window draws its first frame on the next ticks; the layer covers it until then.
                 await Frames(3);
