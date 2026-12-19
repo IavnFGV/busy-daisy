@@ -1,10 +1,19 @@
 <UserControl x:Class="HandySteno.Overlay.CallsView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:local="clr-namespace:HandySteno.Overlay">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="18,12,18,6">
             <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenFile" Content="Добавить файлы" Style="{StaticResource Primary}"
                     Padding="16,0" ToolTip="Расшифровать готовые записи: аудио и видео, можно несколько сразу. Файлы можно и перетащить сюда"/>
+            <!-- Not a kind of recording but a state: apart on the right, only while files are being recognised (design/queue-rows.html). -->
+            <Button x:Name="WorkingButton" DockPanel.Dock="Right" Padding="10,0" Visibility="Collapsed" Click="ChooseWorking"
+                    ToolTip="Файлы, которые распознаются или ждут. Правая кнопка — остановить или продолжить все">
+                <StackPanel Orientation="Horizontal">
+                    <local:RaySign x:Name="WorkingSign" Width="20" Height="20" Margin="0,0,6,0"/>
+                    <TextBlock x:Name="WorkingText" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
             <WrapPanel x:Name="Filters" VerticalAlignment="Center"/>
         </DockPanel>
         <Border x:Name="Added" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4"

@@ -180,6 +180,19 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1500);
         shot("list-many");
         Note("Несколько файлов");
+        window.CallsPage.Filter(ShelfFilter.Working);
+        await Task.Delay(400);
+        shot("list-working");
+        window.CallsPage.Filter(ShelfFilter.All);
+        await Task.Delay(200);
+        // Rows of the queue under the mouse: one waits, one is being recognised.
+        foreach (var (row, name) in new[] { (window.CallsPage.FirstWaitingDemo(), "queue-hover-waiting"), ("20000000-vitrina", "queue-hover-running") })
+        {
+            window.CallsPage.LightRowDemo(row, true);
+            await Task.Delay(150);
+            shot(name);
+            window.CallsPage.LightRowDemo(row, false);
+        }
 
         // A file still being recognised opens with the big sign.
         window.CallsPage.OpenRow("20000000-vitrina");
