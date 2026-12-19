@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -325,6 +325,7 @@ public partial class MinutesWindow : Window
     internal void CloseForGood()
     {
         ending = true;
+        CloseProtocolWindow();
         Flight.Stop();
         separate?.Dispose();
         listening.CloseVideo();
@@ -512,8 +513,10 @@ public partial class MinutesWindow : Window
     private void Draw()
     {
         if (client.Project) listening.Follow();
-        if (shown != client.Id)
+        var sameRecord = shown == client.Id;
+        if (!sameRecord)
         {
+            CloseProtocolWindow();
             shown = client.Id;
             listening.Follow();
             MinutesList.Reset();
@@ -537,6 +540,8 @@ public partial class MinutesWindow : Window
             else Dispatcher.BeginInvoke(Finished);
         }
         var intake = !calls && (partial && reading != client.Id || finishing != null && finishing == client.Id);
+        if (!ProtocolWindowPlan.KeepOpen(sameRecord, !calls && !intake, client.Past)) CloseProtocolWindow();
+        if (protocolWindow != null) protocolWindow.Title = ProtocolWindowTitle();
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
@@ -863,6 +868,8 @@ public partial class MinutesWindow : Window
     private void Leave(Action done)
     {
         if (leaving) return;
+        CloseProtocolWindow();
+        separate?.CloseProtocols();
         leaving = true;
         Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
     }

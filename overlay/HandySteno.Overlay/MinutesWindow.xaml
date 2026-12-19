@@ -111,8 +111,23 @@
                         <ColumnDefinition Width="1.55*"/>
                         <ColumnDefinition x:Name="TalkColumn" Width="*"/>
                     </Grid.ColumnDefinitions>
-                    <local:MinutesView x:Name="MinutesList"/>
-                    <Border x:Name="Talk" Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="*"/>
+                    </Grid.RowDefinitions>
+                    <DockPanel x:Name="ProtocolNotice" Grid.ColumnSpan="2" Margin="18,4,8,4" Visibility="Collapsed">
+                        <Button x:Name="ReturnProtocolButton" DockPanel.Dock="Right" Content="Вернуть" Click="ReturnProtocolWindow" Style="{StaticResource Quiet}"/>
+                        <TextBlock Text="Протокол открыт в отдельном окне" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                    </DockPanel>
+                    <DockPanel x:Name="ProtocolHost" Grid.Row="1">
+                        <Button x:Name="OpenProtocolButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
+                                Content="В отдельное окно" ToolTip="Открыть протокол в отдельном окне"
+                                Click="OpenProtocolWindow" Style="{StaticResource Quiet}" FontSize="13" Margin="8,4,8,0"/>
+                        <Grid x:Name="ProtocolContent">
+                            <local:MinutesView x:Name="MinutesList"/>
+                        </Grid>
+                    </DockPanel>
+                    <Border x:Name="Talk" Grid.Row="1" Grid.Column="1" BorderBrush="{DynamicResource Line}" BorderThickness="1,0,0,0">
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="14,10,8,0" MinHeight="36">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">

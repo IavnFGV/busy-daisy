@@ -41,6 +41,7 @@
     <Compile Include="..\HandySteno.Overlay\TrayState.cs" Link="TrayState.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayShell.cs" Link="TrayShell.cs" />
     <Compile Include="..\HandySteno.Overlay\Preferences.cs" Link="Preferences.cs" />
+    <Compile Include="..\HandySteno.Overlay\ProtocolWindowPlan.cs" Link="ProtocolWindowPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\FaultGuard.cs" Link="FaultGuard.cs" />
     <Compile Include="..\HandySteno.Overlay\FileText.cs" Link="FileText.cs" />
     <Compile Include="..\HandySteno.Overlay\FileChoice.cs" Link="FileChoice.cs" />
