@@ -86,7 +86,7 @@ class Segmenter:
         self.probabilities = probabilities or vad.probabilities
         self.step = round(vad.step * RATE)
         self.audio = np.empty(0, dtype=np.int16)
-        self.offset = self.edge = 0
+        self.offset = self.edge = self.base = 0
         self.speech_start = self.low = None
         self.origin = self.last_draft = 0
         self.seam = None
@@ -95,7 +95,7 @@ class Segmenter:
         self.audio = np.concatenate((self.audio, samples))
         end = self.offset + len(self.audio)
         while self.edge < end and (final or self.edge + HOP + RIGHT <= end):
-            first = max(0, self.edge - LEFT)
+            first = max(self.base, self.edge - LEFT)
             last = min(end, self.edge + HOP)
             window = self.slice(first, min(end, last + RIGHT))
             window = np.pad(window, (0, max(0, last + RIGHT - end)))
@@ -108,7 +108,7 @@ class Segmenter:
             self.edge = last
         if final and self.speech_start is not None:
             self.finish(self.low if self.low is not None else end, end)
-        keep = max(0, self.edge - LEFT - PAD)
+        keep = max(self.base, self.edge - LEFT - PAD)
         if self.speech_start is not None:
             keep = min(keep, self.origin)
         self.audio = self.slice(keep, end)
@@ -118,7 +118,7 @@ class Segmenter:
         """Flush speech before a skipped span and continue after it."""
         self.push(np.empty(0, dtype=np.int16), final=True)
         self.audio = np.empty(0, dtype=np.int16)
-        self.offset = self.edge = self.origin = self.last_draft = end
+        self.offset = self.edge = self.base = self.origin = self.last_draft = end
         self.speech_start = self.low = self.seam = None
 
     def slice(self, begin, end):
@@ -128,7 +128,7 @@ class Segmenter:
         if prob >= 0.5:
             if self.speech_start is None:
                 self.speech_start = stamp
-                self.origin = max(0, stamp - PAD)
+                self.origin = max(self.base, stamp - PAD)
                 self.last_draft = stamp
             self.low = None
         if self.speech_start is None:

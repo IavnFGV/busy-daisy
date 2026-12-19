@@ -9,12 +9,48 @@ from unittest.mock import patch
 import numpy as np
 
 from audio import BLOCK, EMPTY_PCM
-from segment import Piece, RATE, Word
+from segment import Piece, RATE, Segmenter, Word
 from session import BoundedAudio, Gap, Jobs, RECOGNITION_BACKLOG_S, Session
 from test_session import Signal, TestVAD, wave_data, workspace_temp
 
 
 class BoundedAudioTests(unittest.TestCase):
+    def test_concurrent_producers_and_consumer_preserve_track_positions(self):
+        queue = BoundedAudio(limit=3 * BLOCK)
+        start = threading.Barrier(3)
+        overflowed = threading.Event()
+
+        def produce(track):
+            start.wait()
+            for index in range(100):
+                queue.put((track, np.full(BLOCK, index, dtype=np.int16)))
+                if index == 4:
+                    overflowed.set()
+            queue.put((track, None))
+
+        threads = [threading.Thread(target=produce, args=(track,)) for track in ('mic', 'system')]
+        for thread in threads:
+            thread.start()
+        positions = dict.fromkeys(('mic', 'system'), 0)
+        finished = set()
+        with self.assertLogs('session', level='WARNING'):
+            start.wait()
+            self.assertTrue(overflowed.wait(3))
+            while len(finished) < 2:
+                track, value = queue.get()
+                if value is None:
+                    finished.add(track)
+                elif isinstance(value, Gap):
+                    self.assertEqual(value.start, positions[track])
+                    positions[track] = value.end
+                else:
+                    self.assertTrue(np.all(value == positions[track] // BLOCK))
+                    positions[track] += len(value)
+        for thread in threads:
+            thread.join()
+        self.assertEqual(positions, dict.fromkeys(positions, 100 * BLOCK))
+        self.assertEqual(queue.held, dict.fromkeys(positions, 0))
+
     def test_default_bound_is_120_seconds(self):
         self.assertEqual(RECOGNITION_BACKLOG_S, 120)
         self.assertEqual(BoundedAudio().limit, 120 * RATE)
@@ -65,6 +101,66 @@ class BoundedAudioTests(unittest.TestCase):
 
 
 class JobsBoundTests(unittest.TestCase):
+    def test_trim_cancels_promoted_early_job_and_preserves_disjoint_gaps(self):
+        def piece(origin):
+            return Piece('final', origin, np.ones(BLOCK, dtype=np.int16), origin, origin + BLOCK, None)
+
+        queue = Jobs(limit=BLOCK)
+        first = piece(0)
+        queue.offer('mic', first)
+        queue.get()
+        candidate = queue.running_early
+        queue.put('mic', first)
+        queue.put('system', piece(0))
+        with self.assertLogs('session', level='WARNING'):
+            queue.put('mic', piece(2 * BLOCK))
+            queue.put('mic', piece(4 * BLOCK))
+        self.assertTrue(candidate.cancelled)
+        queue.finish()
+        got = []
+        while (job := queue.get()) is not None:
+            track, item = job
+            got.append((track, item.kind, item.speech_start, item.speech_end))
+            queue.done()
+        self.assertEqual(got, [
+            ('mic', 'gap', 0, BLOCK), ('system', 'final', 0, BLOCK),
+            ('mic', 'gap', 2 * BLOCK, 3 * BLOCK), ('mic', 'final', 4 * BLOCK, 5 * BLOCK),
+        ])
+
+    def test_segmenter_keeps_sample_positions_after_gap(self):
+        pieces = []
+        segment = Segmenter(TestVAD(), pieces.append)
+        segment.push(np.ones(RATE, dtype=np.int16))
+        end = 4 * RATE + 17
+        segment.skip(end)
+        second = np.full(RATE, 2, dtype=np.int16)
+        for start in range(0, len(second), BLOCK):
+            segment.push(second[start:start + BLOCK])
+        segment.push(EMPTY_PCM, final=True)
+        finals = [piece for piece in pieces if piece.kind == 'final']
+        self.assertEqual(len(finals), 2)
+        self.assertEqual((finals[1].origin, finals[1].speech_start, finals[1].speech_end),
+                         (end, end, end + RATE))
+        np.testing.assert_array_equal(finals[1].samples, second)
+
+    def test_gap_flushes_empty_split_and_later_bounds_start_after_gap(self):
+        model = SimpleNamespace(decode=lambda pcm, origin: [] if origin == 0 else
+                                [Word('word', origin, origin + len(pcm))])
+        with workspace_temp() as folder, patch.object(Session, 'run'):
+            session = Session({'recordings': folder}, {}, models=(None, model), early=False)
+            session.worker.join()
+            for piece in (
+                Piece('split', 0, np.ones(BLOCK, dtype=np.int16), 0, BLOCK, None),
+                Piece('gap', BLOCK, EMPTY_PCM, BLOCK, 2 * BLOCK, None),
+                Piece('final', 2 * BLOCK, np.ones(BLOCK, dtype=np.int16), 0, 3 * BLOCK, 2 * BLOCK),
+            ):
+                session.jobs.put('mic', piece)
+            session.jobs.finish()
+            session.decode(model)
+            self.assertEqual([row['status'] for row in session.results], ['unrecognized', 'unrecognized', 'ok'])
+            self.assertEqual(session.results[0]['empty_chunks'], 1)
+            self.assertEqual(session.results[2]['speech_start'], 2 * BLOCK / RATE)
+
     def test_required_jobs_are_bounded_by_samples_and_report_gap(self):
         def piece(origin):
             return Piece('final', origin, np.ones(BLOCK, dtype=np.int16),

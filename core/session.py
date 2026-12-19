@@ -1,6 +1,6 @@
 """Run one recording and emit final utterances for the UI or a future consumer."""
 
-from collections import deque
+from collections import OrderedDict, deque
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 import errno
@@ -56,7 +56,9 @@ class BoundedAudio:
         self.limit = RECOGNITION_BACKLOG_S * RATE if limit is None else limit
         self.track = track
         self.label = label
-        self.items = deque()
+        self.items = OrderedDict()
+        self.blocks = {track: deque() for track in TRACKS}
+        self.gaps = dict.fromkeys(TRACKS)
         self.held = dict.fromkeys(TRACKS, 0)
         self.dropped = dict.fromkeys(TRACKS, 0)
         self.next = dict.fromkeys(TRACKS, 0)
@@ -69,61 +71,58 @@ class BoundedAudio:
             track, value = self.track, item
         with self.condition:
             if value is None:
-                self.items.append(_Entry(track, None, None, None, False))
+                self.items[_Entry(track, None, None, None, False)] = None
             else:
                 start = self.next[track]
                 end = start + len(value)
                 self.next[track] = end
                 self.held[track] += len(value)
                 entry = _Entry(track, value, start, end, False)
-                self.items.append(entry)
+                self.items[entry] = None
+                self.blocks[track].append(entry)
                 self.trim(track, entry)
             self.condition.notify()
 
     def trim(self, track, newest):
         skipped = 0
         while self.held[track] > self.limit:
-            victim = None
-            for entry in self.items:
-                if entry.track == track and not entry.gap and entry is not newest:
-                    victim = entry
-                    break
-            if victim is None:
+            if self.blocks[track][0] is newest:
                 break
+            victim = self.blocks[track].popleft()
             start, end = victim.start, victim.end
             skipped += end - start
             self.held[track] -= end - start
             self.dropped[track] += end - start
-            previous = None
-            for entry in self.items:
-                if entry is victim:
-                    break
-                if entry.track == track:
-                    previous = entry
-            if previous is not None and previous.gap and previous.end >= start:
+            previous = self.gaps[track]
+            if previous is not None and previous.end >= start:
                 previous.end = max(previous.end, end)
-                self.items.remove(victim)
+                del self.items[victim]
             else:
-                self.items[self.items.index(victim)] = _Entry(track, None, start, end, True)
+                victim.value = None
+                victim.gap = True
+                self.gaps[track] = victim
         if skipped:
             log.warning('Очередь %s: пропущено %.3f с (%s)', self.label, self.dropped[track] / RATE, track)
 
     def unwrap(self, entry):
         value = Gap(entry.start, entry.end) if entry.gap else entry.value
-        if entry.track in self.held and not entry.gap and entry.value is not None:
+        if entry.gap:
+            self.gaps[entry.track] = None
+        elif entry.value is not None:
+            self.blocks[entry.track].popleft()
             self.held[entry.track] -= len(entry.value)
         return value if self.track is not None else (entry.track, value)
 
     def get(self):
         with self.condition:
             self.condition.wait_for(lambda: bool(self.items))
-            return self.unwrap(self.items.popleft())
+            return self.unwrap(self.items.popitem(last=False)[0])
 
     def get_nowait(self):
         with self.condition:
             if not self.items:
                 raise Empty
-            return self.unwrap(self.items.popleft())
+            return self.unwrap(self.items.popitem(last=False)[0])
 
     def empty(self):
         with self.condition:
@@ -214,10 +213,19 @@ def same_piece(a, b):
             (b.origin, b.speech_start, b.speech_end, b.seam) and np.array_equal(a.samples, b.samples))
 
 
+class _RequiredJob:
+    def __init__(self, job, previous):
+        self.job = job
+        self.previous = previous
+        self.next = None
+
+
 class Jobs:
     def __init__(self, limit=None):
         self.ready = threading.Condition()
-        self.required = deque()
+        self.required = OrderedDict()
+        self.audio_jobs = {track: deque() for track in TRACKS}
+        self.last_job = dict.fromkeys(TRACKS)
         self.limit = RECOGNITION_BACKLOG_S * RATE if limit is None else limit
         self.required_samples = dict.fromkeys(TRACKS, 0)
         self.dropped = dict.fromkeys(TRACKS, 0)
@@ -241,35 +249,40 @@ class Jobs:
     def trim(self, track, newest):
         skipped = 0
         while self.required_samples[track] > self.limit:
-            victim = None
-            for index, job in enumerate(self.required):
-                piece = job[2]
-                if job[1] == track and piece.kind != 'gap' and len(piece.samples) and job is not newest:
-                    victim = index
-                    break
-            if victim is None:
+            if self.audio_jobs[track][0] is newest:
                 break
-            queued, _, piece, candidate = self.required[victim]
+            victim = self.audio_jobs[track].popleft()
+            queued, _, piece, candidate = victim.job
             self.required_samples[track] -= len(piece.samples)
             if candidate is not None:
                 candidate.cancelled = True
             gap = self.gap_for(piece)
             skipped += gap.speech_end - gap.speech_start
-            previous = None
-            for index in range(victim - 1, -1, -1):
-                if self.required[index][1] == track:
-                    previous = index
-                    break
-            if previous is not None and self.required[previous][2].kind == 'gap' and \
-                    gap.speech_start <= self.required[previous][2].speech_end:
-                old = self.required[previous][2]
+            previous = victim.previous
+            if previous is not None and previous.job[2].kind == 'gap' and \
+                    gap.speech_start <= previous.job[2].speech_end:
+                old = previous.job[2]
                 merged = Piece('gap', old.origin, EMPTY_PCM, old.speech_start,
                                max(old.speech_end, gap.speech_end), None)
-                self.required[previous] = (self.required[previous][0], track, merged, self.required[previous][3])
-                del self.required[victim]
+                previous.job = (previous.job[0], track, merged, None)
+                self.remove_required(victim)
             else:
-                self.required[victim] = (queued, track, gap, None)
+                victim.job = (queued, track, gap, None)
         return skipped
+
+    def remove_required(self, entry):
+        track = entry.job[1]
+        if entry.previous is not None:
+            entry.previous.next = entry.next
+        if entry.next is not None:
+            entry.next.previous = entry.previous
+        else:
+            self.last_job[track] = entry.previous
+        del self.required[entry]
+        entry.previous = entry.next = None
+
+    def first_required(self):
+        return next(iter(self.required))
 
     def put(self, track, piece):
         with self.ready:
@@ -284,11 +297,16 @@ class Jobs:
                         job = (*job[:3], candidate)
                     else:
                         candidate.cancelled = True
-                self.required.append(job)
+                entry = _RequiredJob(job, self.last_job[track])
+                if entry.previous is not None:
+                    entry.previous.next = entry
+                self.last_job[track] = entry
+                self.required[entry] = None
                 self.pending_peak = max(self.pending_peak, len(self.required))
-                if piece.kind != 'gap':
+                if piece.kind != 'gap' and len(piece.samples):
+                    self.audio_jobs[track].append(entry)
                     self.required_samples[track] += len(piece.samples)
-                    skipped = self.trim(track, job)
+                    skipped = self.trim(track, entry)
                     if skipped:
                         self.dropped[track] += skipped
                         log.warning('Очередь распознавания: пропущено %.3f с (%s)',
@@ -309,7 +327,7 @@ class Jobs:
 
     def early_progress(self, candidate):
         with self.ready:
-            if (candidate.cancelled or (self.required and self.required[0][3] is not candidate)
+            if (candidate.cancelled or (self.required and self.first_required().job[3] is not candidate)
                     or (not self.required and (self.closed or self.drafts))):
                 raise EarlyCancelled()
 
@@ -320,8 +338,11 @@ class Jobs:
             self.running_early = None
             self.queued_at = None
             if self.required:
-                queued, track, piece, self.running_early = self.required.popleft()
-                if piece.kind != 'gap':
+                entry = self.first_required()
+                queued, track, piece, self.running_early = entry.job
+                self.remove_required(entry)
+                if piece.kind != 'gap' and len(piece.samples):
+                    self.audio_jobs[track].popleft()
                     self.required_samples[track] -= len(piece.samples)
                 self.queued_at = queued
                 self.running_since = time.perf_counter()
@@ -356,7 +377,7 @@ class Jobs:
 
     def backlog(self):
         with self.ready:
-            age = time.perf_counter() - self.required[0][0] if self.required else 0
+            age = time.perf_counter() - self.first_required().job[0] if self.required else 0
             return age, len(self.required)
 
 
@@ -973,9 +994,13 @@ class Session:
                         self.jobs.offer(track, None)
                         del segments[track]
                     except Exception as error:
+                        start = segment.speech_start if segment.speech_start is not None else segment.edge
+                        unavailable[track] = (start, segment.seam)
                         self.jobs.offer(track, None)
                         del segments[track]
                         self.failure(f'{LABEL[track]}: VAD остановлен', error)
+                elif track not in unavailable:
+                    self.jobs.put(track, Piece('gap', gap.start, EMPTY_PCM, gap.start, gap.end, None))
                 continue
             if samples is None:
                 finished.add(track)
@@ -1016,6 +1041,7 @@ class Session:
     def decode_jobs(self, model, calls):
         previous = {track: [] for track in TRACKS}
         bounds = {track: None for track in TRACKS}
+        after_gap = dict.fromkeys(TRACKS, 0)
         drafts = {track: (0, 0, []) for track in TRACKS}
         preview = {track: [] for track in TRACKS}
         failed = dict.fromkeys(TRACKS, 0)
@@ -1058,14 +1084,17 @@ class Session:
                     except Exception:
                         pass
                 continue
-            if piece.kind == 'gap' and previous[track]:
-                start, end = bounds[track] or (piece.speech_start, piece.speech_end)
+            if piece.kind == 'gap' and bounds[track] is not None:
+                start, end = bounds[track]
                 pending.appendleft((track, piece, owns_job, queued, candidate))
                 pending.appendleft((track, Piece('flush', 0, EMPTY_PCM, start, end, None),
                                     False, time.perf_counter(), None))
                 continue
             gap = piece.kind == 'gap'
             flush = piece.kind == 'flush'
+            speech_start = piece.speech_start if gap else max(piece.speech_start, after_gap[track])
+            if gap:
+                after_gap[track] = max(after_gap[track], piece.speech_end)
             recognition_start = time.perf_counter()
             if gap:
                 current = []
@@ -1107,8 +1136,8 @@ class Session:
             combined = stitch(previous[track], current, piece.seam)
             if piece.kind == 'split':
                 previous[track] = combined
-                start, end = bounds[track] or (piece.speech_start, piece.speech_end)
-                bounds[track] = (min(start, piece.speech_start), max(end, piece.speech_end))
+                start, end = bounds[track] or (speech_start, piece.speech_end)
+                bounds[track] = (min(start, speech_start), max(end, piece.speech_end))
                 if recognized:
                     preview[track] = []
             if piece.kind in ('split', 'draft'):
@@ -1123,9 +1152,9 @@ class Session:
                 row_failed = 0 if gap else failed[track]
                 row_empty = 0 if gap else empty[track]
                 row_incomplete = True if gap else bool(using_preview or failed[track] or empty[track])
-                final = dict(track=track, start=(combined[0].start if combined else piece.speech_start) / RATE,
+                final = dict(track=track, start=(combined[0].start if combined else speech_start) / RATE,
                              end=(combined[-1].end / RATE if combined and combined[-1].end is not None else None),
-                             speech_start=piece.speech_start / RATE, speech_end=piece.speech_end / RATE,
+                             speech_start=speech_start / RATE, speech_end=piece.speech_end / RATE,
                              text=text(combined), words=[seconds(word) for word in combined],
                              delay_s=max(0.0, time.perf_counter() - self.clock.started - piece.speech_end / RATE),
                              status='ok' if combined else 'unrecognized', failed_chunks=row_failed,
