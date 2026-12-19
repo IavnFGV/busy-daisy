@@ -157,10 +157,11 @@ class DemoHeadset:
 
 
 class DemoSession(Session):
-    def __init__(self, folder, pace=1.0, muted=lambda: False, talking=False):
+    def __init__(self, folder, pace=1.0, muted=lambda: False, talking=False, errors=False):
         """`talking`: the microphone hears a voice all the time it is on."""
         self.pace, self.muted, self.talking = pace, muted, talking
         self.speaking = None
+        self.demo_errors = errors
         super().__init__({'recordings': folder}, {}, diar_factory=object)
 
     def status(self):
@@ -199,8 +200,19 @@ class DemoSession(Session):
     def run(self):
         self.load()
         self.events.put(('models', True))
-        for speaker, phrase in LINES:
+        missing_from = missing_to = None
+        for index, (speaker, phrase) in enumerate(LINES):
+            if self.demo_errors and index == 1:
+                missing_from = self.clock.position()
+                self.events.put(('lost', ('system', 'устройство отключено')))
+            if self.demo_errors and index == 3:
+                missing_to = self.clock.position()
+                self.events.put(('lost', ('system', None)))
             track = 'system' if speaker != 0 else 'mic'
+            if track == 'system' and missing_from is not None and missing_to is None:
+                if self.pause(2):
+                    break
+                continue
             self.speaking = track
             words = phrase.split()
             begin = self.clock.position() / RATE
@@ -219,9 +231,21 @@ class DemoSession(Session):
             self.events.put(('speaker_finalize', None))
         time.sleep(1.5 * self.pace)
         self.save_sound()
+        if missing_from is not None:
+            end = self.clock.target()[0]
+            missing_to = end if missing_to is None else missing_to
+            self.stats['system'] = dict(samples=end, source_samples=end - (missing_to - missing_from),
+                                        source_gap_ranges=[[missing_from, missing_to]])
         with self.lock:
             self.diar_state = 'done'
             self.save_text(final=True)
+
+    def save_text(self, final=False):
+        if final and self.demo_errors:
+            self.demo_errors = False
+            self.events.put(('save_error', 'Не удалось сохранить запись: нет места на диске.'))
+            return self.transcript_rows()
+        return super().save_text(final=final)
 
     def save_sound(self):
         """A quiet hum in place of each phrase, so listening can be tried."""

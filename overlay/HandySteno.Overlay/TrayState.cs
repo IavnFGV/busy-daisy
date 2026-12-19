@@ -16,6 +16,7 @@ internal sealed record TrayState(bool Recording, string Tip, string Window, stri
         var (record, action) = phase switch
         {
             _ when saving => ("Сохраняем запись…", TrayAction.None),
+            Phase.SaveFailed => ("Ошибка сохранения", TrayAction.None),
             _ when recording => ("Остановить запись", lost ? TrayAction.None : TrayAction.Stop),
             Phase.Done when !lost => ("Новая запись", closing ? TrayAction.None : TrayAction.Prepare),
             _ => ("Начать запись", canStart && !lost && !closing ? TrayAction.Start : TrayAction.None),

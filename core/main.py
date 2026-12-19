@@ -61,7 +61,7 @@ def simulate(settings, paths, reference=None):
                    or any(item.get('write_error') for item in session.stats.values()))
 
 
-def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=None):
+def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=None, demo_errors=False):
     """Serve the overlay: audio and models stay here, the design lives in another process."""
     from channel import Output, private_stdin, private_stdout, serve
     from headset import Headsets
@@ -95,7 +95,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
 
             def muted():
                 return headset.off if headset is not None else microphone.read(DEVICES['mic'][0]['name'])
-            service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None),
+            service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None, errors=demo_errors),
                                   lambda: DEVICES, publish, recordings=recordings, connections=connections,
                                   microphone=microphone, remove=erase, vd_workspace=invent_vd(folder / 'vd'))
         else:
@@ -126,6 +126,7 @@ def main():
     modes.add_argument('--list-devices', action='store_true')
     modes.add_argument('--core', action='store_true', help='ядро для оверлея: команды и события через stdin/stdout')
     parser.add_argument('--demo', action='store_true', help='с --core: выдуманный звонок без звука и моделей')
+    parser.add_argument('--demo-errors', action='store_true', help='с --demo: потеря устройства и ошибка сохранения')
     parser.add_argument('--real-minutes', action='store_true',
                         help='с --demo: разговор выдуманный, а протокол ведёт настоящая модель. Текст уходит в сеть')
     parser.add_argument('--mic-trouble', choices=('field', 'presses', 'nothing'),
@@ -145,7 +146,7 @@ def main():
     settings = load()
     if args.simulate:
         return simulate(settings, args.simulate, args.diarization_reference)
-    run_core(settings, args.demo, load, args.real_minutes, args.mic_trouble)
+    run_core(settings, args.demo, load, args.real_minutes, args.mic_trouble, args.demo_errors)
     return 0
 
 

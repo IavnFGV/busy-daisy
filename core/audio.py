@@ -3,6 +3,7 @@
 import audioop
 from contextlib import suppress
 import ctypes
+import errno
 from functools import cache
 import os
 from pathlib import Path
@@ -353,6 +354,15 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
     lost = False
     wav = None
     write_retry = 0
+    absent = 0
+    gap_warning = False
+
+    def mark_gap(kind, start, end):
+        ranges = loss.setdefault(kind, [])
+        if ranges and ranges[-1][1] == start:
+            ranges[-1][1] = end
+        else:
+            ranges.append([start, end])
 
     def disconnected(error):
         loss['source_failed_s'] = round(time.perf_counter() - clock.started, 3)
@@ -408,7 +418,10 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         loss['write_error'] = True
         if not write_down:
             write_down = True
-            events.put(('wave_error', (track, f'{LABEL[track]}: не удалось записать WAV ({type(error).__name__})')))
+            reason = {errno.ENOSPC: 'нет места на диске', errno.EACCES: 'нет доступа к папке записи',
+                      errno.EPERM: 'нет доступа к папке записи'}.get(getattr(error, 'errno', None))
+            message = f'не удалось записать звук: {reason}' if reason else f'не удалось записать WAV ({type(error).__name__})'
+            events.put(('wave_error', (track, f'{LABEL[track]}: {message}')))
         if wav is not None:
             with suppress(OSError):
                 wav.close()
@@ -469,6 +482,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                 continue
             end = min(position + BLOCK, target)
             block = np.zeros(end - position, dtype=np.int16)
+            seen = 0
             if source is not None:
                 try:
                     block, seen = source.read(position, end)
@@ -489,6 +503,18 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                             lose(error)
                             # The normal capture clock trails queued WASAPI samples.
                             drain_to = clock.target()[0] if source.hold else end
+            if seen < end - position:
+                mark_gap('source_gap_ranges', position, end)
+            if isinstance(source, WasapiInput):
+                absent = 0 if seen else absent + end - position
+                warning = absent >= RATE
+                if warning != gap_warning:
+                    gap_warning = warning
+                    events.put(('source_gap', (track, warning)))
+            elif gap_warning:
+                gap_warning = False
+                absent = 0
+                events.put(('source_gap', (track, False)))
             before = wav.frames if wav is not None else 0
             if time.perf_counter() >= write_retry:
                 try:
@@ -512,6 +538,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                     write_failed(error)
             if wav is None or wav.frames < end:
                 loss['write_missing_samples'] = loss.get('write_missing_samples', 0) + len(block)
+                mark_gap('disk_gap_ranges', position, end)
             deliver(block, 2 * (wav.frames - before) if wav is not None else 0)
             position = end
             if drain_to is not None and position >= min(drain_to, clock.target()[0]):
