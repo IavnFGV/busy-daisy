@@ -35,6 +35,7 @@ public partial class OverlayWindow : Window
     private Task listening = Task.CompletedTask;
     private Size panel;
     private Point panelPosition;
+    private System.Drawing.Point? panelPixels;
     private (bool Mic, bool System)? recordingTracks;
     private long heardMic = Stopwatch.GetTimestamp(), heardSystem = Stopwatch.GetTimestamp();
     private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
@@ -871,18 +872,27 @@ public partial class OverlayWindow : Window
         if (bar == value) return;
         FinishBarMotion();
         var from = new Rect(Left, Top, Width, Height);
+        var stripPosition = value ? Native.StripPosition(this, BarWidth) : null;
         ClosePopups();
         if (value)
         {
             panel = new Size(Width, Height);
             panelPosition = new Point(Left, Top);
+            panelPixels = WindowState == WindowState.Normal ? Native.WindowLocation(this) : null;
         }
         bar = value;
         (MinWidth, MinHeight, MaxHeight) = (0, 0, double.PositiveInfinity);
         (Width, Height) = bar ? (BarWidth, BarHeight) : (panel.Width, panel.Height);
-        var area = SystemParameters.WorkArea;
-        (Left, Top) = bar ? (area.Left + Math.Max(0, (area.Width - Width) / 2), area.Top)
-            : (panelPosition.X, panelPosition.Y);
+        var position = bar ? stripPosition : panelPixels;
+        var sameMonitor = true;
+        if (position is { } pixels && WindowState == WindowState.Normal)
+            sameMonitor = Native.MoveTo(this, pixels);
+        else if (bar)
+        {
+            var area = SystemParameters.WorkArea;
+            (Left, Top) = (area.Left + Math.Max(0, (area.Width - Width) / 2), area.Top);
+        }
+        else (Left, Top) = (panelPosition.X, panelPosition.Y);
         Card.CornerRadius = Shadow.CornerRadius = new CornerRadius(bar ? 26 : 14);
         FoldIcon.RenderTransform = new RotateTransform(bar ? 180 : 0);
         var label = bar ? "Развернуть" : "Свернуть в полосу";
@@ -890,7 +900,7 @@ public partial class OverlayWindow : Window
         AutomationProperties.SetName(FoldButton, label);
         Draw();
         Feed.Resized(still: bar);
-        if (IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))
+        if (sameMonitor && IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))
         {
             var duration = TimeSpan.FromMilliseconds(240);
             var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };

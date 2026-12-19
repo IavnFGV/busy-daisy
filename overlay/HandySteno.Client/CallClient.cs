@@ -327,12 +327,26 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "call_updated":
                 var updated = message.GetProperty("call_updated");
                 var named = updated.GetProperty("call").GetString();
-                // After saving the core sends only the new rays (parts, frames): the name stays as it was.
-                if (!updated.TryGetProperty("title", out var newTitle)) break;
-                var (title, kind, marked) = (newTitle.GetString(), updated.GetProperty("kind").GetString(), updated.GetProperty("marked").GetBoolean());
+                var hasTitle = updated.TryGetProperty("title", out var newTitle);
+                var hasKind = updated.TryGetProperty("kind", out var newKind);
+                var hasMarked = updated.TryGetProperty("marked", out var newMarked);
+                var hasParts = updated.TryGetProperty("parts", out var newParts);
+                var hasFrames = updated.TryGetProperty("frames", out var newFrames);
                 if (Calls != null)
-                    Calls = Calls.Select(item => item.Id == named ? item with { Title = title, Kind = kind, Marked = marked } : item).ToArray();
-                if (Id == named) (Title, Kind, Marked) = (title, kind, marked);
+                    Calls = Calls.Select(item => item.Id == named ? item with
+                    {
+                        Title = hasTitle ? newTitle.GetString() : item.Title,
+                        Kind = hasKind ? newKind.GetString() : item.Kind,
+                        Marked = hasMarked ? newMarked.GetBoolean() : item.Marked,
+                        Parts = hasParts ? RecordingSharesConverter.Read(newParts, Json) : item.Parts,
+                        Frames = hasFrames ? newFrames.Deserialize<RecordingFrame[]?>(Json) : item.Frames
+                    } : item).ToArray();
+                if (Id == named)
+                {
+                    if (hasTitle) Title = newTitle.GetString();
+                    if (hasKind) Kind = newKind.GetString();
+                    if (hasMarked) Marked = newMarked.GetBoolean();
+                }
                 break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
             case "file_linked":
