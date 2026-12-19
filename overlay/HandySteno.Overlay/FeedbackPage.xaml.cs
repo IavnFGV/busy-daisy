@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -14,6 +14,8 @@ public partial class FeedbackPage : UserControl
     private Feedback? feedback;
     private byte[]? report; // Built once for the current text, so a repeated attempt is recognised by the server.
     private string? file;
+
+    public event Action? Sent;
 
     public FeedbackPage() => InitializeComponent();
 
@@ -138,6 +140,7 @@ public partial class FeedbackPage : UserControl
         FileButton.Visibility = file != null ? Visibility.Visible : Visibility.Collapsed;
         Form.Visibility = Visibility.Collapsed;
         Finished.Visibility = Visibility.Visible;
+        if (sent) Sent?.Invoke();
     }
 
     private void ShowForm()

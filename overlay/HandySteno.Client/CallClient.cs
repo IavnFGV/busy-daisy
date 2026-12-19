@@ -74,6 +74,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Device> Microphones { get; private set; } = [];
     public IReadOnlyList<Device> Outputs { get; private set; } = [];
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
+    /// <summary>Calls finished from the journal on this start of the core, until the user hides them.</summary>
+    public IReadOnlyList<RecoveredCall> Recovered { get; private set; } = [];
     /// <summary>Null when this core does not let the folder be chosen.</summary>
     public RecordingsFolder? Recordings { get; private set; }
     /// <summary>Video Descriptor is on this computer. Null when it is not or the core does not say.</summary>
@@ -93,11 +95,16 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
     public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed;
-    public bool UpdateBusy => Working || waiting.Count > 0;
+    public bool RequestsWaiting => waiting.Count > 0;
+    public bool UpdateBusy => Working || RequestsWaiting;
+
+    /// <summary>The core is busy with a call, a file or the minutes.</summary>
+    public static bool WorkingOn(Phase phase, bool fileActive, string? minutesState) =>
+        phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed || fileActive ||
+        minutesState is "updating" or "finishing" or "retrying";
 
     /// <summary>A call, a file or the minutes are under way: closing the last window only hides it.</summary>
-    public bool Working => Busy || FileJob is { Active: true } ||
-        Minutes is { State: "updating" or "finishing" or "retrying" };
+    public bool Working => WorkingOn(Phase, FileJob is { Active: true }, Minutes?.State);
     public bool Installing => installing;
 
     public bool TryBeginUpdate()
@@ -153,6 +160,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
     public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
+    /// <summary>Puts away the line about calls finished after a crash.</summary>
+    public Task<bool> DismissRecoveredAsync() => Command("dismiss_recovered", new { });
     /// <summary>Switches the microphone of the call in Windows, so for every program.</summary>
     public Task<bool> MuteAsync(bool muted) => Command("mute_mic", new { muted });
     /// <summary>Answers <see cref="Microphone.Ask"/>: the microphone is on. Changes the icon, not the microphone.</summary>
@@ -231,6 +240,50 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>The user does not want them now: the offer is not shown again.</summary>
     public Task<bool> DeclineVdAsync() => Command("decline_vd", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
+    public bool Detached { get; private set; }
+    private CallClient? parent;
+    private readonly SemaphoreSlim readGate = new(1);
+    private bool readClosed;
+
+    public async Task<CallClient> ReadCallAsync(string call)
+    {
+        var reply = await Request("read_call", new { call });
+        var reader = new CallClient(channel) { Detached = true, parent = this, Connected = true, Recordings = Recordings };
+        reader.OpenReadCall(reply);
+        return reader;
+    }
+
+    public async Task RefreshReadCallAsync()
+    {
+        await readGate.WaitAsync();
+        try { if (!readClosed) await RefreshReader(); }
+        finally { readGate.Release(); }
+    }
+
+    private async Task RefreshReader()
+    {
+        if (parent == null || Id == null) return;
+        var updated = await parent.Request("read_call", new { call = Id });
+        OpenReadCall(updated);
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    private void OpenReadCall(JsonElement reply)
+    {
+        Notices = reply.TryGetProperty("notices", out var notices) ? notices.Deserialize<Notice[]>(Json) ?? [] : [];
+        Open(reply.GetProperty("session"));
+    }
+
+    public async Task CloseReaderAsync()
+    {
+        readClosed = true;
+        await readGate.WaitAsync();
+        try { if (parent != null && Id != null) await parent.CloseReadCallAsync(Id); }
+        finally { readGate.Release(); }
+    }
+
+    public Task<bool> CloseReadCallAsync(string call) => Command("close_read_call", new { call });
+
     public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
     public async Task<string> CreateProjectAsync(IEnumerable<string> calls, string? title = null) =>
         (await Request("create_project", new { calls = calls.ToArray(), title })).GetProperty("project").GetString()!;
@@ -263,6 +316,23 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     private async Task<JsonElement> Request(string command, object args)
     {
+        if (parent != null)
+        {
+            await readGate.WaitAsync();
+            try
+            {
+                if (readClosed) throw new CoreException("Окно записи уже закрыто.");
+                JsonElement result;
+                if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file")
+                    result = await parent.Request(command, args);
+                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "mark_file_me" or "edit_minutes")
+                    result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
+                else throw new CoreException("Эта команда доступна в основном окне записи.");
+                if (!readClosed) await RefreshReader();
+                return result;
+            }
+            finally { readGate.Release(); }
+        }
         if (installing)
             throw new CoreException("Стенограф готовится к обновлению.");
         if (CoreLost)
@@ -293,6 +363,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 LocalProcessing = state.GetProperty("processing").GetString() == "local";
                 ReadDevices(state.GetProperty("devices"));
                 Notices = Read<Notice[]>(state, "notices");
+                Recovered = state.TryGetProperty("recovered", out var recovered) ? recovered.Deserialize<RecoveredCall[]>(Json) ?? [] : [];
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
@@ -316,6 +387,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 break;
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
+            case "recovered": Recovered = Read<RecoveredCall[]>(message, "recovered"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "vd_import": VdImport = message.GetProperty("vd_import").Deserialize<VdImport?>(Json); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;

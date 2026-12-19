@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -101,7 +101,7 @@ public partial class PlayerBar : UserControl
         if (listening.Playing) Sign.Push(listening.Level);
     }
 
-    private void OpenVideo(object sender, RoutedEventArgs e) => listening.OpenVideo();
+    private void OpenVideo(object sender, RoutedEventArgs e) => listening.OpenVideo(() => DesktopFlight.ScreenBounds(VideoButton));
 
     private void Toggle(object sender, RoutedEventArgs e) => listening.Toggle();
 

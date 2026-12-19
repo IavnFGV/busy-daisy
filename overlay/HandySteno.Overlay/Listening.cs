@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows.Threading;
 using HandySteno.Client;
 
@@ -42,6 +42,8 @@ internal sealed class Listening
 
     /// <summary>Started, stopped, another speed or another reason to be silent.</summary>
     public event Action? Changed;
+    internal Action? BeforePlay { get; set; }
+    internal event Action? PlayingStarted;
 
     /// <summary>The place has moved on while it sounds.</summary>
     public event Action? Moved;
@@ -55,14 +57,17 @@ internal sealed class Listening
     internal MediaSound Media => media;
     internal bool Recording => starting() || client.Phase != Phase.Done;
 
-    public void OpenVideo()
+    /// <param name="button">Where the window flies out of and back into (transitions 29 and 30).</param>
+    public void OpenVideo(Func<System.Windows.Rect?>? button = null)
     {
         if (!HasVideo) return;
         video ??= new VideoWindow(client, this);
-        video.Open();
+        video.Open(button);
     }
 
     public void CloseVideo() => video?.CloseForGood();
+
+    internal VideoWindow? Video => video;
 
     internal void PrepareVideo()
     {
@@ -220,6 +225,8 @@ internal sealed class Listening
     private void Begin(SoundFrom from, double at)
     {
         if (from == SoundFrom.None) { Changed?.Invoke(); return; }
+        BeforePlay?.Invoke();
+        PlayingStarted?.Invoke();
         position = at;
         try
         {

@@ -1,8 +1,10 @@
-﻿using System.Globalization;
+using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using System.Windows.Shell;
 using AppSupport;
 using HandySteno.Client;
 using Microsoft.Win32;
@@ -22,6 +24,7 @@ public partial class App : Application
     internal Preferences Options { get; private set; } = new();
     internal Palette Palette => Palettes.Find(Options.Palette);
     internal bool Dark => dark;
+    internal bool Demo { get; private set; }
     internal bool Contrast => contrast;
     internal ScreenPrivacy Privacy => privacy;
 
@@ -68,17 +71,29 @@ public partial class App : Application
             return;
         }
         // An invented call must not get into the journal of real ones.
-        var demo = e.Args.Contains("--demo");
+        var demo = Demo = e.Args.Contains("--demo");
+        if (demo) Native.UseDemoTaskbar();
+        var menuShotsAt = Array.IndexOf(e.Args, "--shots");
+        var menuShots = demo && menuShotsAt >= 0 && menuShotsAt + 1 < e.Args.Length ? e.Args[menuShotsAt + 1] : null;
+        var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
+            : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
+            : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
         instance = SingleInstance.Take(demo ? @"Local\HandySteno-demo" : @"Local\HandySteno",
-            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
+            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
         if (instance == null)
         {
             Shutdown(0);
             return;
         }
-        instance.OnSecondCopy(() => Dispatcher.BeginInvoke(() => Guard(() => window?.ShowFromTray())));
+        // A plain second launch raises what is there; a taskbar task goes where it points.
+        instance.OnSecondCopy(action => Dispatcher.BeginInvoke(() => Guard(() =>
+        {
+            if (action == LaunchAction.Show) window?.RaiseFromSecondCopy();
+            else window?.FromTaskbar(action);
+        })));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+        if (menuShots == null) Guard(() => SetTaskbarMenu(demo));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {
             if (crash.ExceptionObject is Exception fault) support.DesignFailed(fault);
@@ -91,7 +106,8 @@ public partial class App : Application
             crash.Handled = true;
             Report(crash.Exception);
         };
-        ProcessChannel channel;
+        ICoreChannel channel;
+        CallClient? demoClient = null;
         Preparation? preparation = null;
         UpdateInstall update;
         Action? afterShow = null;
@@ -112,7 +128,9 @@ public partial class App : Application
                 else
                     Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
             };
-            channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated").ToArray());
+            if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
+            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated" &&
+                !arg.StartsWith("--taskbar-", StringComparison.Ordinal)).ToArray());
             if (!demo) preparation = new Preparation(root);
         }
         catch (Exception error)
@@ -121,10 +139,64 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        var first = new OverlayWindow(new CallClient(channel), channel, support, preparation, update);
+        var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show);
         first.Show();
         window = first;
+        if (launch != LaunchAction.Show) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.FromTaskbar(launch));
+        if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.MenuShots(menuShots));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
+    }
+
+    private void SetTaskbarMenu(bool demo)
+    {
+        var exe = Environment.ProcessPath!;
+        var list = new JumpList();
+        var icons = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "taskbar-demo-icons" : "taskbar-icons");
+        Directory.CreateDirectory(icons);
+        var record = TaskbarIcon(icons, MenuIcon.Record);
+        var records = TaskbarIcon(icons, MenuIcon.Records);
+        foreach (var (title, command, icon) in new[]
+        {
+            ("Записать звонок", "prepare", record),
+            ("Все записи", "records", records),
+            ("Последняя запись", "recent", records),
+        })
+            list.JumpItems.Add(new JumpTask
+            {
+                Title = title, ApplicationPath = exe, Arguments = (demo ? "--demo " : "") + "--taskbar-" + command,
+                IconResourcePath = icon, IconResourceIndex = 0,
+            });
+        JumpList.SetJumpList(this, list);
+    }
+
+    private static string TaskbarIcon(string directory, MenuIcon icon)
+    {
+        const int size = 32;
+        var view = new MenuIconView { Icon = icon, Width = size, Height = size };
+        view.Measure(new Size(size, size));
+        view.Arrange(new Rect(0, 0, size, size));
+        view.UpdateLayout();
+        var bitmap = new RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(view);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var buffer = new MemoryStream();
+        png.Save(buffer);
+        var path = Path.Combine(directory, icon + ".ico");
+        // ICO directory entry for a PNG image.
+        using var writer = new BinaryWriter(File.Create(path));
+        writer.Write((ushort)0);
+        writer.Write((ushort)1);
+        writer.Write((ushort)1);
+        writer.Write((byte)size);
+        writer.Write((byte)size);
+        writer.Write((ushort)0);
+        writer.Write((ushort)1);
+        writer.Write((ushort)32);
+        writer.Write((uint)buffer.Length);
+        writer.Write(22u);
+        writer.Write(buffer.ToArray());
+        return path;
     }
 
     protected override void OnExit(ExitEventArgs e)

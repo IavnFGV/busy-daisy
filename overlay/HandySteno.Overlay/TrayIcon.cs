@@ -14,7 +14,8 @@ internal sealed class TrayIcon : IDisposable
     private const int Callback = 0x8001, ContextMenu = 0x7B, Selected = 0x400, KeySelected = 0x401;
     private static readonly Uri Picture = new("pack://application:,,,/HandySteno;component/app.ico");
     private readonly Func<TrayState> state;
-    private readonly Action<TrayAction> act;
+    private readonly Action<TrayAction, Rect?, Rect?> act;
+    private Rect? selectedItem;
     private readonly HwndSource source;
     private readonly HwndSourceHook receive; // The source itself holds it weakly.
     private readonly TrayShell shell;
@@ -26,7 +27,7 @@ internal sealed class TrayIcon : IDisposable
     private long clicked;
     private bool menuOpen, disposed;
 
-    public TrayIcon(Func<TrayState> state, Action<TrayAction> act)
+    public TrayIcon(Func<TrayState> state, Action<TrayAction, Rect?, Rect?> act)
     {
         (this.state, this.act) = (state, act);
         // A hidden window of its own, not a message-only one: those are not told that Explorer has restarted.
@@ -75,7 +76,8 @@ internal sealed class TrayIcon : IDisposable
     public System.Drawing.Rectangle? Bounds()
     {
         var id = new NotifyIconIdentifier { Size = Marshal.SizeOf<NotifyIconIdentifier>(), Window = source.Handle, Id = 1 };
-        return Shell_NotifyIconGetRect(ref id, out var rect) == 0 ? System.Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom) : null;
+        return Shell_NotifyIconGetRect(ref id, out var rect) == 0 && rect.Right > rect.Left && rect.Bottom > rect.Top
+            ? System.Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom) : null;
     }
 
     private NotifyIconData Data() => new()
@@ -94,6 +96,12 @@ internal sealed class TrayIcon : IDisposable
             retry.Stop();
             Draw();
         }
+        else if (message == 0x011F && menuOpen) // WM_MENUSELECT
+        {
+            var id = (uint)((long)word & 0xFFFF);
+            if (data != IntPtr.Zero && id is >= 1 and <= 4 && GetMenuItemRect(source.Handle, data, id == 4 ? 4u : id - 1, out var item))
+                selectedItem = new Rect(item.Left, item.Top, item.Right - item.Left, item.Bottom - item.Top);
+        }
         else if (message == Callback)
         {
             handled = true;
@@ -102,7 +110,7 @@ internal sealed class TrayIcon : IDisposable
                 case Selected or KeySelected:
                     // A double click is one wish, not two.
                     var now = Environment.TickCount64;
-                    if (now - clicked > Native.GetDoubleClickTime()) act(TrayAction.Menu);
+                    if (now - clicked > Native.GetDoubleClickTime()) act(TrayAction.Menu, null, null);
                     clicked = now;
                     break;
                 case ContextMenu:
@@ -118,21 +126,23 @@ internal sealed class TrayIcon : IDisposable
     {
         if (menuOpen) return;
         var now = state();
-        TrayAction[] actions = [TrayAction.ToggleWindow, now.Action, TrayAction.Exit];
+        TrayAction[] actions = [TrayAction.ToggleWindow, now.MenuRecord, TrayAction.Records, TrayAction.Exit];
         var menu = CreatePopupMenu();
         menuOpen = true;
+        selectedItem = null;
         try
         {
             const uint gray = 0x01, separator = 0x800, returnCommand = 0x100, rightButton = 0x02;
             AppendMenu(menu, 0, 1, now.Window);
-            AppendMenu(menu, now.Action == TrayAction.None ? gray : 0, 2, now.Record);
+            AppendMenu(menu, now.MenuRecord == TrayAction.None ? gray : 0, 2, now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Записать звонок" : now.Record);
+            AppendMenu(menu, 0, 3, "Все записи");
             AppendMenu(menu, separator, 0, null);
-            AppendMenu(menu, 0, 3, now.Exit);
+            AppendMenu(menu, 0, 4, now.Exit);
             SetMenuDefaultItem(menu, 1, 0);
             SetForegroundWindow(source.Handle); // Or a click elsewhere would not close the menu.
             var chosen = TrackPopupMenuEx(menu, returnCommand | rightButton, x, y, source.Handle, IntPtr.Zero);
             // The call could have ended while the menu was open.
-            if (chosen == 1 || chosen == 3 || chosen == 2 && state().Action == now.Action) act(actions[chosen - 1]);
+            if (chosen is 1 or 3 or 4 || chosen == 2 && state().MenuRecord == now.MenuRecord) act(actions[chosen - 1], selectedItem ?? DesktopFlight.TrayBounds(Bounds()), null);
         }
         finally
         {
@@ -203,6 +213,7 @@ internal sealed class TrayIcon : IDisposable
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreateIconFromResourceEx(byte[] bits, uint size, bool icon, uint version, int width, int height, uint flags);
     [DllImport("user32.dll")] private static extern bool DestroyIcon(IntPtr icon);
+    [DllImport("user32.dll")] private static extern bool GetMenuItemRect(IntPtr window, IntPtr menu, uint position, out IconRect rect);
     [DllImport("user32.dll")] private static extern IntPtr CreatePopupMenu();
     [DllImport("user32.dll")] private static extern bool DestroyMenu(IntPtr menu);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern bool AppendMenu(IntPtr menu, uint flags, nuint id, string? text);

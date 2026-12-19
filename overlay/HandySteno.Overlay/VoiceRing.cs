@@ -7,7 +7,7 @@ namespace HandySteno.Overlay;
 /// <summary>
 /// A ring of sound bars that waves like water, swells with the voice and gathers into the logo when the work is done.
 /// The bar outside the ring starts from its place in the logo, rides the wave as <see cref="Share"/> grows, colors
-/// what it has passed and comes back. It only runs while visible, and stands still when Windows animations are off.
+/// what it has passed and comes back. It only runs while visible, and stands still when animations are off.
 /// </summary>
 public sealed class VoiceRing : FrameworkElement
 {
@@ -27,16 +27,37 @@ public sealed class VoiceRing : FrameworkElement
     private double gathered, speed, thinned; // The shape springs, the spare bars just fade.
     private bool running, endless, bothEdges;
 
-    public VoiceRing() => IsVisibleChanged += (_, _) =>
+    public VoiceRing()
     {
-        if (IsVisible)
+        Loaded += (_, _) =>
         {
-            bothEdges = Random.Shared.Next(2) == 0; // Two kinds of water, a new one every time.
-            (shown, gathered, speed, thinned, travelled) = (0, 0, 0, 0, 0);
-            drawnAt = clock.Elapsed.TotalSeconds;
-        }
-        Run(IsVisible);
-    };
+            RayMotion.Current.Changed += MotionChanged;
+            MotionChanged();
+        };
+        Unloaded += (_, _) =>
+        {
+            RayMotion.Current.Changed -= MotionChanged;
+            Run(false);
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible)
+            {
+                bothEdges = Random.Shared.Next(2) == 0; // Two kinds of water, a new one every time.
+                (shown, gathered, speed, thinned, travelled) = (0, 0, 0, 0, 0);
+            }
+            MotionChanged();
+        };
+    }
+
+    private void MotionChanged()
+    {
+        Run(IsLoaded && IsVisible);
+        if (!RayMotion.Current.Allows(RayRole.Wave))
+            (shown, gathered, thinned, speed, travelled, voice) =
+                (target, target >= 1 && !endless ? 1 : 0, target >= 1 && !endless ? 1 : 0, 0, 0, 0);
+        InvalidateVisual();
+    }
 
     /// <summary>Bars are colored from one brush to the other, left to right; the rest use the third.</summary>
     public SolidColorBrush From { get => (SolidColorBrush)GetValue(FromProperty); set => SetValue(FromProperty, value); }
@@ -68,7 +89,11 @@ public sealed class VoiceRing : FrameworkElement
     }
 
     /// <summary>Takes a loudness peak from 0 to 1.</summary>
-    public void Push(double peak) => voice = Math.Max(voice, SoundState.Loudness(peak));
+    public void Push(double peak)
+    {
+        if (RayMotion.Current.Allows(RayRole.Wave))
+            voice = Math.Max(voice, SoundState.Loudness(peak));
+    }
 
     private static DependencyProperty Colored(string name) => DependencyProperty.Register(
         name, typeof(SolidColorBrush), typeof(VoiceRing),
@@ -77,10 +102,14 @@ public sealed class VoiceRing : FrameworkElement
 
     private void Run(bool run)
     {
-        run &= SystemParameters.ClientAreaAnimation;
+        run &= RayMotion.Current.Allows(RayRole.Wave);
         if (run == running) return;
         running = run;
-        if (run) CompositionTarget.Rendering += Tick;
+        if (run)
+        {
+            drawnAt = clock.Elapsed.TotalSeconds;
+            CompositionTarget.Rendering += Tick;
+        }
         else CompositionTarget.Rendering -= Tick;
     }
 
@@ -140,7 +169,7 @@ public sealed class VoiceRing : FrameworkElement
         var radius = Math.Min(ActualWidth, ActualHeight) / 2 / 1.34;
         if (radius < 20) return;
         if (lit == null) MakeBrushes();
-        var still = !SystemParameters.ClientAreaAnimation;
+        var still = !RayMotion.Current.Allows(RayRole.Wave);
         if (still) (shown, gathered, thinned) = (target, target >= 1 && !endless ? 1 : 0, target >= 1 && !endless ? 1 : 0);
         var time = still ? 0 : clock.Elapsed.TotalSeconds;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);

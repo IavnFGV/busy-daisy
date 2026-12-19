@@ -273,6 +273,28 @@ finally:
         self.assertEqual(audio.read_bytes(), b'leave audio alone')
         self.assertEqual(self.mirror.state['notices'], [])
 
+    def test_recovered_calls_are_published_and_dismissed(self):
+        named, plain = self.folder / '20261219-100000-000000001', self.folder / '20261219-100001-000000002'
+        for folder in (named, plain):
+            folder.mkdir()
+            part = dict(utterance_id=0, start=0.0, end=1.0, track='mic', speaker='Я', text='Привет', overlap=False,
+                        speaker_level='certain', speaker_manual=False, speaker_reason=None, speaker_id=1, status='ok',
+                        failed_chunks=0, empty_chunks=0)
+            (folder / 'transcript.jsonl').write_text(json.dumps([[part]]) + '\n', encoding='utf-8')
+        (named / 'recording.json').write_text('{"title":"Первый звонок"}', encoding='utf-8')
+        service = CallService(open_session=None, list_devices=None, publish=self.mirror,
+                              recordings=Recordings(self.folder, self.folder / 'personal.json'))
+        self.addCleanup(service.close)
+        service.snapshot()
+        self.assertEqual(self.mirror.state['recovered'],
+                         [dict(id=named.name, title='Первый звонок'), dict(id=plain.name, title=None)])
+        self.assertEqual(self.mirror.state['notices'], [])
+        self.assertFalse((named / 'transcript.jsonl').exists())
+        self.assertTrue((plain / 'session.json').exists())
+        self.assertTrue(service.command('dismiss_recovered', {}))
+        self.assertEqual(self.mirror.state['recovered'], [])
+        self.assertFalse(service.command('dismiss_recovered', {}))
+
     def test_failed_final_save_keeps_journal_and_separate_notice(self):
         service = self.demo()
         service.start(mic='1')

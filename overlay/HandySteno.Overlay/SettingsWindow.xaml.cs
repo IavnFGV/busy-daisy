@@ -1,8 +1,10 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using AppSupport;
@@ -19,7 +21,9 @@ public partial class SettingsWindow : Window
     private readonly List<(Palette Palette, Ellipse First, Ellipse Second)> swatches = [];
     private readonly Size minimum;
     private Button? openedFrom;
-    private bool ending, captureUnsaved;
+    private bool ending, captureUnsaved, leaving;
+
+    internal Func<Rect?>? TrayTarget { get; set; }
 
     internal SettingsWindow(CallClient client, Preparation? preparation, CallSupport support)
     {
@@ -35,6 +39,7 @@ public partial class SettingsWindow : Window
         MinutesScreen.Use(client);
         UpdateScreen.Use(support);
         FeedbackScreen.Use(support);
+        FeedbackScreen.Sent += FlashSign;
         var version = support.App.Version;
         VersionText.Text = version.Released ? $"Версия {UpdatePage.Title(version)}" : $"Версия {version.Product}, собрана вручную";
         UpdateScreen.Changed += DrawUpdate;
@@ -73,7 +78,7 @@ public partial class SettingsWindow : Window
 
     internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
     internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
-    internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Action close) =>
+    internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Func<Task> close) =>
         UpdateScreen.Connect(installer, busy, freeze, unfreeze, close);
 
     internal void Open(Window owner, Button from, SettingsSection section, bool problem, string? message = null)
@@ -160,6 +165,19 @@ public partial class SettingsWindow : Window
         }
     }
 
+    // #123 transition 35: the sign flies up for a moment and comes back.
+    private void FlashSign()
+    {
+        if (!RayMotion.Current.Allows(RayRole.Morph) || !IsVisible) return;
+        var move = new TranslateTransform();
+        HeaderSign.RenderTransform = move;
+        var up = new DoubleAnimationUsingKeyFrames();
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(-16, TimeSpan.FromMilliseconds(220), new CubicEase { EasingMode = EasingMode.EaseOut }));
+        up.KeyFrames.Add(new EasingDoubleKeyFrame(0, TimeSpan.FromMilliseconds(500), new CubicEase { EasingMode = EasingMode.EaseIn }));
+        up.Completed += (_, _) => HeaderSign.RenderTransform = null;
+        move.BeginAnimation(TranslateTransform.YProperty, up);
+    }
+
     private void DragWindow(object sender, MouseButtonEventArgs e) => DragMove();
 
     private void CloseWindow(object sender, RoutedEventArgs e) => Dismiss();
@@ -179,9 +197,21 @@ public partial class SettingsWindow : Window
         Dispatcher.BeginInvoke(Dismiss, DispatcherPriority.Input);
     }
 
-    private void Dismiss()
+    // #123 transition 68: the window shrinks back into the gear it came from, or the tray.
+    private async void Dismiss()
     {
-        if (ending) return;
+        if (ending || leaving) return;
+        leaving = true;
+        try
+        {
+            if (IsVisible)
+            {
+                var button = openedFrom is { } b ? DesktopFlight.ScreenBounds(b) : null;
+                await DesktopFlight.Depart(this, HeaderSign, FlightTargetRect.Choose(button, TrayTarget?.Invoke()));
+            }
+        }
+        catch (Exception error) when (error is InvalidOperationException) { }
+        finally { leaving = false; }
         Hide();
         if (Owner is not { WindowState: WindowState.Normal } owner) return;
         owner.Activate();

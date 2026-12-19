@@ -1,10 +1,11 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -109,6 +110,33 @@ public partial class CallsView : UserControl
         (client, run, listening, files) = (value, command, sound, desk);
 
     internal void Begin() => asked = null;
+    internal Func<string, bool>? IsSeparate { get; set; }
+    internal Func<string, FrameworkElement, Task>? OpenSeparate { get; set; }
+    internal Action<string>? CloseSeparate { get; set; }
+    /// <summary>Opens a record from its row with the usual unrolling, or plainly when the row is not on screen.</summary>
+    internal void OpenFromRow(string id)
+    {
+        if (rows.TryGetValue(id, out var row) && row.IsVisible) Open(id, row.Sign, row.SignState);
+        else Open(id);
+    }
+
+    internal FrameworkElement? RowSign(string id) => rows.TryGetValue(id, out var row) && row.IsVisible ? row.Sign : null;
+    internal FrameworkElement? ReturnSign(string id)
+    {
+        if (RowSign(id) == null)
+        {
+            var owner = client.Calls?.FirstOrDefault(call => call.Items?.Any(item => item.Id == id) == true);
+            if (owner != null) expanded.Add(owner.Id);
+            Choose(ShelfFilter.All);
+        }
+        if (!rows.TryGetValue(id, out var row) || !row.IsVisible) return null;
+        row.BringIntoView();
+        UpdateLayout();
+        return row.Sign;
+    }
+    internal Task OpenSeparateDemo(string id) => OpenSeparate!(id, rows[id].Sign);
+    internal void RedrawSeparate() { foreach (var row in rows.Values) row.Invalidate(); Draw(); }
+
 
     /// <summary>Several files have been added: what has become of them, until it is put away.</summary>
     internal void ShowAdded(string? text)
@@ -238,7 +266,7 @@ public partial class CallsView : UserControl
             : null;
 
         DrawVd();
-        Note.Text = client.Busy ? "Идёт запись звонка. Открыть запись можно будет после неё, файлы подождут в очереди." : "";
+        Note.Text = client.Busy ? "Идёт запись звонка. Прежние записи можно открыть в новом окне без звука, файлы подождут в очереди." : "";
         Note.Visibility = Note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var now = DateTime.Now;
         var calls = client.Calls ?? [];
@@ -323,6 +351,16 @@ public partial class CallsView : UserControl
     internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null) => run(async () =>
     {
         if (changingRow) return;
+        if (IsSeparate?.Invoke(call) == true && OpenSeparate != null)
+        {
+            await OpenSeparate(call, sign ?? RowSign(call) ?? this);
+            return;
+        }
+        if (client.Busy)
+        {
+            if (OpenSeparate != null && sign != null) await OpenSeparate(call, sign);
+            return;
+        }
         listening.Stop();
         if (sign != null && state != null && client.Calls?.Any(item => item.Id == call && item.Sort == Kinds.Project) != true)
             Opening?.Invoke(call, sign, state);
@@ -431,6 +469,16 @@ public partial class CallsView : UserControl
 
     private void Restore(object sender, RoutedEventArgs e) => run(RestoreDeleted);
 
+    /// <summary>Deletes the row of a record opened elsewhere, with the same fading and «Отменить».</summary>
+    internal Task DeleteById(string id)
+    {
+        var call = client.Calls?.FirstOrDefault(item => item.Id == id);
+        var work = call == null ? null : client.FileJobs.LastOrDefault(job => job.Call == id);
+        if (call == null || !RecordDelete.Allowed(call, client.Busy ? client.Id : null, work?.Active == true, IsSeparate?.Invoke(id) == true))
+            return Task.CompletedTask;
+        return Delete(call);
+    }
+
     internal Task DeleteDemoRow(string call) => Delete(client.Calls!.First(item => item.Id == call));
 
     internal async Task RestoreDeleted()
@@ -528,14 +576,15 @@ public partial class CallsView : UserControl
 
     private void Ask(SavedCall call)
     {
-        if (changingRow) return;
+        if (changingRow || IsSeparate?.Invoke(call.Id) == true) return;
         if (call.Sort == Kinds.Project)
         {
             var menu = new ContextMenu();
             MinutesWindow.ThemeMenu(menu);
             var apart = new MenuItem { Header = "Разобрать проект — записи останутся" };
             apart.Click += (_, _) => run(() => client.DissolveProjectAsync(call.Id));
-            var remove = new MenuItem { Header = "Удалить вместе с записями…" };
+            var remove = new MenuItem { Header = "Удалить вместе с записями…",
+                IsEnabled = call.Items?.Any(item => IsSeparate?.Invoke(item.Id) == true) != true };
             remove.Click += (_, _) =>
             {
                 if (MessageBox.Show(Window.GetWindow(this), $"Удалить проект «{Shelf.Title(call)}» вместе с записями ({call.Items?.Count ?? 0})? Папки записей попадут в корзину. Исходные файлы останутся.",
@@ -593,7 +642,7 @@ public partial class CallsView : UserControl
     private sealed class RecordRow : Grid
     {
         private readonly CallsView list;
-        private readonly Button open, delete, action, find, rename, expand;
+        private readonly Button open, delete, action, find, rename, expand, close;
         private readonly TextBlock title, meta, state, has;
         private readonly Border picture;
         private readonly RaySign ring, kind;
@@ -603,6 +652,8 @@ public partial class CallsView : UserControl
         private SavedCall call = null!;
         private FileWork? file;
         private (SavedCall, FileWork?, bool Busy, string? Shown, string? Folder, string Day)? drawn;
+
+        internal RaySignState SignState => ring.State;
 
         public RecordRow(CallsView list, string id)
         {
@@ -652,9 +703,45 @@ public partial class CallsView : UserControl
                 if (call.Sort != Kinds.Project && call.Project == null && (Keyboard.Modifiers & (ModifierKeys.Control | ModifierKeys.Shift)) != 0) list.Select(call);
                 else list.Open(id, this.sign, ring.State);
             };
+            PreviewMouseDown += (_, e) =>
+            {
+                if (e.ChangedButton != MouseButton.Middle || call.Sort == Kinds.Project || call.Missing || list.OpenSeparate == null) return;
+                e.Handled = true;
+                list.run(() => list.OpenSeparate(id, sign));
+            };
+            ContextMenuOpening += (_, e) =>
+            {
+                e.Handled = true;
+                if (call.Sort == Kinds.Project || list.OpenSeparate == null) return;
+                var menu = new ContextMenu { PlacementTarget = open, Placement = e.CursorLeft < 0
+                    ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.MousePoint };
+                MinutesWindow.ThemeMenu(menu);
+                var separate = list.IsSeparate?.Invoke(id) == true;
+                void Add(string name, Action action, bool enabled = true)
+                {
+                    var item = new MenuItem { Header = name, IsEnabled = enabled };
+                    item.Click += (_, _) => action();
+                    menu.Items.Add(item);
+                }
+                if (separate)
+                {
+                    Add("Показать окно записи", () => list.run(() => list.OpenSeparate(id, sign)));
+                    Add("Закрыть", () => list.CloseSeparate?.Invoke(id));
+                }
+                else
+                {
+                    Add("Открыть", () => list.Open(id, sign, ring.State), !list.client.Busy && !call.Missing);
+                    Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing);
+                    Add("Удалить", () => list.Ask(call), delete!.IsEnabled);
+                }
+                menu.IsOpen = true;
+            };
+            ContextMenu = new ContextMenu();
             open.PreviewKeyDown += (_, e) =>
             {
-                if (e.Key == Key.F2 && rename!.IsEnabled) list.Rename(call);
+                if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control && call.Sort != Kinds.Project && list.OpenSeparate != null)
+                    list.run(() => list.OpenSeparate(id, sign));
+                else if (e.Key == Key.F2 && rename!.IsEnabled) list.Rename(call);
                 else if (e.Key == Key.Delete && delete!.IsEnabled) list.Ask(call);
                 else return;
                 e.Handled = true;
@@ -671,9 +758,10 @@ public partial class CallsView : UserControl
                 if (file != null && FileText.CanFind(file)) FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list);
             });
             delete = Quiet("Удалить", () => list.Ask(call));
+            close = Quiet("Закрыть", () => list.CloseSeparate?.Invoke(id));
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
-            foreach (var button in new[] { action, find, rename, delete }) buttons.Children.Add(button);
+            foreach (var button in new[] { action, find, rename, delete, close }) buttons.Children.Add(button);
             var shelf = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(9), IsHitTestVisible = false };
             this.shelf = shelf;
             Children.Add(open);
@@ -683,6 +771,10 @@ public partial class CallsView : UserControl
             expand.Width = 26;
             expand.Padding = new Thickness(0);
             Children.Add(expand);
+            // Reading order in a row: the project arrow on the left, the row itself, then its buttons on the right.
+            expand.TabIndex = 0;
+            open.TabIndex = 1;
+            KeyboardNavigation.SetTabIndex(shelf, 2);
             textParts = [words, right, picture, disc, shelf, expand];
             // Buttons of a row show up under the mouse and the keyboard, as in the mock-up.
             MouseEnter += (_, _) => Lit();
@@ -691,7 +783,31 @@ public partial class CallsView : UserControl
         }
 
         private readonly Grid sign;
+        public FrameworkElement Sign => sign;
+        public void Invalidate() => drawn = null;
         private readonly Border shelf;
+
+        // Transitions 28 and 71: the chevron turns a quarter, 0.15 s, as in recording-window.html.
+        private void TurnChevron(bool open)
+        {
+            if (expand.Content is not TextBlock chevron)
+            {
+                chevron = new TextBlock { Text = "▸", RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform() };
+                expand.Content = chevron;
+            }
+            var turn = (RotateTransform)chevron.RenderTransform;
+            var angle = open ? 90 : 0;
+            if (turn.Angle == angle && !turn.HasAnimatedProperties) return;
+            if (!RayMotion.Current.Allows(RayRole.Morph) || !IsLoaded)
+            {
+                turn.BeginAnimation(RotateTransform.AngleProperty, null);
+                turn.Angle = angle;
+                return;
+            }
+            var spin = new DoubleAnimation(angle, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop };
+            spin.Completed += (_, _) => turn.Angle = angle;
+            turn.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
 
         private Button Quiet(string text, Action click)
         {
@@ -703,9 +819,9 @@ public partial class CallsView : UserControl
         private void Lit()
         {
             var lit = IsMouseOver || IsKeyboardFocusWithin;
-            buttons.Opacity = lit ? 1 : 0;
+            buttons.Opacity = lit || list.IsSeparate?.Invoke((string)Tag) == true ? 1 : 0;
             // The buttons cover the state only while they are seen.
-            shelf.IsHitTestVisible = lit;
+            shelf.IsHitTestVisible = lit || list.IsSeparate?.Invoke((string)Tag) == true;
             if (lit)
             {
                 SetResourceReference(BackgroundProperty, "Tint");
@@ -726,7 +842,7 @@ public partial class CallsView : UserControl
             var day = Shelf.Day(now.Started, today);
             var key = (now, work, client.Busy, client.Id, folder, day);
             Show(expand, now.Sort == Kinds.Project);
-            expand.Content = list.expanded.Contains(now.Id) ? "▾" : "▸";
+            TurnChevron(list.expanded.Contains(now.Id));
             AutomationProperties.SetName(expand, "Раскрыть или свернуть записи проекта");
             if (list.selection.Ids.Contains(now.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
             else if (now.Id != client.Id) open.ClearValue(BackgroundProperty);
@@ -760,18 +876,27 @@ public partial class CallsView : UserControl
             kind.Visibility = call.Sort == Kinds.Project ? Visibility.Collapsed : Visibility.Visible;
             kind.State = new RaySignState { Form = Shelf.Form(call), Count = 12, Quiet = true };
 
-            open.IsEnabled = !client.Busy && !call.Missing;
-            open.ToolTip ??= client.Busy ? "Можно будет открыть после звонка" : null;
+            var separate = list.IsSeparate?.Invoke(call.Id) == true;
+            open.IsEnabled = (!client.Busy || separate || call.Sort != Kinds.Project) && !call.Missing;
+            Show(close, separate);
+            Lit();
+            Show(delete, !separate);
+            if (separate)
+            {
+                meta.Text += " · Открыта в окне";
+                state.Visibility = has.Visibility = Visibility.Collapsed;
+            }
+            open.ToolTip ??= client.Busy ? "Открыть в новом окне без звука" : null;
             ToolTipService.SetShowOnDisabled(open, true);
-            if (call.Id == client.Id || list.selection.Ids.Contains(call.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
+            if (separate || call.Id == client.Id || list.selection.Ids.Contains(call.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
             else open.ClearValue(BackgroundProperty);
             AutomationProperties.SetName(open, string.Join(". ", new[] { name, meta.Text, has.Text, state.Text, open.ToolTip as string ?? "" }
-                .Where(text => text != "")) + (call.Id == client.Id ? ". Открыта сейчас" : ""));
-            AutomationProperties.SetHelpText(open, "F2 — переименовать, Delete — удалить");
+                .Where(text => text != "")) + (separate ? ". Открыта в отдельном окне" : call.Id == client.Id ? ". Открыта сейчас" : ""));
+            AutomationProperties.SetHelpText(open, "Ctrl+Enter — открыть в новом окне, F2 — переименовать, Delete — удалить");
             AutomationProperties.SetName(delete, $"{delete.Content}: {name}");
             AutomationProperties.SetName(rename, $"Переименовать: {name}");
             var focused = Keyboard.FocusedElement as Button;
-            delete.IsEnabled = work is not { Active: true };
+            delete.IsEnabled = !separate && work is not { Active: true };
             var next = work == null ? FileAction.None : FileText.Action(work);
             action.Content = FileText.Name(next);
             AutomationProperties.SetName(action, $"{FileText.Name(next)}: {name}");

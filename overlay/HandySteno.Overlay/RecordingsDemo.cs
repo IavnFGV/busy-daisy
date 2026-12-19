@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -43,7 +43,7 @@ internal sealed partial class RecordingsDemo
 
     private string Recordings => Path.Combine(root, "recordings");
 
-    public async void Start()
+    internal (CallClient Client, ICoreChannel Channel) PrepareCore()
     {
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         Directory.CreateDirectory(Recordings);
@@ -51,21 +51,29 @@ internal sealed partial class RecordingsDemo
         InventProjects();
         core = new DemoCore(this);
         client = new CallClient(core);
-        _ = client.RunAsync();
         core.Say(new
         {
             type = "snapshot",
             state = new
             {
-                processing = "local", devices = new { mic = Array.Empty<object>(), system = Array.Empty<object>() }, notices = Array.Empty<object>(),
+                processing = "local", devices = new { mic = new[] { new { id = "demo-mic", name = "Демо-микрофон" } }, system = new[] { new { id = "demo-system", name = "Демо-звук" } } }, notices = Array.Empty<object>(),
                 recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
                 session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
             },
         });
+        return (client, core);
+    }
+
+    public async void Start()
+    {
+        PrepareCore();
+        _ = client.RunAsync();
         listening = new Listening(client, () => false);
         var files = new FileDesk(client, () => null);
         while (!client.Connected) await Task.Delay(30);
-        window = new MinutesWindow(client, listening, files, _ => { }, () => false) { Width = 1180, Height = 780 };
+        // The header as in the program: the buttons are there, they only do nothing here.
+        window = new MinutesWindow(client, listening, files, _ => { }, () => false)
+            { Width = 1180, Height = 780, PrepareCall = () => { }, SettingsOpening = _ => { } };
         window.Open(calls: true);
         if (shots == null) return;
         try { await Shoot(); }
@@ -83,6 +91,28 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
+        window.Restore();
+        shot("list-separate");
+        await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
+        var separate = Application.Current.Windows.OfType<MinutesWindow>().Single(item => item != window);
+        Save("record-separate-" + theme + ".png", separate);
+        separate.Close();
+        for (var i = 0; i < 80 && Application.Current.Windows.OfType<MinutesWindow>().Count() > 1; i++) await Task.Delay(100);
+        CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Отдельное окно закрыто, дубликатов нет");
+
+        var animations = RayMotion.Current.Windows;
+        RayMotion.Current.Windows = false;
+        try
+        {
+            await window.CallsPage.OpenSeparateDemo("20000000-stend");
+            await window.CallsPage.OpenSeparateDemo("20000000-planerka");
+            CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 3, "Две записи открылись без анимации");
+            foreach (var reader in Application.Current.Windows.OfType<MinutesWindow>().Where(item => item != window).ToArray()) reader.Close();
+            await Task.Delay(150);
+            CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Записи закрылись без анимации");
+        }
+        finally { RayMotion.Current.Windows = animations; }
         await window.CallsPage.DeleteDemoRow("20000000-planerka");
         CheckReading(client.Calls!.All(call => call.Id != "20000000-planerka") && window.CallsPage.DeletedNote.IsVisible, "Удалённая запись исчезла из списка");
         await Task.Delay(150);
@@ -200,6 +230,39 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(150);
         CheckReading(window.Talk.IsVisible && window.MinutesList.IsVisible, "760: две колонки с готовым протоколом");
         window.Width = 1180;
+        await Task.Delay(150);
+        window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        await Task.Delay(1200);
+        var protocol = Window.GetWindow(window.MinutesList);
+        CheckReading(protocol != null && protocol != window && window.ProtocolNotice.IsVisible && window.Talk.IsVisible,
+            "Протокол открыт отдельно, разговор занял всю ширину");
+        shot("record-protocol-detached");
+        Save("protocol-window-" + theme + ".png", protocol);
+        protocol!.Close();
+        for (var i = 0; i < 50 && Window.GetWindow(window.MinutesList) != window; i++) await Task.Delay(100);
+        await Task.Delay(150);
+        shot("record-protocol-returned");
+        CheckReading(Window.GetWindow(window.MinutesList) == window && window.MinutesList.IsVisible && !window.ProtocolNotice.IsVisible,
+            "Протокол вернулся в запись");
+        RayMotion.Current.Windows = false;
+        try
+        {
+            window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            protocol = Window.GetWindow(window.MinutesList);
+            CheckReading(protocol != null && protocol != window, "Протокол открылся без анимации");
+            protocol!.Width = 570;
+            protocol.Height = 510;
+            window.ReturnProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            CheckReading(Window.GetWindow(window.MinutesList) == window, "Кнопка «Вернуть» вернула протокол без анимации");
+            window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            protocol = Window.GetWindow(window.MinutesList);
+            CheckReading(protocol is { Width: 570, Height: 510 }, "Размер окна протокола восстановлен");
+            window.Open(calls: true);
+            CheckReading(Window.GetWindow(window.MinutesList) == window && !Application.Current.Windows.OfType<Window>().Contains(protocol),
+                "При выходе из записи окно протокола закрыто");
+            window.Open(calls: false);
+        }
+        finally { RayMotion.Current.Windows = animations; }
 
         // The same file again.
         window.Import(new([Path.Combine(root, "Лекция 3.mp4")], []));
@@ -395,23 +458,8 @@ internal sealed partial class RecordingsDemo
         return answers.ToArray();
     }
 
-    private void Save(string name)
-    {
-        window.UpdateLayout();
-        var content = (FrameworkElement)window.Content;
-        var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
-        var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * scale), (int)(content.ActualHeight * scale),
-            96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        var back = new DrawingVisual();
-        using (var context = back.RenderOpen())
-            context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
-        bitmap.Render(back);
-        bitmap.Render(content);
-        var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var file = File.Create(Path.Combine(shots!, name));
-        png.Save(file);
-    }
+    private void Save(string name, Window? target = null) =>
+        DemoSnapshot.Save(target ?? window, Path.Combine(shots!, name));
 
     /// <summary>Answers commands as the core would, with the invented recordings.</summary>
     private sealed class DemoCore(RecordingsDemo demo) : ICoreChannel
@@ -448,6 +496,9 @@ internal sealed partial class RecordingsDemo
                     }
                     else reply = new { type = "reply", id, ok = false, error = new { code = "unknown_call", message = "Эту запись уже нельзя вернуть." } };
                     break;
+                case "read_call":
+                    reply = new { type = "reply", id, ok = true, changed = false, session = demo.Session(args.GetProperty("call").GetString()!) };
+                    break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
                     break;
@@ -467,6 +518,6 @@ internal sealed partial class RecordingsDemo
 
         public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() { lines.Writer.TryComplete(); return ValueTask.CompletedTask; }
     }
 }

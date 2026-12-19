@@ -15,7 +15,7 @@ public partial class FileBar : UserControl
     private Action<Func<Task>> run = null!;
     private FileWork? work;
     private bool reading;
-    private string told = "";
+    private string? told;
 
     public FileBar()
     {
@@ -61,11 +61,8 @@ public partial class FileBar : UserControl
         // The button under the keyboard may have gone together with the state.
         if (keyboard) Dispatcher.BeginInvoke(KeepFocus, DispatcherPriority.Input);
 
-        var news = $"{work.Call} {work.State} {work.Stage}";
-        if (told == news) return;
-        told = news; // The screen reader hears about a new state, but not about every second.
-        (UIElementAutomationPeer.FromElement(StateText) ?? UIElementAutomationPeer.CreatePeerForElement(StateText))
-            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        // The screen reader hears about a new state, but not about every second.
+        Announce.Changed(StateText, $"{work.Call} {work.State} {work.Stage}", ref told);
     }
 
     private void KeepFocus()

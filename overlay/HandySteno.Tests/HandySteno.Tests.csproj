@@ -13,10 +13,13 @@
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />
+    <Compile Include="..\HandySteno.Overlay\KeyboardGuide.cs" Link="KeyboardGuide.cs" />
     <Compile Include="..\HandySteno.Overlay\StripPlacement.cs" Link="StripPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\RecordDelete.cs" Link="RecordDelete.cs" />
+    <Compile Include="..\HandySteno.Overlay\SilenceDots.cs" Link="SilenceDots.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
     <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
@@ -38,6 +41,7 @@
     <Compile Include="..\HandySteno.Overlay\TrayState.cs" Link="TrayState.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayShell.cs" Link="TrayShell.cs" />
     <Compile Include="..\HandySteno.Overlay\Preferences.cs" Link="Preferences.cs" />
+    <Compile Include="..\HandySteno.Overlay\ProtocolWindowPlan.cs" Link="ProtocolWindowPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\FaultGuard.cs" Link="FaultGuard.cs" />
     <Compile Include="..\HandySteno.Overlay\FileText.cs" Link="FileText.cs" />
     <Compile Include="..\HandySteno.Overlay\FileChoice.cs" Link="FileChoice.cs" />
@@ -49,6 +53,16 @@
     <Compile Include="..\HandySteno.Overlay\ProjectSelection.cs" Link="ProjectSelection.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectTimeline.cs" Link="ProjectTimeline.cs" />
     <Compile Include="..\HandySteno.Overlay\ConversationSearch.cs" Link="ConversationSearch.cs" />
+    <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\CallFinaleMotion.cs" Link="CallFinaleMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\FlightTarget.cs" Link="FlightTarget.cs" />
     <Compile Include="..\HandySteno.Overlay\RayUnroll.cs" Link="RayUnroll.cs" />
+    <Compile Include="..\HandySteno.Overlay\LiveCallUi.cs" Link="LiveCallUi.cs" />
+    <Compile Include="..\HandySteno.Overlay\AnnounceText.cs" Link="AnnounceText.cs" />
+    <Compile Include="..\HandySteno.Overlay\ExitPlan.cs" Link="ExitPlan.cs" />
+    <Compile Include="..\HandySteno.Overlay\WindowsHiding.cs" Link="WindowsHiding.cs" />
+    <Compile Include="..\HandySteno.Overlay\UpdateWork.cs" Link="UpdateWork.cs" />
+    <Compile Include="..\HandySteno.Overlay\CardMorph.cs" Link="CardMorph.cs" />
+    <Compile Include="..\HandySteno.Overlay\TaskbarButtonChoice.cs" Link="TaskbarButtonChoice.cs" />
   </ItemGroup>
 </Project>

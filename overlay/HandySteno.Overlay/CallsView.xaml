@@ -33,7 +33,7 @@
             </StackPanel>
         </Border>
         <StackPanel x:Name="SelectionBar" DockPanel.Dock="Top" Orientation="Horizontal" Margin="18,4" Visibility="Collapsed">
-            <TextBlock x:Name="SelectionText" VerticalAlignment="Center"/>
+            <TextBlock x:Name="SelectionText" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             <Button Content="Собрать в проект" Click="GatherSelected"/>
             <Button Content="Снять выбор" Click="ClearSelected"/>
         </StackPanel>
@@ -46,10 +46,12 @@
         </Border>
         <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="10,0,10,18">
             <StackPanel>
-                <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="8,6,8,0" Visibility="Collapsed"/>
+                <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="8,6,8,0" Visibility="Collapsed"
+                           AutomationProperties.LiveSetting="Polite"/>
                 <StackPanel x:Name="Empty" Visibility="Collapsed" Margin="0,80,0,0" HorizontalAlignment="Center" MaxWidth="440">
                     <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock x:Name="EmptyText" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"/>
+                    <TextBlock x:Name="EmptyText" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"
+                               AutomationProperties.LiveSetting="Polite"/>
                     <Button x:Name="EmptyButton" HorizontalAlignment="Center" Margin="0,12,0,0" Click="EmptyAction"/>
                 </StackPanel>
                 <StackPanel x:Name="Rows"/>

@@ -1,9 +1,10 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -25,17 +26,28 @@ public partial class MinutesWindow : Window
     internal Action? VisibilityChanged { get; set; }
     internal Action? ExitProgram { get; set; }
     internal Action<Button>? SettingsOpening { get; set; }
+    internal Func<Rect?>? TrayTarget { get; set; }
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
+    private readonly DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer savedTimer = new() { Interval = TimeSpan.FromSeconds(LiveCallUi.NoticeSeconds) };
     private readonly FileDesk files;
+    private readonly RecordingWindows? separate;
+    internal Action? BackToLibrary { get; set; }
+    internal Func<Task>? CloseDetached { get; set; }
+    /// <summary>A detached record: close its window back into the row, then delete the row.</summary>
+    internal Func<Task>? DeleteDetached { get; set; }
     private string failure = "";
-    private string? shown;
-    private bool calls, talk = true, ending, focusHeading;
+    private string? shown, liveCall, savedCall;
+    private bool calls, talk = true, ending, focusHeading, leaving;
     // A recording that is still recognised: its text is read anyway, the page of progress was shown, it has just become ready.
     private string? reading, intakeShown, finishing;
     // The ring of a row that is being opened, where it flies from.
     private (string Call, Point Center, double Radius, RaySignState State)? flying;
+    // Where the open record unrolled from, so it can roll back into its row (transition 19).
+    private (string Call, Point Center, double Radius)? unrolledFrom;
+    private string? hintTold, searchTold, recoveredTold, readOnlyTold;
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
@@ -44,7 +56,11 @@ public partial class MinutesWindow : Window
         InitializeComponent();
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
-        Feed.SearchChanged += (index, count) => SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
+        Feed.SearchChanged += (index, count) =>
+        {
+            SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
+            Announce.Changed(SearchCount, SearchCount.Text, ref searchTold);
+        };
         SizeChanged += (_, _) => DrawReadingLayout();
         MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
@@ -57,6 +73,13 @@ public partial class MinutesWindow : Window
             flying = (call, center, RayUnroll.RowRadius(sign.ActualWidth), state);
         };
         CallsPage.Picked += paths => Import(new(paths, []));
+        if (!client.Detached)
+        {
+            separate = new RecordingWindows(this, client, listening, starting);
+            CallsPage.IsSeparate = separate.Contains;
+            CallsPage.OpenSeparate = separate.Open;
+            CallsPage.CloseSeparate = separate.Close;
+        }
         Intake.Use(client, files, Run);
         Intake.Reading += () =>
         {
@@ -64,9 +87,11 @@ public partial class MinutesWindow : Window
             focusHeading = true;
             Draw();
         };
-        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : 1;
+        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : p;
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
+        liveTimer.Tick += (_, _) => app.Guard(DrawLive);
+        savedTimer.Tick += (_, _) => HideSavedNotice();
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: true);
         FileStrip.Opening += call => CallsPage.Open(call);
@@ -77,6 +102,7 @@ public partial class MinutesWindow : Window
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
+        Closed += (_, _) => { app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
         IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
         {
@@ -107,6 +133,42 @@ public partial class MinutesWindow : Window
         Restore();
     }
 
+    internal bool RaiseDetached(string id) => separate?.Raise(id) == true;
+    internal void StopDetachedSound() => separate?.StopSound();
+
+    internal void RefreshDetachedPlayback()
+    {
+        listening.Follow();
+        Player.Draw();
+        Show(DetachedSign, !listening.Choice.Playable);
+    }
+
+    internal bool DetachedTrack => WindowState != WindowState.Minimized && Player.Seek.IsVisible && Track() != null;
+
+    internal Rect? DetachedLanding()
+    {
+        if (!DetachedTrack) return DesktopFlight.ScreenBounds(DetachedSign);
+        var center = Flight.PointToScreen(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
+        var dpi = VisualTreeHelper.GetDpi(Flight);
+        return new Rect(center.X - 30 * dpi.DpiScaleX, center.Y - 30 * dpi.DpiScaleY, 60 * dpi.DpiScaleX, 60 * dpi.DpiScaleY);
+    }
+
+    internal async Task DetachedUnroll(bool reverse)
+    {
+        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
+            Shelf.Speakers(client.Parts), Track, Loudness, reverse);
+        await Flight.Completion;
+        if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
+    }
+
+    internal void PrepareDetached()
+    {
+        ShowPage(false);
+        Show();
+        UpdateLayout();
+    }
+
     internal void Restore()
     {
         Show();
@@ -115,10 +177,141 @@ public partial class MinutesWindow : Window
         Activate();
     }
 
-    internal void CallSaved()
+    internal async Task CallSaved(Window callWindow, VoiceRing ring, MeetingMinutesWindow? meeting, Action hideCall)
     {
-        // The saving sign will fly to the record here in a later transition.
-        Open(calls: false);
+        var saved = liveCall ?? client.Id;
+        if (saved == null) return;
+        if (LiveCallUi.DecideAfterSave(IsVisible, calls, client.Id, saved) == LiveCallUi.SavedCallChoice.Notice)
+        {
+            ShowSavedNotice(saved);
+            await FadeSavedCall(callWindow);
+            hideCall();
+            return;
+        }
+
+        HideSavedNotice();
+        if (RayMotion.Current.Allows(RayRole.Morph) && DesktopFlight.RingBounds(ring) is { } source)
+        {
+            var bounds = DesktopFlight.ScreenBounds(callWindow);
+            var preview = DesktopFlight.Capture(callWindow, ring);
+            Open(calls: true);
+            try { await client.ListCallsAsync(); }
+            catch (CoreException) { /* The record can still open without its row. */ }
+            if (CallsPage.ReturnSign(saved) is { } sign && DesktopFlight.ScreenBounds(sign) is { } destination)
+            {
+                var state = new RaySignState { Speakers = Shelf.Speakers(client.Parts) };
+                sign.Opacity = 0;
+                try
+                {
+                    hideCall();
+                    await DesktopFlight.Play(destination, bounds, source, preview, reverse: true, state: state, savedRing: true);
+                }
+                finally { sign.Opacity = 1; }
+                var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
+                flying = (saved, center, RayUnroll.RowRadius(sign.ActualWidth), state);
+            }
+        }
+        hideCall();
+        if (client.Id != saved)
+        {
+            listening.Stop();
+            await client.OpenCallAsync(saved);
+        }
+        ShowRecord();
+        Restore();
+        UpdateLayout();
+        if (meeting is { IsVisible: true } && RayMotion.Current.Allows(RayRole.Morph))
+        {
+            // Wide records have a protocol pane in place of its tab.
+            var target = DesktopFlight.ScreenBounds(ProtocolTab) ?? DesktopFlight.ScreenBounds(MinutesList);
+            if (target is { } pane && !ProtocolTab.IsVisible)
+                target = new Rect(pane.X, pane.Y, Math.Min(pane.Width, 100), Math.Min(pane.Height, 40));
+            var from = DesktopFlight.ScreenBounds(meeting);
+            var image = DesktopFlight.CaptureElement((FrameworkElement)meeting.Content);
+            meeting.Hide();
+            await DesktopFlight.Play(target, from, preview: image, reverse: true, panelOnly: true);
+        }
+    }
+
+    private static async Task FadeSavedCall(Window window)
+    {
+        if (!window.IsVisible || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        var opacity = window.Opacity;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            while (RayMotion.Current.Allows(RayRole.Morph))
+            {
+                var t = Math.Min(1, watch.Elapsed.TotalMilliseconds / 250);
+                window.Opacity = opacity * CallFinaleMotion.Fade(t);
+                if (t >= 1) break;
+                await Task.Delay(16);
+            }
+            window.Hide();
+        }
+        finally { window.Opacity = opacity; }
+    }
+
+    private void ShowLiveCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();
+
+    private void DrawLive()
+    {
+        var visible = LiveCallUi.ShowsButton(client.Phase, calls);
+        if (visible)
+        {
+            var text = LiveCallUi.RunningText(client.Elapsed);
+            LiveCallText.Text = text;
+            AutomationProperties.SetName(LiveCallButton, text);
+            if (!liveTimer.IsEnabled) liveTimer.Start();
+        }
+        else
+        {
+            liveTimer.Stop();
+        }
+        Show(LiveCallButton, visible);
+    }
+
+    private void ShowSavedCall(string saved)
+    {
+        if (client.Id == saved)
+        {
+            Open(calls: false);
+            return;
+        }
+        Run(async () =>
+        {
+            listening.Stop();
+            await client.OpenCallAsync(saved);
+            if (!IsVisible) Open(calls: false);
+            ShowRecord();
+        });
+    }
+
+    private void ShowSavedNotice(string saved)
+    {
+        // #94 transition 12/13/56
+        savedCall = saved;
+        SavedNotice.Margin = new Thickness(0, 0, 0, Player.IsVisible ? 78 : 18);
+        SavedNotice.Visibility = Visibility.Visible;
+        // LiveSetting alone is silent in WPF: the screen reader needs the event.
+        (UIElementAutomationPeer.FromElement(SavedNotice) ?? UIElementAutomationPeer.CreatePeerForElement(SavedNotice))
+            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
+        savedTimer.Stop();
+        savedTimer.Start();
+    }
+
+    private void HideSavedNotice()
+    {
+        savedTimer.Stop();
+        savedCall = null;
+        SavedNotice.Visibility = Visibility.Collapsed;
+    }
+
+    private void OpenSavedCall(object sender, RoutedEventArgs e)
+    {
+        if (savedCall is not { } saved) return;
+        HideSavedNotice();
+        ShowSavedCall(saved);
     }
 
     private void NewCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();
@@ -132,8 +325,11 @@ public partial class MinutesWindow : Window
     internal void CloseForGood()
     {
         ending = true;
+        CloseProtocolWindow();
+        Flight.Stop();
+        separate?.Dispose();
         listening.CloseVideo();
-        SavePlace();
+        if (!client.Detached) SavePlace();
         Close();
     }
 
@@ -168,7 +364,7 @@ public partial class MinutesWindow : Window
         if (outcome.Open is { } call)
         {
             if (outcome.Notice != null) Say(outcome.Notice);
-            if (!show || client.Busy) return;
+            if (!show || client.Busy || separate?.Raise(call) == true) return;
             listening.Stop();
             await client.OpenCallAsync(call);
             if (!IsVisible) Open(calls: false);
@@ -194,9 +390,22 @@ public partial class MinutesWindow : Window
     {
         HintText.Text = text ?? "";
         Hint.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+        Announce.Changed(HintText, HintText.Text, ref hintTold);
         hintTimer.Stop();
         if (text != null) hintTimer.Start();
     }
+
+    private string RecoveredTitle(RecoveredCall recovered) =>
+        recovered.Title is { Length: > 0 } title ? title
+        : client.Calls?.FirstOrDefault(call => call.Id == recovered.Id) is { } saved ? Shelf.Title(saved) : "Звонок";
+
+    // #103 transitions 57, 58: plain line and buttons, no animation.
+    private void OpenRecovered(object sender, RoutedEventArgs e)
+    {
+        if (client.Recovered.FirstOrDefault() is { } recovered) CallsPage.OpenFromRow(recovered.Id); // Transition 58: as a click on its row.
+    }
+
+    private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
 
     private string RecordTitle() => client.Title is { Length: > 0 } title ? title
         : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : "Запись из файла"
@@ -238,6 +447,7 @@ public partial class MinutesWindow : Window
         if (flying is not { } f || f.Call != client.Id || calls) return;
         var intake = Intake.IsVisible;
         flying = null;
+        unrolledFrom = intake ? null : (f.Call, f.Center, f.Radius);
         Dispatcher.BeginInvoke(() =>
         {
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
@@ -303,8 +513,10 @@ public partial class MinutesWindow : Window
     private void Draw()
     {
         if (client.Project) listening.Follow();
-        if (shown != client.Id)
+        var sameRecord = shown == client.Id;
+        if (!sameRecord)
         {
+            CloseProtocolWindow();
             shown = client.Id;
             listening.Follow();
             MinutesList.Reset();
@@ -313,7 +525,8 @@ public partial class MinutesWindow : Window
             protocolPane = false;
             if (client.Id == null) calls = true;
             else if (client.Busy) calls = PrepareCall != null;
-            reading = finishing = null;
+            reading = client.Detached ? client.Id : null;
+            finishing = null;
             Intake.Reset();
             if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         }
@@ -327,14 +540,25 @@ public partial class MinutesWindow : Window
             else Dispatcher.BeginInvoke(Finished);
         }
         var intake = !calls && (partial && reading != client.Id || finishing != null && finishing == client.Id);
+        if (!ProtocolWindowPlan.KeepOpen(sameRecord, !calls && !intake, client.Past)) CloseProtocolWindow();
+        if (protocolWindow != null) protocolWindow.Title = ProtocolWindowTitle();
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
+        Show(LibrarySign, !client.Detached);
+        Show(DetachedSign, client.Detached && !listening.Choice.Playable);
+        if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
+        if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
+        DrawLive();
+        if (savedCall != null && client.Id == savedCall) HideSavedNotice();
         var named = !calls && client.Past && client.Id != null;
-        TitleText.Text = calls ? "Записи" : "Протокол";
-        Title = calls ? "Записи — Стенограф" : "Протокол — Стенограф";
-        Show(NewCallButton, calls && PrepareCall != null);
+        // A saved call is a record like any other: its own title, not a generic word.
+        var heading = calls ? "Записи" : client.Busy || client.Id == null ? "Протокол"
+            : client.Title is { Length: > 0 } || client.File != null ? RecordTitle() : "Звонок";
+        TitleText.Text = heading;
+        Title = $"{heading} — Стенограф";
+        Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
         NewCallButton.Content = client.Busy ? "Показать звонок" : "Записать звонок";
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
@@ -354,22 +578,29 @@ public partial class MinutesWindow : Window
         MarkButton.Content = client.Marked ? "Это не звонок" : "Это звонок";
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
-        CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
-        Show(CallsButton, calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null);
+        CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File == null && client.Busy ? "Вернуться к звонку" : "Вернуться к записи" : "Все записи";
+        Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
+        Show(MoreButton, !calls && !intake && RecordDelete.Offered(client.Past, client.Id, client.Project, client.Busy, client.File?.Active == true));
         CopyButton.Style = (Style)FindResource(client.Phase == Phase.Done ? "Primary" : typeof(Button));
         Show(CallPage, !calls && !intake);
         Show(CallsPage, calls);
         Show(Intake, intake);
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial);
-        Show(Strip, !calls && !intake && present && !client.Project);
+        Announce.Changed(ReadOnlyText, ReadOnlyNote.Visibility == Visibility.Visible ? ReadOnlyText.Text : "", ref readOnlyTold);
+        var recovered = calls ? client.Recovered.FirstOrDefault() : null;
+        Show(RecoveredNote, recovered != null);
+        if (recovered != null)
+            RecoveredText.Text = "Звонок восстановлен после сбоя: " + RecoveredTitle(recovered);
+        Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
+        Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
-        Show(ProjectButton, !calls && OwnerProject != null);
+        Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
         DrawReadingLayout();
         Show(UndoButton, client.CanUndo && !partial);
@@ -436,13 +667,56 @@ public partial class MinutesWindow : Window
         if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }
 
-    private void SwitchPage(object sender, RoutedEventArgs e)
+    private void SwitchPage(object sender, RoutedEventArgs e) => Run(async () =>
+    {
+        if (BackToLibrary != null) { BackToLibrary(); return; }
+        await ToList();
+    });
+
+    private async Task ToList()
     {
         var back = client.Id;
+        if (calls && back != null && separate?.Raise(back) == true) return;
+        if (!calls && unrolledFrom is { } from && from.Call == back && Player.IsVisible && Track() != null
+            && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
+        {
+            // Transition 19: back the same way it came, into its row.
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true);
+            await Flight.Completion;
+            Player.Opacity = 1;
+        }
+        unrolledFrom = null;
         ShowPage(!calls);
         if (calls) RecordsShown?.Invoke();
-        if (calls && back != null) Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
+        if (calls && back != null) _ = Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
         else if (!calls) focusHeading = true;
+    }
+
+    private void MoreMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = MoreButton };
+        ThemeMenu(menu);
+        var remove = new MenuItem { Header = "Удалить запись" };
+        remove.Click += (_, _) => Run(DeleteRecord);
+        menu.Items.Add(remove);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Transitions 74 and 25: the record goes back into its row, then the row plays the usual deletion with «Отменить».</summary>
+    private async Task DeleteRecord()
+    {
+        if (DeleteDetached != null) { await DeleteDetached(); return; }
+        if (calls || client.Id is not { } id) return;
+        listening.Stop();
+        await ToList();
+        if (calls) await CallsPage.DeleteById(id);
+    }
+
+    /// <summary>The library deletes the row of a record that was open in its own window.</summary>
+    internal Task DeleteRow(string id)
+    {
+        ShowPage(true);
+        return CallsPage.DeleteById(id);
     }
 
     private void SwitchTalk(object sender, RoutedEventArgs e) => SetTalk(!talk);
@@ -452,7 +726,7 @@ public partial class MinutesWindow : Window
         talk = value;
         Feed.CloseMenu();
         Draw();
-        SavePlace();
+        if (!client.Detached) SavePlace();
     }
 
     private void Undo(object sender, RoutedEventArgs e) => Run(client.UndoAsync);
@@ -462,6 +736,7 @@ public partial class MinutesWindow : Window
         if (ProjectSheet.Visibility == Visibility.Visible) return;
         if (SearchShortcut(e)) { e.Handled = true; return; }
         if (SearchBox.IsKeyboardFocusWithin) return;
+        if (client.Detached && e.Key == Key.Escape && !TitleEdit.IsKeyboardFocusWithin && !MinutesList.Editing && !Feed.MenuOpen) { Close(); e.Handled = true; return; }
         if (e.Key == Key.F2 && !calls && TitleButton.IsVisible && Keyboard.Modifiers == ModifierKeys.None && !TitleEdit.IsKeyboardFocusWithin)
         {
             StartRename();
@@ -574,6 +849,8 @@ public partial class MinutesWindow : Window
         base.OnClosing(e);
         if (ending) return;
         e.Cancel = true;
+        if (CloseDetached != null) { _ = CloseDetached(); return; }
+        if (leaving) return;
         listening.Stop();
         MinutesList.CloseEditor();
         Feed.CloseMenu();
@@ -581,11 +858,41 @@ public partial class MinutesWindow : Window
         CopyChoices.IsOpen = false;
         SavePlace();
         // A reply still on its way is no work: waiting for it would leave a hidden program behind.
-        if (ExitProgram != null && !client.Working && !starting())
+        var choice = ExitProgram == null ? CloseRecords.Hide
+            : ExitPlan.OnClose(starting(), client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
+        if (choice == CloseRecords.Ask) Dispatcher.BeginInvoke(() => app.Guard(AskToFinish));
+        else Leave(choice == CloseRecords.Exit ? ExitProgram! : Hide);
+    }
+
+    // #93 transitions 37 and 38: the window flies to the tray before hiding or exiting.
+    private void Leave(Action done)
+    {
+        if (leaving) return;
+        CloseProtocolWindow();
+        separate?.CloseProtocols();
+        leaving = true;
+        Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
+    }
+
+    private async Task LeaveToTray(Action done)
+    {
+        try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
+        finally
         {
-            Dispatcher.BeginInvoke(ExitProgram);
-            return;
+            try { done(); }
+            finally { if (!ending) leaving = false; }
         }
-        Dispatcher.BeginInvoke(Hide);
+    }
+
+    // #103 transition 64: a plain question, no animation.
+    private void AskToFinish()
+    {
+        var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
+        if (pending.Count == 0) { Leave(ExitProgram!); return; } // Finished while the close was on its way.
+        var answer = MessageBox.Show(this, ExitPlan.Question(pending), "Доделать в фоне?",
+            MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        // #103 transition 65: to the icon near the clock at once; the work goes on in the core.
+        if (answer == MessageBoxResult.Yes) Leave(Hide);
+        else if (answer == MessageBoxResult.No) ExitProgram?.Invoke();
     }
 }

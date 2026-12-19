@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -28,7 +27,9 @@ public sealed class SoundRing : FrameworkElement
     private int head;
     private double target;
     private long sampledAt, tickedAt, turnedAt;
-    private bool muted;
+    private bool muted, lost;
+    private double lostFrom;
+    private long lostAt;
 
     private readonly record struct Ray(Vector Direction, double Crest);
 
@@ -36,10 +37,14 @@ public sealed class SoundRing : FrameworkElement
     {
         timer.Tick += Tick;
         IsVisibleChanged += (_, _) => Refresh();
-        Loaded += (_, _) => SystemParameters.StaticPropertyChanged += MotionChanged;
+        Loaded += (_, _) =>
+        {
+            RayMotion.Current.Changed += MotionChanged;
+            Refresh();
+        };
         Unloaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged -= MotionChanged;
+            RayMotion.Current.Changed -= MotionChanged;
             timer.Stop();
         };
     }
@@ -63,14 +68,38 @@ public sealed class SoundRing : FrameworkElement
         {
             if (muted == value) return;
             muted = value;
-            turnedAt = Stopwatch.GetTimestamp();
+            turnedAt = RayMotion.Current.Allows(RayRole.Morph) ? Stopwatch.GetTimestamp() : 0;
             if (!IsVisible) return;
             InvalidateVisual();
-            if (!SystemParameters.ClientAreaAnimation || timer.IsEnabled) return;
+            if (turnedAt == 0 || timer.IsEnabled) return;
             tickedAt = turnedAt;
             timer.Start();
         }
     }
+
+    /// <summary>The device is gone: rays shrink to dots of silence and gather back when it returns.</summary>
+    public bool Lost
+    {
+        get => lost;
+        set
+        {
+            if (lost == value) return;
+            lostFrom = LostProgress();
+            lost = value;
+            lostAt = RayMotion.Current.Allows(RayRole.Morph) ? Stopwatch.GetTimestamp() : 0;
+            if (!IsVisible) return;
+            InvalidateVisual();
+            if (!LostBusy() || timer.IsEnabled) return;
+            tickedAt = Stopwatch.GetTimestamp();
+            timer.Start();
+        }
+    }
+
+    private bool LostBusy() => lostAt != 0 && Stopwatch.GetElapsedTime(lostAt).TotalSeconds < SilenceDots.Seconds;
+
+    private double LostProgress() => lostAt == 0 || !RayMotion.Current.Allows(RayRole.Morph)
+        ? (lost ? 1 : 0)
+        : SilenceDots.Progress(lostFrom, lost, Stopwatch.GetElapsedTime(lostAt).TotalSeconds);
 
     public bool Compact { get; set; }
     public bool Others { get; set; }
@@ -81,9 +110,13 @@ public sealed class SoundRing : FrameworkElement
         target = level > Floor ? level : 0;
         sampledAt = Stopwatch.GetTimestamp();
         if (!IsVisible) return;
-        if (!SystemParameters.ClientAreaAnimation)
+        if (!RayMotion.Current.Allows(RayRole.Wave))
         {
-            if (history[head] != target) Refresh();
+            if (history[head] != target)
+            {
+                Array.Fill(history, target);
+                InvalidateVisual();
+            }
         }
         else if (target > 0 && !timer.IsEnabled)
         {
@@ -98,25 +131,22 @@ public sealed class SoundRing : FrameworkElement
         Refresh();
     }
 
-    private void MotionChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) Refresh();
-    }
+    private void MotionChanged() => Refresh(keepTurn: RayMotion.Current.Allows(RayRole.Morph));
 
-    private void Refresh()
+    private void Refresh(bool keepTurn = false)
     {
         timer.Stop();
-        turnedAt = 0; // A ring that has just appeared shows the result, not the way to it.
+        if (!keepTurn) turnedAt = 0;
         if (!IsVisible) return;
         var level = CurrentTarget();
         Array.Fill(history, level);
         InvalidateVisual();
-        if (!SystemParameters.ClientAreaAnimation || level == 0) return;
+        if (Turned() >= MicShape.Seconds && !LostBusy() && (!RayMotion.Current.Allows(RayRole.Wave) || level == 0)) return;
         tickedAt = Stopwatch.GetTimestamp();
         timer.Start();
     }
 
-    private double Turned() => turnedAt == 0 || !SystemParameters.ClientAreaAnimation ? MicShape.Seconds
+    private double Turned() => turnedAt == 0 || !RayMotion.Current.Allows(RayRole.Morph) ? MicShape.Seconds
         : Stopwatch.GetElapsedTime(turnedAt).TotalSeconds;
 
     private double CurrentTarget() => Stopwatch.GetElapsedTime(sampledAt).TotalSeconds <= 0.2 ? target : 0;
@@ -129,7 +159,8 @@ public sealed class SoundRing : FrameworkElement
         var level = CurrentTarget();
         var previous = history[head];
         // Core peaks arrive at 10 Hz. Ease toward each peak and keep the mockup's decay between samples.
-        var next = level >= previous
+        var waves = RayMotion.Current.Allows(RayRole.Wave);
+        var next = !waves ? level : level >= previous
             ? level + (previous - level) * Math.Exp(-45 * elapsed)
             : Math.Max(level, previous * Math.Pow(0.86, 60 * elapsed));
         if (Math.Abs(level - next) < 0.005) next = level;
@@ -137,10 +168,12 @@ public sealed class SoundRing : FrameworkElement
         var changed = Array.Exists(history, value => value != next);
         head = (head + 1) % history.Length;
         history[head] = next;
-        if (next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
-        var turning = Turned() < MicShape.Seconds + 0.1; // One more frame draws the end of the way.
-        if (changed || turning) InvalidateVisual();
-        if (!turning && next == 0 && !Array.Exists(history, value => value > 0)) timer.Stop();
+        if (waves && next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
+        var turning = Turned() < MicShape.Seconds;
+        var fading = LostBusy();
+        if (changed || turnedAt != 0 || fading) InvalidateVisual();
+        if (!turning) turnedAt = 0;
+        if (!turning && !fading && (!waves || next == 0 && !Array.Exists(history, value => value > 0))) timer.Stop();
     }
 
     protected override void OnRender(DrawingContext context)
@@ -151,9 +184,10 @@ public sealed class SoundRing : FrameworkElement
         var thickness = Compact ? 0.085 : Math.Max(0.036, 0.1 * Math.Pow(24.0 / 48, 0.85));
         var rays = Compact ? Small : Large;
         MakeShades();
-        var still = !SystemParameters.ClientAreaAnimation;
+        var still = !RayMotion.Current.Allows(RayRole.Wave);
         var turned = Turned();
         var turning = muted || turned < MicShape.Seconds;
+        var silence = LostProgress();
         var strokes = Compact ? MicShape.Small : MicShape.Large;
         var cuts = new List<(Point From, Point To, double Share, Brush Color)>();
         var lines = new List<(Point From, Point To, double Opacity, Brush Color)>();
@@ -169,7 +203,8 @@ public sealed class SoundRing : FrameworkElement
             var half = (0.01 + (0.15 + 0.19 * ray.Crest) * 1.5 * level) / 2;
             if (!turning)
             {
-                Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, thickness * radius, level);
+                var shown = SilenceDots.Half(half, thickness / 2, silence);
+                Draw(ray.Direction, 0.86 - shown * 1.25, 0.86 + shown * 0.75, thickness * radius, level, SilenceDots.Opacity(silence));
                 continue;
             }
             var share = MicShape.Share(i, rays.Length, turned, muted);
@@ -180,15 +215,9 @@ public sealed class SoundRing : FrameworkElement
             else lines.Add((from, to, (level > Floor ? 1 : Dim) * (1 - share) + share, color));
         }
         if (turning) DrawTurning();
-        var tailOpacity = turning ? 1 - MicShape.Ease(muted ? turned / 0.35 : 1 - turned / 0.35) : 1;
-        if (tailOpacity > 0)
-        {
-            context.PushOpacity(tailOpacity);
-            var tail = Small[Others ? 9 : 15].Direction;
-            Draw(tail, 1.1, 1.16 + 0.15 * history[head],
-                radius * (Compact ? 0.11 : Math.Max(0.06, thickness)), history[head] * 0.5);
-            context.Pop();
-        }
+        var tail = Small[Others ? 9 : 15].Direction;
+        Draw(tail, 1.1, 1.16 + 0.15 * history[head],
+            radius * (Compact ? 0.11 : Math.Max(0.06, thickness)), turning ? 1 : history[head] * 0.5);
 
         Point Place(System.Numerics.Vector2 at) => new(center.X + at.X * radius, center.Y + at.Y * radius);
 
@@ -216,12 +245,12 @@ public sealed class SoundRing : FrameworkElement
                 context.DrawLine(RoundPen(share > 0.5 ? Cut : color, thickness * radius * (1 + 0.35 * share)), from, to);
         }
 
-        void Draw(Vector direction, double inner, double outer, double width, double level)
+        void Draw(Vector direction, double inner, double outer, double width, double level, double opacity = 1)
         {
             var dim = level <= Floor;
-            if (dim) context.PushOpacity(Dim);
+            context.PushOpacity(opacity * (dim ? Dim : 1));
             context.DrawLine(RoundPen(ColorAt(direction), width), center + direction * (inner * radius), center + direction * (outer * radius));
-            if (dim) context.Pop();
+            context.Pop();
         }
     }
 

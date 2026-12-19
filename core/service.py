@@ -4,6 +4,7 @@ The contract is described in docs/architecture.md. Everything published is plain
 """
 
 from contextlib import contextmanager, nullcontext, suppress
+from copy import deepcopy
 from inspect import signature
 from pathlib import Path
 import json
@@ -20,7 +21,7 @@ from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
 from file_transcription import has_import
 from mic_check import MicCheck
-from minutes import Rejected
+from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
@@ -102,6 +103,8 @@ class CallService:
         self.remove = remove
         self.restore = restore or (restore_recycled if remove is recycle else None)
         self.deleted_call = None
+        self.reading_calls = set()
+        self.read_sessions = {}
         self.microphone = microphone
         self.mic_events = Queue(MIC_LOG_LIMIT)
         self.mic_logged = self.checks_logged = 0
@@ -122,17 +125,25 @@ class CallService:
         self.pump_thread = None
         self.utterances = {}
         self.hearing = {}
-        recovery_errors = set(recover_recordings(recordings.folder)) if recordings is not None else set()
+        recovered, recovery_errors = [], set()
+        if recordings is not None:
+            for event in recover_recordings(recordings.folder):
+                if event[0] == 'recovered':
+                    recovered.append(dict(id=event[1], title=event[2]))
+                else:
+                    recovery_errors.add(event[1])
         notices = [dict(code=f'recovery_{error}', level='error', message=f'Не удалось восстановить расшифровку ({error})')
                    for error in sorted(recovery_errors)]
+        recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices, recordings=recordings and recordings.state(),
+                          session=None, notices=notices, recovered=recovered, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), file_job=None, file_jobs=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
-                             keep_sound=self.keep_sound, stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
+                             keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
+                             stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
@@ -140,7 +151,7 @@ class CallService:
                              cancel_mic_check=self.cancel_mic_check,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
-                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call, restore_call=self.restore_call,
+                             list_calls=self.list_calls, open_call=self.open_call, read_call=self.read_call, close_read_call=self.close_read_call, edit_read_call=self.edit_read_call, delete_call=self.delete_call, restore_call=self.restore_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
@@ -267,6 +278,8 @@ class CallService:
         if action is None:
             raise CommandError('unknown_command', 'Неизвестная команда.')
         try:
+            if 'session' in arguments:
+                raise TypeError
             signature(action).bind(**arguments)
         except TypeError as error:
             raise CommandError('bad_arguments', 'Неверные параметры команды.') from error
@@ -390,6 +403,14 @@ class CallService:
         self.tidying.set()
         return changed
 
+    def dismiss_recovered(self):
+        with self.lock:
+            changed = bool(self.state['recovered'])
+            if changed:
+                self.state['recovered'] = []
+                self.send(type='recovered', recovered=[])
+            return changed
+
     def tidy_loop(self):
         while not self.closed:
             self.tidying.clear()
@@ -404,7 +425,7 @@ class CallService:
                 with self.lock:  # So the call cannot be opened in the middle.
                     if self.closed or self.active:
                         return self.closed
-                    if self.session is not None and self.session.folder == folder:
+                    if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
                         continue  # It may be playing now.
                     try:
                         drop_sound(folder, self.remove)
@@ -620,10 +641,11 @@ class CallService:
 
         return self.file_action('relink', relink_file)
 
-    def mark_file_me(self, speaker):
-        if getattr(self.session, 'file', None) is None:
+    def mark_file_me(self, speaker, session=None):
+        session = self.session if session is None else session
+        if getattr(session, 'file', None) is None:
             raise CommandError('not_file', 'Назначить «Я» вручную можно для записи из файла.')
-        return self.edit(speaker=self.known(speaker), into=0)
+        return self.edit(session, speaker=self.known(speaker, session), into=0)
 
     def call_folder(self, call):
         if self.recordings is None:
@@ -793,6 +815,8 @@ class CallService:
                     folder = find_call(projects.root, call)
                     if folder is None:
                         continue
+                    if folder in self.reading_calls:
+                        raise CommandError('busy', 'Сначала закройте окно записи проекта.')
                     if ((self.file_jobs and self.file_jobs.busy(folder))
                             or (self.active and self.session.folder == folder)):
                         raise CommandError('busy', 'Сначала остановите запись и обработку файлов проекта.')
@@ -882,6 +906,139 @@ class CallService:
                 keeper.save()
         with self.lock:
             self.keepers = [k for k in self.keepers if k not in keepers]
+
+    def read_call(self, call):
+        """Return a saved recording without replacing the current session."""
+        folder = self.call_folder(call)
+        with self.lock:
+            if self.state['session'] is not None and self.state['session']['id'] == call:
+                if self.active:
+                    raise CommandError('busy', 'Этот звонок ещё идёт.')
+                self.reading_calls.add(folder)
+                self.read_sessions.pop(folder, None)
+                return dict(changed=False, session=deepcopy({**self.state['session'], 'utterances': list(self.utterances.values())}),
+                            notices=deepcopy(self.state['notices']))
+            own_job = self.file_jobs is not None and self.file_jobs.owns(folder)
+            own_job |= self.media_jobs is not None and self.media_jobs.folder == folder
+        try:
+            with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
+                if not free:
+                    raise CommandError('busy', 'Этот файл обрабатывает другая копия программы.')
+                cached = self.read_sessions.get(folder)
+                session = cached or PastSession(folder)
+                utterances = [dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
+                              for key, rows in session.rows()]
+                people, can_undo = session.speakers()
+                data = dict(id=call, folder=self.local_folder(session), past=True, phase='done',
+                            elapsed_s=session.clock.target()[0] // RATE, speakers_state=session.diar_state,
+                            can_undo=can_undo, drafts=dict.fromkeys(TRACKS, ''), stages=[],
+                            speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
+                            read_only=bool(session.file and session.file['stage'] != 'done'),
+                            minutes=None, minutes_items=[], utterances=utterances)
+                data.update(read_info(folder))
+                data.update(read_media(folder))
+                if session.file:
+                    if cached is not None:
+                        session.file = file_details(folder) or session.file
+                    job = next((job for job in self.state['file_jobs'] if job['call'] == call), None)
+                    if job and session.file['stage'] != 'done':
+                        session.file['state'] = job['state']
+                    data['file'] = session.file
+                notices = [dict(code=code, message=message, level='error')
+                           for code, message in self.gap_notices(data.get('audio_gaps', {}))]
+                if (folder / 'minutes.json').is_file():
+                    protocol = Minutes({item['id']: item for item in utterances})
+                    try:
+                        minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
+                        protocol.restore(minutes)
+                        data['minutes_items'] = protocol.view()
+                    except (Rejected, ValueError, OSError):
+                        notices.append(dict(code='minutes_read', level='error', message='Не удалось прочитать протокол этой записи.'))
+                with self.lock:
+                    self.reading_calls.add(folder)
+                    if not session.file or session.file['stage'] == 'done':
+                        self.read_sessions[folder] = session
+                return dict(changed=False, session=data, notices=notices)
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', 'Не удалось прочитать эту запись.') from error
+
+    def close_read_call(self, call):
+        with self.lock:
+            opened = {folder for folder in self.reading_calls if folder.name == call}
+            self.reading_calls.difference_update(opened)
+            for folder in opened:
+                self.read_sessions.pop(folder, None)
+            return bool(opened)
+
+    def edit_read_call(self, call, action, arguments):
+        """Edit only the named recording, even when another call is active."""
+        folder = self.call_folder(call)
+        if folder not in self.reading_calls:
+            raise CommandError('unknown_call', 'Окно записи уже закрыто.')
+        allowed = dict(rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
+                       assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
+                       mark_file_me=self.mark_file_me, edit_minutes=self.edit_minutes)
+        command = allowed.get(action) if isinstance(action, str) else None
+        if command is None or not isinstance(arguments, dict) or 'session' in arguments:
+            raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if action == 'edit_minutes':
+            target = self.state['session'] and self.state['session']['id'] == call
+            if target and self.active:
+                raise CommandError('busy', 'Этот звонок ещё идёт.')
+            if target:
+                try:
+                    signature(command).bind(**arguments)
+                except TypeError as error:
+                    raise CommandError('bad_arguments', 'Неверные параметры команды.') from error
+                return command(**arguments)
+            self.settle(folder)
+            session = self.read_sessions.get(folder) or PastSession(folder)
+            return self.edit_saved_minutes(session, arguments)
+        session = self.session if self.session and self.session.folder == folder else self.read_sessions.get(folder)
+        if session is None:
+            session = PastSession(folder)
+            self.check_file_edit(session)
+            self.read_sessions[folder] = session
+        if self.active_for(session):
+            raise CommandError('busy', 'Сначала завершите распознавание записи.')
+        if session is not self.session:
+            self.settle(folder)
+        try:
+            signature(command).bind(**arguments, session=session)
+        except TypeError as error:
+            raise CommandError('bad_arguments', 'Неверные параметры команды.') from error
+        changed = command(**arguments, session=session)
+        if changed and session is not self.session and (folder / 'minutes.json').is_file():
+            self.edit_saved_minutes(session, None)
+        return changed
+
+    def edit_saved_minutes(self, session, arguments):
+        path = session.folder / 'minutes.json'
+        if not path.is_file():
+            raise CommandError('minutes_off', 'Протокола ещё нет.')
+        try:
+            data = json.loads(path.read_text(encoding='utf-8'))
+            utterances = {key: dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
+                          for key, rows in session.rows()}
+            desk = Desk(threading.RLock())
+            def notice(_, message):
+                if message:
+                    raise CommandError('storage', message)
+            with desk.ready:
+                keeper = Keeper(utterances, lambda: session.clock.target()[0] / RATE,
+                                lambda *_: None, notice, session.folder, desk)
+                keeper.reopen(data)
+                if arguments is None:
+                    keeper.refresh()
+                    changed = True
+                else:
+                    fields = dict(arguments)
+                    changed = keeper.edit(fields.pop('item'), fields)
+            if changed:
+                keeper.save()
+            return changed
+        except (Rejected, KeyError, TypeError, ValueError, OSError) as error:
+            raise CommandError('storage', 'Не удалось изменить протокол записи.') from error
 
     def open_call(self, call):
         return self.show_call(call)
@@ -994,6 +1151,8 @@ class CallService:
         """The whole folder: sound, text and minutes."""
         folder = self.call_folder(call)
         with self.lock:
+            if folder in self.reading_calls:
+                raise CommandError('busy', 'Сначала закройте окно записи.')
             if self.file_jobs is not None and self.file_jobs.busy(folder):
                 raise CommandError('busy', 'Сначала остановите обработку файла.')
             shown = self.session is not None and self.session.folder == folder
@@ -1343,11 +1502,11 @@ class CallService:
             self.finish(session)
             return session.saved
 
-    def edit(self, **change):
-        session = self.session
+    def edit(self, session=None, **change):
+        session = self.session if session is None else session
         if session is None:
             raise CommandError('no_session', 'Записи ещё нет.')
-        self.check_file_edit()
+        self.check_file_edit(session)
         with self.media_jobs.edit(session.folder) if self.media_jobs and not self.active_for(session) else nullcontext():
             return self.edit_session(session, change)
 
@@ -1369,37 +1528,44 @@ class CallService:
                 self.media_ready(session.folder)
         return changed
 
-    def known(self, speaker):
-        self.check_file_edit()
-        if not whole(speaker) or self.session is None or speaker not in self.session.speakers()[0]:
+    def known(self, speaker, session=None):
+        session = self.session if session is None else session
+        self.check_file_edit(session)
+        if not whole(speaker) or session is None or speaker not in session.speakers()[0]:
             raise CommandError('unknown_speaker', 'Такого собеседника уже нет.')
         return speaker
 
-    def check_file_edit(self):
-        if isinstance(self.session, ProjectSession):
+    def check_file_edit(self, session=None):
+        session = self.session if session is None else session
+        if isinstance(session, ProjectSession):
             raise CommandError('project_read_only', 'Откройте отдельную запись, чтобы исправить собеседников.')
-        if (getattr(self.session, 'file', None) or {}).get('stage', 'done') != 'done':
+        if (getattr(session, 'file', None) or {}).get('stage', 'done') != 'done':
             raise CommandError('busy', 'Сначала завершите распознавание файла. Пока текст доступен только для чтения.')
 
-    def rename_speaker(self, speaker, name):
+    def rename_speaker(self, speaker, name, session=None):
         if not isinstance(name, str) or not name.strip() or len(name) > 100:
             raise CommandError('bad_name', 'Введите имя до 100 символов.')
-        return self.edit(speaker=self.known(speaker), name=name)
+        return self.edit(session, speaker=self.known(speaker, session), name=name)
 
-    def merge_speakers(self, speaker, into):
-        return self.edit(speaker=self.known(speaker), into=self.known(into))
+    def merge_speakers(self, speaker, into, session=None):
+        return self.edit(session, speaker=self.known(speaker, session), into=self.known(into, session))
 
-    def assign_speaker(self, utterance, offset, into=None, new=False):
+    def assign_speaker(self, utterance, offset, into=None, new=False, session=None):
         if not whole(utterance) or not whole(offset) or not isinstance(new, bool):
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
-        return self.edit(anchor=(utterance, offset), into=None if into is None else self.known(into), new=new)
+        return self.edit(session, anchor=(utterance, offset), into=None if into is None else self.known(into, session), new=new)
 
-    def undo_speaker(self):
-        return self.edit()
+    def undo_speaker(self, session=None):
+        return self.edit(session)
 
     # Session events
 
     def publish_gaps(self, gaps):
+        for code, message in self.gap_notices(gaps):
+            self.notice(code, message)
+
+    @staticmethod
+    def gap_notices(gaps):
         for track in TRACKS:
             values = gaps.get(track, {})
             if not isinstance(values, dict):
@@ -1411,7 +1577,7 @@ class CallService:
                     duration = f'{seconds:.1f} с' if seconds >= 0.1 else 'менее 0,1 с'
                     messages.append(f'{label} {duration}')
             if messages:
-                self.notice(f'gap_{track}', f'{LABEL[track]}: {", ".join(messages)}.')
+                yield f'gap_{track}', f'{LABEL[track]}: {", ".join(messages)}.'
 
     def handle(self, session, kind, item):
         """Apply one event. Returns True when speaker totals may have changed."""

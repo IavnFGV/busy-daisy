@@ -14,14 +14,17 @@ public partial class MinutesWindow
     private void DrawReadingLayout()
     {
         if (Talk == null) return;
-        var single = NarrowReading || !HasProtocol;
-        Show(PaneTabs, CallPage.Visibility == Visibility.Visible && NarrowReading);
-        Show(NarrowCopyProtocol, protocolPane && client.MinuteItems.Count > 0);
-        Show(MinutesList, single ? protocolPane && NarrowReading : true);
-        Show(Talk, single ? !protocolPane || !NarrowReading : talk);
+        var detached = ProtocolDetached;
+        var single = NarrowReading || !HasProtocol || detached;
+        Show(ProtocolNotice, detached);
+        Show(OpenProtocolButton, client.Past && HasProtocol && !detached && !returningProtocol);
+        Show(PaneTabs, CallPage.Visibility == Visibility.Visible && NarrowReading && !detached);
+        Show(NarrowCopyProtocol, !detached && protocolPane && client.MinuteItems.Count > 0);
+        Show(ProtocolHost, !detached && (!single || protocolPane && NarrowReading));
+        Show(Talk, detached || (single ? !protocolPane || !NarrowReading : talk));
         Grid.SetColumn(Talk, single ? 0 : 1);
         Grid.SetColumnSpan(Talk, single ? 2 : 1);
-        Grid.SetColumnSpan(MinutesList, single ? 2 : 1);
+        Grid.SetColumnSpan(ProtocolHost, single ? 2 : 1);
         Talk.BorderThickness = single ? new Thickness(0) : new Thickness(1, 0, 0, 0);
         TalkColumn.Width = new GridLength(!single && talk ? 1 : 0, GridUnitType.Star);
         Show(TalkButton, CallPage.Visibility == Visibility.Visible && !single);
