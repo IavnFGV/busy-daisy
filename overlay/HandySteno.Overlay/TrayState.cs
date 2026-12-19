@@ -2,11 +2,13 @@ using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit, Menu }
+internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit, Menu, Records }
 
 /// <summary>What the icon near the clock says and offers. None is shown as a gray line.</summary>
 internal sealed record TrayState(bool Recording, string Tip, string Window, string Record, TrayAction Action, string Exit)
 {
+    internal TrayAction MenuRecord { get; init; }
+
     /// <param name="phase">Idle while the window offers a new recording, whatever was recorded before.</param>
     /// <param name="lost">The core cannot be told anything.</param>
     /// <param name="recording">Sound is being written, also when the core is lost but still alive.</param>
@@ -24,6 +26,7 @@ internal sealed record TrayState(bool Recording, string Tip, string Window, stri
         var tip = saving ? "Стенограф: сохраняем запись" : recording ? "Стенограф: идёт запись"
             : lost && !closing ? "Стенограф: обработка остановилась" : "Стенограф: запись не идёт";
         return new(recording, tip, hidden ? "Показать окно" : "Скрыть окно", record, action,
-            recording && !closing ? "Остановить запись и выйти" : "Выйти");
+            recording && !closing ? "Остановить запись и выйти" : "Выйти")
+        { MenuRecord = phase == Phase.Idle && !recording && !lost && !closing ? TrayAction.Prepare : action };
     }
 }

@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -466,6 +466,7 @@ public partial class MinutesWindow : Window
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
+        Show(LibrarySign, !client.Detached);
         Show(DetachedSign, client.Detached && !listening.Choice.Playable);
         if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
         if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;

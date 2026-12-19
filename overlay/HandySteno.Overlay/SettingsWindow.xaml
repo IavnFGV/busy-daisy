@@ -76,7 +76,8 @@
                                 ToolTip="Закрыть, Esc" AutomationProperties.Name="Закрыть настройки">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
-                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="14,0,0,0" VerticalAlignment="Center"/>
+                        <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="24" Height="24" Margin="14,0,0,0"/>
+                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="10,0,0,0" VerticalAlignment="Center"/>
                     </DockPanel>
                 </Border>
                 <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
@@ -94,11 +95,15 @@
                                 <DockPanel>
                                     <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"
                                              Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                                    <local:MenuIconView Icon="Update" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
                                     <TextBlock Text="Обновление"/>
                                 </DockPanel>
                             </ListBoxItem>
                             <ListBoxItem AutomationProperties.Name="Написать разработчику">
-                                <TextBlock Text="Написать разработчику" TextWrapping="Wrap"/>
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Write" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Написать разработчику" TextWrapping="Wrap"/>
+                                </DockPanel>
                             </ListBoxItem>
                         </ListBox>
                     </DockPanel>

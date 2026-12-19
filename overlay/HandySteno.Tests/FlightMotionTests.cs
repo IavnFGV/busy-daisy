@@ -24,4 +24,25 @@ public sealed class FlightMotionTests
         Assert.InRange(middle.Sign.Width, header.Width, row.Width);
         Assert.True(middle.Sign.Y < (row.Y + header.Y) / 2);
     }
+
+    [Fact]
+    public void MenuIconStartsAtItsOwnBoundsAndMorphsWhileWindowGrows()
+    {
+        var button = new FlightBox(20, 200, 180, 40);
+        var icon = new FlightBox(28, 208, 24, 24);
+        var window = new FlightBox(400, 100, 800, 600);
+        var header = new FlightBox(416, 110, 24, 24);
+        Assert.Equal(icon, FlightMotion.At(button, window, header, 0, icon).Sign);
+        Assert.Equal(button, FlightMotion.At(button, window, header, 0, icon).Window);
+        Assert.Equal(header, FlightMotion.At(button, window, header, 1, icon).Sign);
+        Assert.Equal(0, FlightMotion.MenuMorph(0));
+        Assert.Equal(.5, FlightMotion.MenuMorph(.25));
+        Assert.Equal(1, FlightMotion.MenuMorph(1));
+    }
+
+    [Fact]
+    public void NativeMenuRowUsesASquareSign()
+    {
+        Assert.Equal(new FlightBox(20, 200, 40, 40), FlightMotion.IconIn(new(20, 200, 180, 40)));
+    }
 }

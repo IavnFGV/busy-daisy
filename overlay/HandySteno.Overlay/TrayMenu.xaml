@@ -11,9 +11,9 @@
         <StackPanel>
             <DockPanel Margin="4,0,0,6">
                 <Button x:Name="SettingsButton" DockPanel.Dock="Right" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
-                    <Path Style="{StaticResource Icon}" Data="M0,2.5 H7 M11,2.5 H14 M9,0.5 A2,2 0 1 1 8.99,0.5 M0,9.5 H3 M7,9.5 H14 M5,7.5 A2,2 0 1 1 4.99,7.5"/>
+                    <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24"/>
                 </Button>
-                <local:RaySign Width="22" Height="22" Margin="0,0,8,0" IsHitTestVisible="False"
+                <local:RaySign x:Name="HeaderSign" Width="22" Height="22" Margin="0,0,8,0" IsHitTestVisible="False"
                                AutomationProperties.Name="Знак Стенографа"/>
                 <TextBlock Text="Стенограф" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
@@ -24,8 +24,24 @@
                                AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
             </Border>
-            <Button x:Name="RecordButton" Style="{StaticResource Primary}" HorizontalContentAlignment="Left" Click="Record" Margin="0,0,0,4"/>
-            <Button x:Name="WindowButton" HorizontalContentAlignment="Left" Click="ToggleWindow"/>
+            <Button x:Name="RecordButton" HorizontalContentAlignment="Left" Click="Record" Margin="0,0,0,4">
+                <StackPanel Orientation="Horizontal">
+                    <local:MenuIconView x:Name="RecordIcon" Width="24" Height="24" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="RecordText" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="RecordsButton" AutomationProperties.Name="Записи и файлы" HorizontalContentAlignment="Left" Click="Records" Margin="0,0,0,4">
+                <StackPanel Orientation="Horizontal">
+                    <local:MenuIconView x:Name="RecordsIcon" Icon="Records" Width="24" Height="24" Margin="0,0,8,0"/>
+                    <TextBlock Text="Записи и файлы" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="WindowButton" HorizontalContentAlignment="Left" Click="ToggleWindow">
+                <StackPanel Orientation="Horizontal">
+                    <local:MenuIconView Icon="ShowCall" Width="24" Height="24" Margin="0,0,8,0"/>
+                    <TextBlock x:Name="WindowText" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
             <Separator Margin="4,6" Background="{DynamicResource Line}"/>
             <Button x:Name="ExitButton" HorizontalContentAlignment="Left" Click="Exit"/>
         </StackPanel>

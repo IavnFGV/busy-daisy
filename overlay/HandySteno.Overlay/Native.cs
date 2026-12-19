@@ -114,6 +114,15 @@ internal static class Native
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
     }
 
+    internal static void UseDemoTaskbar() => SetCurrentProcessExplicitAppUserModelID("HandySteno.Demo");
+
+    [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
+    private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
+
+    public static Rect? CursorBounds() => GetCursorPos(out var point) ? new Rect(point.X - 12, point.Y - 12, 24, 24) : null;
+
+    [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
+
     public static System.Drawing.Point? WindowLocation(Window window)
     {
         var handle = new WindowInteropHelper(window).Handle;

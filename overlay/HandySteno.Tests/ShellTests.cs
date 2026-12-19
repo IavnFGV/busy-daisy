@@ -14,6 +14,15 @@ public sealed class ShellTests
         TrayState.Describe(phase, lost, recording, canStart, hidden, closing);
 
     [Fact]
+    public void MenuOpensPreparationEvenBeforeDevicesAreChosen()
+    {
+        Assert.Equal(TrayAction.Prepare, Tray(Phase.Idle, canStart: false).MenuRecord);
+        Assert.Equal(TrayAction.None, Tray(Phase.Idle, lost: true).MenuRecord);
+        Assert.Equal(TrayAction.Stop, Tray(Phase.Live, recording: true).MenuRecord);
+        Assert.Equal(TrayAction.Stop, Tray(Phase.Idle, recording: true).MenuRecord);
+    }
+
+    [Fact]
     public void TrayOffersWhatThePresentStateAllows()
     {
         Assert.Equal((TrayAction.Start, "Начать запись"), Offer(Tray(Phase.Idle)));

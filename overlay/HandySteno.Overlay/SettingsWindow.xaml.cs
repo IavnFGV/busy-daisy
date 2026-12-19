@@ -73,7 +73,7 @@ public partial class SettingsWindow : Window
 
     internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
     internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
-    internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Action close) =>
+    internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Func<Task> close) =>
         UpdateScreen.Connect(installer, busy, freeze, unfreeze, close);
 
     internal void Open(Window owner, Button from, SettingsSection section, bool problem, string? message = null)
