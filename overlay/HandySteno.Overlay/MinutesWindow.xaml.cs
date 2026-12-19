@@ -352,6 +352,8 @@ public partial class MinutesWindow : Window
     {
         if (list && sheetProject != null) CloseProjectOrder();
         calls = list || client.Phase == Phase.Idle;
+        // The record leaves the window, so does its sound. A separate window has its own player and keeps playing.
+        if (calls && listening.Playing) listening.Pause();
         if (calls) CallsPage.Begin();
         Draw();
     }
