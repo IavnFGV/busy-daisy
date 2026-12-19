@@ -97,8 +97,8 @@ public partial class TrayMenu : Window
         if (first >= 0) actions[first].Focus();
     }
 
-    /// <summary>The items in reading order: the settings icon in the header, then the actions below.</summary>
-    private Button[] Items => [SettingsButton, RecordButton, RecordsButton, ExitButton];
+    /// <summary>The items in reading order.</summary>
+    private Button[] Items => [RecordButton, RecordsButton, SettingsButton, ExitButton];
 
     internal void Draw(TrayState now)
     {
@@ -106,6 +106,8 @@ public partial class TrayMenu : Window
         StateText.Text = now.Tip.Replace("Стенограф: ", "") is var text && text.Length > 0 ? char.ToUpper(text[0]) + text[1..] : text;
         TipText.Text = now.Recording ? "Окно звонка можно спрятать — запись идёт дальше" : "";
         TipText.Visibility = TipText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        // «Запись не идёт» tells nothing: the state shows only while something happens.
+        StateBox.Visibility = now.Tip == TrayState.Idle ? Visibility.Collapsed : Visibility.Visible;
         Announce.Changed(StateText, StateText.Text, ref stateTold);
         Announce.Changed(TipText, TipText.Text, ref tipTold);
         RecordText.Text = now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Начать стенограмму" : now.Record;

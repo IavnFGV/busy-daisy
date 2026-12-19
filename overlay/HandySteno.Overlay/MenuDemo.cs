@@ -140,7 +140,7 @@ public partial class OverlayWindow
 
 internal static class DemoSnapshot
 {
-    internal static void Save(Window window, string path)
+    internal static void Save(Window window, string path, FrameworkElement? popup = null)
     {
         window.UpdateLayout();
         var content = (FrameworkElement)window.Content;
@@ -152,6 +152,14 @@ internal static class DemoSnapshot
             context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
         bitmap.Render(back);
         bitmap.Render(content);
+        if (popup != null)
+        {
+            var position = content.PointFromScreen(popup.PointToScreen(new Point()));
+            var layer = new DrawingVisual();
+            using (var context = layer.RenderOpen())
+                context.DrawRectangle(new VisualBrush(popup), null, new Rect(position, popup.RenderSize));
+            bitmap.Render(layer);
+        }
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path);

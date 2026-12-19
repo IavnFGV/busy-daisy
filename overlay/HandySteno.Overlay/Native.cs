@@ -68,6 +68,37 @@ internal static class Native
         return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
     }
 
+    /// <summary>Frame and border in the theme's colors. Windows would use its accent color for them,
+    /// and the frame shows through a window that is not drawn yet, for one frame after it appears.</summary>
+    internal static void ThemeFrame(Window window)
+    {
+        void Apply()
+        {
+            var handle = new WindowInteropHelper(window).Handle;
+            if (handle == IntPtr.Zero) return;
+            var back = Over(Brush(window, "Surface"), Brush(window, "Raised"));
+            var caption = ColorRef(back);
+            var border = ColorRef(Over(Brush(window, "Line"), back));
+            DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int)); // DWMWA_CAPTION_COLOR, also fills the frame under the client area
+            DwmSetWindowAttribute(handle, 34, ref border, sizeof(int)); // DWMWA_BORDER_COLOR
+        }
+        window.SourceInitialized += (_, _) => Apply();
+        var app = (App)Application.Current;
+        app.ThemeChanged += Apply;
+        window.Closed += (_, _) => app.ThemeChanged -= Apply;
+    }
+
+    private static System.Windows.Media.Color Brush(Window window, string key) =>
+        window.TryFindResource(key) is System.Windows.Media.SolidColorBrush brush ? brush.Color : System.Windows.Media.Colors.Black;
+
+    private static System.Windows.Media.Color Over(System.Windows.Media.Color top, System.Windows.Media.Color bottom)
+    {
+        byte Mix(byte a, byte b) => (byte)Math.Round((a * top.A + b * (255 - top.A)) / 255.0);
+        return System.Windows.Media.Color.FromRgb(Mix(top.R, bottom.R), Mix(top.G, bottom.G), Mix(top.B, bottom.B));
+    }
+
+    private static int ColorRef(System.Windows.Media.Color color) => color.R | color.G << 8 | color.B << 16;
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 

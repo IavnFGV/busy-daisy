@@ -35,7 +35,8 @@ internal sealed class RayFlight : FrameworkElement
     /// <param name="center">Where the ring starts, in the coordinates of this layer.</param>
     /// <param name="line">The line of the player, found again each frame: the window may still be laying out.</param>
     /// <param name="height">Half height of a ray at its place along the recording.</param>
-    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false)
+    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false,
+        Func<(double X, Color Fill)?>? knob = null)
     {
         Stop();
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
@@ -43,8 +44,9 @@ internal sealed class RayFlight : FrameworkElement
         last = turn;
         this.reverse = reverse;
         completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height);
+        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height, knob);
         clock.Restart();
+        (played, lastFrame) = (0, null);
         CompositionTarget.Rendering += Tick;
         Moved?.Invoke(reverse ? 1 : 0);
         InvalidateVisual();
@@ -60,11 +62,17 @@ internal sealed class RayFlight : FrameworkElement
         InvalidateVisual();
     }
 
-    private double Raw => clock.Elapsed.TotalSeconds / RayUnroll.Seconds;
+    // Time of the flight itself: it starts at the first drawn frame and a late frame does not skip a part of the way.
+    private double played;
+    private TimeSpan? lastFrame;
+    private double Raw => played / RayUnroll.Seconds;
     private double Progress => reverse ? 1 - Raw : Raw;
 
     private void Tick(object? sender, EventArgs e)
     {
+        var now = e is RenderingEventArgs rendering ? rendering.RenderingTime : clock.Elapsed;
+        if (lastFrame is { } before && now > before) played += Math.Min((now - before).TotalSeconds, 1 / 30.0);
+        lastFrame = now;
         if (Raw >= 1 || !IsVisible || flight?.Line() == null || !RayMotion.Current.Allows(RayRole.Morph)) Stop();
         else
         {
@@ -83,18 +91,40 @@ internal sealed class RayFlight : FrameworkElement
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray());
         var (inset, span, count) = RayUnroll.Track(line.Width);
         var place = new UnrollPlace(f.Center.X, f.Center.Y, line.Top + line.Height / 2 - 8, ActualHeight, line.Left + inset, span, count,
-            Math.Min(2.2, span / count * .49));
+            Math.Min(2.2, span / count * .49), f.Knob?.Invoke() is { } at ? at.X : null);
         var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius, f.Height);
         var p = frame.Progress;
+        // Rays of one color, opacity and width go into one figure: a dozen draws a frame instead of hundreds.
+        var groups = new Dictionary<(uint Argb, int Opacity, int Width), List<RayStroke>>();
         for (var i = 0; i < frame.Rays.Length; i++)
         {
             var u = frame.U[i];
             var own = palette.Speaker(f.Speakers.SpeakerAt(f.Turn == RayTurn.Roll ? 1 - u : u));
             var bar = palette.Unknown.Mix(palette.Speaker(f.Speakers.SpeakerAt(u)), .45);
             var ray = frame.Rays[i];
-            Stroke(context, ray, own.Mix(bar, p), ray.Opacity * (1 + (.38 - 1) * p));
+            var opacity = ray.Opacity * (1 + (.38 - 1) * p);
+            if (opacity <= .01 || ray.Width <= 0) continue;
+            var key = (own.Mix(bar, p).ToArgb(), (int)Math.Round(opacity * 255), (int)Math.Round(ray.Width * 20));
+            if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+            list.Add(ray);
         }
-        var tail = palette.Speaker(f.Speakers.SpeakerAt(.6));
+        foreach (var ((argb, opacity, width), rays) in groups)
+        {
+            var geometry = new StreamGeometry();
+            using (var figure = geometry.Open())
+                foreach (var ray in rays)
+                {
+                    var reach = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * ray.Half;
+                    var middle = new Point(ray.X, ray.Y);
+                    figure.BeginFigure(middle - reach, false, false);
+                    figure.LineTo(middle + reach, true, false);
+                }
+            geometry.Freeze();
+            context.DrawGeometry(null, MakePen(argb, opacity / 255.0, width / 20.0), geometry);
+        }
+        // The tail lands as the knob of the player and takes its color.
+        var tail = f.Knob?.Invoke() is { Fill: var fill } ? RayColor.FromArgb(0xff000000 | (uint)fill.R << 16 | (uint)fill.G << 8 | fill.B)
+            : palette.Speaker(f.Speakers.SpeakerAt(.6));
         var surface = RayColor.FromArgb(Argb("Surface"));
         Stroke(context, frame.Tail with { Width = frame.Tail.Width + 4 }, surface, RaySignShape.Smooth(Math.Clamp((p - .85) / .15, 0, 1)));
         Stroke(context, frame.Tail, tail, 1);
@@ -103,15 +133,21 @@ internal sealed class RayFlight : FrameworkElement
     private static void Stroke(DrawingContext context, RayStroke s, RayColor color, double opacity)
     {
         if (opacity <= .01 || s.Width <= 0) return;
-        var argb = color.ToArgb();
-        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)) { Opacity = opacity };
-        brush.Freeze();
-        var pen = new Pen(brush, s.Width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
+        var pen = MakePen(color.ToArgb(), opacity, s.Width);
         var reach = new Vector(Math.Cos(s.Angle), Math.Sin(s.Angle)) * s.Half;
         var middle = new Point(s.X, s.Y);
         context.DrawLine(pen, middle - reach, middle + reach);
     }
 
-    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height);
+    private static Pen MakePen(uint argb, double opacity, double width)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)) { Opacity = opacity };
+        brush.Freeze();
+        var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        pen.Freeze();
+        return pen;
+    }
+
+    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height,
+        Func<(double X, Color Fill)?>? Knob);
 }

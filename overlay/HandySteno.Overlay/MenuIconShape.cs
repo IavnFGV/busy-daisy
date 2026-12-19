@@ -1,11 +1,12 @@
 namespace HandySteno.Overlay;
 
 /// <summary>Menu icons drawn from rays (design/ray-icons-chosen.js). The tail is last and is part of the drawing.</summary>
-public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write }
+public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More, Back, Play, Minutes, Look, Mic, People }
 
 internal static class MenuIconShape
 {
     private const double JsRingRadius = 0.69;
+    private const int KindRays = 12;
     private const double RecordWidth = 0.055 / JsRingRadius;
     private const double ChosenWidth = 0.055 * 24 / 48 / JsRingRadius;
     private const double TailWidthScale = 1.15;
@@ -20,6 +21,21 @@ internal static class MenuIconShape
         MenuIcon.OpenFile => FromChosen(File),
         MenuIcon.Update => FromChosen(Update),
         MenuIcon.Write => FromChosen(Mail),
+        // The kinds of recordings: the same shapes and 12 rays as the signs of the list had.
+        MenuIcon.Phone => RaySignShape.Icon(RaySignForm.Phone, KindRays),
+        MenuIcon.Camera => RaySignShape.Icon(RaySignForm.Camera, KindRays),
+        MenuIcon.Speaker => RaySignShape.Icon(RaySignForm.Speaker, KindRays),
+        MenuIcon.Project => RaySignShape.Icon(RaySignForm.Project, KindRays),
+        MenuIcon.Rename => Pencil(),
+        MenuIcon.Delete => Bin(),
+        MenuIcon.Close => Cross(),
+        MenuIcon.More => Dots(),
+        MenuIcon.Play => Outline([[new(-.36, -.52), new(-.36, .52), new(.5, 0), new(-.36, -.52)]], new(-.12, -.18), new(-.12, .18)),
+        MenuIcon.Back => Outline([[new(.34, 0), new(-.62, 0)], [new(-.2, -.42), new(-.62, 0), new(-.2, .42)]], new(.44, 0), new(.66, 0)),
+        MenuIcon.Minutes => Minutes(),
+        MenuIcon.Look => Look(),
+        MenuIcon.Mic => Mic(),
+        MenuIcon.People => People(),
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 
@@ -74,6 +90,97 @@ internal static class MenuIconShape
         }
         strokes[RaySignShape.LogoBars] = new RayStroke(0, 0, RaySignShape.TailAngle - Math.PI / 2, .05 / JsRingRadius,
             RecordWidth * TailWidthScale);
+        return strokes;
+    }
+
+    // Row buttons: dots of rays along the outline, the tail is the accent part. Box units as the mock-up icons (-1..1).
+    private static RayStroke[] Pencil()
+    {
+        Point At(double along, double side) => new((along - side) / Math.Sqrt(2), (-along - side) / Math.Sqrt(2));
+        const double w = .15;
+        return Outline([[At(-.78, 0), At(-.48, w), At(.5, w), At(.5, -w), At(-.48, -w), At(-.78, 0)], [At(-.48, w), At(-.48, -w)]],
+            At(.66, w), At(.66, -w));
+    }
+
+    private static RayStroke[] Bin() => Outline(
+        [[new(-.62, -.36), new(.62, -.36)], [new(-.44, -.2), new(-.36, .66), new(.36, .66), new(.44, -.2)], [new(-.12, -.02), new(-.12, .46)], [new(.12, -.02), new(.12, .46)]],
+        new(-.18, -.56), new(.18, -.56));
+
+    private static RayStroke[] Cross() => Outline([[new(-.52, -.52), new(.52, .52)], [new(-.52, .52), new(.2, -.2)]], new(.32, -.32), new(.52, -.52));
+
+    // Three dots in a row, each a small ring of rays; the tail lights the middle of the last one.
+    private static RayStroke[] Dots()
+    {
+        // Two rings in each dot fill it: from afar it reads as a solid dot.
+        Point[] Ring(double x, double r) => Enumerable.Range(0, 9).Select(i => new Point(x + r * Math.Sin(Math.Tau * i / 8), r * Math.Cos(Math.Tau * i / 8))).ToArray();
+        return Outline([Ring(-.62, .17), Ring(-.62, .08), Ring(0, .17), Ring(0, .08), Ring(.62, .17), Ring(.62, .08)], new(.62, -.04), new(.62, .04));
+    }
+
+    private static RayStroke[] Minutes() => Outline(
+        [
+            [new(-.46, -.58), new(.14, -.58), new(.46, -.26), new(.46, .58), new(-.46, .58), new(-.46, -.58)],
+            [new(.14, -.58), new(.14, -.26), new(.46, -.26)],
+            [new(-.25, -.18), new(-.06, -.18)],
+            [new(-.25, .07), new(.25, .07)],
+        ], new(-.25, .32), new(.02, .32));
+
+    private static RayStroke[] Look()
+    {
+        var ring = Enumerable.Range(0, 17).Select(i =>
+            new Point(.44 * Math.Sin(Math.Tau * i / 16), -.44 * Math.Cos(Math.Tau * i / 16))).ToArray();
+        return Outline(
+            [
+                ring,
+                [new(0, -.44), new(.12, -.3), new(.18, -.15), new(.2, 0), new(.18, .15), new(.12, .3), new(0, .44)],
+                [new(-.42, -.42), new(-.55, -.55)],
+                [new(-.42, .42), new(-.55, .55)],
+            ], new(-.6, 0), new(-.8, 0));
+    }
+
+    private static Point[] Arc(double x, double y, double r, double from, double to, int steps = 12) =>
+        Enumerable.Range(0, steps + 1).Select(i => from + (to - from) * i / steps)
+            .Select(a => new Point(x + r * Math.Cos(a), y + r * Math.Sin(a))).ToArray();
+
+    // A capsule on a cradle and a stand; the tail is its foot.
+    private static RayStroke[] Mic() => Outline(
+        [
+            [.. Arc(0, -.36, .2, Math.PI, Math.Tau, 8), new(.2, .04), .. Arc(0, .04, .2, 0, Math.PI, 8), new(-.2, -.36)],
+            Arc(0, .02, .38, 0, Math.PI, 12),
+            [new(0, .4), new(0, .6)],
+        ], new(-.22, .62), new(.22, .62));
+
+    // Two heads and shoulders, the second behind; the tail lies on the front shoulder.
+    private static RayStroke[] People() => Outline(
+        [
+            Arc(-.2, -.26, .2, 0, Math.Tau, 14),
+            Arc(-.2, .56, .44, Math.PI, Math.Tau, 12),
+            Arc(.34, -.34, .16, -Math.PI / 2, Math.PI / 2 + .9, 10),
+            Arc(.34, .38, .34, -Math.PI / 2 + .3, 0, 6),
+        ], new(-.44, .3), new(-.26, .18));
+
+    private readonly record struct Point(double X, double Y);
+
+    /// <summary>48 dots spread evenly along the lines, then the tail from a to b.</summary>
+    private static RayStroke[] Outline(Point[][] lines, Point a, Point b)
+    {
+        const int dots = 48;
+        var segments = lines.SelectMany(line => line.Zip(line.Skip(1))).ToArray();
+        double Length((Point First, Point Second) g) => Math.Sqrt(Math.Pow(g.Second.X - g.First.X, 2) + Math.Pow(g.Second.Y - g.First.Y, 2));
+        var total = segments.Sum(Length);
+        var strokes = new RayStroke[dots + 1];
+        for (var i = 0; i < dots; i++)
+        {
+            var at = (i + .5) / dots * total;
+            var k = 0;
+            while (k < segments.Length - 1 && at > Length(segments[k])) at -= Length(segments[k++]);
+            var (p, q) = segments[k];
+            var t = Math.Clamp(at / Length(segments[k]), 0, 1);
+            strokes[i] = new RayStroke((p.X + (q.X - p.X) * t) / JsRingRadius, (p.Y + (q.Y - p.Y) * t) / JsRingRadius,
+                Math.Atan2(q.Y - p.Y, q.X - p.X), .011 / JsRingRadius, ChosenWidth);
+        }
+        var half = Math.Sqrt(Math.Pow(b.X - a.X, 2) + Math.Pow(b.Y - a.Y, 2)) / 2;
+        strokes[dots] = new RayStroke((a.X + b.X) / 2 / JsRingRadius, (a.Y + b.Y) / 2 / JsRingRadius, Math.Atan2(b.Y - a.Y, b.X - a.X),
+            half / JsRingRadius, ChosenWidth * TailWidthScale);
         return strokes;
     }
 

@@ -29,7 +29,7 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
-                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="24" Height="24" Margin="12,0,0,0"/>
+                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center" AutomationProperties.Name="Идёт запись"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"

@@ -91,6 +91,30 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        // The sign in the header under the mouse: each variant in the middle of its life, and the falling petal.
+        var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.Windows);
+        RayMotion.Current.User = true;
+        RayMotion.Current.Windows = true;
+        foreach (var name in new[] { "flower", "bud", "wave", "wind" })
+        {
+            window.SignBloomDemo(1.0);
+            await Task.Delay(60);
+            shot($"sign-{name}");
+        }
+        window.SignRestDemo();
+        (RayMotion.Current.User, RayMotion.Current.Windows) = (user, windowsMotion);
+        window.CallsPage.LightRowDemo("20000000-lekcia", true);
+        await Task.Delay(100);
+        shot("row-hover");
+        window.CallsPage.LightRowDemo("20000000-lekcia", false);
+        var rowMenu = window.CallsPage.OpenRowMenuDemo("20000000-lekcia")
+            ?? throw new InvalidOperationException("Не открылось меню записи.");
+        await Task.Delay(250);
+        var anchor = rowMenu.PlacementTarget.PointToScreen(rowMenu.PlacementRectangle.TopLeft);
+        var corner = rowMenu.PointToScreen(new Point(8, 8));
+        CheckReading((corner - anchor).Length <= 2, "Меню записи открывается справа и вниз от указателя");
+        DemoSnapshot.Save(window, Path.Combine(shots!, $"row-menu-{theme}.png"), rowMenu);
+        rowMenu.IsOpen = false;
         await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
         window.Restore();
         shot("list-separate");
@@ -168,6 +192,19 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1500);
         shot("list-many");
         Note("Несколько файлов");
+        window.CallsPage.Filter(ShelfFilter.Working);
+        await Task.Delay(400);
+        shot("list-working");
+        window.CallsPage.Filter(ShelfFilter.All);
+        await Task.Delay(200);
+        // Rows of the queue under the mouse: one waits, one is being recognised.
+        foreach (var (row, name) in new[] { (window.CallsPage.FirstWaitingDemo(), "queue-hover-waiting"), ("20000000-vitrina", "queue-hover-running") })
+        {
+            window.CallsPage.LightRowDemo(row, true);
+            await Task.Delay(150);
+            shot(name);
+            window.CallsPage.LightRowDemo(row, false);
+        }
 
         // A file still being recognised opens with the big sign.
         window.CallsPage.OpenRow("20000000-vitrina");

@@ -27,7 +27,13 @@
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
-                        <Button x:Name="NewCallButton" Click="NewCall" Content="Начать стенограмму" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                        <!-- The same item as in the tray menu: an icon of rays and the words. -->
+                        <Button x:Name="NewCallButton" Click="NewCall" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <local:MenuIconView x:Name="NewCallIcon" Icon="Record" Width="20" Height="20" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="NewCallText" Text="Начать стенограмму" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="OpenFileButton" Click="PickFile" Visibility="Collapsed" AutomationProperties.Name="Добавить файлы">
                             <StackPanel Orientation="Horizontal">
                                 <local:MenuIconView Icon="OpenFile" Width="20" Height="20" Margin="0,0,6,0"/>
@@ -43,7 +49,11 @@
                         </Button>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол"/>
-                        <Button x:Name="MoreButton" Click="MoreMenu" Content="Ещё ▾" Margin="0,0,4,0" Visibility="Collapsed"/>
+                        <!-- The same «⋯» as in the rows of the list: just the dots. -->
+                        <Button x:Name="MoreButton" Click="MoreMenu" Style="{StaticResource Bare}" Margin="0,0,4,0" Visibility="Collapsed"
+                                ToolTip="Ещё" AutomationProperties.Name="Ещё">
+                            <local:MenuIconView Icon="More" Width="32" Height="32"/>
+                        </Button>
                         <Button Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
@@ -54,8 +64,14 @@
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
-                    <local:RaySign x:Name="LibrarySign" Visibility="Collapsed" Width="24" Height="24" Margin="16,0,0,0"/>
-                    <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"
+                    <!-- Back to the list in place of the daisy: an arrow of rays that gathers into the daisy under the mouse.
+                         Alt+Left and the back button of a mouse do the same, as in Explorer. -->
+                    <Button x:Name="BackButton" Click="SwitchPage" Margin="8,0,0,0" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True"
+                            ToolTip="К записям (Alt+←)" AutomationProperties.Name="К записям">
+                        <local:MenuIconView Icon="Back" Width="34" Height="34"/>
+                    </Button>
+                    <local:RaySign x:Name="LibrarySign" BloomOnHover="True" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed" Width="34" Height="34" Margin="14,0,0,0"/>
+                    <local:RaySign x:Name="DetachedSign" Width="34" Height="34" Margin="16,0,0,0" Visibility="Collapsed"
                                    AutomationProperties.Name="Запись открыта в своём окне"/>
                     <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"
                              AutomationProperties.Name="Идёт запись"/>

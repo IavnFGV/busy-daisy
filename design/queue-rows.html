@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Очередь распознавания в списке записей</title>
+<style>
+:root{--surface:#faf9f7;--tint:#e9e9f5;--ink:#1c1c1c;--muted:#6b6b72;--line:#e2e0dc;--accent:#2b3fc9;--warn:#b3261e}
+body{margin:0;padding:28px;background:#efeee9;font:15px "Segoe UI Variable Text","Segoe UI",sans-serif;color:var(--ink)}
+h1{font-size:20px;margin:0 0 6px}
+p.lead{color:var(--muted);margin:0 0 22px;max-width:900px}
+.cols{display:grid;grid-template-columns:1fr 1fr;gap:22px}
+.pane{background:var(--surface);border-radius:12px;padding:14px 10px 10px;box-shadow:0 2px 10px #0001}
+.pane h2{font-size:13px;font-weight:600;color:var(--muted);margin:0 8px 10px;text-transform:uppercase;letter-spacing:.04em}
+.bar{display:flex;align-items:center;gap:10px;background:var(--tint);border-radius:9px;padding:9px 14px;margin:0 6px 10px;font-size:14px}
+.bar .grow{flex:1}
+.row{display:flex;align-items:center;gap:14px;padding:8px;border-radius:9px;margin-bottom:2px;min-height:60px}
+.row.lit{background:var(--tint)}
+.sign{width:52px;height:52px;flex:none}
+.words{flex:1;min-width:0}
+.title{font-weight:600}
+.meta{font-size:13px;color:var(--muted);margin-top:2px}
+.state{font-size:13px;color:var(--muted);text-align:right;white-space:nowrap}
+.state b{color:var(--ink);font-weight:600}
+.acts{display:flex;align-items:center;gap:6px;width:76px;justify-content:flex-end}
+.acts svg{display:block}
+.txt{font-size:13px;color:var(--muted);padding:0 6px}
+.note{font-size:13px;color:var(--muted);margin:14px 8px 4px;line-height:1.45}
+.note b{color:var(--ink)}
+.bad{color:var(--warn)}
+</style>
+</head>
+<body>
+<h1>Файлы в очереди на распознавание</h1>
+<p class="lead">Слева — как сейчас (снимок демо). Справа — предложение: состояние видно всегда, под мышью добавляются только значки из лучей, место в очереди и общая строка сверху.</p>
+
+<div class="cols">
+  <div class="pane">
+    <h2>Сейчас</h2>
+    <div class="bar"><span class="grow">Добавлено: 3 файла. Распознаем по очереди. Не подошёл: Смета.xlsx…</span><span>Собрать в проект</span><span>✕</span></div>
+    <div class="row lit"><svg class="sign" viewBox="0 0 52 52" id="s1"></svg><div class="words"><div class="title">Выставка, вопросы</div><div class="meta">23:21, звук, 12 минут</div></div><span class="txt bad">Остановить</span><div class="acts" style="width:auto"><svg width="30" height="10" class="dots"></svg></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="s2"></svg><div class="words"><div class="title">Выставка, голосовая заметка</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">Ждёт очереди</div><div class="acts"></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="s3"></svg><div class="words"><div class="title">Выставка, осмотр площадки</div><div class="meta">23:21, видео, 12 минут</div></div><div class="state">Ждёт очереди</div><div class="acts"></div></div>
+    <div class="row lit"><svg class="sign" viewBox="0 0 52 52" id="s4"></svg><div class="words"><div class="title">Разбор новой витрины</div><div class="meta">14:20, видео, 48 минут</div></div><span class="txt bad">Остановить</span><div class="acts" style="width:auto"><svg width="30" height="10" class="dots"></svg></div></div>
+    <div class="note"><span class="bad">Под мышью пропадает «Распознаётся, 44%» и «Ждёт очереди».</span> Все три ждут одинаково — непонятно, какой следующий. «Остановить» у ждущего файла на деле значит «убрать из очереди».</div>
+  </div>
+
+  <div class="pane">
+    <h2>Предложение</h2>
+    <div class="bar"><span class="grow"><b>Распознаём 1 из 4</b> · Разбор новой витрины, 44% · ещё 3 в очереди</span><span>Остановить все</span></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="p4"></svg><div class="words"><div class="title">Разбор новой витрины</div><div class="meta">14:20, видео, 48 минут</div></div><div class="state"><b>Распознаётся, 44%</b></div><div class="acts"></div></div>
+    <div class="row lit"><svg class="sign" viewBox="0 0 52 52" id="p1"></svg><div class="words"><div class="title">Выставка, вопросы</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">В очереди: 1-й</div><div class="acts"><svg width="26" height="26" class="out" title="Убрать из очереди"></svg><svg width="30" height="10" class="dots"></svg></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="p2"></svg><div class="words"><div class="title">Выставка, голосовая заметка</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">В очереди: 2-й</div><div class="acts"></div></div>
+    <div class="row lit"><svg class="sign" viewBox="0 0 52 52" id="p3"></svg><div class="words"><div class="title">Выставка, осмотр площадки</div><div class="meta">23:21, видео, 12 минут</div></div><div class="state">Остановлено на 20%</div><div class="acts"><svg width="26" height="26" class="go"></svg><svg width="30" height="10" class="dots"></svg></div></div>
+    <div class="note">
+      <b>Состояние не прячется никогда.</b> Под мышью справа от него встают значки из лучей с подсказками:
+      квадрат «Остановить» у того, что распознаётся; стрелка-выход «Убрать из очереди» у ждущего; треугольник «Продолжить» у остановленного. Всё это есть и в меню «⋯» / правой кнопки.<br>
+      <b>Место в очереди</b>: «В очереди: 1-й, 2-й…», порядок строк — порядок очереди, распознающийся файл сверху.<br>
+      <b>Строка сверху</b> держит общий ход, пока очередь не пуста: сколько из скольких, что сейчас, «Остановить все». Пропала очередь — пропала строка.
+    </div>
+  </div>
+</div>
+
+<h1 style="margin-top:34px">Вариант: фильтр «В работе» вместо строки сверху</h1>
+<p class="lead">Фильтр стоит справа в ряду, отдельно от видов записей, и есть только пока что-то распознаётся. Число — сколько файлов в работе, значок — живой прогресс того, что идёт сейчас. Очередь опустела — фильтр пропал, список вернулся к «Все».</p>
+<div class="cols">
+  <div class="pane">
+    <h2>«Все», пока идёт очередь</h2>
+    <div class="filters"><span class="chip on">Все</span><span class="chip">Звонки</span><span class="chip">Видео</span><span class="chip">Звук</span><span class="chip">Проекты</span><span class="gap"></span><span class="chip work"><svg width="18" height="18" viewBox="0 0 52 52" id="f1"></svg>В работе · 4</span></div>
+    <div class="day">Сегодня</div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="a1"></svg><div class="words"><div class="title">Выставка, вопросы</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">В очереди: 1-й</div><div class="acts"></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="a2"></svg><div class="words"><div class="title">Лекция 3. Как читать карту</div><div class="meta">10:05, видео, 33 минуты</div></div><div class="state">Протокол</div><div class="acts"></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="a3"></svg><div class="words"><div class="title">Разбор новой витрины</div><div class="meta">14:20, видео, 48 минут</div></div><div class="state"><b>Распознаётся, 44%</b></div><div class="acts"></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="a4"></svg><div class="words"><div class="title">Планёрка</div><div class="meta">9:00, звонок, 25 минут</div></div><div class="state">Протокол</div><div class="acts"></div></div>
+    <div class="note">Файлы в работе перемешаны с готовыми записями по датам — как сейчас. Фильтр справа подсказывает, что идёт работа, и за одно нажатие собирает её вместе.</div>
+  </div>
+  <div class="pane">
+    <h2>Выбран «В работе»</h2>
+    <div class="filters"><span class="chip">Все</span><span class="chip">Звонки</span><span class="chip">Видео</span><span class="chip">Звук</span><span class="chip">Проекты</span><span class="gap"></span><span class="chip work on"><svg width="18" height="18" viewBox="0 0 52 52" id="f2"></svg>В работе · 4</span></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="b1"></svg><div class="words"><div class="title">Разбор новой витрины</div><div class="meta">14:20, видео, 48 минут</div></div><div class="state"><b>Распознаётся, 44%</b></div><div class="acts"></div></div>
+    <div class="row lit"><svg class="sign" viewBox="0 0 52 52" id="b2"></svg><div class="words"><div class="title">Выставка, вопросы</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">В очереди: 1-й</div><div class="acts"><svg width="26" height="26" class="out"></svg><svg width="30" height="10" class="dots"></svg></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="b3"></svg><div class="words"><div class="title">Выставка, голосовая заметка</div><div class="meta">23:21, звук, 12 минут</div></div><div class="state">В очереди: 2-й</div><div class="acts"></div></div>
+    <div class="row"><svg class="sign" viewBox="0 0 52 52" id="b4"></svg><div class="words"><div class="title">Выставка, осмотр площадки</div><div class="meta">23:21, видео, 12 минут</div></div><div class="state">Остановлено на 20%</div><div class="acts"></div></div>
+    <div class="menu"><div>Остановить все</div><div>Продолжить все</div></div>
+    <div class="note">Без дней: порядок очереди — сначала то, что идёт, потом ждущие по номерам, в конце остановленные. Правая кнопка по фильтру — «Остановить все», «Продолжить все» (нарисовано открытым). Последний файл готов — фильтр гаснет, список возвращается к «Все».</div>
+  </div>
+</div>
+<style>
+.filters{display:flex;align-items:center;gap:2px;margin:0 6px 8px;font-size:14px;color:var(--muted)}
+.chip{display:flex;align-items:center;gap:6px;padding:7px 10px;border-radius:9px}
+.chip.on{background:var(--tint);color:var(--ink);font-weight:600}
+.chip.work{color:var(--ink)}
+.gap{flex:1}
+.day{font-size:13px;color:var(--muted);margin:4px 8px 6px}
+.pane{position:relative}
+.menu{position:absolute;right:20px;top:88px;background:#fff;border:1px solid var(--line);border-radius:8px;padding:4px;box-shadow:0 4px 14px #0002;font-size:14px}
+.menu div{padding:8px 14px;border-radius:6px}
+.menu div:first-child{background:var(--line)}
+</style>
+
+<script>
+// Rough rays only to show the place and the weight of the signs; the program draws the real ones.
+const NS='http://www.w3.org/2000/svg';
+function line(svg,x1,y1,x2,y2,c,w,o=1){const l=document.createElementNS(NS,'line');Object.entries({x1,y1,x2,y2,stroke:c,'stroke-width':w,'stroke-linecap':'round',opacity:o}).forEach(([k,v])=>l.setAttribute(k,v));svg.appendChild(l)}
+function ring(id,lit,color){const s=document.getElementById(id);for(let i=0;i<24;i++){const a=Math.PI*2*i/24,on=i/24<lit;const r1=17,r2=22;line(s,26+Math.sin(a)*r1,26-Math.cos(a)*r1,26+Math.sin(a)*r2,26-Math.cos(a)*r2,on?color:'#c9c7c2',1.6)}
+ line(s,26+Math.sin(4)*24,26-Math.cos(4)*24,26+Math.sin(4)*27,26-Math.cos(4)*27,color,2.4)}
+ring('s1',0,'#9a98a0');ring('s2',0,'#9a98a0');ring('s3',0,'#9a98a0');ring('s4',.44,'#2b3fc9');
+ring('p4',.44,'#2b3fc9');ring('p1',0,'#9a98a0');ring('p2',0,'#9a98a0');ring('p3',.2,'#9a98a0');
+ring('f1',.44,'#2b3fc9');ring('f2',.44,'#2b3fc9');
+ring('a1',0,'#9a98a0');ring('a2',1,'#2b3fc9');ring('a3',.44,'#2b3fc9');ring('a4',1,'#1b8a6b');
+ring('b1',.44,'#2b3fc9');ring('b2',0,'#9a98a0');ring('b3',0,'#9a98a0');ring('b4',.2,'#9a98a0');
+document.querySelectorAll('.dots').forEach(s=>{[5,15,25].forEach((x,i)=>{const c=document.createElementNS(NS,'circle');c.setAttribute('cx',x);c.setAttribute('cy',5);c.setAttribute('r',3.4);c.setAttribute('fill',i==2?'#2b3fc9':'#3a3a40');s.appendChild(c)})});
+document.querySelectorAll('.out').forEach(s=>{for(let i=0;i<7;i++)line(s,5+i*2.3,6,5+i*2.3,20,'#3a3a40',1.2);line(s,19,13,24,13,'#2b3fc9',2)});
+document.querySelectorAll('.go').forEach(s=>{for(let i=0;i<6;i++)line(s,7+i*2.6,6+i*1.3,7+i*2.6,20-i*1.3,i==5?'#2b3fc9':'#3a3a40',1.6)});
+</script>
+</body>
+</html>

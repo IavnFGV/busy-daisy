@@ -98,7 +98,7 @@ def _parse_time(value):
     return None
 
 
-def find_workspace(local_appdata, config_paths):
+def find_workspace(local_appdata, config_paths, fallback=None):
     """The folder with Video Descriptor records, or None if it is not there."""
     if isinstance(config_paths, (str, os.PathLike)):
         config_paths = [config_paths]
@@ -118,10 +118,10 @@ def find_workspace(local_appdata, config_paths):
     if chosen is not None:
         path = _local_absolute(chosen)
         return path if path is not None and path.is_dir() else None
-    if local_appdata:
-        path = Path(local_appdata) / 'Programs' / 'VideoDescriptor' / 'windows-app' / 'runtime' / 'workspace'
-        if path.is_dir():
-            return path
+    if fallback is None and local_appdata:
+        fallback = Path(local_appdata) / 'Programs' / 'VideoDescriptor' / 'windows-app' / 'runtime' / 'workspace'
+    if fallback is not None and Path(fallback).is_dir():
+        return Path(fallback)
     return None
 
 

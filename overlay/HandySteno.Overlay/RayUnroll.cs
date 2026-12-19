@@ -7,24 +7,25 @@ public enum RayTurn { Open, Roll, Wave }
 /// Where the flight goes, in pixels of the layer that draws it. X and Cy: the center of the ring at the start.
 /// Y: the line the rays land on, 8 pixels above its middle. Start and Span: the line from left to right. Height: the whole layer.
 /// </summary>
-internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin);
+internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin,
+    double? Knob = null);
 
 /// <summary>One frame of the flight. U: the place of each ray along the recording, from 0 to 1.</summary>
 internal sealed record UnrollFrame(RayStroke[] Rays, double[] U, RayStroke Tail, double Progress);
 
 /// <summary>
 /// The ring of a recording leaves its row and unrolls straight into the line of the player, without a stop in the middle:
-/// raysAt, unroll and roll from design/recording-window.html. The whole way takes one second.
+/// raysAt, unroll and roll from design/recording-window.html. The whole way takes 0.85 s.
 /// </summary>
 internal static class RayUnroll
 {
-    private const double OpenAge = 2.03, Pace = 2.2, Fade = .16, Flying = 70;
+    private const double OpenAge = 2.03, Pace = 2.6, Fade = .16, Flying = 70;
 
     /// <summary>How long the opening goes.</summary>
     public static double Seconds => (OpenAge + Fade) / Pace;
 
-    /// <summary>The player fades in over the last part of the way.</summary>
-    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw * (OpenAge + Fade) - Fade - 1.38) / (OpenAge - 1.38)));
+    /// <summary>The player shows only after the rays have landed on its line, while they fade (author, 19 December 2026).</summary>
+    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw - .9) / .1));
 
     /// <summary>Not the same way twice in a row.</summary>
     public static RayTurn Choose(RayTurn? previous, Random random)
@@ -99,7 +100,8 @@ internal static class RayUnroll
                 rays[i] = rays[i] with { Y = rays[i].Y - lift * (1 - RaySignShape.Smooth(Clamp((landed[i] - .85) / .15))) };
         }
         var home = Radial(RaySignShape.TailAngle, 1.12, 1.26, .10, l.X, l.Cy, r);
-        var dest = new RayStroke(l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
+        // The tail becomes the knob of the player, where it stands.
+        var dest = new RayStroke(l.Knob ?? l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
         var tail = Fly(home, dest, RaySignShape.Smooth(Clamp((raw - .12) / .70)));
         var lowest = rays.Max(Bottom);
         var dip = RaySignShape.Smooth(Clamp(raw / (rolling ? .20 : .29)));

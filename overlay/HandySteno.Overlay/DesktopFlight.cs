@@ -76,6 +76,19 @@ internal sealed class DesktopFlight : Window
             (int)Math.Floor(r.Left), (int)Math.Floor(r.Top), (int)Math.Ceiling(r.Right), (int)Math.Ceiling(r.Bottom))).ToArray(),
             Native.FlightMonitors(), liftsSign);
 
+    private static Task Frames(int count)
+    {
+        var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void Tick(object? sender, EventArgs e)
+        {
+            if (--count > 0) return;
+            CompositionTarget.Rendering -= Tick;
+            done.TrySetResult();
+        }
+        CompositionTarget.Rendering += Tick;
+        return done.Task;
+    }
+
     private async Task RenderFrames(double seconds, Action<double> draw)
     {
         var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -174,12 +187,12 @@ internal sealed class DesktopFlight : Window
     }
 
     internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false) =>
-        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly);
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal, shown);
 
     private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
         bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
-        bool savedRing = false, bool panelOnly = false, Action? reveal = null)
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
         var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
@@ -211,9 +224,12 @@ internal sealed class DesktopFlight : Window
             SizeForFlight(layer.panel, Box(to));
             SizeForFlight(layer.daisy, Box(target));
             SizeForFlight(layer.menuIcon, Box(target));
+            var drawn = 0;
             void Draw(double t)
             {
                 layer.Draw(from, to, target, origin, reverse ? 1 - t : t);
+                // A new layered window reaches the screen a few frames after its first draw: only then may the window under it go.
+                if (t > 0 && ++drawn >= 3 && shown is { } once) { shown = null; once(); }
                 if (savedRing)
                 {
                     layer.daisy.FlightRays = (Box(from), Box(to), Box(target), t);
@@ -223,7 +239,27 @@ internal sealed class DesktopFlight : Window
             Draw(0);
             await layer.RenderFrames(PlaySeconds, Draw);
         }
-        finally { reveal?.Invoke(); if (active == layer) active = null; layer.Close(); }
+        finally
+        {
+            try
+            {
+                shown?.Invoke();
+                if (reveal != null)
+                {
+                    // The flight's last frame first, exactly where the window is.
+                    await Frames(1);
+                    reveal();
+                    // The window draws its first frame on the next ticks; the layer covers it until then.
+                    await Frames(3);
+                }
+            }
+            finally
+            {
+                // The layer goes even if the window it flew to failed on the way.
+                if (active == layer) active = null;
+                layer.Close();
+            }
+        }
     }
 
     internal static MenuIconView? MenuSign(DependencyObject element)

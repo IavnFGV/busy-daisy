@@ -53,6 +53,20 @@ public partial class MinutesWindow : Window
         (this.client, this.listening, this.files) = (client, listening, files);
         this.starting = starting;
         InitializeComponent();
+        Native.ThemeFrame(this);
+        // Back to the list: Alt+Left and the back button of a mouse, as in Explorer.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.SystemKey != Key.Left || Keyboard.Modifiers != ModifierKeys.Alt || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.XButton1 || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
         Feed.SearchChanged += (index, count) =>
@@ -156,11 +170,22 @@ public partial class MinutesWindow : Window
 
     internal async Task DetachedUnroll(bool reverse)
     {
-        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph))
+        {
+            // The player was hidden for an unroll that will not come (animation turned off on the way).
+            if (!reverse) Player.Opacity = 1;
+            return;
+        }
         Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
-            Shelf.Speakers(client.Parts), Track, Loudness, reverse);
+            Shelf.Speakers(client.Parts), Track, Loudness, reverse, KnobAt);
         await Flight.Completion;
         if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
+    }
+
+    /// <summary>The player as the unroll's first frame has it, drawn while the window is still unseen.</summary>
+    internal void HideTrackForUnroll()
+    {
+        if (DetachedTrack && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
     }
 
     internal void PrepareDetached()
@@ -345,6 +370,8 @@ public partial class MinutesWindow : Window
     {
         if (list && sheetProject != null) CloseProjectOrder();
         calls = list || client.Phase == Phase.Idle;
+        // The record leaves the window, so does its sound. A separate window has its own player and keeps playing.
+        if (calls && listening.Playing) listening.Pause();
         if (calls) CallsPage.Begin();
         Draw();
     }
@@ -441,6 +468,8 @@ public partial class MinutesWindow : Window
     private Rect? Track() => Player.IsVisible && Player.Seek.ActualWidth > 0
         ? new Rect(Player.Seek.TranslatePoint(new Point(), Flight), Player.Seek.RenderSize) : null;
 
+    private (double X, Color Fill)? KnobAt() => Player.KnobAt(Flight);
+
     /// <summary>Half the height of a ray along the line: loud places stand taller.</summary>
     private double Loudness(double u) => client.Loudness is { Count: > 0 } peaks
         ? 1.4 + 9.6 * Math.Clamp(peaks[Math.Clamp((int)(u * peaks.Count), 0, peaks.Count - 1)], 0, 1) : 4;
@@ -456,7 +485,7 @@ public partial class MinutesWindow : Window
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
             else if (Player.IsVisible)
                 Flight.Start(f.Center, f.Radius, client.Parts != null ? Shelf.Speakers(client.Parts) : f.State.Speakers ?? Shelf.Speakers(null),
-                    Track, Loudness);
+                    Track, Loudness, knob: KnobAt);
         }, DispatcherPriority.Loaded);
     }
 
@@ -548,7 +577,7 @@ public partial class MinutesWindow : Window
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
-        Show(LibrarySign, !client.Detached);
+        Show(LibrarySign, !client.Detached && (calls || client.Recordings == null)); // In a record the back arrow stands there.
         Show(DetachedSign, client.Detached && !listening.Choice.Playable);
         if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
         if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;
@@ -562,7 +591,9 @@ public partial class MinutesWindow : Window
         TitleText.Text = heading;
         Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
-        NewCallButton.Content = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallText.Text = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallIcon.Icon = client.Busy ? MenuIcon.ShowCall : MenuIcon.Record;
+        System.Windows.Automation.AutomationProperties.SetName(NewCallButton, NewCallText.Text);
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
         Show(CallsPage.OpenButton, PrepareCall == null);
@@ -582,7 +613,10 @@ public partial class MinutesWindow : Window
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
         CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File == null && client.Busy ? "Вернуться к звонку" : "Вернуться к записи" : "Все записи";
-        Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
+        // In the main window a record goes back by the arrow on the left; a separate window keeps «Все записи», it opens another window.
+        var back = !calls && !client.Detached && client.Recordings != null;
+        Show(BackButton, back);
+        Show(CallsButton, !back && (client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null)));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
@@ -676,7 +710,18 @@ public partial class MinutesWindow : Window
         await ToList();
     });
 
+    private bool goingBack;
+
     private async Task ToList()
+    {
+        // A second press while the record rolls back would bring it in again.
+        if (goingBack) return;
+        goingBack = true;
+        try { await ToListOnce(); }
+        finally { goingBack = false; }
+    }
+
+    private async Task ToListOnce()
     {
         var back = client.Id;
         if (calls && back != null && separate?.Raise(back) == true) return;
@@ -684,7 +729,7 @@ public partial class MinutesWindow : Window
             && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
         {
             // Transition 19: back the same way it came, into its row.
-            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true);
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true, KnobAt);
             await Flight.Completion;
             Player.Opacity = 1;
         }
@@ -697,8 +742,7 @@ public partial class MinutesWindow : Window
 
     private void MoreMenu(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = MoreButton };
-        ThemeMenu(menu);
+        var menu = ContextMenus.ForButton(MoreButton);
         var remove = new MenuItem { Header = "Удалить запись" };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
@@ -866,8 +910,12 @@ public partial class MinutesWindow : Window
         Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
     }
 
+    internal void SignBloomDemo(double seconds) => LibrarySign.BloomDemo(seconds);
+    internal void SignRestDemo() => LibrarySign.ResetHeaderBloom();
+
     private async Task LeaveToTray(Action done)
     {
+        LibrarySign.ResetHeaderBloom();
         try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
         finally
         {
