@@ -19,6 +19,9 @@
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
+                        <Button x:Name="NewCallButton" Click="NewCall" Content="Записать звонок" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                        <Button x:Name="OpenFileButton" Click="PickFile" Content="Открыть файл" Visibility="Collapsed"/>
+                        <Button x:Name="SettingsButton" Click="OpenSettings" Content="Настройки" Visibility="Collapsed"/>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол" Margin="0,0,4,0"/>
                         <Button Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">

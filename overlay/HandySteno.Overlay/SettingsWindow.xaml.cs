@@ -78,7 +78,7 @@ public partial class SettingsWindow : Window
 
     internal void Open(Window owner, Button from, SettingsSection section, bool problem, string? message = null)
     {
-        if (Owner == null) Owner = owner;
+        if (Owner != owner) Owner = owner;
         openedFrom = from;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
         if (problem) FeedbackScreen.Problem(message);

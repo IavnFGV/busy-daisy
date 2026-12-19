@@ -153,13 +153,13 @@ public partial class CallsView : UserControl
     {
         vdReport = null;
         Draw();
-        OpenButton.Focus();
+        FocusFileButton();
     }
 
     private void HideAdded(object sender, RoutedEventArgs e)
     {
         ShowAdded(null);
-        OpenButton.Focus();
+        FocusFileButton();
     }
 
     internal void Refresh(bool visible, bool starting)
@@ -340,7 +340,13 @@ public partial class CallsView : UserControl
     internal void FocusFirst()
     {
         if (Rows.Children.OfType<RecordRow>().FirstOrDefault() is { } row) row.FocusOpen();
-        else OpenButton.Focus();
+        else FocusFileButton();
+    }
+
+    private void FocusFileButton()
+    {
+        if (OpenButton.IsVisible) OpenButton.Focus();
+        else if (Window.GetWindow(this) is MinutesWindow window) window.FocusFileButton();
     }
 
     /// <summary>For the demo: the same as pressing a filter.</summary>
