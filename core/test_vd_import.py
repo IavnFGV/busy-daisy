@@ -132,14 +132,24 @@ class VdImportTests(unittest.TestCase):
         self.assertEqual(vd_import.read_ledger(self.recordings)['records'], {})
 
     def test_default_workspace_from_local_appdata_and_config(self):
-        self.assertIsNone(vd_import.default_workspace({}))
+        self.assertIsNone(vd_import.default_workspace({}, lambda: None))
         appdata = self.root / 'appdata'
         app = appdata / 'Programs' / 'VideoDescriptor' / 'windows-app'
         (app / 'runtime' / 'workspace').mkdir(parents=True)
-        self.assertEqual(vd_import.default_workspace({'LOCALAPPDATA': str(appdata)}), app / 'runtime' / 'workspace')
+        self.assertEqual(vd_import.default_workspace({'LOCALAPPDATA': str(appdata)}, lambda: None), app / 'runtime' / 'workspace')
         config = self.root / 'other.json'
         config.write_text(json.dumps({'records_directory': str(self.vd)}), encoding='utf-8')
-        self.assertEqual(vd_import.default_workspace({'LOCALAPPDATA': str(appdata), 'VIDEO_DESCRIPTOR_CONFIG': str(config)}), self.vd)
+        self.assertEqual(vd_import.default_workspace({'LOCALAPPDATA': str(appdata), 'VIDEO_DESCRIPTOR_CONFIG': str(config)}, lambda: None), self.vd)
+
+    def test_default_workspace_where_the_installer_put_it(self):
+        # Installed to another drive: LOCALAPPDATA has nothing, the uninstall entry knows the folder.
+        chosen = self.root / 'D' / 'Programs' / 'VideoDescriptor'
+        workspace = chosen / 'windows-app' / 'runtime' / 'workspace'
+        workspace.mkdir(parents=True)
+        appdata = self.root / 'empty-appdata'
+        appdata.mkdir()
+        self.assertEqual(vd_import.default_workspace({'LOCALAPPDATA': str(appdata)}, lambda: chosen), workspace)
+        self.assertIsNone(vd_import.default_workspace({'LOCALAPPDATA': str(appdata)}, lambda: None))
 
     def test_service_offers_once_imports_and_opens(self):
         service, mirror = self.service()
