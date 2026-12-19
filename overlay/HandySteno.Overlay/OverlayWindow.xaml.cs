@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -557,8 +557,8 @@ public partial class OverlayWindow : Window
             Phase.Saving when client.SpeakersState == "refining" => "Уточняем собеседников…",
             Phase.Live when client.SpeakersState == "failed" => "Собеседники не различаются, запись идёт",
             Phase.Live when client.Lag >= 3 => $"Текст отстаёт на {client.Lag:0} с",
-            _ when here && client.Minutes is { On: true, Cloud: true } => "Звук остаётся на этом компьютере",
-            _ => here ? "Всё считается на этом компьютере" : "Звук и текст обрабатываются на сервере",
+            _ when here && client.Minutes is { On: true, Cloud: true } => "Звук остаётся на компьютере",
+            _ => here ? "Всё считается на компьютере" : "Звук и текст обрабатываются на сервере",
         };
     }
 

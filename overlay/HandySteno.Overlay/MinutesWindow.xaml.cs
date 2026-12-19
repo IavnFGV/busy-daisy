@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -481,8 +481,11 @@ public partial class MinutesWindow : Window
         DrawLive();
         if (savedCall != null && client.Id == savedCall) HideSavedNotice();
         var named = !calls && client.Past && client.Id != null;
-        TitleText.Text = calls ? "Записи" : "Протокол";
-        Title = calls ? "Записи — Стенограф" : "Протокол — Стенограф";
+        // A saved call is a record like any other: its own title, not a generic word.
+        var heading = calls ? "Записи" : client.Busy || client.Id == null ? "Протокол"
+            : client.Title is { Length: > 0 } || client.File != null ? RecordTitle() : "Звонок";
+        TitleText.Text = heading;
+        Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
         NewCallButton.Content = client.Busy ? "Показать звонок" : "Записать звонок";
         Show(OpenFileButton, calls && PrepareCall != null);
@@ -503,7 +506,7 @@ public partial class MinutesWindow : Window
         MarkButton.Content = client.Marked ? "Это не звонок" : "Это звонок";
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
-        CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
+        CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File == null && client.Busy ? "Вернуться к звонку" : "Вернуться к записи" : "Все записи";
         Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
