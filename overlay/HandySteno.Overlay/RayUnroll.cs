@@ -1,4 +1,4 @@
-﻿namespace HandySteno.Overlay;
+namespace HandySteno.Overlay;
 
 /// <summary>Three ways the ring of a recording turns into the line of the player.</summary>
 public enum RayTurn { Open, Roll, Wave }

@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using AppSupport;
 using System.Text.Json;
 using System.Threading.Channels;
