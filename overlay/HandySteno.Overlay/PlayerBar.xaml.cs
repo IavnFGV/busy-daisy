@@ -55,6 +55,8 @@ public partial class PlayerBar : UserControl
         DrawWaveform();
         var playing = listening.Playing;
         PlayText.Text = playing ? "Пауза" : "Слушать";
+        Glyph.Playing = playing;
+        Glyph.SetResourceReference(PlayGlyph.FillProperty, choice.Playable ? "Accent" : "Muted");
         AutomationProperties.SetName(PlayButton, PlayText.Text);
         var speed = PlayerPlan.SpeedText(listening.Speed);
         SpeedButton.Content = speed;
@@ -118,12 +120,9 @@ public partial class PlayerBar : UserControl
         if (now != voice)
         {
             voice = now;
-            Sign.State = new RaySignState { Speakers = now == null ? null : [new(now, 1)] };
             // The knob is the tail of the sign, in the color of the one who speaks.
             Knob?.SetResourceReference(BackgroundProperty, now == null ? "Accent" : SpeakerBrush.Key(now));
         }
-        // The sign moves only while something sounds.
-        if (listening.Playing) Sign.Push(listening.Level);
     }
 
     private Thumb? Knob => Seek.Template?.FindName("Knob", Seek) as Thumb;
