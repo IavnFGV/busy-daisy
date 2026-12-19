@@ -95,11 +95,16 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
     public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed;
-    public bool UpdateBusy => Working || waiting.Count > 0;
+    public bool RequestsWaiting => waiting.Count > 0;
+    public bool UpdateBusy => Working || RequestsWaiting;
+
+    /// <summary>The core is busy with a call, a file or the minutes.</summary>
+    public static bool WorkingOn(Phase phase, bool fileActive, string? minutesState) =>
+        phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed || fileActive ||
+        minutesState is "updating" or "finishing" or "retrying";
 
     /// <summary>A call, a file or the minutes are under way: closing the last window only hides it.</summary>
-    public bool Working => Busy || FileJob is { Active: true } ||
-        Minutes is { State: "updating" or "finishing" or "retrying" };
+    public bool Working => WorkingOn(Phase, FileJob is { Active: true }, Minutes?.State);
     public bool Installing => installing;
 
     public bool TryBeginUpdate()
