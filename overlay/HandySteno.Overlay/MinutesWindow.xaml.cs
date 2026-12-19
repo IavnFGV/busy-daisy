@@ -28,12 +28,14 @@ public partial class MinutesWindow : Window
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
+    private readonly DispatcherTimer liveTimer = new() { Interval = TimeSpan.FromSeconds(1) };
+    private readonly DispatcherTimer savedTimer = new() { Interval = TimeSpan.FromSeconds(LiveCallUi.NoticeSeconds) };
     private readonly FileDesk files;
     private readonly RecordingWindows? separate;
     internal Action? BackToLibrary { get; set; }
     internal Func<Task>? CloseDetached { get; set; }
     private string failure = "";
-    private string? shown;
+    private string? shown, liveCall, savedCall;
     private bool calls, talk = true, ending, focusHeading;
     // A recording that is still recognised: its text is read anyway, the page of progress was shown, it has just become ready.
     private string? reading, intakeShown, finishing;
@@ -77,6 +79,8 @@ public partial class MinutesWindow : Window
         Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : p;
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
+        liveTimer.Tick += (_, _) => app.Guard(DrawLive);
+        savedTimer.Tick += (_, _) => HideSavedNotice();
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: true);
         FileStrip.Opening += call => CallsPage.Open(call);
@@ -164,8 +168,74 @@ public partial class MinutesWindow : Window
 
     internal void CallSaved()
     {
-        // The saving sign will fly to the record here in a later transition.
-        Open(calls: false);
+        // #94 transition 12/13/56
+        var saved = liveCall ?? client.Id;
+        if (saved == null) return;
+        if (LiveCallUi.DecideAfterSave(IsVisible, calls, client.Id, saved) == LiveCallUi.SavedCallChoice.Open)
+        {
+            HideSavedNotice();
+            ShowSavedCall(saved);
+        }
+        else ShowSavedNotice(saved);
+    }
+
+    private void ShowLiveCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();
+
+    private void DrawLive()
+    {
+        var visible = LiveCallUi.ShowsButton(client.Phase, calls);
+        if (visible)
+        {
+            var text = LiveCallUi.RunningText(client.Elapsed);
+            LiveCallText.Text = text;
+            AutomationProperties.SetName(LiveCallButton, text);
+            if (!liveTimer.IsEnabled) liveTimer.Start();
+        }
+        else
+        {
+            liveTimer.Stop();
+        }
+        Show(LiveCallButton, visible);
+    }
+
+    private void ShowSavedCall(string saved)
+    {
+        if (client.Id == saved)
+        {
+            Open(calls: false);
+            return;
+        }
+        Run(async () =>
+        {
+            listening.Stop();
+            await client.OpenCallAsync(saved);
+            if (!IsVisible) Open(calls: false);
+            ShowRecord();
+        });
+    }
+
+    private void ShowSavedNotice(string saved)
+    {
+        // #94 transition 12/13/56
+        savedCall = saved;
+        SavedNotice.Margin = new Thickness(0, 0, 0, Player.IsVisible ? 78 : 18);
+        SavedNotice.Visibility = Visibility.Visible;
+        savedTimer.Stop();
+        savedTimer.Start();
+    }
+
+    private void HideSavedNotice()
+    {
+        savedTimer.Stop();
+        savedCall = null;
+        SavedNotice.Visibility = Visibility.Collapsed;
+    }
+
+    private void OpenSavedCall(object sender, RoutedEventArgs e)
+    {
+        if (savedCall is not { } saved) return;
+        HideSavedNotice();
+        ShowSavedCall(saved);
     }
 
     private void NewCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();
@@ -382,11 +452,14 @@ public partial class MinutesWindow : Window
         var present = client.Phase != Phase.Idle;
         Show(DetachedSign, client.Detached && !listening.Choice.Playable);
         if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
+        if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
+        DrawLive();
+        if (savedCall != null && client.Id == savedCall) HideSavedNotice();
         var named = !calls && client.Past && client.Id != null;
         TitleText.Text = calls ? "Записи" : "Протокол";
         Title = calls ? "Записи — Стенограф" : "Протокол — Стенограф";
-        Show(NewCallButton, calls && PrepareCall != null);
+        Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
         NewCallButton.Content = client.Busy ? "Показать звонок" : "Записать звонок";
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
