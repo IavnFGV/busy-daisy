@@ -20,7 +20,9 @@ dotnet test overlay/HandySteno.Tests
 python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
 runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   нагрузочный прогон, отчёт без путей и текстов
 powershell -File package.ps1     пробный установщик в dist/
+powershell -File scripts\install-local.ps1   поставить текущую сборку поверх установленного Стенографа
 ```
+После каждой готовой правки окна или ядра агент сам ставит сборку командой `scripts\install-local.ps1`: автор сразу проверяет в настоящей программе, не дожидаясь выпуска и ничего не запуская. Записи и настройки остаются.
 Тестам ядра модели не нужны. На готовых записях: `runtime\python\python.exe -B core\main.py --simulate mic.wav system.wav`.
 
 ## Нельзя
