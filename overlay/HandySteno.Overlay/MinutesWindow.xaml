@@ -31,7 +31,8 @@
                         <Button x:Name="OpenFileButton" Click="PickFile" Content="Открыть файл" Visibility="Collapsed"/>
                         <Button x:Name="SettingsButton" Click="OpenSettings" Content="Настройки" Visibility="Collapsed"/>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
-                        <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол" Margin="0,0,4,0"/>
+                        <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол"/>
+                        <Button x:Name="MoreButton" Click="MoreMenu" Content="Ещё ▾" Margin="0,0,4,0" Visibility="Collapsed"/>
                         <Button Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>

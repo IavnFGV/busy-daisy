@@ -18,6 +18,7 @@
     <Compile Include="..\HandySteno.Overlay\SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\RecordDelete.cs" Link="RecordDelete.cs" />
     <Compile Include="..\HandySteno.Overlay\SilenceDots.cs" Link="SilenceDots.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
     <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
