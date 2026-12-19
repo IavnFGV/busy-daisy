@@ -108,6 +108,13 @@ const ease = p => { p = clamp(p); return p * p * (3 - 2 * p); };
 const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
 const angleAt = i => TAIL_ANGLE + TAU * i / LOGO_BARS;
 
+function mixHex(a, b, t) {
+  t = clamp(t);
+  const pa = parseInt(a.slice(1), 16), pb = parseInt(b.slice(1), 16);
+  const c = shift => Math.round(lerp((pa >> shift) & 255, (pb >> shift) & 255, t));
+  return `rgb(${c(16)}, ${c(8)}, ${c(0)})`;
+}
+
 function radial(a, inner, outer, width) {
   const mid = (inner + outer) / 2;
   return {x: Math.sin(a) * mid, y: -Math.cos(a) * mid, a: a - Math.PI / 2,
@@ -183,7 +190,7 @@ function flowerFrame(time, life) {
       const falling = movePetal(r, direction, turn, sway, .92 * fall * fall + .08 * fall, .55);
       extras.push({...falling, a: falling.a + (j - 1.5) * .17 * fall,
         h: r.h * (1 - .24 * fall), width: r.width * (1 - .24 * fall),
-        opacity: (1 - ease(fall)) * life});
+        opacity: (1 - ease(fall)) * life, source: i});
       rays[i] = mixRay(r, {...r, x: r.x * growth, y: r.y * growth,
         h: r.h * growth, width: r.width * growth, opacity: growth}, life);
     }
@@ -234,7 +241,8 @@ const cards = [...document.querySelectorAll('.card')].map(element => ({
   target: false, from: 0, started: 0, phase: 0, phaseFrom: 0, phaseHome: 0
 }));
 let last = performance.now(), pending = 0;
-let accent = '#2B3FC9';
+let accent = '#2B46C4', others = '#00808C';
+const rayColor = i => mixHex(accent, others, 0.5 + 0.5 * Math.sin(angleAt(i)));
 
 function frameFor(card) {
   const p = card.p, life = ease(card.life), time = card.time;
@@ -259,7 +267,8 @@ function draw(canvas, frame) {
   g.translate(pixels / 2, pixels / 2);
   g.scale(pixels * .385, pixels * .385);
   g.lineCap = 'round';
-  for (const r of [...frame.rays, ...frame.extras]) strokeRay(g, r, accent);
+  frame.rays.forEach((r, i) => strokeRay(g, r, rayColor(i)));
+  for (const r of frame.extras) strokeRay(g, r, r.source !== undefined ? rayColor(r.source) : accent);
   g.globalAlpha = 1;
 }
 function render(card) {
@@ -335,7 +344,8 @@ for (const card of cards) {
 }
 function theme(name) {
   document.documentElement.dataset.theme = name;
-  accent = name === 'dark' ? '#9DB0FF' : '#2B3FC9';
+  accent = name === 'dark' ? '#9DB0FF' : '#2B46C4';
+  others = name === 'dark' ? '#63D6D6' : '#00808C';
   for (const button of document.querySelectorAll('.themes button')) {
     button.setAttribute('aria-pressed', String(button.dataset.theme === name));
   }

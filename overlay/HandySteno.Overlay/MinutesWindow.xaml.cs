@@ -591,7 +591,9 @@ public partial class MinutesWindow : Window
         TitleText.Text = heading;
         Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
-        NewCallButton.Content = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallText.Text = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallIcon.Icon = client.Busy ? MenuIcon.ShowCall : MenuIcon.Record;
+        System.Windows.Automation.AutomationProperties.SetName(NewCallButton, NewCallText.Text);
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
         Show(CallsPage.OpenButton, PrepareCall == null);

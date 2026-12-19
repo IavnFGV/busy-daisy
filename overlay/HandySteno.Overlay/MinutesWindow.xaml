@@ -27,7 +27,13 @@
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
-                        <Button x:Name="NewCallButton" Click="NewCall" Content="Начать стенограмму" Style="{StaticResource Primary}" Visibility="Collapsed"/>
+                        <!-- The same item as in the tray menu: an icon of rays and the words. -->
+                        <Button x:Name="NewCallButton" Click="NewCall" Visibility="Collapsed">
+                            <StackPanel Orientation="Horizontal">
+                                <local:MenuIconView x:Name="NewCallIcon" Icon="Record" Width="20" Height="20" Margin="0,0,6,0"/>
+                                <TextBlock x:Name="NewCallText" Text="Начать стенограмму" VerticalAlignment="Center"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="OpenFileButton" Click="PickFile" Visibility="Collapsed" AutomationProperties.Name="Добавить файлы">
                             <StackPanel Orientation="Horizontal">
                                 <local:MenuIconView Icon="OpenFile" Width="20" Height="20" Margin="0,0,6,0"/>
@@ -62,10 +68,10 @@
                          Alt+Left and the back button of a mouse do the same, as in Explorer. -->
                     <Button x:Name="BackButton" Click="SwitchPage" Margin="8,0,0,0" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="К записям (Alt+←)" AutomationProperties.Name="К записям">
-                        <local:MenuIconView Icon="Back" Width="26" Height="26"/>
+                        <local:MenuIconView Icon="Back" Width="34" Height="34"/>
                     </Button>
-                    <local:RaySign x:Name="LibrarySign" BloomOnHover="True" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed" Width="24" Height="24" Margin="16,0,0,0"/>
-                    <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"
+                    <local:RaySign x:Name="LibrarySign" BloomOnHover="True" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed" Width="34" Height="34" Margin="14,0,0,0"/>
+                    <local:RaySign x:Name="DetachedSign" Width="34" Height="34" Margin="16,0,0,0" Visibility="Collapsed"
                                    AutomationProperties.Name="Запись открыта в своём окне"/>
                     <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"
                              AutomationProperties.Name="Идёт запись"/>
