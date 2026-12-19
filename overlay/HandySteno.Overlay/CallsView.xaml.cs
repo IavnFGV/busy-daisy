@@ -397,6 +397,8 @@ public partial class CallsView : UserControl
         if (rows.TryGetValue(call, out var row)) row.Press();
     }
 
+    internal ContextMenu? OpenRowMenuDemo(string call) => rows[call].OpenMenu(false, new Point(180, 30));
+
     internal void FocusRow(string call)
     {
         if (rows.TryGetValue(call, out var row)) row.FocusOpen();
@@ -574,13 +576,12 @@ public partial class CallsView : UserControl
         FocusRow(call);
     }
 
-    private void Ask(SavedCall call)
+    private void Ask(SavedCall call, FrameworkElement target, bool keyboard = false)
     {
         if (changingRow || IsSeparate?.Invoke(call.Id) == true) return;
         if (call.Sort == Kinds.Project)
         {
-            var menu = new ContextMenu();
-            MinutesWindow.ThemeMenu(menu);
+            var menu = ContextMenus.Create(target, keyboard || !target.IsMouseOver);
             var apart = new MenuItem { Header = "Разобрать проект — записи останутся" };
             apart.Click += (_, _) => run(() => client.DissolveProjectAsync(call.Id));
             var remove = new MenuItem { Header = "Удалить вместе с записями…",
@@ -655,6 +656,33 @@ public partial class CallsView : UserControl
 
         internal RaySignState SignState => ring.State;
 
+        internal ContextMenu? OpenMenu(bool keyboard, Point? position = null)
+        {
+            if (call.Sort == Kinds.Project || list.OpenSeparate == null) return null;
+            var menu = ContextMenus.Create(open, keyboard, position);
+            var id = call.Id;
+            var separate = list.IsSeparate?.Invoke(id) == true;
+            void Add(string name, Action action, bool enabled = true)
+            {
+                var item = new MenuItem { Header = name, IsEnabled = enabled };
+                item.Click += (_, _) => action();
+                menu.Items.Add(item);
+            }
+            if (separate)
+            {
+                Add("Показать окно записи", () => list.run(() => list.OpenSeparate(id, sign)));
+                Add("Закрыть", () => list.CloseSeparate?.Invoke(id));
+            }
+            else
+            {
+                Add("Открыть", () => list.Open(id, sign, ring.State), !list.client.Busy && !call.Missing);
+                Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing);
+                Add("Удалить", () => list.Ask(call, open), delete!.IsEnabled);
+            }
+            menu.IsOpen = true;
+            return menu;
+        }
+
         public RecordRow(CallsView list, string id)
         {
             this.list = list;
@@ -709,40 +737,23 @@ public partial class CallsView : UserControl
                 e.Handled = true;
                 list.run(() => list.OpenSeparate(id, sign));
             };
-            ContextMenuOpening += (_, e) =>
+            PreviewMouseRightButtonUp += (_, e) =>
             {
                 e.Handled = true;
-                if (call.Sort == Kinds.Project || list.OpenSeparate == null) return;
-                var menu = new ContextMenu { PlacementTarget = open, Placement = e.CursorLeft < 0
-                    ? System.Windows.Controls.Primitives.PlacementMode.Bottom : System.Windows.Controls.Primitives.PlacementMode.MousePoint };
-                MinutesWindow.ThemeMenu(menu);
-                var separate = list.IsSeparate?.Invoke(id) == true;
-                void Add(string name, Action action, bool enabled = true)
-                {
-                    var item = new MenuItem { Header = name, IsEnabled = enabled };
-                    item.Click += (_, _) => action();
-                    menu.Items.Add(item);
-                }
-                if (separate)
-                {
-                    Add("Показать окно записи", () => list.run(() => list.OpenSeparate(id, sign)));
-                    Add("Закрыть", () => list.CloseSeparate?.Invoke(id));
-                }
-                else
-                {
-                    Add("Открыть", () => list.Open(id, sign, ring.State), !list.client.Busy && !call.Missing);
-                    Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing);
-                    Add("Удалить", () => list.Ask(call), delete!.IsEnabled);
-                }
-                menu.IsOpen = true;
+                OpenMenu(false);
             };
-            ContextMenu = new ContextMenu();
+            PreviewKeyDown += (_, e) =>
+            {
+                if (e.Key != Key.Apps && !((e.Key == Key.F10 || e.SystemKey == Key.F10) && Keyboard.Modifiers == ModifierKeys.Shift)) return;
+                e.Handled = true;
+                OpenMenu(true);
+            };
             open.PreviewKeyDown += (_, e) =>
             {
                 if (e.Key == Key.Enter && Keyboard.Modifiers == ModifierKeys.Control && call.Sort != Kinds.Project && list.OpenSeparate != null)
                     list.run(() => list.OpenSeparate(id, sign));
                 else if (e.Key == Key.F2 && rename!.IsEnabled) list.Rename(call);
-                else if (e.Key == Key.Delete && delete!.IsEnabled) list.Ask(call);
+                else if (e.Key == Key.Delete && delete!.IsEnabled) list.Ask(call, open, keyboard: true);
                 else return;
                 e.Handled = true;
             };
@@ -757,7 +768,7 @@ public partial class CallsView : UserControl
             {
                 if (file != null && FileText.CanFind(file)) FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list);
             });
-            delete = Quiet("Удалить", () => list.Ask(call));
+            delete = Quiet("Удалить", () => list.Ask(call, delete!));
             close = Quiet("Закрыть", () => list.CloseSeparate?.Invoke(id));
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };

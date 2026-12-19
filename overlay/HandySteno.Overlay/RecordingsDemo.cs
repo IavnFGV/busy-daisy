@@ -91,6 +91,14 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        var rowMenu = window.CallsPage.OpenRowMenuDemo("20000000-lekcia")
+            ?? throw new InvalidOperationException("Не открылось меню записи.");
+        await Task.Delay(250);
+        var anchor = rowMenu.PlacementTarget.PointToScreen(rowMenu.PlacementRectangle.TopLeft);
+        var corner = rowMenu.PointToScreen(new Point(8, 8));
+        CheckReading((corner - anchor).Length <= 2, "Меню записи открывается справа и вниз от указателя");
+        DemoSnapshot.Save(window, Path.Combine(shots!, $"row-menu-{theme}.png"), rowMenu);
+        rowMenu.IsOpen = false;
         await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
         window.Restore();
         shot("list-separate");

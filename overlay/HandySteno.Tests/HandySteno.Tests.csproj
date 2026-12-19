@@ -12,6 +12,7 @@
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
+    <Compile Include="..\HandySteno.Overlay\MenuPlacement.cs" Link="MenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\KeyboardGuide.cs" Link="KeyboardGuide.cs" />
     <Compile Include="..\HandySteno.Overlay\StripPlacement.cs" Link="StripPlacement.cs" />

@@ -15,8 +15,7 @@ public partial class MinutesWindow
     private void ProjectMenu(object sender, RoutedEventArgs e)
     {
         if (OwnerProject is not { } project) return;
-        var menu = new ContextMenu { PlacementTarget = ProjectButton };
-        ThemeMenu(menu);
+        var menu = ContextMenus.ForButton(ProjectButton);
         void Add(string name, Action click)
         {
             var item = new MenuItem { Header = name };
@@ -90,8 +89,7 @@ public partial class MinutesWindow
     {
         var id = sheetProject;
         if (id == null) return;
-        var menu = new ContextMenu();
-        ThemeMenu(menu);
+        var menu = ContextMenus.ForButton((FrameworkElement)sender);
         foreach (var call in client.Calls?.Where(c => c.Sort != Kinds.Project) ?? [])
         {
             var item = new MenuItem { Header = Shelf.Title(call) };
@@ -100,13 +98,6 @@ public partial class MinutesWindow
         }
         if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "Нет свободных записей. Сначала откройте файл.", IsEnabled = false });
         menu.IsOpen = true;
-    }
-
-    internal static void ThemeMenu(ContextMenu menu)
-    {
-        menu.SetResourceReference(Control.BackgroundProperty, "Raised");
-        menu.SetResourceReference(Control.ForegroundProperty, "Ink");
-        menu.SetResourceReference(Control.BorderBrushProperty, "Line");
     }
 
     private void DissolveProject(object sender, RoutedEventArgs e)

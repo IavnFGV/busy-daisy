@@ -697,8 +697,7 @@ public partial class MinutesWindow : Window
 
     private void MoreMenu(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = MoreButton };
-        ThemeMenu(menu);
+        var menu = ContextMenus.ForButton(MoreButton);
         var remove = new MenuItem { Header = "Удалить запись" };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
