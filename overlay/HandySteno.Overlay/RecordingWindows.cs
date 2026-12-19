@@ -80,8 +80,9 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             window.PrepareDetached();
             var bounds = DesktopFlight.ScreenBounds(window);
             var target = window.DetachedLanding();
-            var preview = window.DetachedTrack ? null : DesktopFlight.Capture(window, window.DetachedSign);
+            // The picture is taken without the track, as the unroll will start: the last flight frame matches the window.
             window.HideTrackForUnroll();
+            var preview = DesktopFlight.Capture(window, window.DetachedSign);
             window.Opacity = 1;
             window.ShowActivated = true;
             // Cloaked, the window stays shown and drawn during the flight and appears with its last frame:
@@ -139,10 +140,12 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             var from = entry.Window.WindowState == WindowState.Minimized ? null : DesktopFlight.ScreenBounds(entry.Window);
             var target = from == null ? null : entry.Window.DetachedLanding();
             var preview = from == null ? null : DesktopFlight.Capture(entry.Window, entry.Window.DetachedSign);
-            entry.Window.Hide();
             library.Open(calls: true);
             var row = library.CallsPage.ReturnSign(id);
-            await DesktopFlight.Play(row == null ? null : DesktopFlight.ScreenBounds(row), from, target, preview, reverse: true, state: entry.Window.DetachedSign.State);
+            // The window goes once the flight covers it, or the list would show through for a few frames.
+            await DesktopFlight.Play(row == null ? null : DesktopFlight.ScreenBounds(row), from, target, preview, reverse: true,
+                state: entry.Window.DetachedSign.State, shown: entry.Window.Hide);
+            entry.Window.Hide();
         }
         finally
         {

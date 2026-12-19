@@ -174,12 +174,12 @@ internal sealed class DesktopFlight : Window
     }
 
     internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null) =>
-        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal);
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal, shown);
 
     private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
         bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
-        bool savedRing = false, bool panelOnly = false, Action? reveal = null)
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
         var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
@@ -214,6 +214,8 @@ internal sealed class DesktopFlight : Window
             void Draw(double t)
             {
                 layer.Draw(from, to, target, origin, reverse ? 1 - t : t);
+                // The first frame is on screen by the next tick: only then may the window under it go.
+                if (t > 0 && shown is { } once) { shown = null; once(); }
                 if (savedRing)
                 {
                     layer.daisy.FlightRays = (Box(from), Box(to), Box(target), t);
@@ -223,7 +225,7 @@ internal sealed class DesktopFlight : Window
             Draw(0);
             await layer.RenderFrames(PlaySeconds, Draw);
         }
-        finally { reveal?.Invoke(); if (active == layer) active = null; layer.Close(); }
+        finally { shown?.Invoke(); reveal?.Invoke(); if (active == layer) active = null; layer.Close(); }
     }
 
     internal static MenuIconView? MenuSign(DependencyObject element)
