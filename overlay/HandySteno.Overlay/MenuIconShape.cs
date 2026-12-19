@@ -30,9 +30,9 @@ internal static class MenuIconShape
         {
             var (a, r, h) = i < 8 ? (Math.Tau * i / 8, .2, .09) : (Math.Tau * (i - 8) / 16, .44, .1);
             strokes[i] = new RayStroke(Math.Sin(a) * r / JsRingRadius, -Math.Cos(a) * r / JsRingRadius,
-                a + Math.PI / 2, h / JsRingRadius, RecordWidth);
+                a, h / JsRingRadius, RecordWidth); // Tangent: the JS angle a + π/2, minus π/2 below.
         }
-        strokes[RaySignShape.LogoBars] = new RayStroke(0, 0, RaySignShape.TailAngle, .05 / JsRingRadius,
+        strokes[RaySignShape.LogoBars] = new RayStroke(0, 0, RaySignShape.TailAngle - Math.PI / 2, .05 / JsRingRadius,
             RecordWidth * TailWidthScale);
         return strokes;
     }
@@ -45,7 +45,8 @@ internal static class MenuIconShape
         {
             var k = i * 4;
             var width = i == total - 1 ? ChosenWidth * TailWidthScale : ChosenWidth;
-            strokes[i] = new RayStroke(data[k] / JsRingRadius, data[k + 1] / JsRingRadius, data[k + 2],
+            // The mock-up measures a stroke's direction from the vertical, RayStroke from the horizontal.
+            strokes[i] = new RayStroke(data[k] / JsRingRadius, data[k + 1] / JsRingRadius, data[k + 2] - Math.PI / 2,
                 data[k + 3] / JsRingRadius, width);
         }
         return strokes;

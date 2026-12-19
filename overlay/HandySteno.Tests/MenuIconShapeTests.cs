@@ -61,7 +61,7 @@ public sealed class MenuIconShapeTests
                 ? (Math.Tau * i / 8, 0.2 / JsRing, 0.09 / JsRing)
                 : (Math.Tau * (i - 8) / 16, 0.44 / JsRing, 0.1 / JsRing);
             Assert.Equal(radius, Math.Sqrt(ray.X * ray.X + ray.Y * ray.Y), 9);
-            Assert.Equal(angle + Math.PI / 2, ray.Angle, 9);
+            Assert.Equal(angle, ray.Angle, 9); // Tangent: the mock-up's a + π/2, measured from the vertical.
             Assert.Equal(half, ray.Half, 9);
         }
     }
@@ -71,7 +71,15 @@ public sealed class MenuIconShapeTests
         var tail = MenuIconShape.Strokes(icon)[^1];
         Assert.Equal(x / JsRing, tail.X, 9);
         Assert.Equal(y / JsRing, tail.Y, 9);
-        Assert.Equal(angle, tail.Angle, 9);
+        Assert.Equal(angle - Math.PI / 2, tail.Angle, 9); // Angles in the mock-up start from the vertical.
         Assert.Equal(half / JsRing, tail.Half, 9);
+    }
+
+    [Fact]
+    public void LinesOfTheListLieFlat()
+    {
+        // In the mock-up the list lines are strokes with a = π/2: here that is angle 0, along the x axis.
+        var flat = MenuIconShape.Strokes(MenuIcon.Records).Count(s => Math.Abs(Math.Sin(s.Angle)) < .01);
+        Assert.True(flat >= 24, $"only {flat} strokes lie flat");
     }
 }
