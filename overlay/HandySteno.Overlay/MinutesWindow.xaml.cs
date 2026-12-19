@@ -26,6 +26,7 @@ public partial class MinutesWindow : Window
     internal Action? VisibilityChanged { get; set; }
     internal Action? ExitProgram { get; set; }
     internal Action<Button>? SettingsOpening { get; set; }
+    internal Func<Rect?>? TrayTarget { get; set; }
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
@@ -37,7 +38,7 @@ public partial class MinutesWindow : Window
     internal Func<Task>? CloseDetached { get; set; }
     private string failure = "";
     private string? shown, liveCall, savedCall;
-    private bool calls, talk = true, ending, focusHeading;
+    private bool calls, talk = true, ending, focusHeading, leaving;
     // A recording that is still recognised: its text is read anyway, the page of progress was shown, it has just become ready.
     private string? reading, intakeShown, finishing;
     // The ring of a row that is being opened, where it flies from.
@@ -724,6 +725,7 @@ public partial class MinutesWindow : Window
         if (ending) return;
         e.Cancel = true;
         if (CloseDetached != null) { _ = CloseDetached(); return; }
+        if (leaving) return;
         listening.Stop();
         MinutesList.CloseEditor();
         Feed.CloseMenu();
@@ -733,20 +735,37 @@ public partial class MinutesWindow : Window
         // A reply still on its way is no work: waiting for it would leave a hidden program behind.
         var choice = ExitProgram == null ? CloseRecords.Hide
             : ExitPlan.OnClose(starting(), client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
-        if (choice == CloseRecords.Exit) Dispatcher.BeginInvoke(ExitProgram!);
-        else if (choice == CloseRecords.Ask) Dispatcher.BeginInvoke(() => app.Guard(AskToFinish));
-        else Dispatcher.BeginInvoke(Hide);
+        if (choice == CloseRecords.Ask) Dispatcher.BeginInvoke(() => app.Guard(AskToFinish));
+        else Leave(choice == CloseRecords.Exit ? ExitProgram! : Hide);
+    }
+
+    // #93 transitions 37 and 38: the window flies to the tray before hiding or exiting.
+    private void Leave(Action done)
+    {
+        if (leaving) return;
+        leaving = true;
+        Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
+    }
+
+    private async Task LeaveToTray(Action done)
+    {
+        try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
+        finally
+        {
+            try { done(); }
+            finally { if (!ending) leaving = false; }
+        }
     }
 
     // #103 transition 64: a plain question, no animation.
     private void AskToFinish()
     {
         var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
-        if (pending.Count == 0) { ExitProgram?.Invoke(); return; } // Finished while the close was on its way.
+        if (pending.Count == 0) { Leave(ExitProgram!); return; } // Finished while the close was on its way.
         var answer = MessageBox.Show(this, ExitPlan.Question(pending), "Доделать в фоне?",
             MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
         // #103 transition 65: to the icon near the clock at once; the work goes on in the core.
-        if (answer == MessageBoxResult.Yes) Hide();
+        if (answer == MessageBoxResult.Yes) Leave(Hide);
         else if (answer == MessageBoxResult.No) ExitProgram?.Invoke();
     }
 }

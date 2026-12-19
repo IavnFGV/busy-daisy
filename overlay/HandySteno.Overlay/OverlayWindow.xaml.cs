@@ -62,7 +62,8 @@ public partial class OverlayWindow : Window
         // First of all and apart from the window: a failed drawing must not hide that a recording goes on.
         client.PropertyChanged += (_, _) => DrawTray();
         settings = new SettingsWindow(client, preparation, support);
-        settings.ConnectUpdate(update, () => closing || starting || preparation is { Busy: true } || client.UpdateBusy,
+        settings.ConnectUpdate(update, () => UpdateWork.Busy(closing, starting, preparation is { Busy: true },
+                client.RequestsWaiting, client.Phase, client.FileJob is { Active: true }, client.Minutes?.State),
             () =>
             {
                 if (closing || starting || preparation is { Busy: true } || !client.TryBeginUpdate()) return false;
@@ -796,6 +797,7 @@ public partial class OverlayWindow : Window
         RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
         VisibilityChanged = DrawTray,
         ExitProgram = ExitProgram,
+        TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
         SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
             ? SettingsSection.Update : SettingsSection.Recording),
     };
