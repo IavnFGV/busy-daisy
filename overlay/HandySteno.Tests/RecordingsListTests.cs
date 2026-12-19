@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AppSupport;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -213,9 +213,9 @@ public sealed class RecordingsListTests
     }
 
     [Fact]
-    public void RingUnrollsIntoTheLineOfThePlayerInOneSecond()
+    public void RingUnrollsIntoTheLineOfThePlayerInUnderASecond()
     {
-        Assert.InRange(RayUnroll.Seconds, .95, 1.05);
+        Assert.InRange(RayUnroll.Seconds, .8, .9);
         var (inset, span, count) = RayUnroll.Track(600);
         Assert.Equal(0, count % 24);
         Assert.InRange(span, 1, 580);

@@ -1,4 +1,4 @@
-namespace HandySteno.Overlay;
+﻿namespace HandySteno.Overlay;
 
 /// <summary>Three ways the ring of a recording turns into the line of the player.</summary>
 public enum RayTurn { Open, Roll, Wave }
@@ -14,11 +14,11 @@ internal sealed record UnrollFrame(RayStroke[] Rays, double[] U, RayStroke Tail,
 
 /// <summary>
 /// The ring of a recording leaves its row and unrolls straight into the line of the player, without a stop in the middle:
-/// raysAt, unroll and roll from design/recording-window.html. The whole way takes one second.
+/// raysAt, unroll and roll from design/recording-window.html. The whole way takes 0.85 s.
 /// </summary>
 internal static class RayUnroll
 {
-    private const double OpenAge = 2.03, Pace = 2.2, Fade = .16, Flying = 70;
+    private const double OpenAge = 2.03, Pace = 2.6, Fade = .16, Flying = 70;
 
     /// <summary>How long the opening goes.</summary>
     public static double Seconds => (OpenAge + Fade) / Pace;

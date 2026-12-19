@@ -45,6 +45,7 @@ internal sealed class RayFlight : FrameworkElement
         completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height);
         clock.Restart();
+        (played, lastFrame) = (0, null);
         CompositionTarget.Rendering += Tick;
         Moved?.Invoke(reverse ? 1 : 0);
         InvalidateVisual();
@@ -60,11 +61,17 @@ internal sealed class RayFlight : FrameworkElement
         InvalidateVisual();
     }
 
-    private double Raw => clock.Elapsed.TotalSeconds / RayUnroll.Seconds;
+    // Time of the flight itself: it starts at the first drawn frame and a late frame does not skip a part of the way.
+    private double played;
+    private TimeSpan? lastFrame;
+    private double Raw => played / RayUnroll.Seconds;
     private double Progress => reverse ? 1 - Raw : Raw;
 
     private void Tick(object? sender, EventArgs e)
     {
+        var now = e is RenderingEventArgs rendering ? rendering.RenderingTime : clock.Elapsed;
+        if (lastFrame is { } before && now > before) played += Math.Min((now - before).TotalSeconds, 1 / 30.0);
+        lastFrame = now;
         if (Raw >= 1 || !IsVisible || flight?.Line() == null || !RayMotion.Current.Allows(RayRole.Morph)) Stop();
         else
         {
