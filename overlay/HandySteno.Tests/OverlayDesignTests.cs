@@ -101,4 +101,15 @@ public sealed class OverlayDesignTests
         Assert.Equal(secondary,
             SettingsPlacement.Beside(new Rectangle(-820, 200, 400, 500), secondary, new Size(2000, 1500), 10));
     }
+
+    [Fact]
+    public void PlacesMeetingMinutesOnTheLeftUnlessThereIsNoRoom()
+    {
+        var work = new Rectangle(-1920, -180, 1920, 1000);
+        var size = new Size(360, 600);
+        Assert.Equal(new Rectangle(-1200, 100, 360, 600),
+            SettingsPlacement.Beside(new Rectangle(-830, 100, 430, 600), work, size, 10, preferLeft: true));
+        Assert.Equal(new Rectangle(-1480, 220, 360, 600),
+            SettingsPlacement.Beside(new Rectangle(-1920, 310, 430, 600), work, size, 10, preferLeft: true));
+    }
 }

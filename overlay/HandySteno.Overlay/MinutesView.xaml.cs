@@ -4,6 +4,7 @@ using System.Windows.Controls;
 using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using HandySteno.Client;
@@ -35,6 +36,7 @@ public partial class MinutesView : UserControl
     internal event Action<MinuteItem>? Chosen;
 
     internal bool Editing => Editor.IsOpen;
+    internal bool HighlightNew { get; set; }
 
     internal void Use(CallClient value, Action<Func<Task>> command, Listening sound) =>
         (client, run, listening) = (value, command, sound);
@@ -55,6 +57,7 @@ public partial class MinutesView : UserControl
         var live = client.Busy;
         var state = (client.MinuteItems, live, ActualWidth >= Columns, client.Minutes?.State);
         if (drawn == state) return;
+        var previous = drawn?.Items.Select(item => item.Id).ToHashSet();
         drawn = state;
         // The list is small, so it is made again. The keyboard must stay where it was.
         var focused = IsKeyboardFocusWithin ? (Keyboard.FocusedElement as FrameworkElement)?.Tag as string : null;
@@ -80,7 +83,19 @@ public partial class MinutesView : UserControl
                 head.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             }
             Items.Children.Add(head);
-            foreach (var item in items) Items.Children.Add(Row(item, alone: items.Count == 1));
+            foreach (var item in items)
+            {
+                var row = Row(item, alone: items.Count == 1);
+                Items.Children.Add(row);
+                if (HighlightNew && previous != null && !previous.Contains(item.Id) && RayMotion.Current.Allows(RayRole.Morph))
+                {
+                    var color = ((SolidColorBrush)FindResource("Tint")).Color;
+                    var brush = new SolidColorBrush(color);
+                    row.Background = brush;
+                    brush.BeginAnimation(SolidColorBrush.ColorProperty,
+                        new ColorAnimation(color, Color.FromArgb(0, color.R, color.G, color.B), TimeSpan.FromSeconds(1.2)));
+                }
+            }
         }
         if (focused != null)
             Items.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<Button>())
