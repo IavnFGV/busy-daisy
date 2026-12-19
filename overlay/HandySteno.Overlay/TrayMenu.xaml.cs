@@ -97,8 +97,8 @@ public partial class TrayMenu : Window
         if (first >= 0) actions[first].Focus();
     }
 
-    /// <summary>The items in reading order: the settings icon in the header, then the actions below.</summary>
-    private Button[] Items => [SettingsButton, RecordButton, RecordsButton, ExitButton];
+    /// <summary>The items in reading order.</summary>
+    private Button[] Items => [RecordButton, RecordsButton, SettingsButton, ExitButton];
 
     internal void Draw(TrayState now)
     {

@@ -10,13 +10,6 @@
     <Border x:Name="Card" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="12" Padding="8">
         <StackPanel>
             <DockPanel Margin="4,0,0,6">
-                <Button x:Name="SettingsButton" DockPanel.Dock="Right" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
-                    <Grid Width="24" Height="24">
-                            <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24"/>
-                            <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
-                                     VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
-                        </Grid>
-                </Button>
                 <local:RaySign x:Name="HeaderSign" Width="22" Height="22" Margin="0,0,8,0" IsHitTestVisible="False"
                                AutomationProperties.Name="Знак Стенографа"/>
                 <TextBlock Text="Стенограф" FontWeight="SemiBold" VerticalAlignment="Center"/>
@@ -39,6 +32,15 @@
                     <local:MenuIconView x:Name="RecordsIcon" Icon="Records" Width="24" Height="24" Margin="0,0,8,0"/>
                     <TextBlock Text="Записи и файлы" VerticalAlignment="Center"/>
                 </StackPanel>
+            </Button>
+            <!-- An item like the others, not an icon in the header; the dot says a new version is out. -->
+            <Button x:Name="SettingsButton" HorizontalContentAlignment="Stretch" Click="OpenSettings" Margin="0,4,0,0" AutomationProperties.Name="Настройки">
+                <DockPanel>
+                    <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,4,0" VerticalAlignment="Center"
+                             Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                    <local:MenuIconView x:Name="SettingsIcon" Icon="Settings" Width="24" Height="24" Margin="0,0,8,0"/>
+                    <TextBlock Text="Настройки" VerticalAlignment="Center"/>
+                </DockPanel>
             </Button>
             <Separator Margin="4,6" Background="{DynamicResource Line}"/>
             <Button x:Name="ExitButton" HorizontalContentAlignment="Left" Click="Exit"/>
