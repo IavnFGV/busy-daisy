@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -580,7 +580,8 @@ public partial class MinutesWindow : Window
         Strip.CloseMenu();
         CopyChoices.IsOpen = false;
         SavePlace();
-        if (ExitProgram != null && !client.UpdateBusy && !starting())
+        // A reply still on its way is no work: waiting for it would leave a hidden program behind.
+        if (ExitProgram != null && !client.Working && !starting())
         {
             Dispatcher.BeginInvoke(ExitProgram);
             return;
