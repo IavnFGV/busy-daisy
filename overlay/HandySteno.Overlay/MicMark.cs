@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -27,12 +26,12 @@ public sealed class MicMark : FrameworkElement
         IsVisibleChanged += (_, _) => Refresh();
         Loaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged += MotionChanged;
+            RayMotion.Current.Changed += MotionChanged;
             Refresh();
         };
         Unloaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged -= MotionChanged;
+            RayMotion.Current.Changed -= MotionChanged;
             timer.Stop();
         };
     }
@@ -54,18 +53,15 @@ public sealed class MicMark : FrameworkElement
     internal void Refresh()
     {
         var now = Now;
-        if (!SystemParameters.ClientAreaAnimation) motion?.Finish(now);
-        if (IsLoaded && IsVisible && motion?.Moving(now) == true && SystemParameters.ClientAreaAnimation)
+        var moving = motion?.Recheck(now, RayMotion.Current) == true;
+        if (IsLoaded && IsVisible && moving)
             timer.Start();
         else
             timer.Stop();
         if (IsVisible) InvalidateVisual();
     }
 
-    private void MotionChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) Refresh();
-    }
+    private void MotionChanged() => Refresh();
 
     private static DependencyProperty ColorResource(string name) => DependencyProperty.Register(
         name, typeof(SolidColorBrush), typeof(MicMark),
@@ -77,7 +73,7 @@ public sealed class MicMark : FrameworkElement
         if (radius <= 0 || motion == null || motion.State.Kind == MicMarkKind.None) return;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         var size = Math.Min(ActualWidth, ActualHeight);
-        var frame = motion.Frame(Compact ? MicMarkShape.Small : MicMarkShape.Large, Now, SystemParameters.ClientAreaAnimation);
+        var frame = motion.Frame(Compact ? MicMarkShape.Small : MicMarkShape.Large, Now, RayMotion.Current.Allows(RayRole.Morph));
         foreach (var ray in frame)
         {
             if (ray.Ink.Cut <= 0 || ray.Opacity <= 0) continue;

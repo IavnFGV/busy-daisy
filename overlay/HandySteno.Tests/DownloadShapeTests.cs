@@ -41,6 +41,25 @@ public sealed class DownloadShapeTests
         Assert.False(model.Moving(DownloadState.Done));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public void DisabledAnimationsSettleTheDownloadImmediately(bool user, bool windows)
+    {
+        var policy = new RayMotion();
+        var model = new DownloadShape(DownloadArrow.Outline, DownloadFill.Top);
+        Assert.True(model.Recheck(.5, DownloadState.Running, true, policy));
+        model.Advance(.1, .5, DownloadState.Running);
+        policy.User = user;
+        policy.Windows = windows;
+        Assert.False(model.Recheck(.5, DownloadState.Running, true, policy));
+        Assert.False(model.Recheck(1, DownloadState.Done, true, policy));
+        policy.User = policy.Windows = true;
+        Assert.False(model.Recheck(1, DownloadState.Done, true, policy));
+        Assert.Equal(Summarize(model.Frame(1, DownloadState.Done, true, .02, 0x2b46c4, 0x00808c, 0x635d57)),
+            Summarize(model.Frame(1, DownloadState.Done, false, .02, 0x2b46c4, 0x00808c, 0x635d57)));
+    }
+
     private static double[] Summarize(IReadOnlyList<DownloadStroke> strokes)
     {
         var sums = new double[12];

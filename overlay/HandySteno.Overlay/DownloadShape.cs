@@ -79,6 +79,13 @@ internal sealed partial class DownloadShape(DownloadArrow arrow, DownloadFill fi
         flights.Count > 0 || double.IsFinite(foldAt) && clock < foldAt + Finish + Settle ||
         state == DownloadState.Paused && fill == DownloadFill.Tip && elapsed > 0 && elapsed < Intro;
 
+    public bool Recheck(double? share, DownloadState state, bool visible, RayMotion policy)
+    {
+        var still = !policy.Allows(RayRole.Morph);
+        if (still || !visible && state == DownloadState.Done) JumpTo(share, state);
+        return !still && visible && Moving(state);
+    }
+
     public void Advance(double dt, double? share, DownloadState state)
     {
         var running = state == DownloadState.Running;
