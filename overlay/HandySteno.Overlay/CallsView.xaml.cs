@@ -755,7 +755,8 @@ public partial class CallsView : UserControl
             };
 
             expand = Quiet("▸", () => { if (!list.expanded.Add(id)) list.expanded.Remove(id); list.Draw(); });
-            rename = Quiet("Переименовать", () => list.Rename(call));
+            rename = Quiet("Переименовать", () => list.Rename(call), MenuIcon.Rename);
+            rename.ToolTip = "Переименовать, F2";
             action = Quiet("", () =>
             {
                 if (file != null) FileBar.Do(FileText.Action(file), id, list.client, list.files, list.run, list);
@@ -764,8 +765,8 @@ public partial class CallsView : UserControl
             {
                 if (file != null && FileText.CanFind(file)) FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list);
             });
-            delete = Quiet("Удалить", () => list.Ask(call, delete!));
-            close = Quiet("Закрыть", () => list.CloseSeparate?.Invoke(id));
+            delete = Quiet("Удалить", () => list.Ask(call, delete!), MenuIcon.Delete);
+            close = Quiet("Закрыть окно", () => list.CloseSeparate?.Invoke(id), MenuIcon.Close);
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
             foreach (var button in new[] { action, find, rename, delete, close }) buttons.Children.Add(button);
@@ -817,9 +818,17 @@ public partial class CallsView : UserControl
             turn.BeginAnimation(RotateTransform.AngleProperty, spin);
         }
 
-        private Button Quiet(string text, Action click)
+        /// <summary>With an icon the words go to the tooltip and to the screen reader.</summary>
+        private Button Quiet(string text, Action click, MenuIcon? icon = null)
         {
             var button = new Button { Content = text, Style = (Style)list.FindResource("Quiet") };
+            if (icon is { } shape)
+            {
+                button.Content = new MenuIconView { Icon = shape, Width = 22, Height = 22 };
+                button.ToolTip = text;
+                button.Padding = new Thickness(7, 0, 7, 0);
+                AutomationProperties.SetName(button, text);
+            }
             button.Click += (_, _) => click();
             return button;
         }
@@ -862,7 +871,7 @@ public partial class CallsView : UserControl
             title.Text = name;
             meta.Text = Shelf.Meta(call, work, today);
             if (call.Project is { } owner) meta.Text += $". В проекте «{Shelf.Title(list.client.Calls!.First(c => c.Id == owner))}»";
-            delete.Content = call.Project == null ? "Удалить" : "Убрать из проекта";
+            delete.ToolTip = call.Project == null ? "Удалить, Delete" : "Убрать из проекта, Delete";
             has.Text = Shelf.Has(call);
             has.Visibility = has.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             state.Text = Shelf.State(work, client.Busy);
@@ -903,7 +912,7 @@ public partial class CallsView : UserControl
             AutomationProperties.SetName(open, string.Join(". ", new[] { name, meta.Text, has.Text, state.Text, open.ToolTip as string ?? "" }
                 .Where(text => text != "")) + (separate ? ". Открыта в отдельном окне" : call.Id == client.Id ? ". Открыта сейчас" : ""));
             AutomationProperties.SetHelpText(open, "Ctrl+Enter — открыть в новом окне, F2 — переименовать, Delete — удалить");
-            AutomationProperties.SetName(delete, $"{delete.Content}: {name}");
+            AutomationProperties.SetName(delete, $"{(call.Project == null ? "Удалить" : "Убрать из проекта")}: {name}");
             AutomationProperties.SetName(rename, $"Переименовать: {name}");
             var focused = Keyboard.FocusedElement as Button;
             delete.IsEnabled = !separate && work is not { Active: true };
