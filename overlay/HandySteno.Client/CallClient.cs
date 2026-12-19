@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -326,8 +326,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "file_jobs": FileJobs = message.GetProperty("file_jobs").Deserialize<FileWork[]>(Json) ?? []; break;
             case "call_updated":
                 var updated = message.GetProperty("call_updated");
-                var (named, title, kind, marked) = (updated.GetProperty("call").GetString(), updated.GetProperty("title").GetString(),
-                    updated.GetProperty("kind").GetString(), updated.GetProperty("marked").GetBoolean());
+                var named = updated.GetProperty("call").GetString();
+                // After saving the core sends only the new rays (parts, frames): the name stays as it was.
+                if (!updated.TryGetProperty("title", out var newTitle)) break;
+                var (title, kind, marked) = (newTitle.GetString(), updated.GetProperty("kind").GetString(), updated.GetProperty("marked").GetBoolean());
                 if (Calls != null)
                     Calls = Calls.Select(item => item.Id == named ? item with { Title = title, Kind = kind, Marked = marked } : item).ToArray();
                 if (Id == named) (Title, Kind, Marked) = (title, kind, marked);
