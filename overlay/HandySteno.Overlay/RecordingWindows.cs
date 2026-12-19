@@ -43,6 +43,11 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             };
             window.BackToLibrary = () => library.Open(calls: true);
             window.CloseDetached = () => CloseAsync(id);
+            window.DeleteDetached = async () =>
+            {
+                await CloseAsync(id);
+                if (!disposed && !windows.ContainsKey(id)) await library.DeleteRow(id);
+            };
             var blocked = client.Busy || starting();
             var job = client.FileJobs.LastOrDefault(item => item.Call == id);
             var refreshing = false;

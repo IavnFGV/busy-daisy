@@ -469,6 +469,16 @@ public partial class CallsView : UserControl
 
     private void Restore(object sender, RoutedEventArgs e) => run(RestoreDeleted);
 
+    /// <summary>Deletes the row of a record opened elsewhere, with the same fading and «Отменить».</summary>
+    internal Task DeleteById(string id)
+    {
+        var call = client.Calls?.FirstOrDefault(item => item.Id == id);
+        var work = call == null ? null : client.FileJobs.LastOrDefault(job => job.Call == id);
+        if (call == null || !RecordDelete.Allowed(call, client.Busy ? client.Id : null, work?.Active == true, IsSeparate?.Invoke(id) == true))
+            return Task.CompletedTask;
+        return Delete(call);
+    }
+
     internal Task DeleteDemoRow(string call) => Delete(client.Calls!.First(item => item.Id == call));
 
     internal async Task RestoreDeleted()

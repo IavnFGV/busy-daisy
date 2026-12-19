@@ -36,6 +36,8 @@ public partial class MinutesWindow : Window
     private readonly RecordingWindows? separate;
     internal Action? BackToLibrary { get; set; }
     internal Func<Task>? CloseDetached { get; set; }
+    /// <summary>A detached record: close its window back into the row, then delete the row.</summary>
+    internal Func<Task>? DeleteDetached { get; set; }
     private string failure = "";
     private string? shown, liveCall, savedCall;
     private bool calls, talk = true, ending, focusHeading, leaving;
@@ -514,6 +516,7 @@ public partial class MinutesWindow : Window
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
+        Show(MoreButton, !calls && !intake && RecordDelete.Offered(client.Past, client.Id, client.Project, client.Busy, client.File?.Active == true));
         CopyButton.Style = (Style)FindResource(client.Phase == Phase.Done ? "Primary" : typeof(Button));
         Show(CallPage, !calls && !intake);
         Show(CallsPage, calls);
@@ -600,6 +603,11 @@ public partial class MinutesWindow : Window
     private void SwitchPage(object sender, RoutedEventArgs e) => Run(async () =>
     {
         if (BackToLibrary != null) { BackToLibrary(); return; }
+        await ToList();
+    });
+
+    private async Task ToList()
+    {
         var back = client.Id;
         if (calls && back != null && separate?.Raise(back) == true) return;
         if (!calls && unrolledFrom is { } from && from.Call == back && Player.IsVisible && Track() != null
@@ -615,7 +623,34 @@ public partial class MinutesWindow : Window
         if (calls) RecordsShown?.Invoke();
         if (calls && back != null) _ = Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
         else if (!calls) focusHeading = true;
-    });
+    }
+
+    private void MoreMenu(object sender, RoutedEventArgs e)
+    {
+        var menu = new ContextMenu { PlacementTarget = MoreButton };
+        ThemeMenu(menu);
+        var remove = new MenuItem { Header = "Удалить запись" };
+        remove.Click += (_, _) => Run(DeleteRecord);
+        menu.Items.Add(remove);
+        menu.IsOpen = true;
+    }
+
+    /// <summary>Transitions 74 and 25: the record goes back into its row, then the row plays the usual deletion with «Отменить».</summary>
+    private async Task DeleteRecord()
+    {
+        if (DeleteDetached != null) { await DeleteDetached(); return; }
+        if (calls || client.Id is not { } id) return;
+        listening.Stop();
+        await ToList();
+        if (calls) await CallsPage.DeleteById(id);
+    }
+
+    /// <summary>The library deletes the row of a record that was open in its own window.</summary>
+    internal Task DeleteRow(string id)
+    {
+        ShowPage(true);
+        return CallsPage.DeleteById(id);
+    }
 
     private void SwitchTalk(object sender, RoutedEventArgs e) => SetTalk(!talk);
 
