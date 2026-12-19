@@ -1,9 +1,9 @@
 name: CI
 
-# Checks every push. The release workflow runs the same checks before it publishes.
+# Checks master and every pull request, once per change. The release workflow runs the same checks before it publishes.
 on:
   push:
-    branches: ["**"]
+    branches: [master]
   pull_request:
   workflow_call:
     inputs:
@@ -16,6 +16,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer push to the same pull request makes the older check pointless.
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}-${{ inputs.release || false }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   check:
