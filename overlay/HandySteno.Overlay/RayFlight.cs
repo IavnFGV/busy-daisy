@@ -93,13 +93,33 @@ internal sealed class RayFlight : FrameworkElement
             Math.Min(2.2, span / count * .49));
         var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius, f.Height);
         var p = frame.Progress;
+        // Rays of one color, opacity and width go into one figure: a dozen draws a frame instead of hundreds.
+        var groups = new Dictionary<(uint Argb, int Opacity, int Width), List<RayStroke>>();
         for (var i = 0; i < frame.Rays.Length; i++)
         {
             var u = frame.U[i];
             var own = palette.Speaker(f.Speakers.SpeakerAt(f.Turn == RayTurn.Roll ? 1 - u : u));
             var bar = palette.Unknown.Mix(palette.Speaker(f.Speakers.SpeakerAt(u)), .45);
             var ray = frame.Rays[i];
-            Stroke(context, ray, own.Mix(bar, p), ray.Opacity * (1 + (.38 - 1) * p));
+            var opacity = ray.Opacity * (1 + (.38 - 1) * p);
+            if (opacity <= .01 || ray.Width <= 0) continue;
+            var key = (own.Mix(bar, p).ToArgb(), (int)Math.Round(opacity * 255), (int)Math.Round(ray.Width * 20));
+            if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+            list.Add(ray);
+        }
+        foreach (var ((argb, opacity, width), rays) in groups)
+        {
+            var geometry = new StreamGeometry();
+            using (var figure = geometry.Open())
+                foreach (var ray in rays)
+                {
+                    var reach = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * ray.Half;
+                    var middle = new Point(ray.X, ray.Y);
+                    figure.BeginFigure(middle - reach, false, false);
+                    figure.LineTo(middle + reach, true, false);
+                }
+            geometry.Freeze();
+            context.DrawGeometry(null, MakePen(argb, opacity / 255.0, width / 20.0), geometry);
         }
         var tail = palette.Speaker(f.Speakers.SpeakerAt(.6));
         var surface = RayColor.FromArgb(Argb("Surface"));
@@ -110,14 +130,19 @@ internal sealed class RayFlight : FrameworkElement
     private static void Stroke(DrawingContext context, RayStroke s, RayColor color, double opacity)
     {
         if (opacity <= .01 || s.Width <= 0) return;
-        var argb = color.ToArgb();
-        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)) { Opacity = opacity };
-        brush.Freeze();
-        var pen = new Pen(brush, s.Width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
-        pen.Freeze();
+        var pen = MakePen(color.ToArgb(), opacity, s.Width);
         var reach = new Vector(Math.Cos(s.Angle), Math.Sin(s.Angle)) * s.Half;
         var middle = new Point(s.X, s.Y);
         context.DrawLine(pen, middle - reach, middle + reach);
+    }
+
+    private static Pen MakePen(uint argb, double opacity, double width)
+    {
+        var brush = new SolidColorBrush(System.Windows.Media.Color.FromRgb((byte)(argb >> 16), (byte)(argb >> 8), (byte)argb)) { Opacity = opacity };
+        brush.Freeze();
+        var pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
+        pen.Freeze();
+        return pen;
     }
 
     private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height);
