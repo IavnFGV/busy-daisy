@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -20,6 +20,11 @@ public partial class MinutesWindow : Window
     private readonly CallClient client;
     private readonly Listening listening;
     private readonly Func<bool> starting;
+    internal Action? PrepareCall { get; set; }
+    internal Action? RecordsShown { get; set; }
+    internal Action? VisibilityChanged { get; set; }
+    internal Action? ExitProgram { get; set; }
+    internal Action<Button>? SettingsOpening { get; set; }
     private readonly DispatcherTimer failureTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
@@ -72,11 +77,12 @@ public partial class MinutesWindow : Window
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
-        IsVisibleChanged += (_, _) => RefreshArchive();
+        IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
         {
             DrawSize();
             RefreshArchive();
+            VisibilityChanged?.Invoke();
         };
         if (app.Options.MinutesWindow is { } place)
         {
@@ -98,11 +104,30 @@ public partial class MinutesWindow : Window
     internal void Open(bool calls)
     {
         ShowPage(calls);
+        Restore();
+    }
+
+    internal void Restore()
+    {
         Show();
         DrawSize();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
     }
+
+    internal void CallSaved()
+    {
+        // The saving sign will fly to the record here in a later transition.
+        Open(calls: false);
+    }
+
+    private void NewCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();
+    private void PickFile(object sender, RoutedEventArgs e)
+    {
+        if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new(paths, []));
+    }
+    internal void FocusFileButton() => OpenFileButton.Focus();
+    private void OpenSettings(object sender, RoutedEventArgs e) => SettingsOpening?.Invoke((Button)sender);
 
     internal void CloseForGood()
     {
@@ -287,7 +312,7 @@ public partial class MinutesWindow : Window
             HideSearch();
             protocolPane = false;
             if (client.Id == null) calls = true;
-            else if (client.Busy) calls = false; // A new recording has begun.
+            else if (client.Busy) calls = PrepareCall != null;
             reading = finishing = null;
             Intake.Reset();
             if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
@@ -308,6 +333,12 @@ public partial class MinutesWindow : Window
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
         var named = !calls && client.Past && client.Id != null;
         TitleText.Text = calls ? "Записи" : "Протокол";
+        Title = calls ? "Записи — Стенограф" : "Протокол — Стенограф";
+        Show(NewCallButton, calls && PrepareCall != null);
+        NewCallButton.Content = client.Busy ? "Показать звонок" : "Записать звонок";
+        Show(OpenFileButton, calls && PrepareCall != null);
+        Show(SettingsButton, calls && SettingsOpening != null);
+        Show(CallsPage.OpenButton, PrepareCall == null);
         Show(TitleText, !named);
         var title = RecordTitle();
         TitleButtonText.Text = title;
@@ -324,7 +355,7 @@ public partial class MinutesWindow : Window
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
         CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
-        Show(CallsButton, calls ? present : client.Recordings != null);
+        Show(CallsButton, calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null);
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
@@ -409,6 +440,7 @@ public partial class MinutesWindow : Window
     {
         var back = client.Id;
         ShowPage(!calls);
+        if (calls) RecordsShown?.Invoke();
         if (calls && back != null) Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
         else if (!calls) focusHeading = true;
     }
@@ -548,6 +580,12 @@ public partial class MinutesWindow : Window
         Strip.CloseMenu();
         CopyChoices.IsOpen = false;
         SavePlace();
+        // A reply still on its way is no work: waiting for it would leave a hidden program behind.
+        if (ExitProgram != null && !client.Working && !starting())
+        {
+            Dispatcher.BeginInvoke(ExitProgram);
+            return;
+        }
         Dispatcher.BeginInvoke(Hide);
     }
 }

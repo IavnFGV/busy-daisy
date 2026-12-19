@@ -34,6 +34,13 @@ public partial class MinutesBar : UserControl
         remove => opening -= value;
     }
 
+    internal void ShowMeetingButton(bool visible)
+    {
+        OpenButton.Content = "Показать протокол";
+        OpenButton.ToolTip = "Показать протокол встречи";
+        OpenButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
+    }
+
     private void OpenWindow(object sender, RoutedEventArgs e) => opening?.Invoke();
 
     internal bool MenuOpen => Choices.IsOpen;

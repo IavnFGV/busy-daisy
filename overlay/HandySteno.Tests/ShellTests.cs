@@ -21,6 +21,7 @@ public sealed class ShellTests
         Assert.Equal((TrayAction.Stop, "Остановить запись"), Offer(Tray(Phase.Loading, recording: true)));
         Assert.Equal((TrayAction.Stop, "Остановить запись"), Offer(Tray(Phase.Live, recording: true)));
         Assert.Equal((TrayAction.None, "Сохраняем запись…"), Offer(Tray(Phase.Saving)));
+        Assert.Equal((TrayAction.None, "Ошибка сохранения"), Offer(Tray(Phase.SaveFailed)));
         Assert.Equal((TrayAction.Prepare, "Новая запись"), Offer(Tray(Phase.Done)));
         Assert.Equal((TrayAction.None, "Сохраняем запись…"), Offer(Tray(Phase.Live, recording: true, closing: true)));
         Assert.Equal("Показать окно", Tray(Phase.Live, hidden: true).Window);
@@ -188,11 +189,29 @@ public sealed class ShellTests
         Assert.NotNull(client.Broken);
     }
 
+    [Fact]
+    public async Task FailedSaveStaysBusyAndCanBeRetried()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        var retry = client.RetrySaveAsync();
+        channel.Lines.Writer.TryWrite("""{"type":"session","session":{"phase":"save_failed"}}""");
+        channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
+        Assert.True(await retry.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(Phase.SaveFailed, client.Phase);
+        Assert.True(client.Busy);
+        Assert.Equal("retry_save", JsonDocument.Parse(channel.Sent!).RootElement.GetProperty("command").GetString());
+        channel.Lines.Writer.Complete();
+        await reading;
+    }
+
     private sealed class Mute : ICoreChannel
     {
         public Channel<string> Lines { get; } = Channel.CreateUnbounded<string>();
+        public string? Sent { get; private set; }
         public IAsyncEnumerable<string> ReadAsync() => Lines.Reader.ReadAllAsync();
-        public Task SendAsync(string line) => Task.CompletedTask;
+        public Task SendAsync(string line) { Sent = line; return Task.CompletedTask; }
         public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
         public ValueTask DisposeAsync() => default;
     }

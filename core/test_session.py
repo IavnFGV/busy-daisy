@@ -189,6 +189,8 @@ class StreamTests(unittest.TestCase):
             self.assertEqual(stats['mic']['source_samples'], 3_200)
             self.assertEqual(stats['mic']['first_source_sample'], 0)
             self.assertEqual(stats['mic']['last_source_sample_exclusive'], 3_200)
+            self.assertEqual(stats['mic']['source_gap_ranges'], [[3_200, round(0.63 * RATE)]])
+            self.assertNotIn('source_gap_ranges', stats['system'])
             self.assertGreaterEqual(stats['mic']['source_failed_s'], 0.2)
             self.assertEqual(events.get_nowait(), ('lost', ('mic', 'устройство звука недоступно (OSError)')))
             self.assertTrue(events.empty())
@@ -340,6 +342,8 @@ class StreamTests(unittest.TestCase):
             session.worker.join(5)
             self.assertFalse(session.worker.is_alive())
             self.assertTrue(session.stats['mic']['write_error'])
+            self.assertFalse(session.saved)
+            self.assertEqual(session.stats['mic']['disk_gap_ranges'], [[BLOCK, 3 * BLOCK]])
             self.assertEqual(session.stats['mic']['samples'], 3 * BLOCK)
             self.assertEqual(session.written['mic'], 2 * BLOCK)
             row, = json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances']

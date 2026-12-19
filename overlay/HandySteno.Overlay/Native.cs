@@ -76,7 +76,7 @@ internal static class Native
         return new Thickness((GetSystemMetricsForDpi(sizeFrame, dpi) + GetSystemMetricsForDpi(paddedBorder, dpi)) * 96.0 / dpi);
     }
 
-    public static void PlaceSettings(Window window, Window owner, Size minimum)
+    public static void PlaceSettings(Window window, Window owner, Size minimum, bool preferLeft = false)
     {
         const uint noSize = 0x0001, noZOrder = 0x0004, noActivate = 0x0010;
         var parent = new WindowInteropHelper(owner).Handle;
@@ -89,11 +89,56 @@ internal static class Native
         window.MinWidth = Math.Min(minimum.Width, work.Width / scale);
         window.MinHeight = Math.Min(minimum.Height, work.Height / scale);
         var size = new System.Drawing.Size((int)Math.Round(window.Width * scale), (int)Math.Round(window.Height * scale));
-        var place = SettingsPlacement.Beside(ownerRect.Rectangle, work, size, (int)Math.Round(-4 * scale));
+        var place = SettingsPlacement.Beside(ownerRect.Rectangle, work, size, (int)Math.Round(-4 * scale), preferLeft);
         // Move to the owner's monitor first so WPF can handle its DPI change before the final resize.
         if (MonitorFromWindow(handle, 2) != monitor)
             SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, place.Width, place.Height, noZOrder | noActivate);
+    }
+
+    /// <summary>Puts the menu next to the icon near the clock, in pixels of the icon's monitor.</summary>
+    public static void PlaceOver(Window window, System.Drawing.Rectangle icon)
+    {
+        const uint noZOrder = 0x0004, noActivate = 0x0010, noSize = 0x0001;
+        var handle = new WindowInteropHelper(window).Handle;
+        var monitor = MonitorFromPoint(new NativePoint(icon.X + icon.Width / 2, icon.Y + icon.Height / 2), 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) return;
+        // Move onto that monitor first, so WPF takes its DPI before the size is measured.
+        if (MonitorFromWindow(handle, 2) != monitor)
+            SetWindowPos(handle, IntPtr.Zero, icon.X, icon.Y, 0, 0, noZOrder | noActivate | noSize);
+        window.UpdateLayout();
+        var scale = GetDpiForWindow(handle) / 96.0;
+        var size = new System.Drawing.Size((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale));
+        var place = TrayMenuPlacement.Beside(icon, info.Work.Rectangle, size, (int)Math.Round(12 * scale));
+        SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
+    }
+
+    public static System.Drawing.Point? WindowLocation(Window window)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        return GetWindowRect(handle, out var rect) ? rect.Rectangle.Location : null;
+    }
+
+    public static System.Drawing.Point? StripPosition(Window window, double width)
+    {
+        var handle = new WindowInteropHelper(window).Handle;
+        var monitor = MonitorFromWindow(handle, 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        var dpi = GetDpiForWindow(handle);
+        return dpi != 0 && GetMonitorInfo(monitor, ref info)
+            ? StripPlacement.AtTop(info.Work.Rectangle, width, dpi) : null;
+    }
+
+    /// <summary>Moves in screen pixels and reports whether the DPI stayed the same for animation.</summary>
+    public static bool MoveTo(Window window, System.Drawing.Point position)
+    {
+        const uint noSize = 0x0001, noZOrder = 0x0004, noActivate = 0x0010;
+        var handle = new WindowInteropHelper(window).Handle;
+        var monitor = MonitorFromWindow(handle, 2);
+        var dpi = GetDpiForWindow(handle);
+        SetWindowPos(handle, IntPtr.Zero, position.X, position.Y, 0, 0, noSize | noZOrder | noActivate);
+        return monitor == MonitorFromWindow(handle, 2) && dpi == GetDpiForWindow(handle);
     }
 
     [StructLayout(LayoutKind.Sequential)]

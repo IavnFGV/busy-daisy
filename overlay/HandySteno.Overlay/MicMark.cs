@@ -22,7 +22,7 @@ public sealed class MicMark : FrameworkElement
         SetResourceReference(AccentProperty, "Accent");
         SetResourceReference(OthersProperty, "SoundOthers");
         SetResourceReference(MutedProperty, "Muted");
-        SetResourceReference(CutProperty, "Record");
+        SetResourceReference(CutProperty, "MicCut");
         timer.Tick += (_, _) => Refresh();
         IsVisibleChanged += (_, _) => Refresh();
         Loaded += (_, _) =>
@@ -76,7 +76,16 @@ public sealed class MicMark : FrameworkElement
         var radius = Math.Min(ActualWidth, ActualHeight) / 2 / 1.35;
         if (radius <= 0 || motion == null || motion.State.Kind == MicMarkKind.None) return;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        foreach (var ray in motion.Frame(Compact ? MicMarkShape.Small : MicMarkShape.Large, Now))
+        var size = Math.Min(ActualWidth, ActualHeight);
+        var frame = motion.Frame(Compact ? MicMarkShape.Small : MicMarkShape.Large, Now, SystemParameters.ClientAreaAnimation);
+        foreach (var ray in frame)
+        {
+            if (ray.Ink.Cut <= 0 || ray.Opacity <= 0) continue;
+            var middle = center + new Vector(ray.X, ray.Y) * radius;
+            var reach = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * (ray.Half * radius);
+            MicCutGlow.Draw(context, Cut, middle - reach, middle + reach, ray.Width * radius, size, ray.Opacity * ray.Ink.Cut);
+        }
+        foreach (var ray in frame)
         {
             if (ray.Opacity <= 0) continue;
             var middle = center + new Vector(ray.X, ray.Y) * radius;

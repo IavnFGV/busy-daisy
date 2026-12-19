@@ -34,17 +34,25 @@ public partial class OverlayWindow : Window
     private readonly SettingsWindow settings;
     private Task listening = Task.CompletedTask;
     private Size panel;
+    private Point panelPosition;
+    private System.Drawing.Point? panelPixels;
     private (bool Mic, bool System)? recordingTracks;
     private long heardMic = Stopwatch.GetTimestamp(), heardSystem = Stopwatch.GetTimestamp();
     private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private bool bar, setup, starting, closing, closed, ended, fault;
     private TrayIcon? tray;
+    private TrayMenu? trayMenu;
     private string failure = "";
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
     private readonly Listening sound;
     private readonly FileDesk files;
     private MinutesWindow? minutes;
+    private MeetingMinutesWindow? meeting;
+    private bool meetingDismissed, meetingHidden;
+    private string? meetingCall;
+    private bool hadCall, exitRequested, loaded;
+    private bool restoreCall, restoreRecords;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
     public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update)
@@ -66,7 +74,7 @@ public partial class OverlayWindow : Window
                 client.CancelUpdate();
                 if (preparation != null) preparation.Installing = false;
                 Draw();
-            }, Close);
+            }, ExitProgram);
         client.UpdateWorkChanged += () => app.Guard(settings.UpdateWorkChanged);
         client.PropertyChanged += (_, _) => app.Guard(settings.UpdateWorkChanged);
         settings.UpdateChanged += Draw;
@@ -86,11 +94,17 @@ public partial class OverlayWindow : Window
         MicStrip.Report += (button, text) => OpenSettings(button, SettingsSection.Feedback, text);
         settings.MicCheckStarted += () =>
         {
-            if (WindowState == WindowState.Minimized) ShowFromTray();
+            ShowFromTray();
             if (bar) SetBar(false);
         };
         MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
-        MinutesStrip.Opening += () => OpenMinutes(calls: false);
+        MinutesStrip.Opening += () =>
+        {
+            meetingDismissed = false;
+            DrawMeeting();
+        };
+        LocationChanged += (_, _) => PlaceMeeting();
+        SizeChanged += (_, _) => PlaceMeeting();
         files = new FileDesk(client, () => preparation is { Ready: false } ? "Сначала скачайте модели. Без них файл не расшифровать." : null);
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: false);
@@ -104,7 +118,6 @@ public partial class OverlayWindow : Window
         var preferences = app.Options;
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
-        if (preferences.Bar) SetBar(true);
         if (preferences is { Left: { } left, Top: { } top }) (Left, Top) = (left, top);
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         client.Metered += (mic, system) => app.Guard(() => Meter(mic, system));
@@ -112,10 +125,25 @@ public partial class OverlayWindow : Window
         faultTimer.Tick += (_, _) => ForgetFault();
         app.Privacy.Changed += Draw;
         app.ThemeChanged += Draw;
+        RayMotion.Current.Changed += () =>
+        {
+            if (!RayMotion.Current.Allows(RayRole.Morph))
+            {
+                meeting?.FinishMotion();
+                FinishBarMotion();
+                MicRing.RenderTransform = System.Windows.Media.Transform.Identity;
+                SystemRing.RenderTransform = System.Windows.Media.Transform.Identity;
+                Loading.BeginAnimation(OpacityProperty, null);
+                if (client.Phase != Phase.Loading && client.Phase != Phase.Saving) Show(Loading, false);
+            }
+        };
         StateChanged += (_, _) => Draw();
+        IsVisibleChanged += (_, _) => DrawTray();
         PreviewKeyDown += Shortcut;
         Loaded += async (_, _) =>
         {
+            if (loaded) return;
+            loaded = true;
             if (!Native.OnScreen(Card.PointToScreen(new Point(Card.ActualWidth / 2, 26)))) PlaceInCorner();
             if (Native.OnHotkey(this, preferences.Hotkey, ToggleHidden))
                 HideButton.ToolTip = $"Спрятать или вернуть: {preferences.Hotkey}";
@@ -124,6 +152,8 @@ public partial class OverlayWindow : Window
             // A build made by hand asks only when the update screen is opened.
             if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
             if (preparation != null) _ = preparation.LoadAsync();
+            OpenMinutes(calls: true);
+            Hide();
             await (listening = Listen());
         };
         tray = new TrayIcon(DescribeTray, FromTray);
@@ -157,21 +187,37 @@ public partial class OverlayWindow : Window
     /// <summary>Sound is being written, also when the window has lost touch with a core that is still alive.</summary>
     private bool Recording => client.Phase is Phase.Loading or Phase.Live && !(client.CoreLost && ended);
 
-    private void DrawTray() => app.Guard(() => tray?.Draw());
+    private void DrawTray() => app.Guard(() =>
+    {
+        tray?.Draw();
+        if (trayMenu is { IsVisible: true }) trayMenu.Draw(DescribeTray());
+    });
 
     private void Draw()
     {
         DrawTray();
         sound.Follow();
+        if (client.Busy && !client.Past) hadCall = true;
+        if (hadCall && client.Phase == Phase.Done && !client.Past)
+        {
+            hadCall = false;
+            if (!closing) Dispatcher.BeginInvoke(CallSaved);
+        }
         var phase = Idle ? Phase.Idle : client.Phase;
+        if (phase == Phase.Saving && bar) { SetBar(false); return; }
         var idle = phase == Phase.Idle;
         var panelVisible = !bar && WindowState != WindowState.Minimized;
         Show(RecordDot, !idle);
         RecordDot.SetResourceReference(Shape.FillProperty, Recording ? "Record" : "Muted");
-        ClockText.Text = idle ? "Стенограф" : CallTime.Format(client.Elapsed.TotalSeconds);
+        ClockText.Text = idle ? "Звонок" : CallTime.Format(client.Elapsed.TotalSeconds);
         Show(StopButton, client.Busy);
         StopButton.IsEnabled = phase != Phase.Saving && !client.CoreLost;
-        StopButton.Content = phase == Phase.Saving ? "Сохраняем…" : "Остановить";
+        StopButton.Content = phase switch
+        {
+            Phase.Saving => "Сохраняем…",
+            Phase.SaveFailed => "Повторить",
+            _ => "Остановить",
+        };
         Show(AgainButton, phase == Phase.Done && !client.CoreLost);
 
         var problems = ProblemList().ToList();
@@ -184,6 +230,7 @@ public partial class OverlayWindow : Window
         Show(TellButton, reportable);
         Show(UnmuteButton, client.Microphone is { LeftOff: true } && !client.CoreLost);
         Show(WriteButton, !bar);
+        Show(FoldButton, !idle && phase != Phase.Saving);
         var micWarning = MicStrip.Draw(Recording, panelVisible, bar && WindowState != WindowState.Minimized, problems.Count > 0);
         var prepared = preparation is not { Ready: false };
         Show(Setup, idle && prepared && panelVisible);
@@ -198,7 +245,20 @@ public partial class OverlayWindow : Window
         DrawStages();
         OfferMinutes();
         MinutesStrip.Draw();
-        DrawLoading(phase == Phase.Loading);
+        DrawMeeting();
+        if (phase == Phase.Saving)
+        {
+            Loading.BeginAnimation(OpacityProperty, null);
+            LoadingRing.Share = 1;
+            LoadingText.Text = "Сохраняем звонок";
+            Show(Loading, true);
+            Show(StageList, false);
+        }
+        else
+        {
+            Show(StageList, true);
+            DrawLoading(phase == Phase.Loading);
+        }
         Feed.Draw(Loading.Visibility == Visibility.Visible);
         var newer = support.Updates.State == UpdateState.Available;
         Show(NewDot, newer);
@@ -206,6 +266,7 @@ public partial class OverlayWindow : Window
         SettingsButton.ToolTip = settingsName;
         AutomationProperties.SetName(SettingsButton, settingsName);
         Show(VersionButton, idle);
+        Show(AllRecordsButton, !idle || !prepared);
         Show(CallsPanel, client.Recordings != null);
         VersionButton.Content = newer ? "Есть обновление" : $"Версия {support.App.Version.Product}";
         VersionButton.SetResourceReference(ForegroundProperty, newer ? "AccentText" : "Muted");
@@ -219,6 +280,52 @@ public partial class OverlayWindow : Window
     }
 
     /// <summary>Before a call: the previous choice, but the consent is asked for again.</summary>
+    private void DrawMeeting()
+    {
+        var active = !closing && client.Busy && !client.Past;
+        if (!active || meetingCall != client.Id)
+        {
+            meeting?.CloseForGood();
+            meeting = null;
+            meetingDismissed = false;
+            meetingHidden = false;
+            meetingCall = active ? client.Id : null;
+        }
+        var available = active && (meeting != null || client.Minutes is { On: true } || client.MinuteItems.Count > 0);
+        MinutesStrip.ShowMeetingButton(available && meetingDismissed);
+        if (!available || meetingDismissed || meetingHidden) return;
+        if (meeting == null)
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            meeting = new MeetingMinutesWindow(client, sound, Run, item =>
+            {
+                ShowFromTray();
+                if (bar) SetBar(false);
+                Feed.ShowWords(item);
+            }, button => OpenSettings(button, SettingsSection.Minutes), () =>
+            {
+                meetingDismissed = true;
+                MinutesStrip.ShowMeetingButton(true);
+                DrawTray();
+            });
+            PlaceMeeting(force: true);
+        }
+        if (!meeting.IsVisible)
+        {
+            PlaceMeeting();
+            meeting.Open();
+            DrawTray();
+        }
+        meeting.Draw();
+    }
+
+    private void PlaceMeeting(bool force = false)
+    {
+        if (meeting == null || (!force && (bar || !IsVisible || WindowState != WindowState.Normal))) return;
+        Native.PlaceSettings(meeting, this, new Size(280, 300), preferLeft: true);
+        meeting.FaceCall(meeting.Left < Left);
+    }
+
     private void OfferMinutes()
     {
         Show(MinutesSetup, client.MinutesModels.Count > 0);
@@ -281,8 +388,9 @@ public partial class OverlayWindow : Window
             // The ring closes and gathers into the logo before the conversation takes its place.
             LoadingRing.Share = 1;
             LoadingText.Text = "100%";
-            var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 350 : 0))
-                { BeginTime = TimeSpan.FromMilliseconds(SystemParameters.ClientAreaAnimation ? 1600 : 0) };
+            var motion = RayMotion.Current.Allows(RayRole.Morph);
+            var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(motion ? 350 : 0))
+                { BeginTime = TimeSpan.FromMilliseconds(motion ? 1600 : 0) };
             leave.Completed += (_, _) => { if (client.Phase != Phase.Loading) Show(Loading, false); };
             Loading.BeginAnimation(OpacityProperty, leave);
         }
@@ -290,7 +398,7 @@ public partial class OverlayWindow : Window
 
     private void DrawActivity(Phase phase)
     {
-        var showSound = client.Busy && !client.CoreLost && WindowState != WindowState.Minimized;
+        var showSound = client.Busy && phase != Phase.SaveFailed && !client.CoreLost && WindowState != WindowState.Minimized;
         Show(Meters, showSound && !bar);
         Show(BarRings, showSound && bar);
         DrawSoundState();
@@ -298,6 +406,7 @@ public partial class OverlayWindow : Window
         SavedText.Text = client.CoreLost ? Recording ? "Запись идёт, но окно её не видит" : $"До остановки записано {size}" : phase switch
         {
             Phase.Saving => $"Сохраняем звук и текст, {size}",
+            Phase.SaveFailed => "Не удалось сохранить запись",
             Phase.Done => $"В папке две дорожки звука и текст, {size}",
             _ => $"Пишем на диск: {size}",
         };
@@ -315,13 +424,15 @@ public partial class OverlayWindow : Window
 
     private void Meter(double mic, double system)
     {
-        if (recordingTracks is { Mic: false } || MicOff) mic = 0;
-        if (recordingTracks is { System: false }) system = 0;
+        if (recordingTracks is { Mic: false } || MicOff || TrackMissing("mic")) mic = 0;
+        if (recordingTracks is { System: false } || TrackMissing("system")) system = 0;
         var now = Stopwatch.GetTimestamp();
         if (SoundState.Audible(mic)) heardMic = now;
         if (SoundState.Audible(system)) heardSystem = now;
         MicRing.Push(mic);
         SystemRing.Push(system);
+        SetupMicRing.Push(mic);
+        SetupSystemRing.Push(system);
         BarMicRing.Push(mic);
         BarSystemRing.Push(system);
         LoadingRing.Push(Math.Max(mic, system));
@@ -329,6 +440,8 @@ public partial class OverlayWindow : Window
     }
 
     private bool MicOff => client.Microphone?.Muted == true;
+
+    private bool TrackMissing(string track) => client.Notices.Any(notice => notice.Code == $"device_{track}" || notice.Code == $"source_{track}" || notice.Code == $"gap_live_{track}");
 
     private void DrawMicSwitch()
     {
@@ -353,8 +466,8 @@ public partial class OverlayWindow : Window
         var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic),
             client.Microphone?.Doubt);
         var system = SoundState.Describe(recordingTracks?.System, false, false, Stopwatch.GetElapsedTime(heardSystem));
-        MicState.Text = mic;
-        SystemState.Text = system;
+        MicState.Text = TrackMissing("mic") ? "Нет звука" : mic;
+        SystemState.Text = TrackMissing("system") ? "Нет звука" : system;
         MicState.ToolTip = quietMic?.Message;
         if (!bar) return;
         var label = $"Я — {mic}. Собеседники — {system}.";
@@ -430,6 +543,7 @@ public partial class OverlayWindow : Window
         if (!client.Connected && !client.CoreLost) return "Запускаемся…";
         return phase switch
         {
+            Phase.SaveFailed => "Ошибка сохранения",
             Phase.Done when client.SpeakersState == "failed" => "Сохранено, собеседники не различены",
             Phase.Done => here ? "Сохранено на диске" : "Сохранено на сервере",
             Phase.Saving when client.SpeakersState == "refining" => "Уточняем собеседников…",
@@ -462,9 +576,28 @@ public partial class OverlayWindow : Window
 
     private static string? Chosen(ComboBox box) => box.SelectedItem is Device { Id.Length: > 0 } device ? device.Id : null;
 
-    private void AllowStart() =>
+    private void AllowStart()
+    {
+        if (DeviceWarning == null) return;
+        var mic = Chosen(MicBox) != null;
+        var system = Chosen(SystemBox) != null;
+        DeviceWarning.Text = (mic, system) switch
+        {
+            (false, false) => "Нет выбранных устройств звука. Подключите устройство и обновите список.",
+            (false, true) => "Микрофон не выбран. Ваш голос не будет записан.",
+            (true, false) => "Звук компьютера не выбран. Собеседники не будут записаны.",
+            _ => "",
+        };
+        Show(DeviceWarning, DeviceWarning.Text != "");
+        StartButton.Content = (mic, system) switch
+        {
+            (true, false) => "Записать только микрофон",
+            (false, true) => "Записать только звук компьютера",
+            _ => "Начать запись",
+        };
         StartButton.IsEnabled = !starting && !closing && !client.Installing && client.Connected &&
-            (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
+            (mic || system);
+    }
 
     private static void DrawDevices(ComboBox box, IReadOnlyList<Device> devices)
     {
@@ -474,7 +607,8 @@ public partial class OverlayWindow : Window
         var known = box.Tag is IReadOnlyList<Device> { Count: > 0 };
         box.Tag = devices;
         box.ItemsSource = items;
-        box.SelectedIndex = known ? Math.Max(0, items.FindIndex(device => device.Id == old?.Id)) : 0;
+        var index = items.FindIndex(device => device.Id == old?.Id && device.Name == old?.Name);
+        box.SelectedIndex = known ? index >= 0 ? index : items.Count - 1 : 0;
     }
 
     private async void Run(Func<Task> command)
@@ -514,29 +648,47 @@ public partial class OverlayWindow : Window
     // The icon near the clock
 
     private TrayState DescribeTray() => TrayState.Describe(Idle ? Phase.Idle : client.Phase, client.CoreLost, Recording,
-        StartButton.IsEnabled && preparation is not { Ready: false }, WindowState == WindowState.Minimized, closing);
+        StartButton.IsEnabled && Chosen(MicBox) != null && Chosen(SystemBox) != null && preparation is not { Ready: false },
+        !AnyWindowVisible, closing);
+
+    private bool AnyWindowVisible => IsVisible && WindowState != WindowState.Minimized ||
+        minutes is { IsVisible: true, WindowState: not WindowState.Minimized } || meeting is { IsVisible: true };
 
     private void FromTray(TrayAction action)
     {
         switch (action)
         {
-            case TrayAction.ToggleWindow when WindowState != WindowState.Minimized: Native.HideQuietly(this); break;
-            case TrayAction.ToggleWindow: ShowFromTray(); break;
+            case TrayAction.ToggleWindow: ToggleHidden(); break;
             case TrayAction.Prepare:
                 ShowFromTray();
                 PrepareAgain(this, new RoutedEventArgs());
                 break;
             case TrayAction.Start:
-                if (WindowState == WindowState.Minimized) Native.ShowQuietly(this); // A recording never begins out of sight.
+                ShowFromTray();
                 Start(this, new RoutedEventArgs());
                 break;
-            case TrayAction.Stop: Run(client.StopAsync); break;
-            case TrayAction.Exit: Close(); break;
+            case TrayAction.Stop: Stop(this, new RoutedEventArgs()); break;
+            case TrayAction.Exit: ExitProgram(); break;
+            case TrayAction.Menu: ShowTrayMenu(); break;
         }
     }
 
-    private void ShowFromTray()
+    private void ShowTrayMenu()
     {
+        if (trayMenu is null)
+        {
+            trayMenu = new TrayMenu();
+            trayMenu.Chosen += action => app.Guard(() => FromTray(action));
+            trayMenu.Settings += _ => app.Guard(() => OpenSettings(SettingsButton,
+                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording));
+        }
+        if (trayMenu.IsVisible || trayMenu.JustHidden) { if (trayMenu.IsVisible) trayMenu.Hide(); return; }
+        trayMenu.Show(DescribeTray(), tray?.Bounds());
+    }
+
+    internal void ShowFromTray()
+    {
+        if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
     }
@@ -547,14 +699,15 @@ public partial class OverlayWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
+        if (e.Key == Key.Escape && Idle) { e.Handled = true; Close(); return; }
         if (!MinutesStrip.MenuOpen && !Idle) Feed.Shortcut(e);
     }
 
-    private void OpenCalls(object sender, RoutedEventArgs e) => OpenMinutes(calls: true);
-
-    private void OpenFile(object sender, RoutedEventArgs e)
+    private void OpenCalls(object sender, RoutedEventArgs e)
     {
-        if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new FileChoice(paths, []));
+        if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true);
+        OpenMinutes(calls: true);
+        if (!client.Busy) HideCall();
     }
 
     /// <summary>Files go to the window of recordings. During a call they only wait in the queue, and this window tells about them.</summary>
@@ -575,12 +728,30 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private MinutesWindow Minutes() => minutes ??= new MinutesWindow(client, sound, files, button =>
+    private MinutesWindow Minutes() => minutes ??= new MinutesWindow(client, sound, files,
+        button => OpenSettings(button, SettingsSection.Minutes), () => starting)
     {
-        // The settings belong to this window, and Windows hides them together with it.
-        if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
-        OpenSettings(button, SettingsSection.Minutes);
-    }, () => starting);
+        PrepareCall = () =>
+        {
+            ShowFromTray();
+            if (client.Busy) { if (bar) SetBar(false); }
+            else PrepareAgain(this, new RoutedEventArgs());
+        },
+        RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
+        VisibilityChanged = DrawTray,
+        ExitProgram = ExitProgram,
+        SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
+            ? SettingsSection.Update : SettingsSection.Recording),
+    };
+
+    private void CallSaved()
+    {
+        if (closing || client.Busy || client.Past) return;
+        Minutes().CallSaved();
+        HideCall();
+        setup = true;
+        Draw();
+    }
 
     private void OpenMinutes(bool calls)
     {
@@ -591,6 +762,10 @@ public partial class OverlayWindow : Window
     private void Start(object sender, RoutedEventArgs e) => Run(async () =>
     {
         if (starting || closing || client.Installing) return;
+        var rings = Setup.IsVisible && RayMotion.Current.Allows(RayRole.Morph)
+            ? new[] { SetupMicRing, SetupSystemRing }.Select(ring =>
+                (Center: ring.TranslatePoint(new Point(ring.ActualWidth / 2, ring.ActualHeight / 2), Card),
+                    Width: ring.ActualWidth)).ToArray() : null;
         starting = true;
         sound.Stop(); // Or the recording would begin with it.
         AllowStart();
@@ -607,6 +782,7 @@ public partial class OverlayWindow : Window
             if (started)
             {
                 setup = false;
+                if (minutes is { IsVisible: true }) minutes.WindowState = WindowState.Minimized;
                 Feed.Reset(fromStart: false);
                 ConsentBox.IsChecked = false; // It was given for this call only.
                 DrawConsent();
@@ -619,11 +795,38 @@ public partial class OverlayWindow : Window
             settings.UpdateWorkChanged();
             if (!started) recordingTracks = previousTracks;
             Draw();
+            if (started && rings != null && RayMotion.Current.Allows(RayRole.Morph))
+            {
+                UpdateLayout();
+                GrowRing(MicRing, rings[0]);
+                GrowRing(SystemRing, rings[1]);
+            }
             minutes?.RefreshArchive();
         }
     });
 
-    private void Stop(object sender, RoutedEventArgs e) => Run(client.StopAsync);
+    private void GrowRing(SoundRing ring, (Point Center, double Width) from)
+    {
+        if (!ring.IsVisible || ring.ActualWidth <= 0) return;
+        var center = ring.TranslatePoint(new Point(ring.ActualWidth / 2, ring.ActualHeight / 2), Card);
+        var scale = new ScaleTransform(1, 1);
+        var move = new TranslateTransform();
+        ring.RenderTransformOrigin = new Point(.5, .5);
+        ring.RenderTransform = new TransformGroup { Children = { scale, move } };
+        var duration = TimeSpan.FromMilliseconds(240);
+        var size = from.Width / ring.ActualWidth;
+        scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(size, 1, duration));
+        scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(size, 1, duration));
+        move.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from.Center.X - center.X, 0, duration));
+        move.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from.Center.Y - center.Y, 0, duration));
+    }
+
+    private void Stop(object sender, RoutedEventArgs e)
+    {
+        ShowFromTray();
+        if (bar) SetBar(false);
+        Run(client.Phase == Phase.SaveFailed ? client.RetrySaveAsync : client.StopAsync);
+    }
 
     private void Undo(object sender, RoutedEventArgs e) => Run(client.UndoAsync);
 
@@ -650,7 +853,7 @@ public partial class OverlayWindow : Window
     {
         if (closing) return;
         ClosePopups();
-        settings.Open(this, from, section, from == TellButton || message != null, message);
+        settings.Open(Window.GetWindow(from) ?? this, from, section, from == TellButton || message != null, message);
     }
 
     private void ClosePopups()
@@ -673,7 +876,8 @@ public partial class OverlayWindow : Window
 
     private void DragWindow(object sender, MouseButtonEventArgs e)
     {
-        if (e.ClickCount == 2) SetBar(!bar);
+        FinishBarMotion();
+        if (e.ClickCount == 2 && !Idle && client.Phase != Phase.Saving) SetBar(!bar);
         else
         {
             DragMove();
@@ -690,30 +894,66 @@ public partial class OverlayWindow : Window
 
     private void SavePlace()
     {
+        FinishBarMotion();
         // A minimized window reports a place outside every screen.
         var place = WindowState == WindowState.Normal ? new Rect(Left, Top, Width, Height) : RestoreBounds;
         if (place.IsEmpty || !double.IsFinite(place.Left) || !double.IsFinite(place.Top)) return;
         var size = bar ? panel : place.Size;
-        app.SaveOptions(app.Options with { Left = place.Left, Top = place.Top, Width = size.Width, Height = size.Height, Bar = bar });
+        var position = bar ? panelPosition : place.Location;
+        app.SaveOptions(app.Options with { Left = position.X, Top = position.Y, Width = size.Width, Height = size.Height, Bar = false });
     }
 
     private void ToggleHidden()
     {
-        if (WindowState == WindowState.Minimized) Native.ShowQuietly(this);
-        else Native.HideQuietly(this);
+        if (AnyWindowVisible)
+        {
+            restoreCall = IsVisible && WindowState != WindowState.Minimized;
+            restoreRecords = minutes is { IsVisible: true, WindowState: not WindowState.Minimized };
+            meetingHidden = meeting is { IsVisible: true };
+            if (meetingHidden) meeting?.Hide();
+            if (IsVisible) Native.HideQuietly(this);
+            if (minutes is { IsVisible: true }) Native.HideQuietly(minutes);
+        }
+        else
+        {
+            if (restoreCall || client.Busy) ShowFromTray();
+            if (restoreRecords && minutes != null) minutes.Restore();
+            else if (!restoreCall && !client.Busy) OpenMinutes(calls: true);
+            meetingHidden = false;
+            DrawMeeting();
+            restoreCall = restoreRecords = false;
+        }
+        DrawTray();
     }
 
     private void ToggleBar(object sender, RoutedEventArgs e) => SetBar(!bar);
 
     private void SetBar(bool value)
     {
+        if (bar == value) return;
+        FinishBarMotion();
+        var from = new Rect(Left, Top, Width, Height);
+        var stripPosition = value ? Native.StripPosition(this, BarWidth) : null;
         ClosePopups();
-        var right = Left + Width;
-        if (value) panel = new Size(Width, Height);
+        if (value)
+        {
+            panel = new Size(Width, Height);
+            panelPosition = new Point(Left, Top);
+            panelPixels = WindowState == WindowState.Normal ? Native.WindowLocation(this) : null;
+        }
         bar = value;
-        (MinWidth, MinHeight, MaxHeight) = bar ? (480, BarHeight, BarHeight) : (404, 380, double.PositiveInfinity);
+        (MinWidth, MinHeight, MaxHeight) = (0, 0, double.PositiveInfinity);
         (Width, Height) = bar ? (BarWidth, BarHeight) : (panel.Width, panel.Height);
-        Left = Math.Max(SystemParameters.VirtualScreenLeft, right - Width);
+        var position = bar ? stripPosition : panelPixels;
+        var sameMonitor = true;
+        if (position is { } pixels && WindowState == WindowState.Normal)
+            sameMonitor = Native.MoveTo(this, pixels);
+        else if (bar)
+        {
+            var area = SystemParameters.WorkArea;
+            (Left, Top) = (area.Left + Math.Max(0, (area.Width - Width) / 2), area.Top);
+        }
+        else (Left, Top) = (panelPosition.X, panelPosition.Y);
         Card.CornerRadius = Shadow.CornerRadius = new CornerRadius(bar ? 26 : 14);
         FoldIcon.RenderTransform = new RotateTransform(bar ? 180 : 0);
         var label = bar ? "Развернуть" : "Свернуть в полосу";
@@ -721,11 +961,46 @@ public partial class OverlayWindow : Window
         AutomationProperties.SetName(FoldButton, label);
         Draw();
         Feed.Resized(still: bar);
+        if (sameMonitor && IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))
+        {
+            var duration = TimeSpan.FromMilliseconds(240);
+            var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
+            var height = new DoubleAnimation(from.Height, Height, duration) { EasingFunction = ease };
+            height.Completed += (_, _) => FinishBarMotion();
+            BeginAnimation(WidthProperty, new DoubleAnimation(from.Width, Width, duration) { EasingFunction = ease });
+            BeginAnimation(LeftProperty, new DoubleAnimation(from.Left, Left, duration) { EasingFunction = ease });
+            BeginAnimation(TopProperty, new DoubleAnimation(from.Top, Top, duration) { EasingFunction = ease });
+            BeginAnimation(HeightProperty, height);
+        }
+        else FinishBarMotion();
+    }
+
+    private void FinishBarMotion()
+    {
+        foreach (var property in new[] { WidthProperty, HeightProperty, LeftProperty, TopProperty })
+            BeginAnimation(property, null);
+        (MinWidth, MinHeight, MaxHeight) = bar ? (480, BarHeight, BarHeight) : (404, 380, double.PositiveInfinity);
+        PlaceMeeting();
     }
 
     private void MinimizeWindow(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
 
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
+
+    private void HideCall()
+    {
+        // The preparation sign will fly to the tray here in a later transition.
+        if (bar) SetBar(false);
+        SavePlace();
+        Hide();
+        DrawTray();
+    }
+
+    private void ExitProgram()
+    {
+        exitRequested = true;
+        Close();
+    }
 
     protected override async void OnClosing(CancelEventArgs e)
     {
@@ -734,11 +1009,22 @@ public partial class OverlayWindow : Window
         // Closing the channel makes the core save the call. The window shows this until the core exits.
         e.Cancel = true;
         if (closing) return;
+        if (!exitRequested)
+        {
+            if (client.Busy) { if (!bar && client.Phase != Phase.Saving) SetBar(true); }
+            else _ = Dispatcher.BeginInvoke(HideCall);
+            return;
+        }
+        if (client.Phase == Phase.SaveFailed && MessageBox.Show(this,
+                "Запись ещё не сохранена. При закрытии часть звука или текста может потеряться. Закрыть окно?",
+                "Ошибка сохранения", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
         closing = true;
         // None of this may get in the way of saving the call.
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => minutes?.CloseForGood());
+        app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);
         app.Guard(() => preparation?.Stop()); // It continues from the same place next time.
         app.Guard(Draw);

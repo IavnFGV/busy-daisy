@@ -2,7 +2,7 @@ using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
-internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit }
+internal enum TrayAction { None, ToggleWindow, Start, Prepare, Stop, Exit, Menu }
 
 /// <summary>What the icon near the clock says and offers. None is shown as a gray line.</summary>
 internal sealed record TrayState(bool Recording, string Tip, string Window, string Record, TrayAction Action, string Exit)
@@ -16,6 +16,7 @@ internal sealed record TrayState(bool Recording, string Tip, string Window, stri
         var (record, action) = phase switch
         {
             _ when saving => ("Сохраняем запись…", TrayAction.None),
+            Phase.SaveFailed => ("Ошибка сохранения", TrayAction.None),
             _ when recording => ("Остановить запись", lost ? TrayAction.None : TrayAction.Stop),
             Phase.Done when !lost => ("Новая запись", closing ? TrayAction.None : TrayAction.Prepare),
             _ => ("Начать запись", canStart && !lost && !closing ? TrayAction.Start : TrayAction.None),

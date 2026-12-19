@@ -208,6 +208,10 @@ public sealed class SoundRing : FrameworkElement
                 context.Pop();
             }
             context.Pop();
+            foreach (var (from, to, share, _) in cuts)
+                if (share > 0.5)
+                    MicCutGlow.Draw(context, Cut, from, to, thickness * radius * (1 + 0.35 * share),
+                        Math.Min(ActualWidth, ActualHeight), share);
             foreach (var (from, to, share, color) in cuts)
                 context.DrawLine(RoundPen(share > 0.5 ? Cut : color, thickness * radius * (1 + 0.35 * share)), from, to);
         }

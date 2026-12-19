@@ -1,4 +1,4 @@
-using System.Collections.ObjectModel;
+﻿using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -92,9 +92,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<SavedCall>? Calls { get; private set; }
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
-    public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
-    public bool UpdateBusy => Busy || FileJob is { Active: true } ||
-        Minutes is { State: "updating" or "finishing" or "retrying" } || waiting.Count > 0;
+    public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed;
+    public bool UpdateBusy => Working || waiting.Count > 0;
+
+    /// <summary>A call, a file or the minutes are under way: closing the last window only hides it.</summary>
+    public bool Working => Busy || FileJob is { Active: true } ||
+        Minutes is { State: "updating" or "finishing" or "retrying" };
     public bool Installing => installing;
 
     public bool TryBeginUpdate()
@@ -145,6 +148,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("start", new { mic, system, minutes });
 
     public Task<bool> StopAsync() => Command("stop", new { });
+    public Task<bool> RetrySaveAsync() => Command("retry_save", new { });
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
@@ -239,6 +243,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> OpenProjectAsync(string project) => Command("open_project", new { project });
     /// <summary>Throws away the whole folder of a call.</summary>
     public Task<bool> DeleteCallAsync(string call) => Command("delete_call", new { call });
+    public Task<bool> RestoreCallAsync(string call) => Command("restore_call", new { call });
 
     /// <summary>The row an item of the minutes points to.</summary>
     public FeedRow? FindRow(int? utterance, int? offset) =>
@@ -324,11 +329,27 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "file_jobs": FileJobs = message.GetProperty("file_jobs").Deserialize<FileWork[]>(Json) ?? []; break;
             case "call_updated":
                 var updated = message.GetProperty("call_updated");
-                var (named, title, kind, marked) = (updated.GetProperty("call").GetString(), updated.GetProperty("title").GetString(),
-                    updated.GetProperty("kind").GetString(), updated.GetProperty("marked").GetBoolean());
+                var named = updated.GetProperty("call").GetString();
+                var hasTitle = updated.TryGetProperty("title", out var newTitle);
+                var hasKind = updated.TryGetProperty("kind", out var newKind);
+                var hasMarked = updated.TryGetProperty("marked", out var newMarked);
+                var hasParts = updated.TryGetProperty("parts", out var newParts);
+                var hasFrames = updated.TryGetProperty("frames", out var newFrames);
                 if (Calls != null)
-                    Calls = Calls.Select(item => item.Id == named ? item with { Title = title, Kind = kind, Marked = marked } : item).ToArray();
-                if (Id == named) (Title, Kind, Marked) = (title, kind, marked);
+                    Calls = Calls.Select(item => item.Id == named ? item with
+                    {
+                        Title = hasTitle ? newTitle.GetString() : item.Title,
+                        Kind = hasKind ? newKind.GetString() : item.Kind,
+                        Marked = hasMarked ? newMarked.GetBoolean() : item.Marked,
+                        Parts = hasParts ? RecordingSharesConverter.Read(newParts, Json) : item.Parts,
+                        Frames = hasFrames ? newFrames.Deserialize<RecordingFrame[]?>(Json) : item.Frames
+                    } : item).ToArray();
+                if (Id == named)
+                {
+                    if (hasTitle) Title = newTitle.GetString();
+                    if (hasKind) Kind = newKind.GetString();
+                    if (hasMarked) Marked = newMarked.GetBoolean();
+                }
                 break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
             case "file_linked":
@@ -420,7 +441,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "past": Past = field.Value.GetBoolean(); break;
                 case "file": File = field.Value.Deserialize<FileWork?>(Json); break;
                 case "folder": Folder = field.Value.GetString(); break;
-                case "phase": Phase = Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
+                case "phase": Phase = field.Value.GetString() == "save_failed" ? Phase.SaveFailed : Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
                 case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;
                 case "lag_s": Lag = field.Value.GetDouble(); break;
                 case "speakers_state": SpeakersState = field.Value.GetString()!; break;

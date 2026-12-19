@@ -185,6 +185,13 @@ internal sealed class Listening
     /// <summary>Silence at once: a recording begins, a window closes, files are thrown away.</summary>
     public void Stop() => Pause();
 
+    public void Release()
+    {
+        Stop();
+        CloseVideo();
+        media.Close();
+    }
+
     /// <summary>The shown recording has changed or a call has begun: what sounded stops, a new one starts from its beginning.</summary>
     public void Follow()
     {

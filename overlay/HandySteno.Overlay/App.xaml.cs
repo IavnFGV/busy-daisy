@@ -1,6 +1,7 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Media;
 using AppSupport;
 using HandySteno.Client;
@@ -15,6 +16,7 @@ public partial class App : Application
     private readonly ScreenPrivacy privacy = new();
     private bool dark, contrast;
     private SettingsLoss loss;
+    private SingleInstance? instance;
     private CallSupport? support;
     private OverlayWindow? window;
     internal Preferences Options { get; private set; } = new();
@@ -67,6 +69,14 @@ public partial class App : Application
         }
         // An invented call must not get into the journal of real ones.
         var demo = e.Args.Contains("--demo");
+        instance = SingleInstance.Take(demo ? @"Local\HandySteno-demo" : @"Local\HandySteno",
+            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
+        if (instance == null)
+        {
+            Shutdown(0);
+            return;
+        }
+        instance.OnSecondCopy(() => Dispatcher.BeginInvoke(() => Guard(() => window?.ShowFromTray())));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
@@ -84,6 +94,7 @@ public partial class App : Application
         ProcessChannel channel;
         Preparation? preparation = null;
         UpdateInstall update;
+        Action? afterShow = null;
         try
         {
             // Arguments such as --demo belong to the core.
@@ -91,6 +102,8 @@ public partial class App : Application
             var root = folder is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
             update = new UpdateInstall(support.App, support.Journal, root, demo);
             if (update.TakeResult(e.Args.Contains("--updated")) is { } result)
+                // After the window: the first visible window must be the program's, not this message.
+                afterShow = () =>
             {
                 if (result.Error is { } message)
                     Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Стенограф",
@@ -98,7 +111,7 @@ public partial class App : Application
                             UpdatePage.Open(UpdateChecker.DownloadAddress(support.App, result.Version)))));
                 else
                     Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
-            }
+            };
             channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated").ToArray());
             if (!demo) preparation = new Preparation(root);
         }
@@ -111,11 +124,13 @@ public partial class App : Application
         var first = new OverlayWindow(new CallClient(channel), channel, support, preparation, update);
         first.Show();
         window = first;
+        if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
     }
 
     protected override void OnExit(ExitEventArgs e)
     {
         window?.RemoveTrayIcon();
+        instance?.Dispose();
         privacy.Dispose();
         base.OnExit(e);
     }
@@ -218,7 +233,7 @@ public partial class App : Application
         var colors = new ResourceDictionary();
         foreach (var name in new[] { "Surface", "Raised", "WarningTint" }) colors[name] = Solid(back);
         foreach (var name in new[] { "Ink", "Muted", "Warning" }.Concat(Enumerable.Range(1, 6).Select(i => $"Speaker{i}"))) colors[name] = Solid(text);
-        colors["Record"] = Solid(SystemColors.HotTrackColor);
+        colors["MicCut"] = colors["Record"] = Solid(SystemColors.HotTrackColor);
         colors["Line"] = Solid(Color.FromArgb(0x70, text.R, text.G, text.B)); // Also lies under the text of a chosen line.
         return colors;
     }

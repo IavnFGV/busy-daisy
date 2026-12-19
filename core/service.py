@@ -14,7 +14,7 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle, restore_recycled
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -34,7 +34,7 @@ import vd_import
 
 
 PROTOCOL = 1
-BUSY = ('loading', 'live', 'saving')
+BUSY = ('loading', 'live', 'saving', 'save_failed')
 METER_S = 0.1
 MIC_LOG_LIMIT, CHECK_LOG_LIMIT = 40, 10
 DAY, RETRY_TIDY = 24 * 3600, 600
@@ -93,13 +93,15 @@ class CallService:
     """
 
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
-                 microphone=None, remove=recycle, file_settings=None, vd_workspace=None):
+                 microphone=None, remove=recycle, file_settings=None, vd_workspace=None, restore=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
         self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
         self.importing = threading.Lock()
         self.remove = remove
+        self.restore = restore or (restore_recycled if remove is recycle else None)
+        self.deleted_call = None
         self.microphone = microphone
         self.mic_events = Queue(MIC_LOG_LIMIT)
         self.mic_logged = self.checks_logged = 0
@@ -130,7 +132,7 @@ class CallService:
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
-                             keep_sound=self.keep_sound, stop=self.stop, refresh_devices=self.refresh_devices,
+                             keep_sound=self.keep_sound, stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
@@ -138,7 +140,7 @@ class CallService:
                              cancel_mic_check=self.cancel_mic_check,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
-                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
+                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call, restore_call=self.restore_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
@@ -416,9 +418,13 @@ class CallService:
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
             raise CommandError('busy', 'Запись уже идёт.')
+        previously_chosen = {track: self.devices[track].get(key) for track, key in zip(TRACKS, (mic, system))}
+        if not self.refresh_devices():
+            raise CommandError('device_missing', 'Не удалось проверить устройства звука. Обновите список.')
         chosen = {}
         for track, key in zip(TRACKS, (mic, system)):
-            if key is not None and key not in self.devices[track]:
+            if key is not None and (key not in self.devices[track] or previously_chosen[track] is None
+                                    or previously_chosen[track]['name'] != self.devices[track][key]['name']):
                 raise CommandError('device_missing', 'Устройство пропало. Обновите список.')
             chosen[track] = self.devices[track].get(key)
         if not any(chosen.values()):
@@ -941,6 +947,7 @@ class CallService:
                 self.state['session']['file'] = session.file
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
+            self.publish_gaps(session_info.get('audio_gaps', {}))
             if minutes is not None:
                 self.keep(session)
                 try:
@@ -964,7 +971,24 @@ class CallService:
         self.state['session'] = None
 
     def delete_call(self, call):
-        return self.delete_saved_call(call)
+        folder = self.call_folder(call)
+        deleted_at = time.time()
+        changed = self.delete_saved_call(call)
+        if changed and self.restore is not None:
+            self.deleted_call = (folder, deleted_at)
+        return changed
+
+    def restore_call(self, call):
+        deleted = self.deleted_call
+        if deleted is None or deleted[0].name != call or deleted[0].parent != self.recordings.folder:
+            raise CommandError('unknown_call', 'Эту запись уже нельзя вернуть из списка.')
+        folder, deleted_at = deleted
+        try:
+            self.restore(folder, deleted_at)
+        except OSError as error:
+            raise CommandError('storage', 'Не удалось вернуть запись из корзины.') from error
+        self.deleted_call = None
+        return True
 
     def delete_saved_call(self, call, *, projects=None, data=None):
         """The whole folder: sound, text and minutes."""
@@ -1294,7 +1318,7 @@ class CallService:
 
     def stop(self):
         with self.lock:
-            if not self.active:
+            if not self.active or self.state['session']['phase'] in ('saving', 'save_failed'):
                 return False
             session = self.session
             self.update(session, phase='saving')
@@ -1305,6 +1329,19 @@ class CallService:
                 self.publish_microphone()
         session.stop()
         return True
+
+    def retry_save(self):
+        with self.reading_events:
+            with self.lock:
+                if not self.active or self.state['session']['phase'] != 'save_failed':
+                    raise CommandError('busy', 'Нет записи, которую нужно сохранить повторно.')
+                session = self.session
+                self.update(session, phase='saving')
+            with session.lock:
+                session.save_text(final=True)
+            self.drain(session)
+            self.finish(session)
+            return session.saved
 
     def edit(self, **change):
         session = self.session
@@ -1362,6 +1399,20 @@ class CallService:
 
     # Session events
 
+    def publish_gaps(self, gaps):
+        for track in TRACKS:
+            values = gaps.get(track, {})
+            if not isinstance(values, dict):
+                continue
+            messages = []
+            for key, label in [('source_s', 'звук не поступал'), ('disk_s', 'звук не записан на диск')]:
+                seconds = values.get(key, 0)
+                if isinstance(seconds, (int, float)) and seconds > 0:
+                    duration = f'{seconds:.1f} с' if seconds >= 0.1 else 'менее 0,1 с'
+                    messages.append(f'{label} {duration}')
+            if messages:
+                self.notice(f'gap_{track}', f'{LABEL[track]}: {", ".join(messages)}.')
+
     def handle(self, session, kind, item):
         """Apply one event. Returns True when speaker totals may have changed."""
         if kind == 'done':
@@ -1391,6 +1442,9 @@ class CallService:
             track, why, retrying = item
             state = 'пока пишется тишина, подключаюсь снова' if retrying else 'звук так и не подключился, дорожка пустая'
             self.notice(f'source_{track}', why and f'{LABEL[track]}: {state}. Причина: {why}')
+        elif kind == 'source_gap':
+            track, missing = item
+            self.notice(f'gap_live_{track}', f'{LABEL[track]}: звук временно не поступает.' if missing else None)
         elif kind == 'wave_error':
             track, message = item
             self.notice(f'wave_{track}', message)
@@ -1435,6 +1489,12 @@ class CallService:
         self.publish_speakers(session)
         self.look_at_microphone(True)
         with self.lock:
+            if not getattr(session, 'saved', True):
+                if not any(n['code'] == 'save_error' for n in self.state['notices']):
+                    self.notice('save_error', 'Не удалось сохранить запись. Попробуйте ещё раз.')
+                self.update(session, phase='save_failed', lag_s=0, queue=0, memory=None)
+                return
+            self.publish_gaps(getattr(session, 'audio_gaps', {}))
             self.update(session, phase='done', speakers_state=session.diar_state, lag_s=0, queue=0, memory=None,
                         written_bytes=sum(session.written.values()))
             if self.session is session and self.file_jobs is not None:
@@ -1447,7 +1507,7 @@ class CallService:
 
     def pump(self, session):
         meter_at = slow_at = 0
-        while self.active_for(session):
+        while self.active_for(session) and self.state['session']['phase'] != 'save_failed':
             alive = session.worker.is_alive()
             changed = False
             with self.reading_events:

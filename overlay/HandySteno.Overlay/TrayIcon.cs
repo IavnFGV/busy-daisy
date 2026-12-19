@@ -71,6 +71,13 @@ internal sealed class TrayIcon : IDisposable
         source.Dispose();
     }
 
+    /// <summary>Where the icon is on the screen, in pixels; null when Explorer does not say.</summary>
+    public System.Drawing.Rectangle? Bounds()
+    {
+        var id = new NotifyIconIdentifier { Size = Marshal.SizeOf<NotifyIconIdentifier>(), Window = source.Handle, Id = 1 };
+        return Shell_NotifyIconGetRect(ref id, out var rect) == 0 ? System.Drawing.Rectangle.FromLTRB(rect.Left, rect.Top, rect.Right, rect.Bottom) : null;
+    }
+
     private NotifyIconData Data() => new()
     {
         Size = Marshal.SizeOf<NotifyIconData>(), Window = source.Handle, Id = 1,
@@ -95,7 +102,7 @@ internal sealed class TrayIcon : IDisposable
                 case Selected or KeySelected:
                     // A double click is one wish, not two.
                     var now = Environment.TickCount64;
-                    if (now - clicked > Native.GetDoubleClickTime()) act(TrayAction.ToggleWindow);
+                    if (now - clicked > Native.GetDoubleClickTime()) act(TrayAction.Menu);
                     clicked = now;
                     break;
                 case ContextMenu:
@@ -179,6 +186,19 @@ internal sealed class TrayIcon : IDisposable
         public IntPtr BalloonIcon;
     }
 
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NotifyIconIdentifier
+    {
+        public int Size;
+        public IntPtr Window;
+        public uint Id;
+        public Guid Guid;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct IconRect { public int Left, Top, Right, Bottom; }
+
+    [DllImport("shell32.dll")] private static extern int Shell_NotifyIconGetRect(ref NotifyIconIdentifier id, out IconRect rect);
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)] private static extern bool Shell_NotifyIcon(uint message, ref NotifyIconData data);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern uint RegisterWindowMessage(string name);
     [DllImport("user32.dll")] private static extern IntPtr CreateIconFromResourceEx(byte[] bits, uint size, bool icon, uint version, int width, int height, uint flags);
