@@ -22,6 +22,13 @@ public sealed class RaySign : FrameworkElement
     private RayPalette? palette;
     private double drawnAt;
     private int? number;
+    private double silence;
+
+    internal double Silence
+    {
+        get => silence;
+        set { silence = Math.Clamp(value, 0, 1); InvalidateVisual(); }
+    }
 
     public RaySign() : this(RayMotion.Current) { }
 
@@ -139,7 +146,10 @@ public sealed class RaySign : FrameworkElement
         var colors = Palette();
         var now = Now;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        var dot = motion.Dot;
+        var shrink = Math.Clamp(silence / .6, 0, 1);
+        shrink = shrink * shrink * (3 - 2 * shrink);
+        var fade = Math.Clamp((1 - silence) / .45, 0, 1);
+        var dot = motion.Dot * fade;
         if (dot > 0)
         {
             var brush = new SolidColorBrush(Color(colors.Unknown)) { Opacity = .7 * dot };
@@ -148,22 +158,26 @@ public sealed class RaySign : FrameworkElement
         }
         foreach (var (s, ink) in motion.Frame(now, colors))
         {
-            if (s.Opacity <= .01 || s.Width <= 0) continue;
-            var middle = center + new Vector(s.X, s.Y) * radius;
-            var reach = new Vector(Math.Cos(s.Angle), Math.Sin(s.Angle)) * (s.Half * radius);
+            var opacity = s.Opacity * fade;
+            if (opacity <= .01 || s.Width <= 0) continue;
+            var middle = center + new Vector(s.X, s.Y) * radius * (1 - .4 * shrink);
+            var reach = new Vector(Math.Cos(s.Angle), Math.Sin(s.Angle)) * (s.Half * radius * (1 - shrink));
             var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(1, s.Width * radius))
                 { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
-            if (s.Opacity < 1) context.PushOpacity(s.Opacity);
-            context.DrawLine(pen, middle - reach, middle + reach);
-            if (s.Opacity < 1) context.Pop();
+            if (opacity < 1) context.PushOpacity(opacity);
+            if (shrink == 1) context.DrawEllipse(pen.Brush, null, middle, pen.Thickness / 2, pen.Thickness / 2);
+            else context.DrawLine(pen, middle - reach, middle + reach);
+            if (opacity < 1) context.Pop();
         }
-        if (number is { } n)
+        if (number is { } n && fade > 0)
         {
             var text = new FormattedText(n.ToString(CultureInfo.CurrentCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
                 new Typeface(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
                 Math.Max(9, radius * .74), new SolidColorBrush(Color(colors.Unknown)), VisualTreeHelper.GetDpi(this).PixelsPerDip);
+            context.PushOpacity(fade);
             context.DrawText(text, center - new Vector(text.Width / 2, text.Height / 2));
+            context.Pop();
         }
     }
 

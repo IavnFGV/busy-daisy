@@ -14,7 +14,7 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle, restore_recycled
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -93,13 +93,15 @@ class CallService:
     """
 
     def __init__(self, open_session, list_devices, publish, processing='local', recordings=None, connections=None,
-                 microphone=None, remove=recycle, file_settings=None, vd_workspace=None):
+                 microphone=None, remove=recycle, file_settings=None, vd_workspace=None, restore=None):
         self.open_session = open_session
         self.list_devices = list_devices
         self.recordings = recordings
         self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
         self.importing = threading.Lock()
         self.remove = remove
+        self.restore = restore or (restore_recycled if remove is recycle else None)
+        self.deleted_call = None
         self.microphone = microphone
         self.mic_events = Queue(MIC_LOG_LIMIT)
         self.mic_logged = self.checks_logged = 0
@@ -138,7 +140,7 @@ class CallService:
                              cancel_mic_check=self.cancel_mic_check,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
-                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call,
+                             list_calls=self.list_calls, open_call=self.open_call, delete_call=self.delete_call, restore_call=self.restore_call,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
@@ -964,7 +966,24 @@ class CallService:
         self.state['session'] = None
 
     def delete_call(self, call):
-        return self.delete_saved_call(call)
+        folder = self.call_folder(call)
+        deleted_at = time.time()
+        changed = self.delete_saved_call(call)
+        if changed and self.restore is not None:
+            self.deleted_call = (folder, deleted_at)
+        return changed
+
+    def restore_call(self, call):
+        deleted = self.deleted_call
+        if deleted is None or deleted[0].name != call or deleted[0].parent != self.recordings.folder:
+            raise CommandError('unknown_call', 'Эту запись уже нельзя вернуть из списка.')
+        folder, deleted_at = deleted
+        try:
+            self.restore(folder, deleted_at)
+        except OSError as error:
+            raise CommandError('storage', 'Не удалось вернуть запись из корзины.') from error
+        self.deleted_call = None
+        return True
 
     def delete_saved_call(self, call, *, projects=None, data=None):
         """The whole folder: sound, text and minutes."""

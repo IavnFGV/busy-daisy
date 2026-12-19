@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -34,6 +35,8 @@ public partial class CallsView : UserControl
     private (string Call, FrameworkElement Question)? asked;
     private ShelfFilter filter;
     private string? failed;
+    private bool changingRow;
+    private string? deletedCall;
     private readonly HashSet<string> expanded = [];
     private readonly ProjectSelection selection = new();
     private IReadOnlyList<string> fresh = [];
@@ -162,6 +165,7 @@ public partial class CallsView : UserControl
     internal void Refresh(bool visible, bool starting)
     {
         // Any file that changes its state may change the list: a new one, an end, an error.
+        if (changingRow) return;
         var jobs = string.Join(";", client.FileJobs.Select(job => $"{job.Call}:{job.State}:{job.Stage}"));
         if (!refresh.Take(visible, starting || client.Busy || client.CoreLost, client.Recordings?.Folder, jobs, client.FileJob?.State)) return;
         refresh.Pending = true;
@@ -183,6 +187,7 @@ public partial class CallsView : UserControl
 
     private void Choose(ShelfFilter value)
     {
+        if (changingRow) return;
         var changed = filter != value;
         filter = value;
         DrawFilters();
@@ -217,6 +222,7 @@ public partial class CallsView : UserControl
 
     internal void Draw()
     {
+        if (changingRow) return;
         selection.Retain((client.Calls ?? []).Where(call => call.Sort != Kinds.Project).Select(call => call.Id));
         if (filter == ShelfFilter.Projects && client.Calls?.Any(call => call.Sort == Kinds.Project) != true) filter = ShelfFilter.All;
         DrawFilters();
@@ -316,6 +322,7 @@ public partial class CallsView : UserControl
 
     internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null) => run(async () =>
     {
+        if (changingRow) return;
         listening.Stop();
         if (sign != null && state != null && client.Calls?.Any(item => item.Id == call && item.Sort == Kinds.Project) != true)
             Opening?.Invoke(call, sign, state);
@@ -364,21 +371,7 @@ public partial class CallsView : UserControl
             Text = CallsText.Deleting(call), TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 2, 0, 8),
         });
         var delete = new Button { Content = "Удалить", Style = (Style)FindResource("Primary"), Padding = new Thickness(14, 0, 14, 0) };
-        delete.Click += (_, _) => run(async () =>
-        {
-            asked = null;
-            listening.Stop(); // Open files cannot be thrown away.
-            try
-            {
-                await client.DeleteCallAsync(call.Id);
-                files.Forget(call.Id);
-            }
-            finally
-            {
-                refresh.Invalidate();
-                if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
-            }
-        });
+        delete.Click += (_, _) => run(() => Delete(call));
         var keep = new Button { Content = "Оставить", Margin = new Thickness(6, 0, 0, 0) };
         keep.Click += (_, _) => Back(call.Id);
         var actions = new StackPanel { Orientation = Orientation.Horizontal };
@@ -395,6 +388,82 @@ public partial class CallsView : UserControl
             Back(call.Id);
         };
         return frame;
+    }
+
+    private async Task Delete(SavedCall call)
+    {
+        if (changingRow) return;
+        asked = null;
+        Draw();
+        rows.TryGetValue(call.Id, out var row);
+        changingRow = true;
+        OpenButton.Focus();
+        RestoreButton.IsEnabled = false;
+        Rows.IsHitTestVisible = false;
+        try
+        {
+            if (client.Id == call.Id) listening.Release();
+            else listening.Stop();
+            await client.DeleteCallAsync(call.Id);
+            files.Forget(call.Id);
+            deletedCall = call.Id;
+            if (row != null && row.IsVisible) await row.Transition(false);
+            await client.ListCallsAsync();
+        }
+        finally
+        {
+            row?.ResetTransition();
+            Rows.IsHitTestVisible = true;
+            changingRow = false;
+            RestoreButton.IsEnabled = true;
+            DeletedNote.Visibility = deletedCall == null ? Visibility.Collapsed : Visibility.Visible;
+            refresh.Invalidate();
+            Draw();
+            if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
+        }
+    }
+
+    private void Restore(object sender, RoutedEventArgs e) => run(RestoreDeleted);
+
+    internal Task DeleteDemoRow(string call) => Delete(client.Calls!.First(item => item.Id == call));
+
+    internal async Task RestoreDeleted()
+    {
+        if (changingRow || deletedCall is not { } call) return;
+        changingRow = true;
+        RestoreButton.IsEnabled = false;
+        RecordRow? row = null;
+        try
+        {
+            await client.RestoreCallAsync(call);
+            deletedCall = null;
+            await client.ListCallsAsync();
+            changingRow = false;
+            DeletedNote.Visibility = Visibility.Collapsed;
+            Draw();
+            if (!rows.TryGetValue(call, out row) || !Rows.Children.Contains(row))
+            {
+                filter = ShelfFilter.All;
+                Draw();
+            }
+            changingRow = true;
+            if (rows.TryGetValue(call, out row) && row.IsVisible)
+            {
+                Rows.IsHitTestVisible = false;
+                await row.Transition(true);
+            }
+        }
+        finally
+        {
+            row?.ResetTransition();
+            Rows.IsHitTestVisible = true;
+            changingRow = false;
+            RestoreButton.IsEnabled = true;
+            DeletedNote.Visibility = deletedCall == null ? Visibility.Collapsed : Visibility.Visible;
+            refresh.Invalidate();
+            Draw();
+            if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
+        }
     }
 
     /// <summary>A new name in place of the row. Enter keeps it, Esc leaves the old one.</summary>
@@ -453,6 +522,7 @@ public partial class CallsView : UserControl
 
     private void Ask(SavedCall call)
     {
+        if (changingRow) return;
         if (call.Sort == Kinds.Project)
         {
             var menu = new ContextMenu();
@@ -480,6 +550,7 @@ public partial class CallsView : UserControl
 
     private void Rename(SavedCall call)
     {
+        if (changingRow) return;
         asked = (call.Id, Renaming(call));
         Draw();
     }
@@ -522,6 +593,7 @@ public partial class CallsView : UserControl
         private readonly RaySign ring, kind;
         private readonly Ellipse disc;
         private readonly StackPanel buttons;
+        private readonly FrameworkElement[] textParts;
         private SavedCall call = null!;
         private FileWork? file;
         private (SavedCall, FileWork?, bool Busy, string? Shown, string? Folder, string Day)? drawn;
@@ -605,6 +677,7 @@ public partial class CallsView : UserControl
             expand.Width = 26;
             expand.Padding = new Thickness(0);
             Children.Add(expand);
+            textParts = [words, right, picture, disc, shelf, expand];
             // Buttons of a row show up under the mouse and the keyboard, as in the mock-up.
             MouseEnter += (_, _) => Lit();
             MouseLeave += (_, _) => Lit();
@@ -701,6 +774,70 @@ public partial class CallsView : UserControl
             Show(find, work != null && next != FileAction.Find && FileText.CanFind(work));
             if (focused != null && (focused == action || focused == find || focused == delete) &&
                 (!focused.IsVisible || !focused.IsEnabled)) FocusOpen();
+        }
+
+        public async Task Transition(bool returning)
+        {
+            if (!RayMotion.Current.Allows(RayRole.Morph)) return;
+            UpdateLayout();
+            var height = ActualHeight;
+            if (height <= 0) return;
+            var margin = Margin;
+            ClipToBounds = true;
+            void Size(double progress)
+            {
+                Height = height * progress;
+                Margin = new Thickness(margin.Left, margin.Top * progress, margin.Right, margin.Bottom * progress);
+            }
+            void Silence(double amount)
+            {
+                ring.Silence = kind.Silence = amount;
+                var text = Math.Clamp((amount * 560 - 120) / 300, 0, 1);
+                text *= text;
+                foreach (var part in textParts)
+                {
+                    part.Opacity = 1 - text;
+                    part.RenderTransform = new TranslateTransform(-8 * text, 0);
+                }
+            }
+            if (returning)
+            {
+                Silence(1);
+                Size(0);
+                await Animate(240, p => Size(Ease(p)));
+                await Animate(560, p => Silence(1 - p));
+            }
+            else
+            {
+                await Animate(560, Silence);
+                await Animate(240, p => Size(1 - Ease(p)));
+            }
+        }
+
+        private static double Ease(double p) => p * p * (3 - 2 * p);
+
+        private async Task Animate(int milliseconds, Action<double> frame)
+        {
+            var clock = Stopwatch.StartNew();
+            while (IsVisible && RayMotion.Current.Allows(RayRole.Morph) && clock.ElapsedMilliseconds < milliseconds)
+            {
+                frame((double)clock.ElapsedMilliseconds / milliseconds);
+                await Task.Delay(16);
+            }
+            frame(1);
+        }
+
+        public void ResetTransition()
+        {
+            ClearValue(HeightProperty);
+            ClipToBounds = false;
+            Margin = new Thickness(Margin.Left, 0, 0, 2);
+            ring.Silence = kind.Silence = 0;
+            foreach (var part in textParts)
+            {
+                part.ClearValue(OpacityProperty);
+                part.ClearValue(RenderTransformProperty);
+            }
         }
 
         public void Press() => list.Open((string)Tag, sign, ring.State);

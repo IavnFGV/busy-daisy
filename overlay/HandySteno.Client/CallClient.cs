@@ -239,6 +239,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> OpenProjectAsync(string project) => Command("open_project", new { project });
     /// <summary>Throws away the whole folder of a call.</summary>
     public Task<bool> DeleteCallAsync(string call) => Command("delete_call", new { call });
+    public Task<bool> RestoreCallAsync(string call) => Command("restore_call", new { call });
 
     /// <summary>The row an item of the minutes points to.</summary>
     public FeedRow? FindRow(int? utterance, int? offset) =>

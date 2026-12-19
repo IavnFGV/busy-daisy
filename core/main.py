@@ -95,9 +95,21 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
 
             def muted():
                 return headset.off if headset is not None else microphone.read(DEVICES['mic'][0]['name'])
+            trash = folder / 'trash'
+            trash.mkdir()
+
+            def demo_remove(path):
+                if path.is_dir():
+                    path.rename(trash / path.name)
+                else:
+                    erase(path)
+
+            def demo_restore(path, _):
+                (trash / path.name).rename(path)
+
             service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None),
                                   lambda: DEVICES, publish, recordings=recordings, connections=connections,
-                                  microphone=microphone, remove=erase, vd_workspace=invent_vd(folder / 'vd'))
+                                  microphone=microphone, remove=demo_remove, restore=demo_restore, vd_workspace=invent_vd(folder / 'vd'))
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 

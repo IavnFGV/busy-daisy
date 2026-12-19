@@ -83,6 +83,13 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        await window.CallsPage.DeleteDemoRow("20000000-planerka");
+        CheckReading(client.Calls!.All(call => call.Id != "20000000-planerka") && window.CallsPage.DeletedNote.IsVisible, "Удалённая запись исчезла из списка");
+        await Task.Delay(150);
+        shot("list-deleted");
+        await window.CallsPage.RestoreDeleted();
+        CheckReading(client.Calls!.Any(call => call.Id == "20000000-planerka") && !window.CallsPage.DeletedNote.IsVisible, "Запись вернулась после отмены");
+        await Task.Delay(150);
         window.CallsPage.ExpandProject("project-demo-lecture");
         await Task.Delay(150);
         shot("project-list");
@@ -409,6 +416,7 @@ internal sealed partial class RecordingsDemo
     /// <summary>Answers commands as the core would, with the invented recordings.</summary>
     private sealed class DemoCore(RecordingsDemo demo) : ICoreChannel
     {
+        private Dictionary<string, object?>? deleted;
         private readonly Channel<string> lines = Channel.CreateUnbounded<string>();
 
         public void Say(object message) => lines.Writer.TryWrite(JsonSerializer.Serialize(message));
@@ -426,6 +434,19 @@ internal sealed partial class RecordingsDemo
             {
                 case "list_calls":
                     Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.Library() });
+                    break;
+                case "delete_call":
+                    deleted = demo.Find(args.GetProperty("call").GetString()!);
+                    demo.calls.Remove(deleted);
+                    if (demo.client.Id == (string)deleted["id"]!) Say(new { type = "session_closed" });
+                    break;
+                case "restore_call":
+                    if (deleted != null && (string)deleted["id"]! == args.GetProperty("call").GetString())
+                    {
+                        demo.calls.Add(deleted);
+                        deleted = null;
+                    }
+                    else reply = new { type = "reply", id, ok = false, error = new { code = "unknown_call", message = "Эту запись уже нельзя вернуть." } };
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
