@@ -700,7 +700,12 @@ public partial class OverlayWindow : Window
 
     private void Shortcut(object sender, KeyEventArgs e)
     {
-        if (e.Key == Key.Escape && Idle) { e.Handled = true; Close(); return; }
+        if (e.Key == Key.Escape)
+        {
+            if (MinutesStrip.MenuOpen) { MinutesStrip.CloseMenu(); e.Handled = true; return; }
+            if (Feed.MenuOpen) { Feed.CloseMenu(); e.Handled = true; return; }
+            if (Idle) { e.Handled = true; Close(); return; }
+        }
         if (!MinutesStrip.MenuOpen && !Idle) Feed.Shortcut(e);
     }
 

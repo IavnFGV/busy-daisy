@@ -4,6 +4,7 @@ using System.IO;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
@@ -220,6 +221,9 @@ public partial class MinutesWindow : Window
         savedCall = saved;
         SavedNotice.Margin = new Thickness(0, 0, 0, Player.IsVisible ? 78 : 18);
         SavedNotice.Visibility = Visibility.Visible;
+        // LiveSetting alone is silent in WPF: the screen reader needs the event.
+        (UIElementAutomationPeer.FromElement(SavedNotice) ?? UIElementAutomationPeer.CreatePeerForElement(SavedNotice))
+            ?.RaiseAutomationEvent(AutomationEvents.LiveRegionChanged);
         savedTimer.Stop();
         savedTimer.Start();
     }

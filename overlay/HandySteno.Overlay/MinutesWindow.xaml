@@ -15,13 +15,14 @@
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
                 <DockPanel Height="51">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0"
-                                WindowChrome.IsHitTestVisibleInChrome="True">
+                                WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabIndex="1">
                         <Button x:Name="LiveCallButton" Click="ShowLiveCall" Style="{StaticResource Primary}"
                                 Background="{DynamicResource Record}" Foreground="{DynamicResource Surface}"
                                 Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="Показать окно звонка">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource Surface}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                                           AutomationProperties.LiveSetting="Polite"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
@@ -42,18 +43,21 @@
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
-                    <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"/>
-                    <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"/>
+                    <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"
+                                   AutomationProperties.Name="Запись открыта в своём окне"/>
+                    <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"
+                             AutomationProperties.Name="Идёт запись"/>
                     <TextBlock x:Name="TitleText" FontWeight="SemiBold" VerticalAlignment="Center" Margin="18,0,10,0"/>
                     <Button x:Name="TitleButton" Click="StartRename" Margin="8,0,4,0" Padding="10,0" FontWeight="SemiBold" MaxWidth="460"
-                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Переименовать запись (F2)" Visibility="Collapsed">
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="Переименовать запись (F2)" Visibility="Collapsed"
+                            KeyboardNavigation.TabIndex="0">
                         <TextBlock x:Name="TitleButtonText" TextTrimming="CharacterEllipsis"/>
                     </Button>
                     <TextBox x:Name="TitleEdit" Width="360" Height="36" Margin="8,0,8,0" MaxLength="500" Visibility="Collapsed"
                              WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Название записи"
-                             KeyDown="TitleKey" LostKeyboardFocus="TitleLost"/>
+                             KeyDown="TitleKey" LostKeyboardFocus="TitleLost" KeyboardNavigation.TabIndex="0"/>
                     <TextBlock x:Name="WhenText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               Typography.NumeralAlignment="Tabular"/>
+                               Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
             </Border>
             <Border x:Name="Problems" DockPanel.Dock="Top" Background="{DynamicResource WarningTint}" Padding="18,8" Visibility="Collapsed">
@@ -79,11 +83,15 @@
                 <Button x:Name="NarrowCopyProtocol" Content="Скопировать протокол" Click="CopyMinutes" Style="{StaticResource Quiet}" Margin="14,0,0,0" Visibility="Collapsed"/>
             </StackPanel>
             <DockPanel x:Name="SearchBar" DockPanel.Dock="Top" Margin="14,6,14,6" Visibility="Collapsed">
-                <Button DockPanel.Dock="Right" Content="Закрыть" Click="CloseSearch" ToolTip="Esc" Style="{StaticResource Quiet}"/>
-                <Button DockPanel.Dock="Right" Content="↓" Click="NextMatch" AutomationProperties.Name="Следующее совпадение" ToolTip="Enter"/>
-                <Button DockPanel.Dock="Right" Content="↑" Click="PreviousMatch" AutomationProperties.Name="Предыдущее совпадение" ToolTip="Shift+Enter"/>
+                <Button DockPanel.Dock="Right" Content="Закрыть" Click="CloseSearch" ToolTip="Esc" Style="{StaticResource Quiet}"
+                        KeyboardNavigation.TabIndex="3"/>
+                <Button DockPanel.Dock="Right" Content="↓" Click="NextMatch" AutomationProperties.Name="Следующее совпадение" ToolTip="Enter"
+                        KeyboardNavigation.TabIndex="2"/>
+                <Button DockPanel.Dock="Right" Content="↑" Click="PreviousMatch" AutomationProperties.Name="Предыдущее совпадение" ToolTip="Shift+Enter"
+                        KeyboardNavigation.TabIndex="1"/>
                 <TextBlock x:Name="SearchCount" DockPanel.Dock="Right" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
-                <TextBox x:Name="SearchBox" MinWidth="80" Height="34" TextChanged="SearchTextChanged" AutomationProperties.Name="Найти в разговоре" ToolTip="Найти в разговоре"/>
+                <TextBox x:Name="SearchBox" MinWidth="80" Height="34" TextChanged="SearchTextChanged" AutomationProperties.Name="Найти в разговоре" ToolTip="Найти в разговоре"
+                         KeyboardNavigation.TabIndex="0"/>
             </DockPanel>
             <Grid>
                 <Grid x:Name="CallPage">

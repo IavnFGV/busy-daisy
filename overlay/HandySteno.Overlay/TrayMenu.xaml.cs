@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace HandySteno.Overlay;
@@ -26,8 +27,13 @@ public partial class TrayMenu : Window
         if (!IsVisible) Show();
         if (icon is { } place) Native.PlaceOver(this, place);
         Activate();
-        (RecordButton.IsEnabled ? RecordButton : WindowButton).Focus();
+        var actions = new[] { RecordButton, WindowButton, ExitButton };
+        var first = KeyboardGuide.First(actions.Select(button => button.IsEnabled).ToArray());
+        if (first >= 0) actions[first].Focus();
     }
+
+    /// <summary>The items in reading order: the settings icon in the header, then the actions below.</summary>
+    private Button[] Items => [SettingsButton, RecordButton, WindowButton, ExitButton];
 
     internal void Draw(TrayState now)
     {
@@ -59,9 +65,24 @@ public partial class TrayMenu : Window
 
     private void Key(object sender, KeyEventArgs e)
     {
-        if (e.Key != System.Windows.Input.Key.Escape) return;
+        if (e.Key == System.Windows.Input.Key.Escape)
+        {
+            e.Handled = true;
+            Close2();
+            return;
+        }
+        var step = e.Key switch
+        {
+            System.Windows.Input.Key.Up or System.Windows.Input.Key.Left => -1,
+            System.Windows.Input.Key.Down or System.Windows.Input.Key.Right => 1,
+            _ => 0,
+        };
+        if (step == 0) return;
         e.Handled = true;
-        Close2();
+        var items = Items;
+        var at = Array.IndexOf(items, Keyboard.FocusedElement as Button);
+        var next = KeyboardGuide.Move(at, items.Select(button => button.IsEnabled).ToArray(), step);
+        if (next >= 0) items[next].Focus();
     }
 
     private void Away(object sender, EventArgs e) => Close2();

@@ -751,6 +751,10 @@ public partial class CallsView : UserControl
             expand.Width = 26;
             expand.Padding = new Thickness(0);
             Children.Add(expand);
+            // Reading order in a row: the project arrow on the left, the row itself, then its buttons on the right.
+            expand.TabIndex = 0;
+            open.TabIndex = 1;
+            KeyboardNavigation.SetTabIndex(shelf, 2);
             textParts = [words, right, picture, disc, shelf, expand];
             // Buttons of a row show up under the mouse and the keyboard, as in the mock-up.
             MouseEnter += (_, _) => Lit();
