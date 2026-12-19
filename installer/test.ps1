@@ -1,4 +1,4 @@
-# Installs two builds in a disposable Windows environment, then removes the new one.
+﻿# Installs two builds in a disposable Windows environment, then removes the new one.
 # Nothing is stopped except what this script started.
 param([string]$SetupPath, [string]$PreviousSetup = $env:STENO_PREVIOUS_SETUP, [string]$Evidence)
 $ErrorActionPreference = 'Stop'
@@ -39,6 +39,15 @@ function Wait-Window($process) {
         -not (Get-Process python -ErrorAction SilentlyContinue | Where-Object Path -eq $python)) -and
         -not $process.HasExited -and (Get-Date) -lt $deadline)
     Check (-not $process.HasExited -and $process.MainWindowHandle -ne [IntPtr]::Zero) 'the demo starts from the installed folder'
+}
+
+function Close-Records($process) {
+    Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes
+    $mine = New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ProcessIdProperty, $process.Id)
+    $records = [System.Windows.Automation.AutomationElement]::RootElement.FindAll([System.Windows.Automation.TreeScope]::Children, $mine) |
+        Where-Object { $_.Current.Name -like 'Записи*' } | Select-Object -First 1
+    if ($records) { $records.GetCurrentPattern([System.Windows.Automation.WindowPattern]::Pattern).Close() }
+    else { [void]$process.CloseMainWindow() }
 }
 
 function Start-Updater($old, [string]$receipt) {
@@ -129,11 +138,8 @@ try {
     Check ($current -ne $before -and $current.StartsWith($target.Substring(1))) 'the new build replaced the old one'
     Check (-not (Test-Path -LiteralPath $receipt)) 'the new window consumes the update result once'
     Check (-not (Test-Path "$app\app\old-module.dll")) 'files of the old version are gone'
-    [void]$window.CloseMainWindow()
-    if (-not $window.WaitForExit(1500)) {
-        $window.Refresh()
-        [void]$window.CloseMainWindow()
-    }
+    # The topmost «updated» message would be the main window and ignores WM_CLOSE: close «Записи» as a person would.
+    Close-Records $window
     Check ($window.WaitForExit(15000)) 'the reopened program exits'
     Check ((Run "$app\unins000.exe" @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')) -eq 0) 'the uninstallation'
     $deadline = (Get-Date).AddSeconds(20)

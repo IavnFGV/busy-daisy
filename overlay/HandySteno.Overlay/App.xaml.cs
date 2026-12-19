@@ -1,6 +1,7 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.IO;
 using System.Windows;
+using System.Windows.Threading;
 using System.Windows.Media;
 using AppSupport;
 using HandySteno.Client;
@@ -93,6 +94,7 @@ public partial class App : Application
         ProcessChannel channel;
         Preparation? preparation = null;
         UpdateInstall update;
+        Action? afterShow = null;
         try
         {
             // Arguments such as --demo belong to the core.
@@ -100,6 +102,8 @@ public partial class App : Application
             var root = folder is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
             update = new UpdateInstall(support.App, support.Journal, root, demo);
             if (update.TakeResult(e.Args.Contains("--updated")) is { } result)
+                // After the window: the first visible window must be the program's, not this message.
+                afterShow = () =>
             {
                 if (result.Error is { } message)
                     Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Стенограф",
@@ -107,7 +111,7 @@ public partial class App : Application
                             UpdatePage.Open(UpdateChecker.DownloadAddress(support.App, result.Version)))));
                 else
                     Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
-            }
+            };
             channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated").ToArray());
             if (!demo) preparation = new Preparation(root);
         }
@@ -120,6 +124,7 @@ public partial class App : Application
         var first = new OverlayWindow(new CallClient(channel), channel, support, preparation, update);
         first.Show();
         window = first;
+        if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
     }
 
     protected override void OnExit(ExitEventArgs e)
