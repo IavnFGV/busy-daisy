@@ -1,0 +1,340 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — все переходы между окнами</title>
+<style>
+/* Только макет: все переходы по сценариям, чтобы выбрать анимации. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#151515);--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433);--tint:light-dark(#2b46c414,#9db0ff24);
+ --done:light-dark(#1e7a46,#6fd49a);--idea:light-dark(#2b46c4,#9db0ff);--open:light-dark(#b3261e,#ff8a80);--system:light-dark(#77706a,#9c958e);--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--ui)}
+.top{display:flex;flex-wrap:wrap;gap:12px 28px;align-items:end;max-width:1500px;margin:auto;padding:20px 20px 12px}
+.top h1{margin:0;font-size:30px;line-height:1.1;font-weight:650}.top p{margin:6px 0 0;max-width:72ch;color:var(--muted)}
+.legend{display:flex;flex-wrap:wrap;gap:6px;margin-left:auto}
+.legend span{display:flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;font-size:14px;background:var(--raised);border:1px solid var(--line);border-radius:999px}.legend i{width:10px;height:10px;border-radius:50%;background:var(--c)}
+.wrap{display:grid;grid-template-columns:minmax(0,1fr) 380px;gap:16px;max-width:1500px;margin:auto;padding:0 20px 20px}
+@media(max-width:1100px){.wrap{grid-template-columns:1fr}}
+.toc{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}.toc a{padding:4px 12px;border-radius:999px;background:var(--raised);border:1px solid var(--line);color:inherit;text-decoration:none;font-size:14px}.toc a small{color:var(--open);font-weight:700;margin-left:4px}
+.group{margin-bottom:16px;padding:14px 16px 10px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.group h2{margin:0;font-size:18px;font-weight:600}.group>p{margin:2px 0 6px;color:var(--muted);font-size:14px}
+.group svg{display:block;width:100%;height:auto;overflow:visible}
+.node rect{fill:var(--raised);stroke:var(--line);stroke-width:1.2;rx:10}.node text{font:600 15px var(--ui);fill:var(--ink);text-anchor:middle}
+.node.on rect{stroke:var(--accent);stroke-width:2.2}
+.edge path{fill:none;stroke:var(--c);stroke-width:1.8;opacity:.7}.edge circle{fill:var(--surface);stroke:var(--c);stroke-width:2}
+.edge text{font:700 12px var(--ui);fill:var(--c);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.edge{cursor:pointer}.edge:hover path,.edge.on path{opacity:1;stroke-width:3}.edge.on circle{fill:var(--c)}.edge.on text{fill:var(--surface)}
+.edge.picked circle{stroke-width:3.5}
+.rows{margin:4px 0 0;padding:0;list-style:none}
+.rows li{display:grid;grid-template-columns:30px minmax(0,1.1fr) minmax(0,1.5fr) minmax(0,1.3fr);gap:10px;align-items:baseline;padding:6px 8px;border-top:1px solid var(--line);font-size:14px;cursor:pointer;border-radius:6px}
+.rows li:hover{background:var(--line)}.rows li.on{background:var(--tint)}.rows b{color:var(--c)}.rows .ch{color:var(--muted)}.rows .ch.set{color:var(--ink);font-weight:600}
+.side{position:sticky;top:10px;align-self:start;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px;max-height:calc(100vh - 20px);overflow:auto;box-sizing:border-box}
+.side h2{margin:0 0 2px;font-size:19px;line-height:1.3}.side .path{font-size:14px;color:var(--muted)}
+.side h3{margin:16px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.side p{margin:0}.badge{display:inline-flex;align-items:center;gap:6px;margin-top:8px;font-size:13px;font-weight:600;color:var(--c)}.badge i{width:9px;height:9px;border-radius:50%;background:var(--c)}
+.opts{display:grid;gap:4px}.opts label{display:flex;gap:8px;align-items:flex-start;padding:7px 9px;border-radius:9px;cursor:pointer}.opts label:hover{background:var(--line)}
+.opts input{margin:3px 0 0;accent-color:var(--accent)}.opts label:has(input:checked){background:var(--tint)}
+textarea{box-sizing:border-box;width:100%;min-height:64px;padding:8px 10px;font:inherit;font-size:14px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;resize:vertical}
+.nav{display:flex;flex-wrap:wrap;gap:6px;margin-top:14px}.nav button,.tools button{min-height:38px;padding:0 14px;font:inherit;font-size:14px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:9px;cursor:pointer}
+.nav .go{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+a{color:var(--accent)}.count{font-size:13px;color:var(--muted);margin-top:10px}.empty{color:var(--muted)}
+.tools{display:flex;flex-wrap:wrap;gap:6px;max-width:1500px;margin:auto;padding:0 20px 24px}
+#out{display:block;box-sizing:border-box;width:calc(100% - 40px);max-width:1460px;margin:0 auto 30px;min-height:160px;font-family:ui-monospace,Consolas,monospace;font-size:13px}#out[hidden]{display:none}
+/* Previews */
+.pvbox{margin:6px 0 4px;border-radius:10px;overflow:hidden}.pvbar{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--muted)}.pvbar b{color:var(--ink);font-weight:600;flex:1}
+.pvbar button,.cat button{min-height:30px;padding:0 10px;font:inherit;font-size:13px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:8px;cursor:pointer}
+.opts label.showing{outline:2px solid var(--accent);outline-offset:-2px}
+dialog{padding:16px;border:1px solid var(--line);border-radius:14px;background:var(--surface);color:var(--ink)}dialog::backdrop{background:#0008}
+dialog h3{margin:0 0 10px;font-size:17px}
+.cat{margin-bottom:16px;padding:14px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px}
+.cat h2{margin:0;font-size:18px;font-weight:600}.cat>p{margin:2px 0 10px;color:var(--muted);font-size:14px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.card{display:grid;gap:4px;font-size:13px}.card b{font-size:14px;font-weight:600}.card small{color:var(--muted)}.card .pvbox{cursor:zoom-in}
+.cat[data-closed] .cards{display:none}
+/* The map: every window and state on one sheet, transitions coloured by scenario. */
+.map{max-width:1500px;margin:0 auto 16px;padding:0 20px;box-sizing:border-box}
+.map .sheet{position:relative;padding:16px 16px 10px;background:radial-gradient(120% 90% at 0 0,light-dark(#2b46c40d,#9db0ff12),transparent 60%),radial-gradient(90% 80% at 100% 100%,light-dark(#00808c0f,#63d6d612),transparent 60%),var(--surface);border:1px solid var(--line);border-radius:18px}
+.map h2{margin:0;font-size:20px;font-weight:650}.map .sub{margin:2px 0 8px;color:var(--muted);font-size:14px}
+.map svg{display:block;width:100%;height:auto}
+.map .lane rect{fill:light-dark(#17151306,#ffffff07);rx:16}.map .lane text{font:600 13px var(--ui);fill:var(--muted);letter-spacing:.04em;text-transform:uppercase}
+.map .mnode rect{fill:var(--raised);stroke:var(--line);stroke-width:1.2;rx:12;transition:stroke .2s,opacity .2s}
+.map .mnode text{font:600 13.5px var(--ui);fill:var(--ink);dominant-baseline:central}
+.map .mnode circle{fill:var(--c)}
+.map .medge path{fill:none;stroke:var(--c);stroke-width:2;opacity:.55;stroke-linecap:round;transition:opacity .2s,stroke-width .2s}
+.map .medge .hit{stroke:transparent;stroke-width:14;opacity:1}
+.map .medge circle.badge{fill:var(--surface);stroke:var(--c);stroke-width:1.8}.map .medge text{font:700 11px var(--ui);fill:var(--c);text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.map .medge{cursor:pointer}.map .medge .run{fill:var(--c);opacity:0}
+.map svg.focus .medge:not(.hot) path{opacity:.08}.map svg.focus .medge:not(.hot) circle.badge,.map svg.focus .medge:not(.hot) text{opacity:.15}
+.map svg.focus .mnode:not(.hot){opacity:.35}.map .mnode.hot rect{stroke:var(--accent);stroke-width:2}
+.map .medge.hot path{opacity:1;stroke-width:3}.map .medge.hot .run{opacity:1}
+.map .keys{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}.map .keys button{display:flex;align-items:center;gap:6px;min-height:30px;padding:0 12px;font:inherit;font-size:13px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.map .keys button i{width:14px;height:3px;border-radius:2px;background:var(--c)}.map .keys button[aria-pressed=true]{border-color:var(--c);box-shadow:0 0 0 1px var(--c)}
+@media (prefers-reduced-motion:reduce){.map .medge .run{display:none}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Все переходы по сценариям</h1><p>Каждый блок — один сценарий. Окна стоят в ряд по ходу дела. Дуга сверху — шаг вперёд, дуга снизу — шаг назад, номер на дуге — переход. Нажмите номер или строку: справа будет, что сейчас, варианты анимации и макет.</p></div>
+  <div class="legend" id="legend"></div>
+</header>
+<section class="map" id="map" aria-label="Карта всех переходов"></section>
+<div class="wrap">
+  <div><nav class="toc" id="toc"></nav><section class="cat" id="cat" data-closed><h2>Наши анимации <button id="catToggle">Показать все</button></h2><p>Все анимации, которые предлагаются в переходах. Нажмите на показ, чтобы увидеть крупно.</p><div class="cards" id="cards"></div></section><div id="groups"></div></div>
+<dialog id="big"><h3 id="bigTitle"></h3><div id="bigBox"></div><p style="margin:10px 0 0;text-align:right"><button onclick="big.close()" style="min-height:36px;padding:0 16px;font:inherit;border-radius:9px;border:1px solid var(--line);background:var(--raised);color:inherit">Закрыть</button></p></dialog>
+  <aside class="side" id="side" aria-live="polite"></aside>
+</div>
+<div class="tools"><button id="export">Собрать решения списком</button><button id="clear">Сбросить мои выборы</button></div>
+<textarea id="out" hidden aria-label="Решения списком"></textarea>
+<script src="ray-icons.js"></script>
+<script src="ray-icons-chosen.js"></script>
+<script src="anim-previews.js"></script>
+<script>
+const $=id=>document.getElementById(id);
+const kinds={chosen:['Решено, сделать в программе','var(--idea)'],done:['Анимация есть в макете','var(--done)'],idea:['Предложена в two-windows','var(--idea)'],open:['Не решено','var(--open)'],system:['Делает Windows','var(--system)']};
+
+const N={
+ start:[95,90,'Запуск с ярлыка'],models:[260,90,'Скачивание моделей'],taskbar:[95,230,'Панель задач'],tray:[95,370,'Значок у часов'],screen:[95,560,'Показ экрана'],
+ hub:[260,300,'Пульт / меню у часов',1],quit:[260,560,'Выход'],
+ prep:[445,90,'Подготовка'],live:[445,250,'Звонок идёт'],strip:[445,380,'Полоса'],mic:[445,500,'Микрофон выключен'],micCheck:[445,560,'Сверка микрофона'],saving:[445,640,'Сохраняем звонок'],
+ list:[670,90,'Список'],rec:[670,250,'Запись в том же окне'],file:[670,400,'Файл в очереди'],project:[670,520,'Проект'],deleted:[670,650,'Удалённая строка'],
+ meet:[895,90,'Протокол встречи'],recwin:[895,250,'Окно записи'],video:[895,400,'Видео в своём окне'],minutes:[895,550,'Протокол записи в окне'],
+ settings:[1115,160,'Настройки'],warn:[445,700,'Звонок с предупреждением'],saveErr:[445,760,'Ошибка сохранения'],dlErr:[260,640,'Скачивание прервано'],updReady:[1115,600,'Обновление готово'],exitAsk:[260,700,'Вопрос при выходе'],hidden:[95,640,'Окна скрыты'],crashRec:[670,720,'Восстановленный звонок'],update:[1115,330,'Скачивание обновления'],write:[1115,500,'Письмо разработчику'],
+};
+const openWin=['Проявляется с лёгким увеличением (0,92 → 1), 0,35 с','Вырастает из кнопки, которой его вызвали','Как у Windows (системная анимация)','Сразу, без анимации'];
+// id, from, to, trigger, what happens now, status, options, mock-up
+const E=[
+ [1,'start','models','Первый запуск, моделей нет','Знак превращается в стрелку, капли наполняют кольцо до 250 штрихов, в конце встряхивается и снова становится ромашкой.','done',['Как в download.html'],'download.html'],
+ [2,'models','hub','Модели скачаны','Кольцо собралось в знак. Что дальше с окном скачивания — не решено.','open',['Знак уменьшается и становится значком пульта, окно скачивания гаснет','Окно скачивания гаснет, пульт проявляется','Сразу, без анимации'],'download.html'],
+ [3,'start','hub','Запуск с ярлыка','Пульт проявляется с лёгким увеличением.','idea',[...openWin.slice(0,1),'Выезжает снизу от панели задач',...openWin.slice(2)],'two-windows.html'],
+ [4,'tray','hub','Клик по значку у часов','В two-windows (вариант «Панель у часов»): значок поднимается из трея, панель вырастает вокруг него, ромашка садится в шапку. Закрытие — обратно в трей.','idea',['Значок из трея поднимается и становится пультом, закрытие — обратно в трей','Всплывает снизу, как громкость Windows','Проявляется на месте'],'two-windows.html'],
+ [5,'taskbar','prep','Правый клик → «Записать звонок»','Окно «Звонок» появляется. Список переходов рисует сама Windows.','open',['Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки',...openWin],'two-windows.html'],
+ [6,'taskbar','list','Правый клик → «Все записи» или недавняя','Окно «Записи» появляется; недавняя запись сразу открыта.','open',['Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки',...openWin,'Для недавней: список, затем обычный разворот записи'],'two-windows.html'],
+ [7,'hub','prep','«Записать звонок»','Окно «Звонок» проявляется рядом с пультом.','open',['Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки',...openWin,'Ромашка пульта перелетает и становится кольцами окна звонка'],'two-windows.html'],
+ [8,'hub','list','«Записи и файлы»','Окно «Записи» проявляется рядом с пультом.','open',['Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки',...openWin],'two-windows.html'],
+ [9,'prep','live','«Начать запись»','Содержимое сменяется затуханием, «Записи» уходят в панель задач.','idea',['Малые кольца уровня у микрофона и звука перелетают в большие кольца «Я» и «Собеседники»','Простая смена затуханием','Сразу'],'two-windows.html'],
+ [10,'live','strip','«Свернуть в полосу»','Окно за 0,55 с сжимается в полосу сверху по центру.','done',['Сжимается в полосу (как в макете)','Сразу'],'two-windows.html'],
+ [11,'strip','live','«Развернуть» в полосе звонка','Звонок был свёрнут в узкую полосу сверху экрана, чтобы не закрывать встречу. Кнопка со стрелкой вверх раскрывает полосу обратно в полное окно с кольцами и текстом, за 0,55 с.','done',['Обратно тем же путём','Сразу'],'two-windows.html'],
+ [12,'live','list','«Все записи» во время звонка','«Записи» открываются, звонок прилипает сбоку или сворачивается в полосу.','idea',['Прилипает сбоку','Сворачивается в полосу'],'two-windows.html'],
+ [13,'list','live','Красная строка или кнопка «Идёт звонок 1:08»','Окно звонка выходит вперёд.','open',['Поднимается и на миг ярче вспыхивает точка записи','Если было полосой — раскрывается','Просто поднимается'],'two-windows.html'],
+ [14,'live','mic','Я выключил микрофон: кнопка на гарнитуре или в окне','Кольцо «Я» рассыпается, и из тех же лучей складывается перечёркнутый микрофон, рядом слова «микрофон выключен», 0,9 с. Уже в программе. Черта теперь ярче и светится красным (выбор автора 19 декабря, mic.html).','done',['Как в mic.html, черта ярче со свечением','Как в mic.html, черта как была'],'mic.html'],
+ [15,'mic','live','Я снова включил микрофон','Перечёркнутый микрофон рассыпается и собирается обратно в кольцо «Я», тем же путём.','done',['Обратно тем же путём'],'mic.html'],
+ [44,'live','micCheck','Значок разошёлся с микрофоном: показано «выключен», а звук идёт','Программа спрашивает, и открывается сверка: нажимаешь кнопку гарнитуры, отвечаешь, горит ли лампочка. Красная черта падает или расходится, нажатия заполняют кольцо по четверти, итог собирает знак. Уже в программе.','done',['Как в mic-check.html','Как в mic-check.html, черта ярче со свечением'],'mic-check.html'],
+ [45,'micCheck','live','Сверка закончилась или «Не сейчас»','Итог собирается в знак, дальше значок следует за тем, что выяснилось.','done',['Как в mic-check.html'],'mic-check.html'],
+ [16,'live','saving','«Остановить»','Кольцо сохранения заполняется.','done',['Кольцо загрузки (как в макете)','Кольца звонка гаснут в точки, потом кольцо сохранения'],'two-windows.html'],
+ [17,'saving','rec','Звонок сохранён','Окно звонка гаснет, строка перелетает в список, запись открывается с протоколом.','idea',['Строка-карточка летит в список (как в макете)','Кольцо сохранения становится ромашкой записи и летит в её строку, потом обычный разворот','Без перелёта, сообщение «Звонок сохранён»'],'two-windows.html'],
+ [18,'list','rec','Клик по записи','Случайно один из трёх: размыкается, катится, волной. Ромашка разворачивается в шкалу времени.','done',['Случайный из трёх (как сейчас)','Всегда «Размыкается»','Всегда «Катится»','Всегда «Волной»'],'recording-window.html'],
+ [19,'rec','list','«Все записи», Esc, крестик записи','Шкала времени собирается обратно в ромашку, ромашка возвращается в строку.','done',['Обратно тем же путём'],'recording-window.html'],
+ [20,'list','recwin','Правый клик → «Открыть в новом окне», колёсико','Окно вырастает из ромашки, встаёт по центру, потом обычный разворот.','done',['Как в макете','Без роста окна: окно проявляется, ромашка перелетает'],'two-windows.html'],
+ [21,'recwin','list','Крестик окна записи, «Закрыть» в строке','Запись сворачивается в ромашку, окно сжимается в неё, ромашка летит в строку.','done',['Как в макете','Окно просто гаснет'],'two-windows.html'],
+ [22,'recwin','list','«Все записи» в окне записи','Список поднимается вперёд.','open',['Просто поднимается','Поднимается, строка этой записи коротко подсвечивается'],'two-windows.html'],
+ [23,'list','deleted','«Удалить»','Лучи сжимаются в точки и гаснут, строка уходит влево и схлопывается.','done',['Как в макете','Строка просто схлопывается'],'two-windows.html'],
+ [24,'deleted','list','«Отменить»','Строка раскрывается, точки вырастают в лучи.','done',['Обратно тем же путём'],'two-windows.html'],
+ [25,'recwin','deleted','«Ещё → Удалить запись»','Окно сворачивается в строку, затем удаление как в №23.','done',['Как в макете'],'two-windows.html'],
+ [26,'list','file','«Открыть файл», перетащить файл','Знак файла встаёт в очередь, ход обработки виден кольцом.','done',['Как в recording-window.html'],'recording-window.html'],
+ [27,'file','rec','Файл обработан → «Открыть»','Знак из очереди разворачивается в запись.','done',['Как в recording-window.html'],'recording-window.html'],
+ [28,'list','project','Собрать проект, раскрыть проект','Знаки записей слетаются в знак проекта; раскрытие сдвигает строки.','done',['Как в recording-window.html'],'recording-window.html'],
+ [29,'rec','video','«Открепить» видео','Кадр перелетает в своё маленькое окно.','done',['Как в recording-window.html'],'recording-window.html'],
+ [30,'video','rec','Вернуть видео','Кадр летит обратно в запись.','done',['Обратно тем же путём'],'recording-window.html'],
+ [31,'rec','minutes','Протокол в своё окно','Отдельного перехода ещё нет.','open',['Протокол выезжает из своей вкладки','Окно проявляется',...openWin.slice(2)],'minutes-window.html'],
+ [32,'live','meet','Запись началась с протоколом','Окно протокола встречи приклеено к левому боку окна звонка и стоит всю запись. Выбран вариант А, см. minutes-options.html; нарисовано в two-windows.html.','open',['Открывается рядом само, если протокол включён; выезжает из полосы «Протокол»','Открывается рядом само и проявляется','Только по кнопке «Протокол»'],'minutes-window.html'],
+ [33,'hub','settings','Шестерёнка','Окно настроек появляется, сразу на «Обновлении», если оно есть.','open',['Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки',...openWin,'Выезжает справа'],'window.html'],
+ [34,'settings','update','«Скачать обновление»','Знак в стрелку, кольцо из 96 штрихов, в конце встряхивается.','done',['Как в download.html'],'download.html'],
+ [35,'settings','write','«Написать разработчику» → «Отправить»','Сейчас просто страница настроек.','open',['Смена страницы без анимации','После отправки знак коротко улетает вверх и возвращается','Только сообщение «Отправлено»'],'window.html'],
+ [36,'screen','hub','Начался показ экрана','Все окна прячутся сразу.','system',['Сразу — так безопаснее'],'two-windows.html'],
+ [37,'list','quit','Крестик «Записей», дел нет','Программа выходит.','open',['Как у Windows','Окно гаснет за 0,2 с'],'two-windows.html'],
+ [38,'list','hub','Крестик «Записей» во время звонка или очереди','Окно прячется, запись идёт; при очереди вопрос «Доделать без окна».','open',['Окно уходит в значок у часов','Как у Windows','Сразу'],'two-windows.html'],
+ [40,'meet','live','Крестик окна протокола','Окно закрывается, протокол ведётся дальше; открыть снова — «Показать протокол» в окне звонка.','open',['Уезжает обратно в полосу «Протокол»','Гаснет','Сразу'],'minutes-window.html'],
+ [41,'strip','meet','Звонок свёрнут в полосу или открыты «Записи»','Протокол встречи остаётся на месте и пишется дальше. Не прячется и не сворачивается вместе со звонком.','idea',['Остаётся на месте, без движения','Прилипает к полосе снизу'],'two-windows.html'],
+ [42,'meet','rec','Звонок сохранён','Протокол встречи становится протоколом записи. Как это показать — не решено.','open',['Окно протокола перелетает в запись и становится вкладкой «Протокол»','Окно протокола остаётся открытым, это уже протокол записи','Закрывается; протокол открыт в записи'],'minutes-window.html'],
+ [43,'live','meet','Окно протокола закрыли, потом снова открыли','Кнопка «Показать протокол» в окне звонка открывает его опять.','open',['Выезжает из полосы «Протокол»','Проявляется рядом'],'minutes-window.html'],
+ [39,'recwin','taskbar','Свернуть или развернуть любое окно','Это делает Windows.','system',['Как у Windows'],''],
+ // Found missing by the Codex and Antigravity review, 19 Dec 2026.
+ [46, "prep", "hub", "Крестик или Esc в подготовке", "Передумал звонить: окно сжимается обратно в кнопку, из которой выросло.", "chosen", ["Окно сжимается в кнопку вызова, ромашка улетает в неё (обратно №7)"], ""],
+ [47, "strip", "saving", "«Остановить» в полосе", "Остановить можно прямо из полосы.", "chosen", ["Полоса раскрывается в окно, кольца звонка собираются в кольцо сохранения (как №16)"], ""],
+ [48, "hub", "saving", "«Остановить звонок» в пульте или меню у часов", "Остановить можно, не открывая окно звонка.", "chosen", ["Окно звонка поднимается, кольца собираются в кольцо сохранения (как №16)"], ""],
+ [49, "hub", "live", "«Показать звонок» или Ctrl+Shift+F9", "Звонок спрятан, пульт возвращает его.", "chosen", ["Окно поднимается, точка записи на миг ярче вспыхивает (как №13)"], ""],
+ [50, "mic", "saving", "«Остановить», когда микрофон выключен или идёт сверка", "Остановка не требует сначала включить микрофон.", "chosen", ["Как №16"], ""],
+ [51, "prep", "warn", "Нет микрофона или звука собеседников", "Предупреждение в подготовке, «Начать запись» недоступна, пока нет ни одной дорожки; с одной дорожкой — только явно.", "chosen", ["Без анимации"], ""],
+ [52, "live", "warn", "Устройство отключилось, кончилось место или компьютер просыпается после сна", "Полоса раскрывается в окно, кольцо пропавшей дорожки гаснет в точки тишины, сверху полоса предупреждения; пропуск отмечается в записи.", "chosen", ["Кольцо дорожки гаснет в точки тишины, полоса раскрывается (как №11)"], ""],
+ [53, "warn", "live", "Устройство вернулось или выбрано другое", "Кольцо дорожки снова оживает, предупреждение уходит.", "chosen", ["Точки тишины снова собираются в кольцо"], ""],
+ [54, "saving", "saveErr", "Ошибка сохранения: нет места или доступа", "Окно звонка остаётся, красная полоса ошибки, «Сохранено» не показывается.", "chosen", ["Без анимации"], ""],
+ [55, "saveErr", "saving", "«Повторить» после ошибки сохранения", "Снова кольцо сохранения.", "chosen", ["Как №16"], ""],
+ [56, "saving", "list", "Звонок сохранён, а открыта другая запись", "Чтение не прерывается: окно звонка гаснет, внизу «Звонок сохранён · Открыть».", "chosen", ["Окно звонка гаснет, внизу сообщение со ссылкой"], ""],
+ [57, "start", "crashRec", "Запуск после сбоя во время звонка", "В «Записях» полоса «Восстановлена запись звонка · Открыть», микрофон возвращён.", "chosen", ["Без анимации"], ""],
+ [58, "crashRec", "rec", "«Открыть» восстановленную запись", "Обычный разворот записи.", "chosen", ["Как №18"], ""],
+ [59, "start", "hub", "Запуск, когда программа уже работает", "Вторая копия не запускается: поднимается уже открытое окно.", "chosen", ["Окно просто поднимается"], ""],
+ [60, "models", "dlErr", "Скачивание прервалось: нет сети или места", "Штрихи кольца замирают, полоса с «Повторить» и «Выйти».", "chosen", ["Без анимации"], ""],
+ [61, "dlErr", "models", "«Повторить» скачивание", "Кольцо продолжает с того же места.", "chosen", ["Как в download.html"], ""],
+ [62, "update", "updReady", "Обновление скачано", "Ждёт конца звонка, сохранения, очереди и протокола; потом полоса «Обновление готово · Перезапустить».", "chosen", ["Без анимации"], ""],
+ [63, "updReady", "quit", "«Перезапустить»", "Программа закрывается и запускается новая версия.", "chosen", ["Окно улетает в значок у часов (как №37)"], ""],
+ [64, "list", "exitAsk", "Выход во время сохранения, очереди или итогового протокола", "Вопрос «Доделать в фоне / Выйти сейчас», работа не теряется.", "chosen", ["Без анимации"], ""],
+ [65, "exitAsk", "hub", "«Доделать в фоне»", "Окно уходит, программа работает дальше.", "chosen", ["Окно улетает в значок у часов (как №38)"], ""],
+ [66, "hub", "hidden", "Ctrl+Shift+F9 или начался показ экрана", "Все окна прячутся сразу и запоминают места; анимации в полёте обрываются.", "chosen", ["Сразу"], ""],
+ [67, "hidden", "hub", "Ctrl+Shift+F9 снова или показ экрана закончился", "Окна возвращаются на прежние места.", "chosen", ["Сразу"], ""],
+ [68, "settings", "hub", "Крестик или Esc в настройках", "Настройки закрываются, уже открытое окно настроек повторный вызов просто поднимает.", "chosen", ["Окно сжимается в шестерёнку, ромашка возвращается (обратно №33)"], ""],
+ [69, "write", "settings", "Отмена или ошибка отправки письма", "При ошибке архив сохраняется на диск, черновик не теряется.", "chosen", ["Без анимации"], ""],
+ [70, "minutes", "rec", "Закрыть отдельный протокол записи", "Протокол возвращается во вкладку.", "chosen", ["Протокол уезжает обратно во вкладку (обратно №31)"], ""],
+ [71, "project", "list", "Свернуть проект", "Проект сворачивается в строку.", "chosen", ["Обратно тем же путём, что №28"], ""],
+ [72, "meet", "settings", "Облачный протокол: нет ключа, лимит или ошибка сети", "Запись идёт дальше, старые пункты остаются; в окне протокола кнопка «Открыть настройки».", "chosen", ["Окно настроек вырастает из кнопки (как №33)"], ""],
+ [73, "list", "recwin", "Запись уже открыта в своём окне, её открывают снова", "Дубликат не создаётся: поднимается уже открытое окно.", "chosen", ["Окно просто поднимается"], ""],
+ [74, "rec", "deleted", "«Ещё → Удалить запись» для записи в том же окне", "Плеер и видео останавливаются до корзины; при ошибке корзины строка возвращается.", "chosen", ["Запись сворачивается в строку, лучи гаснут в точки (как №19 и №23)"], ""],
+ [75, "file", "rec", "«Читать готовое» до конца обработки", "Только чтение, правки после готовности.", "chosen", ["Без анимации"], ""],
+ [76, "micCheck", "mic", "Сверка показала, что микрофон выключен", "Значок остаётся выключенным; неизвестный исход подписан словами.", "chosen", ["Как в mic-check.html"], ""],
+];
+const store=JSON.parse(localStorage.getItem('steno-transitions')||'{}');
+// Settled on 19 Dec 2026 (design/two-windows-plan.md, section 6): [animation, chosen by the author, task].
+const DECIDED={"1": ["Как в download.html", true, "есть в программе"], "2": ["Знак уменьшается и становится значком пульта, окно скачивания гаснет", true, "3"], "3": ["Проявляется с лёгким увеличением (0,92 → 1), 0,35 с", true, "3"], "4": ["Значок из трея поднимается и становится пультом, закрытие — обратно в трей", true, "3, 11"], "5": ["Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки", true, "3, 11"], "6": ["Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки", true, "3, 11"], "7": ["Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки", true, "3, 11"], "8": ["Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки", true, "3, 11"], "33": ["Значок кнопки превращается в ромашку и улетает в заголовок нового окна, окно вырастает из кнопки", true, "3, 11"], "9": ["Малые кольца уровня у микрофона и звука перелетают в большие кольца «Я» и «Собеседники»", true, "2"], "10": ["Сжимается в полосу (как в макете)", true, "2"], "11": ["Обратно тем же путём", true, "2"], "12": ["Сворачивается в полосу", true, "2, 4"], "13": ["Поднимается и на миг ярче вспыхивает точка записи", true, "4"], "16": ["Кольцо загрузки (как в макете)", false, "2"], "17": ["Кольцо сохранения становится ромашкой записи и летит в её строку в «Записях», дальше обычный разворот записи; хвост ведёт", true, "2"], "14": ["Как в mic.html, черта ярче со свечением", true, "10"], "15": ["Обратно тем же путём", true, "есть в программе"], "44": ["Как в mic-check.html, черта ярче со свечением", true, "10"], "45": ["Как в mic-check.html", true, "есть в программе"], "32": ["Окно протокола вырастает из левого бока окна «Звонок» и прилипает к нему", false, "9"], "43": ["Окно протокола выезжает из кнопки «Показать протокол» и прилипает к окну «Звонок»", false, "9"], "40": ["Окно протокола уходит в кнопку «Показать протокол» окна «Звонок»", false, "9"], "41": ["Остаётся на месте, без движения", false, "9"], "42": ["Окно протокола сжимается и влетает во вкладку «Протокол» открытой записи", true, "9"], "18": ["Случайный из трёх (как сейчас)", false, "есть в программе"], "19": ["Обратно тем же путём", false, "есть в программе"], "20": ["Как в макете", false, "6"], "21": ["Как в макете", false, "6"], "22": ["Просто поднимается", false, "6"], "39": ["Как у Windows", false, "—"], "23": ["Как в макете", false, "7"], "24": ["Обратно тем же путём", false, "7"], "25": ["Как в макете", false, "7"], "26": ["Как в recording-window.html", false, "есть в программе"], "27": ["Как в recording-window.html", false, "есть в программе"], "28": ["Как в recording-window.html", false, "есть в программе"], "29": ["Как в recording-window.html", false, "есть в программе"], "30": ["Обратно тем же путём", false, "есть в программе"], "31": ["Протокол выезжает из своей вкладки", false, "8"], "34": ["Как в download.html", false, "есть в программе"], "35": ["Ромашка коротко улетает вверх и возвращается, рядом «Отправлено»", true, "3"], "37": ["Окно сжимается и улетает в значок у часов, потом программа закрывается", true, "3"], "38": ["Окно сжимается и улетает в значок у часов, программа работает дальше", true, "3"], "36": ["Сразу — так безопаснее", false, "3"], "46": ["Окно сжимается в кнопку вызова, ромашка улетает в неё (обратно №7)", false, "2"], "47": ["Полоса раскрывается в окно, кольца звонка собираются в кольцо сохранения (как №16)", false, "2"], "48": ["Окно звонка поднимается, кольца собираются в кольцо сохранения (как №16)", false, "3"], "49": ["Окно поднимается, точка записи на миг ярче вспыхивает (как №13)", false, "3"], "50": ["Как №16", false, "2"], "51": ["Без анимации", false, "12"], "52": ["Кольцо дорожки гаснет в точки тишины, полоса раскрывается (как №11)", false, "12"], "53": ["Точки тишины снова собираются в кольцо", false, "12"], "54": ["Без анимации", false, "12"], "55": ["Как №16", false, "12"], "56": ["Окно звонка гаснет, внизу сообщение со ссылкой", false, "4"], "57": ["Без анимации", false, "13"], "58": ["Как №18", false, "13"], "59": ["Окно просто поднимается", false, "13"], "60": ["Без анимации", false, "14"], "61": ["Как в download.html", false, "14"], "62": ["Без анимации", false, "14"], "63": ["Окно улетает в значок у часов (как №37)", false, "14"], "64": ["Без анимации", false, "13"], "65": ["Окно улетает в значок у часов (как №38)", false, "13"], "66": ["Сразу", false, "13"], "67": ["Сразу", false, "13"], "68": ["Окно сжимается в шестерёнку, ромашка возвращается (обратно №33)", false, "3"], "69": ["Без анимации", false, "3"], "70": ["Протокол уезжает обратно во вкладку (обратно №31)", false, "8"], "71": ["Обратно тем же путём, что №28", false, "8"], "72": ["Окно настроек вырастает из кнопки (как №33)", false, "9"], "73": ["Окно просто поднимается", false, "5"], "74": ["Запись сворачивается в строку, лучи гаснут в точки (как №19 и №23)", false, "7"], "75": ["Без анимации", false, "8"], "76": ["Как в mic-check.html", false, "10"]};
+for(const e of E){const d=DECIDED[e[0]];if(!d)continue;let i=e[6].indexOf(d[0]);if(i<0){e[6].unshift(d[0]);i=0;if(store[e[0]]?.opt!=null)store[e[0]].opt++}
+ store[e[0]]??={};store[e[0]].opt??=i;e.task=d[2];e.byAuthor=d[1];if(e[5]==='open'||e[5]==='idea')e[5]='chosen'}
+const save=()=>localStorage.setItem('steno-transitions',JSON.stringify(store));
+
+// Scenarios: windows in the order things happen, and the transitions inside.
+const G=[
+ ['start','Запуск и вызов окон','С чего всё начинается и как пульт, трей и панель задач зовут нужное окно.',['start','models','tray','taskbar','hub','prep','list','settings'],[1,2,3,4,5,6,7,8]],
+ ['call','Звонок','От подготовки до сохранения. Окно «Звонок» не прячется, пока идёт запись.',['prep','live','strip','list','saving','rec'],[9,10,11,12,13,16,17]],
+ ['mic','Микрофон во время звонка','Два разных случая: я сам выключил микрофон — и значок разошёлся с микрофоном, тогда сверка.',['micCheck','live','mic'],[14,15,44,45]],
+ ['meet','Протокол встречи','Окно протокола стоит рядом со звонком всю запись и никуда не девается.',['live','meet','strip','rec'],[32,43,40,41,42]],
+ ['records','Открыть запись','В том же окне — обычным кликом, в своём — правым кликом или колёсиком.',['list','rec','recwin','taskbar'],[18,19,20,21,22,39]],
+ ['delete','Удаление','Из списка или из окна записи. Открытую в своём окне запись из списка удалить нельзя.',['recwin','list','deleted'],[23,24,25]],
+ ['files','Файлы, проекты, видео, протокол записи','Что уже нарисовано в окне записи.',['list','file','project','rec','video','minutes'],[26,27,28,29,30,31]],
+ ['settings','Настройки','Обновление и письмо разработчику.',['hub','settings','update','write'],[33,34,35]],
+ ['back','Назад и остановка отовсюду','Пути назад из каждого окна и остановка звонка откуда угодно.',['hub','prep','strip','mic','saving','live','settings','write','minutes','rec','project','list','recwin'],[46,47,48,49,50,68,69,70,71,73]],
+ ['errors','Ошибки и особые случаи','Нет устройства, отвалилась гарнитура, нет места, сбой, вторая копия, обновление, выход с делами, скрытие окон.',['prep','live','warn','saving','saveErr','list','start','crashRec','rec','hub','models','dlErr','update','updReady','quit','exitAsk','hidden','meet','settings','micCheck','mic','file','deleted'],[51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,72,74,75,76]],
+ ['close','Закрытие и показ экрана','Что происходит с окнами при выходе и показе экрана.',['screen','list','hub','quit'],[37,38,36]],
+];
+let current=null;
+const kindsUsed=Object.entries(kinds).map(([k,[t,c]])=>`<span style="--c:${c}"><i></i>${t} <b>${E.filter(e=>e[5]===k).length}</b></span>`).join('');
+$('legend').innerHTML=kindsUsed;
+const ns="http://www.w3.org/2000/svg",BW=156,BH=44,STEP=170;
+const el=(t,a,p)=>{const e=document.createElementNS(ns,t);for(const k in a)e.setAttribute(k,a[k]);p.append(e);return e};
+function draw(){
+ $('toc').innerHTML=G.map(([id,t,,,ids])=>{const open=ids.filter(i=>E.find(e=>e[0]===i)[5]==='open'&&store[i]?.opt==null).length;return`<a href="#g-${id}">${t}${open?`<small>${open}</small>`:''}</a>`}).join('');
+ $('groups').innerHTML='';
+ for(const [gid,title,text,nodes,ids] of G){
+  const sec=document.createElement('section');sec.className='group';sec.id='g-'+gid;
+  sec.innerHTML=`<h2>${title}</h2><p>${text}</p>`;
+  const es=ids.map(i=>E.find(e=>e[0]===i));
+  // Arc heights grow with distance; arcs over the same span are stacked.
+  const span=e=>Math.abs(nodes.indexOf(e[2])-nodes.indexOf(e[1]));
+  const up=es.filter(e=>nodes.indexOf(e[2])>nodes.indexOf(e[1])),down=es.filter(e=>nodes.indexOf(e[2])<=nodes.indexOf(e[1]));
+  const lift=list=>{const used={},h={};for(const e of [...list].sort((a,b)=>span(a)-span(b))){const a=Math.min(nodes.indexOf(e[1]),nodes.indexOf(e[2])),b=Math.max(nodes.indexOf(e[1]),nodes.indexOf(e[2]));let lvl=0;for(let i=a;i<b;i++)lvl=Math.max(lvl,(used[i]||0));for(let i=a;i<b;i++)used[i]=lvl+1;h[e[0]]=34+lvl*30+Math.max(0,b-a-1)*6}return h};
+  const hu=lift(up),hd=lift(down),top=Math.max(40,...Object.values(hu))+16,bot=Math.max(30,...Object.values(hd))+16;
+  const W=nodes.length*STEP,Hh=top+BH+bot,y0=top;
+  const svg=el('svg',{viewBox:`-10 0 ${W+20} ${Hh}`,role:'img','aria-label':title},sec);svg.style.maxWidth=W*1.1+'px';
+  const cx=i=>i*STEP+STEP/2;
+  const defs=el('defs',{},svg);defs.innerHTML=Object.entries(kinds).map(([k,[,c]])=>`<marker id="m-${gid}-${k}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="${c}"/></marker>`).join('');
+  for(const e of es){
+   const [id,a,b,,,k]=e,i=nodes.indexOf(a),j=nodes.indexOf(b),g=el('g',{class:'edge','data-id':id,tabindex:0,role:'button','aria-label':'Переход '+id,style:`--c:${kinds[k][1]}`},svg);
+   let d,mx,my;
+   if(i===j){mx=cx(i);my=y0+BH+30;d=`M${cx(i)-18},${y0+BH} C${cx(i)-30},${my+14} ${cx(i)+30},${my+14} ${cx(i)+18},${y0+BH+2}`}
+   else if(j>i){const h=hu[id],x1=cx(i)+10,x2=cx(j)-10;mx=(x1+x2)/2;my=y0-h;d=`M${x1},${y0} C${x1},${y0-h*1.33} ${x2},${y0-h*1.33} ${x2},${y0-2}`}
+   else{const h=hd[id],x1=cx(i)-10,x2=cx(j)+10;mx=(x1+x2)/2;my=y0+BH+h;d=`M${x1},${y0+BH} C${x1},${y0+BH+h*1.33} ${x2},${y0+BH+h*1.33} ${x2},${y0+BH+2}`}
+   el('path',{d,'marker-end':`url(#m-${gid}-${k})`},g);el('circle',{cx:mx,cy:my,r:11},g);el('text',{x:mx,y:my},g).textContent=id;
+   g.onclick=()=>pick(id);g.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();pick(id)}};
+  }
+  nodes.forEach((n,i)=>{const g=el('g',{class:'node','data-n':n},svg);el('rect',{x:cx(i)-BW/2,y:y0,width:BW,height:BH},g);el('text',{x:cx(i),y:y0+BH/2+5},g).textContent=N[n][2]});
+  const ul=document.createElement('ul');ul.className='rows';
+  ul.innerHTML=es.map(([id,a,b,why,,k,opts])=>{const m=store[id];return`<li data-id="${id}" style="--c:${kinds[k][1]}"><b>${id}</b><span>${N[a][2]} → ${N[b][2]}</span><span>${why}</span><span class="ch ${m?.opt!=null?'set':''}">${m?.opt!=null?opts[m.opt]:kinds[k][0]}</span></li>`}).join('');
+  ul.onclick=ev=>{const li=ev.target.closest('li');if(li)pick(+li.dataset.id)};
+  sec.append(ul);$('groups').append(sec);
+ }
+ paint();
+}
+function paint(){
+ document.querySelectorAll('.edge').forEach(g=>{const id=+g.dataset.id;g.classList.toggle('on',id===current);g.classList.toggle('picked',store[id]?.opt!=null)});
+ document.querySelectorAll('.rows li').forEach(li=>li.classList.toggle('on',+li.dataset.id===current));
+ const e=current&&E.find(x=>x[0]===current);
+ document.querySelectorAll('.node').forEach(g=>g.classList.toggle('on',!!e&&[e[1],e[2]].includes(g.dataset.n)));
+}
+// The order of walking: scenario by scenario.
+const order=[...new Set(G.flatMap(g=>g[4]))];
+function pick(id){current=id;paint();side()}
+function side(){
+ const e=E.find(x=>x[0]===current);
+ if(!e){$('side').innerHTML=`<h2>Выберите переход</h2><p class="empty">Нажмите номер на дуге или строку под схемой. Можно идти по порядку.</p><div class="nav"><button class="go" id="first">С первого нерешённого</button><button id="start">С самого начала</button></div><p class="count">${status()}</p>`;
+  $('first').onclick=()=>{const x=order.find(i=>E.find(e=>e[0]===i)[5]==='open'&&store[i]?.opt==null)??order[0];pick(x);focusRow()};$('start').onclick=()=>{pick(order[0]);focusRow()};return}
+ const [id,a,b,why,now,k,opts,see]=e,mine=store[id]||{},g=G.find(x=>x[4].includes(id));
+ $('side').innerHTML=`<p class="path">${g[1]}</p><h2>${id}. ${why}</h2><div class="path">${N[a][2]} → ${N[b][2]}</div>
+  <span class="badge" style="--c:${kinds[k][1]}"><i></i>${kinds[k][0]}</span>
+  <h3>Что сейчас</h3><p>${now}</p>${see?`<p style="margin-top:6px"><a href="${see}" target="_blank">Открыть макет ${see}</a></p>`:''}
+  <h3>Анимация</h3><div class="pvbar"><b id="pvName"></b><button id="pvBig">Крупно</button></div><div class="pvbox" id="pv"></div><div class="opts">${opts.map((o,i)=>`<label data-i="${i}"><input type="radio" name="o" value="${i}" ${mine.opt===i?'checked':''}>${o}</label>`).join('')}</div>
+  <h3>Заметка</h3><textarea id="note" placeholder="Своё решение или вопрос">${mine.note||''}</textarea>
+  <div class="nav"><button id="prev">Назад</button><button class="go" id="next">Следующий</button><button id="none">Снять выбор</button></div><p class="count">${status()}</p>`;
+ $('side').querySelectorAll('input[name=o]').forEach(r=>r.onchange=()=>{store[id]={...store[id],opt:+r.value};save();refreshRows();$('side').querySelector('.count').textContent=status()});
+ $('note').oninput=ev=>{store[id]={...store[id],note:ev.target.value};save()};
+ // Show an option: hover or focus shows it, otherwise the chosen one, otherwise the first.
+ const labels=[...$('side').querySelectorAll('.opts label')];let shownOpt=-1;
+ const show=i=>{if(i===shownOpt)return;shownOpt=i;labels.forEach((l,j)=>l.classList.toggle('showing',j===i));const pid=Previews.resolve(id,opts[i]);stopPv?.();
+  $('pvName').textContent=pid?Previews.P[pid].t:'Показа нет';stopPv=Previews.play($('pv'),pid,Math.min(1,($('side').clientWidth-36)/Previews.W));$('pvBig').onclick=()=>bigShow(pid)};
+ labels.forEach((l,i)=>{l.onmouseenter=()=>show(i);l.onfocusin=()=>show(i)});
+ $('side').querySelector('.opts').onmouseleave=()=>show(store[id]?.opt??0);
+ show(mine.opt??0);
+ const at=order.indexOf(id);
+ $('prev').onclick=()=>{pick(order[(at-1+order.length)%order.length]);focusRow()};
+ $('next').onclick=()=>{pick(order[(at+1)%order.length]);focusRow()};
+ $('none').onclick=()=>{delete store[id];save();side();refreshRows()};
+}
+function refreshRows(){const y=scrollY;draw();scrollTo(0,y)}
+function focusRow(){document.querySelector(`.rows li[data-id="${current}"]`)?.closest('.group')?.scrollIntoView({block:'nearest',behavior:'smooth'})}
+let stopPv=null,stopBig=null;
+function bigShow(pid){stopBig?.();$('bigTitle').textContent=pid?Previews.P[pid].t:'';stopBig=Previews.play($('bigBox'),pid,Math.min(2.4,(innerWidth-80)/Previews.W,(innerHeight-160)/Previews.H));$('big').showModal()}
+$('big').addEventListener('close',()=>{stopBig?.();$('bigBox').innerHTML=''});
+// Catalogue: every preview once, with the transitions that offer it. Plays only while on screen.
+function catalogue(){
+ const uses={};for(const [id,,,,,,opts] of E)for(const o of opts){const p=Previews.resolve(id,o);if(p)(uses[p]??=new Set()).add(id)}
+ const ids=Object.keys(Previews.P).filter(p=>uses[p]);
+ $('cards').innerHTML=ids.map(p=>`<div class="card"><div class="pvbox" data-p="${p}"></div><b>${Previews.P[p].t}</b><small>Переходы: ${[...uses[p]].sort((a,b)=>a-b).join(', ')}</small></div>`).join('');
+ const k=230/Previews.W,stops=new Map();
+ const io=new IntersectionObserver(es=>es.forEach(e=>{const b=e.target,p=b.dataset.p;if(e.isIntersecting&&!stops.has(b))stops.set(b,Previews.play(b,p,k));else if(!e.isIntersecting&&stops.has(b)){stops.get(b)();stops.delete(b);b.innerHTML=''}}));
+ $('cards').querySelectorAll('.pvbox').forEach(b=>{io.observe(b);b.onclick=()=>bigShow(b.dataset.p)});
+ $('catToggle').onclick=()=>{const c=$('cat');c.toggleAttribute('data-closed');$('catToggle').textContent=c.hasAttribute('data-closed')?'Показать все':'Скрыть'};
+}
+catalogue();
+const status=()=>`Выбрано ${E.filter(e=>store[e[0]]?.opt!=null).length} из ${E.length}`;
+$('export').onclick=()=>{
+ const lines=G.flatMap(([,t,,,ids])=>[`## ${t}`,...ids.map(id=>{const [,a,b,why,,k,opts]=E.find(e=>e[0]===id),m=store[id]||{};return`${id}. ${N[a][2]} → ${N[b][2]} (${why}): ${m.opt!=null?opts[m.opt]:'не выбрано'}${m.note?` — ${m.note}`:''}`}),'']);
+ $('out').hidden=false;$('out').value=lines.join('\n');$('out').select();navigator.clipboard?.writeText($('out').value).catch(()=>{});
+};
+$('clear').onclick=()=>{if(confirm('Сбросить все выборы?')){for(const k in store)delete store[k];save();side();refreshRows()}};
+addEventListener('keydown',e=>{if(e.target.closest('textarea,input'))return;if(e.key==='ArrowRight'&&current)$('next')?.click();if(e.key==='ArrowLeft'&&current)$('prev')?.click()});
+draw();side();drawMap();
+// One sheet with every state. Lanes follow the way of use; curves are coloured by scenario.
+function drawMap(){
+ const lanes=[['Вход',['start','tray','taskbar','screen','hidden']],['Пульт и настройки',['models','dlErr','hub','exitAsk','settings','update','updReady','write','quit']],['Звонок',['meet','prep','warn','live','strip','mic','micCheck','saving','saveErr']],['Записи',['crashRec','list','rec','deleted','file','project']],['Окна записи',['recwin','video','minutes']]];
+ const pal=['light-dark(#2b46c4,#9db0ff)','light-dark(#c2410c,#ffab70)','light-dark(#b3261e,#ff8a80)','light-dark(#7b3fb5,#d0a8ff)','light-dark(#00808c,#63d6d6)','light-dark(#ad1457,#ff8fb8)','light-dark(#1e7a46,#6fd49a)','light-dark(#77706a,#b3aba3)'];
+ const gc={};G.forEach((g,i)=>gc[g[0]]=pal[i%pal.length]);const groupOf=id=>G.find(g=>g[4].includes(id))[0];
+ const LW=214,GAP=86,NW=184,NH=38,PAD=50,ROW=70,W=lanes.length*LW+(lanes.length-1)*GAP,H=PAD+Math.max(...lanes.map(l=>l[1].length))*ROW+16;
+ const pos={};lanes.forEach(([,ns],li)=>{const x=li*(LW+GAP)+(LW-NW)/2,off=(Math.max(...lanes.map(l=>l[1].length))-ns.length)*ROW/2;ns.forEach((n,k)=>pos[n]={x,y:PAD+off+k*ROW,lane:li})});
+ const box=$('map');box.innerHTML=`<div class="sheet"><h2>Карта: все окна и переходы</h2><p class="sub">${Object.keys(N).length} состояний, ${E.length} переходов. Цвет линии — сценарий. Наведите на сценарий или переход, нажмите номер — справа его анимация.</p><svg viewBox="-8 0 ${W+16} ${H}" role="img" aria-label="Карта переходов"></svg><div class="keys"></div></div>`;
+ const svg=box.querySelector('svg');
+ const defs=el('defs',{},svg);defs.innerHTML=pal.map((c,i)=>`<marker id="mm${i}" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 1L10 5L0 9z" style="fill:${c}"/></marker>`).join('');
+ lanes.forEach(([t],li)=>{const g=el('g',{class:'lane'},svg);el('rect',{x:li*(LW+GAP),y:4,width:LW,height:H-8},g);el('text',{x:li*(LW+GAP)+14,y:24},g).textContent=t});
+ // Parallel transitions between the same two states fan out.
+ const seen={},placed=[];
+ const layer=el('g',{},svg);
+ for(const e of E){
+  const [id,a,b]=e,A=pos[a],B=pos[b];if(!A||!B)continue;const key=[a,b].sort().join('|');const k=seen[key]=(seen[key]??-1)+1,fan=(k%2?1:-1)*Math.ceil(k/2)*22;
+  const gi=G.findIndex(g=>g[4].includes(id)),c=pal[gi%pal.length];
+  let x1,y1,x2,y2,d,mx,my;
+  if(A.lane===B.lane){const side=A.lane===0?-1:1;x1=x2=side>0?A.x+NW:A.x;y1=A.y+NH/2;y2=B.y+NH/2;const bulge=side*(46+Math.abs(y2-y1)*.18+Math.abs(fan));d=`M${x1},${y1} C${x1+bulge},${y1} ${x2+bulge},${y2} ${x2},${y2}`;mx=x1+bulge*.75;my=(y1+y2)/2}
+  else{const fw=B.lane>A.lane;x1=fw?A.x+NW:A.x;x2=fw?B.x:B.x+NW;y1=A.y+NH/2+(fw?-6:6);y2=B.y+NH/2+(fw?-6:6);const dx=(x2-x1)*.5;d=`M${x1},${y1} C${x1+dx},${y1+fan} ${x2-dx},${y2+fan} ${x2},${y2}`;mx=(x1+x2)/2;my=(y1+y2)/2+fan*.75}
+  const g=el('g',{class:'medge','data-id':id,'data-g':G[gi][0],tabindex:0,role:'button','aria-label':`Переход ${id}: ${N[a][2]} → ${N[b][2]}`,style:`--c:${c}`},layer);
+  el('path',{d,class:'hit'},g);const pth=el('path',{d,'marker-end':`url(#mm${gi%pal.length})`},g);
+  const run=el('circle',{r:3.5,class:'run'},g);run.innerHTML=`<animateMotion dur="1.6s" repeatCount="indefinite" path="${d}"/>`;
+  {const L=pth.getTotalLength();let best=null;for(const t of [.5,.42,.58,.34,.66,.26,.74,.2,.8]){const q=pth.getPointAtLength(L*t);if(!placed.some(o=>Math.hypot(o.x-q.x,o.y-q.y)<23)&&!Object.values(pos).some(n=>q.x>n.x-10&&q.x<n.x+NW+10&&q.y>n.y-10&&q.y<n.y+NH+10)){best=q;break}best??=q}placed.push(best);mx=best.x;my=best.y}
+  el('circle',{cx:mx,cy:my,r:10,class:'badge'},g);el('text',{x:mx,y:my},g).textContent=id;
+  g.onmouseenter=g.onfocus=()=>hot({id});g.onmouseleave=g.onblur=()=>hot(null);g.onclick=()=>{pick(id);focusRow()};g.onkeydown=ev=>{if(ev.key==='Enter'){pick(id);focusRow()}};
+ }
+ for(const [n,p] of Object.entries(pos)){const g=el('g',{class:'mnode','data-n':n,style:`--c:${pal[0]}`},svg);el('rect',{x:p.x,y:p.y,width:NW,height:NH},g);const ln=lanes[p.lane][0];el('circle',{cx:p.x+14,cy:p.y+NH/2,r:4,style:`fill:${['light-dark(#635d57,#b3aba3)','light-dark(#2b46c4,#9db0ff)','light-dark(#b3261e,#ff8a80)','light-dark(#00808c,#63d6d6)','light-dark(#7b3fb5,#d0a8ff)'][p.lane]}`},g);el('text',{x:p.x+26,y:p.y+NH/2},g).textContent=N[n][2];
+  g.onmouseenter=()=>hot({n});g.onmouseleave=()=>hot(null)}
+ const keys=box.querySelector('.keys');keys.innerHTML=G.map((g,i)=>`<button data-g="${g[0]}" aria-pressed="false" style="--c:${pal[i%pal.length]}"><i></i>${g[1]} <b>${g[4].length}</b></button>`).join('');
+ let pinned=null;
+ keys.onmouseover=ev=>{const b=ev.target.closest('button');if(b)hot({g:b.dataset.g})};keys.onmouseleave=()=>hot(pinned);
+ keys.onclick=ev=>{const b=ev.target.closest('button');if(!b)return;pinned=pinned?.g===b.dataset.g?null:{g:b.dataset.g};keys.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.g===pinned?.g));hot(pinned);if(pinned)document.getElementById('g-'+pinned.g)?.scrollIntoView({behavior:'smooth',block:'nearest'})};
+ function hot(f){f??=pinned;svg.classList.toggle('focus',!!f);const on=new Set();
+  svg.querySelectorAll('.medge').forEach(g=>{const e=E.find(x=>x[0]===+g.dataset.id);const h=!!(f&&(f.id===e[0]||f.g===g.dataset.g||f.n&&(e[1]===f.n||e[2]===f.n)));g.classList.toggle('hot',h);if(h){on.add(e[1]);on.add(e[2])}});
+  svg.querySelectorAll('.mnode').forEach(g=>g.classList.toggle('hot',on.has(g.dataset.n)))}
+}
+</script>
+</body>
+</html>

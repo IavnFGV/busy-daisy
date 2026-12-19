@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — где стоит протокол встречи: варианты</title>
+<style>
+/* Только макет: схемы, где протокол встречи живёт во время звонка. Разговор выдуманный. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#151515);--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--red:light-dark(#d1242f,#ff6b6b);--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--ui)}
+.top{max-width:1300px;margin:auto;padding:20px}.top h1{margin:0;font-size:30px;font-weight:650}.top p{margin:6px 0 0;max-width:85ch;color:var(--muted)}
+main{max-width:1300px;margin:auto;padding:0 20px 30px;display:grid;grid-template-columns:repeat(auto-fill,minmax(600px,1fr));gap:16px}
+section{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px 16px;cursor:pointer}
+section.on{outline:2px solid var(--accent)}
+section h2{margin:0;font-size:19px;font-weight:600}section h2 b{color:var(--accent);margin-right:6px}
+section p{margin:6px 0 10px;color:var(--muted)}section ul{margin:8px 0 0;padding-left:18px;color:var(--muted);font-size:14px}section li b{color:var(--ink);font-weight:600}
+.mine{display:inline-block;margin-left:8px;padding:0 8px;border-radius:999px;background:var(--accent);color:light-dark(#fff,#0c1433);font-size:12px;font-weight:600;vertical-align:middle}
+/* A tiny desktop: a meeting behind, our windows on top. */
+.desk{position:relative;height:300px;border-radius:10px;overflow:hidden;background:linear-gradient(135deg,#3d5566,#5d4a5a 55%,#4a5a3d)}
+.desk::before{content:"Встреча";position:absolute;left:10px;top:6px;font-size:12px;color:#fffc}
+.face{position:absolute;width:70px;height:70px;border-radius:50%;background:#e2c4a8aa}
+.w{position:absolute;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0006;font-size:11px;overflow:hidden;display:flex;flex-direction:column}
+.w .h{display:flex;align-items:center;gap:6px;padding:5px 8px;border-bottom:1px solid var(--line);font-weight:600;font-size:11.5px}
+.w .h i{width:7px;height:7px;border-radius:50%;background:var(--red)}.w .h span{margin-left:auto;color:var(--muted);font-weight:400}
+.w .b{padding:6px 8px;display:grid;gap:4px;align-content:start}
+.ring{width:26px;height:26px;border-radius:50%;border:3px dotted var(--accent)}.rings{display:flex;gap:8px;align-items:center;color:var(--muted)}
+.t{height:6px;border-radius:3px;background:var(--line)}.t.s{width:60%}.t.m{width:80%}
+.k{font-size:10px;font-weight:600;color:var(--muted);margin-top:4px}.it{display:flex;gap:5px;align-items:center}.it::before{content:"";width:6px;height:6px;border-radius:50%;border:1.5px solid var(--accent)}
+.strip{position:absolute;display:flex;align-items:center;gap:8px;padding:4px 10px;background:var(--surface);border:1px solid var(--line);border-radius:999px;box-shadow:0 6px 20px #0006;font-size:11px}
+.strip i{width:7px;height:7px;border-radius:50%;background:var(--red)}.strip .ring{width:16px;height:16px;border-width:2px}
+.glue{position:absolute;width:6px;background:var(--accent);border-radius:3px;opacity:.8}
+.tab{display:flex;gap:2px;padding:3px 6px 0;border-bottom:1px solid var(--line)}.tab span{padding:2px 8px;border-radius:6px 6px 0 0;color:var(--muted)}.tab span.on{background:var(--raised);color:var(--ink);font-weight:600}
+.pill{position:absolute;padding:5px 10px;border-radius:10px;background:var(--surface);border:1px solid var(--line);box-shadow:0 6px 20px #0006;font-size:11px}
+</style>
+</head>
+<body>
+<header class="top"><h1>Где стоит протокол встречи во время звонка</h1>
+<p>Протокол встречи — список «ждут ответа», «кто что делает», «решения», который программа сама ведёт по ходу разговора, если ты его включил для этого звонка. Вопрос только в том, как он соседствует с окном «Звонок». Нажми вариант, который ближе; выбор запоминается в этом браузере.</p></header>
+<main id="main">
+
+<section data-v="A"><h2><b>А</b>Два окна, склеены сбоку</h2>
+<p>Как сейчас в плане: окно «Звонок» и рядом окно «Протокол». Они прилипли друг к другу и двигаются вместе.</p>
+<div class="desk"><div class="face" style="left:60px;top:90px"></div><div class="face" style="left:170px;top:150px"></div>
+ <div class="w" style="left:270px;top:30px;width:150px;height:240px"><div class="h"><i></i>Звонок<span>14:52</span></div><div class="b"><div class="rings"><div class="ring"></div><div class="ring"></div></div><div class="k">Живой текст</div><div class="t"></div><div class="t m"></div><div class="t s"></div><div class="t"></div></div></div>
+ <div class="glue" style="left:420px;top:120px;height:60px"></div>
+ <div class="w" style="left:426px;top:30px;width:170px;height:240px"><div class="h">Протокол<span>Gemini</span></div><div class="b"><div class="k">Ждут ответа</div><div class="it">Хватит ли розеток?</div><div class="k">Кто что делает</div><div class="it">Встретить машину</div><div class="it">Номер водителя</div><div class="k">Решения</div><div class="it">Монтаж в четверг</div></div></div></div>
+<ul><li><b>Плюс:</b> всё видно сразу, каждое окно простое.</li><li><b>Минус:</b> два окна занимают полэкрана, мешают смотреть на встречу.</li></ul></section>
+
+<section data-v="B"><h2><b>Б</b>Одно окно, протокол — главное<span class="mine">советую</span></h2>
+<p>Когда протокол включён, окно «Звонок» само становится протоколом: сверху тонкая полоса звонка (точка, кольца, время, «Остановить»), ниже протокол. Живой текст — по кнопке «Показать разговор».</p>
+<div class="desk"><div class="face" style="left:60px;top:90px"></div><div class="face" style="left:170px;top:150px"></div><div class="face" style="left:60px;top:200px"></div>
+ <div class="w" style="left:350px;top:24px;width:240px;height:256px"><div class="h"><i></i>14:52<div class="ring" style="width:14px;height:14px;border-width:2px"></div><div class="ring" style="width:14px;height:14px;border-width:2px"></div><span>Остановить</span></div><div class="b"><div class="k">Сейчас обсуждают</div><div style="font-weight:600">Подготовка стенда</div><div class="k">Ждут ответа</div><div class="it">Хватит ли розеток у стены?</div><div class="k">Кто что делает</div><div class="it">Встретить машину · четверг</div><div class="it">Номер водителя · после звонка</div><div class="k">Решения</div><div class="it">Монтаж в четверг в два</div><div class="k" style="color:var(--accent)">Показать разговор ›</div></div></div></div>
+<ul><li><b>Плюс:</b> одно окно, ничего не теряется и не прячется: звонок и протокол — одно целое.</li><li><b>Плюс:</b> без протокола окно «Звонок» остаётся таким, как сейчас.</li><li><b>Минус:</b> живой текст виден не сразу.</li></ul></section>
+
+<section data-v="C"><h2><b>В</b>Одно окно с вкладками</h2>
+<p>Окно «Звонок» как сейчас, а над живым текстом две вкладки: «Разговор» и «Протокол». Переключаешь сам, на вкладке «Протокол» загорается точка, когда в нём новое.</p>
+<div class="desk"><div class="face" style="left:60px;top:90px"></div><div class="face" style="left:170px;top:150px"></div>
+ <div class="w" style="left:380px;top:30px;width:200px;height:240px"><div class="h"><i></i>Звонок<span>14:52</span></div><div class="b"><div class="rings"><div class="ring"></div><div class="ring"></div></div></div><div class="tab"><span>Разговор</span><span class="on">Протокол •</span></div><div class="b"><div class="k">Ждут ответа</div><div class="it">Хватит ли розеток?</div><div class="k">Кто что делает</div><div class="it">Встретить машину</div><div class="k">Решения</div><div class="it">Монтаж в четверг</div></div></div></div>
+<ul><li><b>Плюс:</b> окно маленькое.</li><li><b>Минус:</b> одновременно видно только одно, нужно щёлкать.</li></ul></section>
+
+<section data-v="D"><h2><b>Г</b>Протокол — табличка под звонком</h2>
+<p>Окно «Звонок» как сейчас, под ним маленькая табличка «Протокол: 2 вопроса, 4 дела, 1 решение». Новый пункт на секунду всплывает в ней строкой. Нажал — табличка раскрывается в полный протокол.</p>
+<div class="desk"><div class="face" style="left:60px;top:90px"></div><div class="face" style="left:170px;top:150px"></div>
+ <div class="w" style="left:380px;top:20px;width:200px;height:200px"><div class="h"><i></i>Звонок<span>14:52</span></div><div class="b"><div class="rings"><div class="ring"></div><div class="ring"></div></div><div class="k">Живой текст</div><div class="t"></div><div class="t m"></div><div class="t s"></div></div></div>
+ <div class="pill" style="left:380px;top:228px;width:178px"><b>Протокол</b> · 2 вопроса, 4 дела, 1 решение<div style="color:var(--accent);margin-top:2px">+ Решение: монтаж в четверг</div></div></div>
+<ul><li><b>Плюс:</b> почти не занимает места, видно, что протокол живой.</li><li><b>Минус:</b> сам протокол читать — только раскрыв.</li></ul></section>
+
+</main>
+<script>
+// Remember the pick in this browser only.
+const main=document.getElementById('main'),key='steno-minutes-option',mark=v=>main.querySelectorAll('section').forEach(s=>s.classList.toggle('on',s.dataset.v===v));
+mark(localStorage.getItem(key));main.onclick=e=>{const s=e.target.closest('section');if(!s)return;localStorage.setItem(key,s.dataset.v);mark(s.dataset.v)};
+</script>
+</body>
+</html>

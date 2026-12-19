@@ -1,0 +1,722 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — макет: два окна, «Звонок» и «Записи»</title>
+<link rel="stylesheet" href="overlay.css">
+<style>
+/* Только макет. Рабочий стол, панель задач и встреча выдуманы. */
+body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:16px/1.5 var(--ui)}
+:root[data-paint=ink]{--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433);--tint:light-dark(#2b46c414,#9db0ff24)}
+:root[data-paint=sea]{--accent:light-dark(#006d66,#5fd6c5);--on-accent:light-dark(#fff,#04211e);--tint:light-dark(#006d6614,#5fd6c524)}
+:root[data-paint=berry]{--accent:light-dark(#ad1457,#ff8fb8);--on-accent:light-dark(#fff,#33071a);--tint:light-dark(#ad145714,#ff8fb824)}
+:root[data-paint=old]{--accent:light-dark(#d63f00,#ff7a3d);--on-accent:light-dark(#fff,#1d0d04);--tint:light-dark(#ff4f0017,#ff7a3d26)}
+:root{--ease:cubic-bezier(.3,.7,.2,1);--solid:light-dark(#fbfaf8,#1d1c1b)}
+.top{display:flex;flex-wrap:wrap;align-items:end;gap:14px 28px;max-width:1400px;margin:auto;padding:24px 16px 14px}
+.top h1{margin:0;font-size:clamp(26px,3.4vw,38px);line-height:1.1;font-weight:650}.top p{margin:6px 0 0;max-width:62ch;font-size:15px}
+.tools{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:end;margin-left:auto}
+.tools label{display:grid;gap:3px;font-size:13px}.tools select,.tools button{min-height:38px;font:inherit;font-size:14px}
+.tools button{padding:0 14px;border:1px solid #8886;border-radius:9px;background:light-dark(#fff,#2a2827);color:inherit;cursor:pointer}
+.tools .go{background:var(--accent);color:var(--on-accent);border-color:transparent;font-weight:600}
+.say{max-width:1400px;margin:0 auto;padding:0 16px 10px;min-height:27px;font-size:15px;color:var(--muted)}.say b{color:var(--ink);font-weight:600}
+
+.desk{position:relative;height:800px;max-width:1400px;margin:0 auto 30px;overflow:hidden;border-radius:10px;background:light-dark(#cfd5da,#2b2e31)}
+/* The other program: a video meeting behind everything */
+.meet{position:absolute;inset:18px 18px 62px;display:grid;grid-template:1fr 1fr/1fr 1fr;gap:8px;padding:38px 8px 8px;background:#161616;border-radius:8px}
+.meet::before{content:"Встреча · Выставка";position:absolute;left:14px;top:8px;font-size:13px;color:#bbb}
+.tile{position:relative;overflow:hidden;border-radius:6px;background:var(--t)}.tile svg{position:absolute;bottom:0;left:50%;height:80%;translate:-50%}
+.tile span{position:absolute;left:8px;bottom:6px;padding:1px 8px;font-size:12px;color:#fff;background:#000a;border-radius:4px}
+.tile.talk{outline:3px solid #6cc06c;outline-offset:-3px}
+
+/* Windows */
+.wnd{position:absolute;display:flex;flex-direction:column;box-sizing:border-box;overflow:hidden;color:var(--ink);background:var(--solid);border:1px solid var(--line);border-radius:var(--r);box-shadow:0 18px 50px #0006;font:15px/1.45 var(--ui);
+ transition:left .55s var(--ease),top .55s var(--ease),width .55s var(--ease),height .55s var(--ease),border-radius .55s var(--ease),transform .45s var(--ease),opacity .35s,visibility 0s}
+.wnd.gone{opacity:0;visibility:hidden;pointer-events:none;transform:scale(.92) translateY(24px);transition:transform .4s var(--ease),opacity .3s,visibility 0s .4s}
+.wnd.mini{opacity:0;visibility:hidden;pointer-events:none;transform:scale(.12);transition:transform .45s var(--ease),opacity .4s,visibility 0s .45s}
+.wnd.front{z-index:3}
+/* Meeting minutes: glued to the call window for the whole recording (variant A, 19 Dec 2026). */
+.mw{transform-origin:100% 40%}.mw .head b,.mw .head span,.mw .foot span{white-space:nowrap}.mw .head{display:flex;align-items:center;gap:8px;padding:8px 8px 8px 14px;border-bottom:1px solid var(--line)}
+.mw .body{flex:1;overflow-y:auto;padding:4px 14px 10px;scrollbar-width:thin}.mw h3{margin:12px 0 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.mw ul{margin:0;padding:0;list-style:none;display:grid;gap:4px}.mw li{padding:4px 8px;border-radius:8px;font-size:14px;line-height:1.35}.mw li small{display:block;color:var(--muted);font-size:12px}
+.mw li.fresh{animation:fresh 2.4s var(--ease)}@keyframes fresh{0%{background:var(--tint,#9db0ff33);transform:translateX(-6px)}30%{transform:none}100%{background:transparent}}
+.mw .empty{color:var(--muted);font-size:14px;margin-top:12px}
+.mw .foot{display:flex;align-items:center;gap:8px;padding:6px 10px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}
+.wnd *,.menu *{box-sizing:border-box;min-width:0}
+.wnd button,.menu button{font:inherit;color:inherit;background:none;border:0;border-radius:var(--r2);cursor:pointer;min-height:36px;padding:0 10px}
+.wnd button:hover,.menu button:hover{background:var(--line)}
+.wnd :focus-visible,.menu :focus-visible,.taskbar :focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.wnd .primary{background:var(--accent);color:var(--on-accent);font-weight:600;min-height:44px;padding:0 20px}.wnd .primary:hover{background:var(--accent);filter:brightness(1.08)}
+.wnd .quiet{font-size:13px;color:var(--muted)}
+.icon svg{width:18px;height:18px;display:block;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.wnd [hidden]{display:none!important}
+.head{flex:none;display:flex;align-items:center;gap:6px;min-height:52px;padding:8px 8px 8px 16px;user-select:none}
+.head .title{font-weight:600}.head .sp{flex:1}
+.muted{color:var(--muted);font-size:13px}
+.part{display:flex;flex-direction:column;flex:1;min-height:0;animation:in .3s var(--ease)}
+@keyframes in{from{opacity:0}}
+.rec-dot{flex:none;width:10px;height:10px;border-radius:50%;background:var(--record)}
+.clock{font-variant-numeric:tabular-nums;font-weight:600}
+
+/* Call window: preparing */
+.prep{padding:4px 16px 0;display:grid;gap:14px;overflow-y:auto}
+.prep h2{margin:2px 0 0;font-size:20px;font-weight:600;line-height:1.3}
+.field{display:grid;gap:4px}.field small{font-size:13px;color:var(--muted)}
+.pick{display:flex;align-items:center;gap:10px}
+.pick select{flex:1;height:44px;padding:0 12px;font:inherit;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:var(--r2)}
+.pick canvas{flex:none;width:40px;height:40px}
+.choice{display:grid;grid-template-columns:1fr 1fr;padding:3px;border-radius:11px;background:var(--line)}
+.wnd .choice button{min-height:36px;font-size:14px}.choice button[aria-pressed=true]{background:var(--raised);font-weight:600;box-shadow:0 1px 2px #0002}
+.agree{display:flex;gap:8px;align-items:flex-start;font-size:14px;cursor:pointer}.agree input{margin:3px 0 0;width:17px;height:17px;accent-color:var(--accent)}
+.prep-go{padding:14px 16px 10px;display:grid;gap:6px}.prep-go .primary{width:100%}
+.wnd .primary:disabled{opacity:.45;cursor:default;filter:none}
+.foot{flex:none;display:flex;align-items:center;gap:4px;min-height:40px;padding:2px 8px 2px 16px;border-top:1px solid var(--line);font-size:13px;color:var(--muted)}.foot span{flex:1}
+
+/* Call window: going on */
+.meter{flex:none;display:grid;grid-template-columns:80px 1fr 1fr 80px;align-items:center;gap:8px;padding:6px 14px;border-block:1px solid var(--line)}
+.meter canvas{width:80px;height:80px}.meter b{display:block;font-weight:600}.meter>div:last-of-type{text-align:right}
+.feed{flex:1;overflow-y:auto;padding:14px;scrollbar-width:thin}
+.msg{max-width:88%;margin-bottom:12px;border-radius:var(--r2);animation:in .4s var(--ease)}.msg.me{margin-left:auto;background:var(--raised);padding:7px 12px;border:1px solid var(--line)}
+.msg p{margin:0}.msg .who{font-size:13px;color:var(--muted)}.msg .who b{color:var(--c);font-weight:600;margin-right:6px}.msg.draft p{color:var(--muted)}
+.stop{background:var(--accent)!important;color:var(--on-accent)!important;font-weight:600}
+
+/* Call window as a strip */
+.strip{flex-direction:row;align-items:center;gap:8px;padding:0 8px 0 10px}
+.strip canvas{flex:none;width:36px;height:36px}
+.strip .last{flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--muted)}.strip .last b{color:var(--c);font-weight:600}
+
+/* Call window: saving */
+.saving{align-items:center;justify-content:center;gap:8px;text-align:center;padding:20px}.saving canvas{width:150px;height:150px}.saving h2{margin:0;font-size:20px;font-weight:600}
+
+/* Records window */
+.rw .head{gap:8px;border-bottom:1px solid var(--line)}
+.rw{container-type:inline-size}.rw .old{flex:1;width:100%;border:0;background:var(--solid)}.rw[data-kind=old] .cols{display:none}.rw[data-kind=old]>.head{display:none}.rw .head button{white-space:nowrap;flex:none}
+@container (max-width:760px){.rw .search{display:none}.rw .cols{grid-template-columns:200px minmax(0,1fr)}.rw .detail{padding:14px 16px}}
+.search{flex:0 1 260px;height:36px;padding:0 12px;font:inherit;font-size:14px;color:inherit;background:var(--raised);border:1px solid var(--line);border-radius:var(--r2)}
+.live-btn{display:flex;align-items:center;gap:8px;font-weight:600}.live-btn .clock{font-weight:600}
+.cols{flex:1;min-height:0;display:grid;grid-template-columns:minmax(220px,300px) minmax(0,1fr)}
+.list{overflow-y:auto;padding:8px;border-right:1px solid var(--line);scrollbar-width:thin}
+.list h3{margin:12px 10px 4px;font-size:13px;font-weight:600;color:var(--muted)}
+.wnd .row{display:grid;grid-template-columns:28px minmax(0,1fr);gap:0 10px;align-items:center;width:100%;padding:8px 10px;text-align:left;line-height:1.3}
+.row b{display:block;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.row small{display:block;font-size:13px;color:var(--muted)}
+.row[aria-current=true]{background:var(--tint)}.row svg{width:24px;height:24px;fill:none;stroke:var(--muted);stroke-width:1.6;stroke-linecap:round}
+.wnd .row.now{background:color-mix(in srgb,var(--record) 10%,transparent)}.row.now .rec-dot{margin:auto}
+.row.fresh{animation:fresh 2.4s var(--ease)}@keyframes fresh{0%,40%{background:var(--tint);box-shadow:inset 3px 0 var(--accent)}}
+.detail{display:flex;flex-direction:column;min-height:0;overflow-y:auto;padding:18px 22px}
+.detail h2{margin:0;font-size:20px;font-weight:600;line-height:1.3}
+.player{display:flex;align-items:center;gap:12px;margin:14px 0 6px;padding:8px 12px 8px 8px;border-radius:12px;background:var(--line)}
+.wnd .play{width:40px;height:40px;padding:0;border-radius:50%;background:var(--accent);color:var(--on-accent)}.play svg{margin:auto;width:16px;height:16px;fill:currentColor;stroke:none}
+.wave{flex:1;display:flex;align-items:center;gap:2px;height:34px}.wave i{flex:1;border-radius:2px;background:var(--muted);opacity:.45}.wave i.on{background:var(--accent);opacity:1}
+.tabs2{display:flex;gap:4px;margin:12px 0 6px}.tabs2 button[aria-selected=true]{background:var(--ink);color:var(--solid)}
+.detail h3{margin:14px 0 2px;font-size:14px;font-weight:600;color:var(--muted)}
+.detail ul{margin:4px 0;padding-left:20px}.detail li{margin:3px 0}
+.toast{position:absolute;right:16px;bottom:16px;display:flex;align-items:center;gap:10px;padding:6px 6px 6px 14px;background:var(--raised);border:1px solid var(--line);border-radius:11px;box-shadow:0 8px 24px #0003;font-size:14px;animation:in .3s}
+.empty{margin:auto;text-align:center;color:var(--muted);max-width:34ch}
+
+/* Taskbar, jump list, tray */
+.taskbar{position:absolute;left:0;right:0;bottom:0;z-index:2500;display:flex;align-items:center;gap:6px;height:46px;padding:0 12px;background:light-dark(#f3f4f5ee,#1b1c1eee);backdrop-filter:blur(12px);font-size:12px}
+.taskbar .mid{display:flex;gap:4px;margin:0 auto}
+.taskbar button{position:relative;display:grid;place-items:center;width:40px;height:40px;padding:0;border:0;border-radius:6px;background:none;color:inherit;cursor:pointer}.taskbar button:hover{background:#8883}
+.taskbar canvas{width:24px;height:24px}
+.taskbar .open::before{content:"";position:absolute;bottom:2px;left:50%;width:6px;height:3px;margin-left:-3px;border-radius:2px;background:var(--muted);transition:width .3s,margin .3s}
+.taskbar .open.act::before{width:16px;margin-left:-8px;background:var(--accent)}
+.taskbar .recd::after{content:"";position:absolute;right:5px;top:5px;width:9px;height:9px;border-radius:50%;background:var(--record);box-shadow:0 0 0 2px light-dark(#f3f4f5,#1b1c1e)}
+.taskbar .tray{display:flex;align-items:center;gap:2px}.taskbar .tray canvas{width:18px;height:18px}.taskbar .time{padding:0 8px;text-align:right;line-height:1.25}
+.menu{position:absolute;z-index:3000;width:260px;padding:6px;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px #0004;font:14px/1.4 var(--ui);transform-origin:bottom;animation:pop .2s var(--ease)}
+@keyframes pop{from{opacity:0;transform:translateY(8px) scale(.97)}}
+.menu button{display:flex;align-items:center;gap:10px;width:100%;text-align:left}.menu p{margin:6px 10px 2px;font-size:12px;color:var(--muted)}.menu hr{border:0;border-top:1px solid var(--line);margin:4px 6px}
+.menu .rec-dot{width:8px;height:8px}
+
+/* Manager: a small window, or the same thing as a flyout by the clock */
+.hub .head{min-height:48px}
+.hub-now{display:flex;align-items:center;gap:10px;margin:0 12px;padding:10px 12px;border-radius:12px;background:var(--line)}
+.hub-now canvas{flex:none;width:40px;height:40px}.hub-now b{display:block;font-weight:600}.hub-now.on{background:color-mix(in srgb,var(--record) 10%,transparent)}
+.hub-acts{display:grid;gap:2px;padding:10px 8px 4px}
+.wnd .hub-acts button{display:flex;align-items:center;gap:12px;min-height:46px;text-align:left;font-size:15px}
+.hub-acts canvas[data-ray]{flex:none;width:20px;height:20px}.icon canvas[data-ray]{width:18px;height:18px;display:block}.menu canvas[data-ray]{width:16px;height:16px;flex:none}
+.hub-acts svg{flex:none;width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+.hub-acts small{display:block;font-size:12px;color:var(--muted);line-height:1.2}
+.wnd .hub-acts .primary{min-height:52px}.hub-acts .primary small{color:inherit;opacity:.8}
+.hub h3{margin:8px 20px 2px;font-size:12px;font-weight:600;color:var(--muted)}
+.wnd .hub-recent button{display:block;width:calc(100% - 16px);margin:0 8px;min-height:32px;text-align:left;font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.hub.flyout{border-radius:12px}.hub.flyout [data-pult]{display:none}.hub:not(.flyout) [data-fly]{display:none}
+/* Pretend mouse for the walk-through */
+.cursor{position:absolute;z-index:3002;left:50%;top:50%;width:22px;height:22px;pointer-events:none;transition:left .8s var(--ease),top .8s var(--ease),opacity .3s;filter:drop-shadow(0 1px 2px #0008)}
+.cursor.hide{opacity:0}.cursor i{position:absolute;left:-14px;top:-14px;width:28px;height:28px;border-radius:50%;border:2px solid var(--accent);opacity:0}
+.cursor.tap i{animation:tap .5s ease-out}@keyframes tap{from{opacity:1;transform:scale(.3)}to{opacity:0;transform:scale(1.4)}}
+.ghost-sign{position:absolute;z-index:3001;pointer-events:none}
+.fly{position:absolute;z-index:3001;display:flex;align-items:center;gap:10px;padding:8px 12px;background:var(--raised);border:1px solid var(--line);border-radius:12px;box-shadow:0 12px 30px #0005;font:15px/1.3 var(--ui);color:var(--ink);pointer-events:none}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Два окна: «Звонок» и «Записи»</h1><p>Окно «Звонок» — для того, что идёт сейчас, окно «Записи» — для того, что уже записано. Клик по записи открывает её в том же окне, правый клик или колёсико — в новом. Встреча, люди и звук выдуманы, микрофон не включается. Правый клик по значку в панели задач — список переходов, клик по значку у часов — меню.</p></div>
+  <div class="tools">
+    <button class="go" id="tour">Показать весь путь</button>
+    <button id="reset">С начала</button>
+    <label>Откуда управлять <select id="entry"><option value="pult">Пульт — маленькое окно</option><option value="tray">Панель у часов</option><option value="records">Сразу «Записи»</option></select></label>
+    <label>Окно «Записи» <select id="rwKind"><option value="old">Прежнее, живое</option><option value="main">Последний макет главного окна</option><option value="sketch">Набросок</option></select></label>
+    <label>Пока открыты «Записи», звонок <select id="variant"><option value="side">прилипает сбоку</option><option value="bar">сворачивается в полосу</option></select></label>
+    <label>Цвет <select id="paint"><option value="ink">Чернила</option><option value="sea">Морская волна</option><option value="berry">Малина</option><option value="old">Оранжевый</option></select></label>
+    <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  </div>
+</header>
+<p class="say" id="say" aria-live="polite">Нажмите значок Стенографа в панели задач или «Показать весь путь».</p>
+
+<main class="desk" id="desk">
+  <div class="meet" aria-hidden="true">
+    <div class="tile" style="--t:#3d5a6c" data-who="Лев"><svg viewBox="0 0 100 100"><circle cx="50" cy="38" r="18" fill="#dcc2a8"/><path d="M14 100c4-28 20-38 36-38s32 10 36 38" fill="#2c3e50"/></svg><span>Лев</span></div>
+    <div class="tile" style="--t:#6c4a5a" data-who="Нина"><svg viewBox="0 0 100 100"><circle cx="50" cy="38" r="18" fill="#e7c9b0"/><path d="M30 34c0-16 40-16 40 0v20H30z" fill="#4a2c22"/><path d="M14 100c4-28 20-38 36-38s32 10 36 38" fill="#8e4466"/></svg><span>Нина</span></div>
+    <div class="tile" style="--t:#4f5d3c" data-who="Оля"><svg viewBox="0 0 100 100"><circle cx="50" cy="38" r="18" fill="#c9a387"/><path d="M14 100c4-28 20-38 36-38s32 10 36 38" fill="#5b6e3a"/></svg><span>Оля</span></div>
+    <div class="tile" style="--t:#2f2f38" data-who="я"><svg viewBox="0 0 100 100"><circle cx="50" cy="38" r="18" fill="#d8b89a"/><path d="M14 100c4-28 20-38 36-38s32 10 36 38" fill="#3a3a52"/></svg><span>Вы</span></div>
+  </div>
+
+  <!-- Manager -->
+  <section class="wnd hub gone" id="hub" aria-label="Стенограф">
+    <div class="head"><canvas class="logo" width="48" height="48" style="width:22px;height:22px" aria-hidden="true"></canvas><span class="title">Стенограф</span><span class="sp"></span>
+      <button class="icon" aria-label="Настройки" title="Настройки"><canvas data-ray="gear" width="72" height="72" aria-hidden="true"></canvas></button>
+      <button class="icon" id="hubMin" data-pult aria-label="Свернуть" title="Свернуть"><svg viewBox="0 0 18 18"><path d="M4 9h10"/></svg></button>
+      <button class="icon" id="hubClose" data-pult aria-label="Закрыть" title="Закрыть"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button></div>
+    <div class="hub-now" id="hubNow"></div>
+    <div class="hub-acts" id="hubActs"></div>
+    <h3>Недавние</h3><div class="hub-recent" id="hubRecent"></div>
+    <div class="sp" style="flex:1"></div>
+    <div class="foot"><span>Всё считается на этом компьютере</span></div>
+  </section>
+
+  <!-- Records window -->
+  <section class="wnd rw gone" id="rw" aria-label="Стенограф, записи">
+    <div class="head">
+      <canvas class="logo" width="48" height="48" style="width:22px;height:22px" aria-hidden="true"></canvas>
+      <span class="title">Записи</span>
+      <input class="search" type="search" placeholder="Найти в записях" aria-label="Найти в записях">
+      <span class="sp"></span>
+      <button id="openFile">Открыть файл</button>
+      <button class="primary" id="newCall">Записать звонок</button>
+      <button class="live-btn" id="showCall" hidden><span class="rec-dot"></span>Идёт звонок <span class="clock" data-clock>0:00</span></button>
+      <button class="icon" aria-label="Настройки" title="Настройки"><canvas data-ray="gear" width="72" height="72" aria-hidden="true"></canvas></button>
+      <button class="icon" id="rwMin" aria-label="Свернуть" title="Свернуть"><svg viewBox="0 0 18 18"><path d="M4 9h10"/></svg></button>
+      <button class="icon" id="rwClose" aria-label="Закрыть" title="Закрыть"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button>
+    </div>
+    <iframe class="old" id="oldRw" title="Прежнее окно записей" hidden></iframe>
+    <div class="cols">
+      <nav class="list" id="list" aria-label="Записи"></nav>
+      <div class="detail" id="detail"></div>
+    </div>
+  </section>
+
+  <!-- Call window -->
+  <section class="wnd cw gone" id="cw" aria-label="Стенограф, звонок">
+    <div class="part" data-part="prep">
+      <div class="head"><canvas class="logo" width="48" height="48" style="width:22px;height:22px" aria-hidden="true"></canvas><span class="title">Записать звонок</span><span class="sp"></span>
+        <button class="icon" id="cwClose" aria-label="Закрыть" title="Закрыть"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button></div>
+      <div class="prep">
+        <div class="field"><small>Мой микрофон</small><div class="pick"><canvas class="lvl" data-side="me" width="96" height="96" aria-hidden="true"></canvas><select><option>Гарнитура (USB)</option><option>Микрофон ноутбука</option></select></div></div>
+        <div class="field"><small>Звук собеседников</small><div class="pick"><canvas class="lvl" data-side="they" width="96" height="96" aria-hidden="true"></canvas><select><option>Динамики — то, что слышно в наушниках</option></select></div></div>
+        <div class="field"><small>Протокол: вопросы, решения, поручения</small>
+          <div class="choice" role="group" aria-label="Где писать протокол"><button aria-pressed="true" data-where="here">На этом компьютере</button><button aria-pressed="false" data-where="cloud">В облаке, Gemini</button></div>
+          <label class="agree" id="agreeBox" hidden><input type="checkbox" id="agree">Текст этого звонка уйдёт в Gemini. Звук остаётся здесь.</label>
+          <small id="whereNote">Медленнее, но текст никуда не уходит.</small></div>
+      </div>
+      <div class="sp" style="flex:1"></div>
+      <div class="prep-go"><button class="primary" id="start">Начать запись</button><span class="muted" style="text-align:center">Начнёт писать звук обеих сторон. Остановить можно в любой момент.</span></div>
+      <div class="foot"><span>Прошлые звонки — в «Записях»</span><button class="quiet" data-all>Все записи</button></div>
+    </div>
+
+    <div class="part" data-part="live" hidden>
+      <div class="head"><span class="rec-dot"></span><span class="clock" data-clock>0:00</span><span class="sp"></span>
+        <button class="quiet" data-all title="Открыть список записей. Звонок продолжится">Все записи</button>
+        <button class="icon" id="toStrip" aria-label="Свернуть в полосу" title="Свернуть в полосу"><svg viewBox="0 0 18 18"><path d="M4 7l5 5 5-5"/></svg></button>
+        <button class="stop" data-stop>Остановить</button></div>
+      <div class="meter">
+        <canvas class="lvl" data-side="me" width="240" height="240" aria-hidden="true"></canvas>
+        <div><b>Я</b><span class="muted" data-note="me">тихо</span></div>
+        <div><b>Собеседники</b><span class="muted" data-note="they">тихо</span></div>
+        <canvas class="lvl" data-side="they" width="240" height="240" aria-hidden="true"></canvas>
+      </div>
+      <div class="feed" id="feed"></div>
+      <div class="foot"><span id="liveWhere">Протокол пишется на этом компьютере</span><span class="sp" style="flex:1"></span><button class="quiet" id="mwOpen" hidden>Показать протокол</button></div>
+    </div>
+
+    <div class="part strip" data-part="strip" hidden>
+      <canvas class="lvl" data-side="me" width="96" height="96" aria-hidden="true"></canvas><canvas class="lvl" data-side="they" width="96" height="96" aria-hidden="true"></canvas>
+      <span class="clock" data-clock>0:00</span><span class="last" id="last"></span>
+      <button class="icon" id="fromStrip" aria-label="Развернуть" title="Развернуть"><svg viewBox="0 0 18 18"><path d="M4 11l5-5 5 5"/></svg></button>
+      <button class="stop" data-stop>Остановить</button>
+    </div>
+
+    <div class="part saving" data-part="saving" hidden>
+      <canvas id="saveRing" width="300" height="300" aria-hidden="true"></canvas>
+      <h2>Сохраняем звонок</h2><p class="muted" id="saveNote">Дописываем последние фразы</p>
+    </div>
+  </section>
+
+  <!-- Meeting minutes window: stands next to the call window for the whole recording -->
+  <section class="wnd mw gone" id="mw" aria-label="Стенограф, протокол встречи">
+    <div class="head"><b>Протокол встречи</b><span class="muted" id="mwWhere" style="font-size:13px"></span><span class="sp" style="flex:1"></span>
+      <button class="icon" id="mwClose" aria-label="Закрыть протокол" title="Закрыть. Протокол пишется дальше, открыть снова — в окне звонка"><svg viewBox="0 0 18 18"><path d="m4 4 10 10M14 4 4 14"/></svg></button></div>
+    <div class="body" id="mwBody"></div>
+    <div class="foot"><span>Пишется по ходу разговора</span><span class="sp" style="flex:1"></span><button class="quiet">Скопировать</button></div>
+  </section>
+
+  <div class="menu" id="jump" hidden role="menu">
+    <p>Задачи</p>
+    <button data-act="call"><canvas data-ray="rec" width="64" height="64" aria-hidden="true"></canvas><span id="jumpCall">Записать звонок</span></button>
+    <button data-act="records"><canvas data-ray="list" width="64" height="64" aria-hidden="true"></canvas>Все записи</button>
+    <hr><p>Недавние</p><div id="jumpRecent"></div>
+    <hr><button data-act="close-all">Закрыть окно</button>
+  </div>
+  <div class="menu" id="trayMenu" hidden role="menu" style="right:12px;bottom:52px">
+    <button data-act="call"><canvas data-ray="rec" width="64" height="64" aria-hidden="true"></canvas><span id="trayCall">Записать звонок</span></button>
+    <button data-act="records"><canvas data-ray="list" width="64" height="64" aria-hidden="true"></canvas>Все записи</button>
+    <hr><button><canvas data-ray="gear" width="64" height="64" aria-hidden="true"></canvas>Настройки</button><button>Выйти</button>
+  </div>
+
+  <footer class="taskbar">
+    <div class="mid">
+      <button title="Пуск" aria-label="Пуск"><svg viewBox="0 0 20 20" width="20" height="20"><path d="M2 2h7v7H2zM11 2h7v7h-7zM2 11h7v7H2zM11 11h7v7h-7z" fill="#3b82f6"/></svg></button>
+      <button class="open" title="Встреча" aria-label="Встреча"><svg viewBox="0 0 20 20" width="20" height="20"><rect x="2" y="5" width="11" height="10" rx="2" fill="#6cc06c"/><path d="M13 9l5-3v8l-5-3z" fill="#6cc06c"/></svg></button>
+      <button id="tb" title="Стенограф" aria-label="Стенограф. Правый клик — задачи"><canvas class="logo" width="48" height="48"></canvas></button>
+    </div>
+    <div class="tray"><button id="trayBtn" title="Стенограф" aria-label="Стенограф в трее"><canvas class="logo" width="36" height="36"></canvas></button><span class="time">14:20<br>18.12.2026</span></div>
+  </footer>
+  <div class="cursor hide" id="cursor" aria-hidden="true"><i></i><svg viewBox="0 0 22 22" width="22" height="22"><path d="M3 2l15 9-7 1.5L8 19z" fill="#fff" stroke="#111" stroke-width="1.4" stroke-linejoin="round"/></svg></div>
+</main>
+
+<script src="ray-icons.js"></script>
+<script src="ray-icons-chosen.js"></script>
+<script>
+let recZ=10;
+const $=id=>document.getElementById(id),root=document.documentElement,desk=$('desk'),rw=$('rw'),cw=$('cw'),hub=$('hub'),mw=$('mw');
+const entry=()=>$('entry').value;
+const still=matchMedia('(prefers-reduced-motion:reduce)');
+const wait=ms=>new Promise(r=>setTimeout(r,still.matches?Math.min(ms,300):ms));
+
+// Invented records.
+const records=[
+ {id:'a',title:'Площадка для выставки',when:'Сегодня, 11:20',len:'34 мин',kind:'call',topic:'Стенд и площадка',dec:['Стенд везём в четверг до обеда'],todo:['Нина — узнать у площадки про свет'],q:['Хватит ли места для второго экрана?']},
+ {id:'b',title:'Сверка бюджета с Олей',when:'Вчера, 16:05',len:'52 мин',kind:'call',topic:'Расходы на декабрь',dec:['Печать переносим на январь'],todo:['Оля — прислать счёт до пятницы'],q:[]},
+ {id:'c',title:'Собеседование: дизайнер',when:'15 декабря',len:'41 мин',kind:'call',topic:'Опыт и сроки',dec:['Второй этап — тестовое задание'],todo:['Я — отправить задание завтра'],q:['Когда кандидат может начать?']},
+ {id:'d',title:'Лекция про звук.mp4',when:'12 декабря',len:'1 ч 05 мин',kind:'file',topic:'Запись лекции',dec:[],todo:[],q:[]},
+];
+const script=[
+ ['they','Лев','Хватит ли нам розеток у стены?'],['me','','Не знаю, надо спросить у площадки.'],['they','Нина','Я напишу им сегодня. Заодно спрошу про свет.'],
+ ['they','Лев','Тогда стенд везём в четверг, как договаривались?'],['me','','Да, в четверг до обеда. Машину я закажу.'],['they','Нина','Отлично. А буклетов сто штук хватит?'],
+ ['me','','Возьмём двести, в прошлый раз не хватило.'],['they','Лев','Записал. Созвонимся в пятницу после монтажа.']];
+const color={Лев:'var(--s2)',Нина:'var(--s3)'};
+// What the minutes learn from each line of the invented talk: [after line, section, text, who].
+const MIN=[[1,'q','Хватит ли розеток у стены?','Лев'],[3,'todo','Написать площадке про розетки и свет','Нина, сегодня'],[5,'dec','Стенд везём в четверг до обеда','Я'],[5,'todo','Заказать машину на четверг','Я'],[7,'dec','Буклетов берём двести','Я'],[8,'todo','Созвониться в пятницу после монтажа','Лев']];
+let shown=0;
+function minutes(){
+ const have=MIN.filter(x=>x[0]<=S.line),sec=[['q','Ждут ответа'],['todo','Кто что делает'],['dec','Решения']];
+ $('mwBody').innerHTML=have.length?sec.map(([k,t])=>{const it=have.filter(x=>x[1]===k);return it.length?`<h3>${t}</h3><ul>${it.map(x=>`<li class="${MIN.indexOf(x)>=shown?'fresh':''}">${x[2]}<small>${x[3]}</small></li>`).join('')}</ul>`:''}).join(''):'<p class="empty">Пунктов пока нет. Они появятся, когда в разговоре прозвучат вопрос, решение или поручение.</p>';
+ shown=have.length;
+}
+
+const S={hub:'gone',rw:'gone',cw:'gone',mw:'gone',part:'prep',strip:false,where:'here',picked:'a',tab:'minutes',t0:0,line:0,userPicked:false,front:'rw'};
+
+// Layout: where each window stands for the current state.
+function layout(){
+ const H=desk.clientHeight-46,m=24,cwW=420,cwH=Math.min(600,H-2*m),pult=entry()==='pult',fly=entry()==='tray';
+ // The pult keeps a column on the right; other windows open beside it.
+ const hubW=300,hubH=Math.min(470,H-2*m),keep=pult&&S.hub==='open'&&desk.clientWidth>1100,W=desk.clientWidth-(keep?hubW+14:0);
+ hub.classList.toggle('flyout',fly);
+ if(fly)place(hub,desk.clientWidth-hubW-12,H-hubH-6,hubW,hubH,12);else place(hub,desk.clientWidth-m-hubW,H-m-hubH,hubW,hubH);
+ const live=S.cw!=='gone'&&S.part!=='prep',both=S.rw==='open'&&S.cw==='open';
+ const side=both&&live&&$('variant').value==='side'&&W>1000;
+ const strip=S.cw==='open'&&S.strip;
+ const mwOn=S.mw==='open'&&S.cw!=='gone'&&S.part==='live',mwW=300;
+ const rwW=side?W-2*m-cwW-14-(mwOn?mwW+8:0):Math.min(980,W-2*m),rwH=H-2*m-(strip?60:0);
+ place(rw,m,m+(strip?60:0),rwW,rwH);
+ if(strip)place(cw,(W-560)/2,12,Math.min(560,W-24),56,28);
+ else if(side)place(cw,m+rwW+14,m,cwW,cwH);
+ else if(S.part==='saving')place(cw,W-m-cwW,m,cwW,320);
+ else place(cw,W-m-cwW,m,cwW,cwH);
+ // Minutes stick to the left side of the call window; when the call folds into the strip they stay put.
+ const cwX=parseFloat(cw.style.left),mwH=Math.min(cwH,H-2*m);
+ if(strip)place(mw,W-m-mwW,m+60,mwW,Math.min(mwH,H-2*m-60));else place(mw,cwX-8-mwW,m,mwW,mwH);
+ mw.classList.toggle('gone',!mwOn);if(mwOn)mw.style.zIndex=strip?1999:(+cw.style.zIndex||recZ);
+ for(const [el,st] of [[hub,S.hub],[rw,S.rw],[cw,S.cw]]){el.classList.toggle('gone',st==='gone');el.classList.toggle('mini',st==='mini')}
+ // Minimized windows shrink toward the taskbar button.
+ const tb=$('tb').getBoundingClientRect(),d=desk.getBoundingClientRect();
+ for(const el of[rw,cw,hub]){const x=tb.left+tb.width/2-d.left-parseFloat(el.style.left),y=tb.top-d.top-parseFloat(el.style.top);el.style.transformOrigin=el.classList.contains('mini')||S[el.id]==='mini'?`${x}px ${y}px`:'50% 60%'}
+ const top={rw,cw,hub}[S.front];if(top&&+top.style.zIndex!==recZ)top.style.zIndex=++recZ;if(strip)cw.style.zIndex=2000;else if(+cw.style.zIndex===2000)cw.style.zIndex=++recZ;if(fly)hub.style.zIndex=2001;
+}
+function place(el,x,y,w,h,r){Object.assign(el.style,{left:x+'px',top:y+'px',width:w+'px',height:h+'px',borderRadius:(r||14)+'px'})}
+
+function render(){
+ const part=S.strip&&S.part==='live'?'strip':S.part;
+ cw.querySelectorAll('[data-part]').forEach(p=>p.hidden=p.dataset.part!==part);
+ const live=S.cw!=='gone'&&(S.part==='live');
+ $('newCall').hidden=live;$('showCall').hidden=!live;
+ $('jumpCall').textContent=$('trayCall').textContent=live?'Показать звонок':'Записать звонок';
+ $('tb').classList.toggle('open',S.rw!=='gone'||S.cw!=='gone'||entry()==='pult'&&S.hub!=='gone');$('tb').classList.toggle('act',S.rw==='open'||S.cw==='open'||entry()==='pult'&&S.hub==='open');$('tb').classList.toggle('recd',live);
+ $('trayBtn').classList.toggle('recd',live);
+ // Preparing: where the minutes go.
+ cw.querySelectorAll('[data-where]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.where===S.where));
+ $('agreeBox').hidden=S.where!=='cloud';
+ $('whereNote').textContent=S.where==='cloud'?'Быстрее и точнее. Согласие спрашиваем для каждого звонка.':'Медленнее, но текст никуда не уходит.';
+ $('start').disabled=S.where==='cloud'&&!$('agree').checked;
+ $('liveWhere').textContent=S.where==='cloud'?'Протокол пишет Gemini: текст уходит, звук нет':'Протокол пишется на этом компьютере';
+ $('mwOpen').hidden=S.mw==='open';$('mwWhere').textContent=S.where==='cloud'?'Gemini':'на этом компьютере';minutes();
+ list();hubFill();oldRw();layout();
+}
+// The previous records mock-up, clickable on all its pages.
+function oldRw(){
+ const k=$('rwKind').value,old=k!=='sketch',f=$('oldRw');rw.dataset.kind=old?'old':'sketch';f.hidden=!old;
+ const want=`recording-window.html?frame=records${k==='main'?'&main=1':''}&view=list&theme=${root.dataset.theme||''}&palette=${$('paint').value}`;
+ if(old&&f.dataset.src!==want&&S.rw!=='gone'){f.dataset.src=want;f.src=want}
+}
+
+function list(){
+ const live=S.cw!=='gone'&&S.part==='live';
+ const row=r=>`<button class="row" data-id="${r.id}" aria-current="${r.id===S.picked}">${sign(r.kind)}<span><b>${r.title}</b><small>${r.when} · ${r.len}</small></span></button>`;
+ $('list').innerHTML=(live?`<button class="row now" id="nowRow"><span class="rec-dot"></span><span><b>Идёт звонок</b><small><span data-clock>${clock()}</span> · текст пишется</small></span></button>`:'')+
+  `<h3>Декабрь</h3>`+records.map(row).join('');
+ $('jumpRecent').innerHTML=records.slice(0,3).map(r=>`<button data-open="${r.id}">${r.title}</button>`).join('');
+ detail();
+}
+const ic={call:'<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5"/><circle cx="10" cy="10" r="2.5" fill="currentColor"/></svg>',file:'<svg viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5zM11.5 2.5V6H15"/></svg>',list:'<svg viewBox="0 0 20 20"><path d="M3 5h14M3 10h14M3 15h9"/></svg>',show:'<svg viewBox="0 0 20 20"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M3 7.5h14"/></svg>'};
+function hubFill(){
+ const live=S.cw!=='gone'&&S.part==='live';
+ $('hubNow').className='hub-now'+(live?' on':'');
+ $('hubNow').innerHTML=live?'<canvas class="lvl" data-side="they" width="96" height="96" aria-hidden="true"></canvas><span><b>Идёт звонок · <span data-clock>'+clock()+'</span></b><span class="muted">'+(S.strip?'свёрнут в полосу':S.rw==='open'?'окно рядом с «Записями»':'окно открыто')+'</span></span>'
+  :S.part==='saving'?'<span><b>Сохраняем звонок</b><span class="muted">Запись появится в «Записях»</span></span>':'<span><b>Звонка нет</b><span class="muted">Модели скачаны, всё готово</span></span>';
+ // Icons are the author's chosen ray figures (ray-icons-chosen.js); white on the main button.
+ const b=(id,icon,t,sub,cls='')=>`<button class="${cls}" data-hub="${id}"><canvas data-ray="${({call:'rec'})[icon]||icon}" width="80" height="80" aria-hidden="true"></canvas><span>${t}<small>${sub}</small></span></button>`;
+ $('hubActs').innerHTML=live?b('call','show','Показать звонок','кольца звука и текст','primary')+b('stop','stop','Остановить звонок','сохранить и открыть в «Записях»')+b('records','list','Все записи','звонок продолжится')
+  :b('call','call','Записать звонок','микрофон, звук, протокол','primary')+b('records','list','Записи и файлы','список, поиск, открыть файл, проекты');
+ setTimeout(rays);
+ $('hubRecent').innerHTML=records.slice(0,3).map(r=>`<button data-open="${r.id}">${r.title} <span class="muted">· ${r.when}</span></button>`).join('');
+}
+const sign=k=>k==='file'?'<svg viewBox="0 0 24 24"><path d="M7 3h7l4 4v14H7zM14 3v4h4"/></svg>':'<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" stroke-dasharray="2 3"/><path d="M12 4v-2"/></svg>';
+function detail(){
+ const r=records.find(x=>x.id===S.picked);if(!r){$('detail').innerHTML='<p class="empty">Выберите запись слева</p>';return}
+ const bars=Array.from({length:64},(_,i)=>`<i class="${i<18?'on':''}" style="height:${20+70*Math.abs(Math.sin(i*1.7+r.id.charCodeAt(0)))*Math.abs(Math.sin(i*.31))}%"></i>`).join('');
+ const ul=(h,a)=>a.length?`<h3>${h}</h3><ul>${a.map(x=>`<li>${x}</li>`).join('')}</ul>`:'';
+ const talk=(r.talk||script.slice(0,4)).map(([s,n,t])=>`<div class="msg ${s==='me'?'me':''}"><div class="who">${s==='me'?'Я':`<b style="--c:${color[n]}">${n}</b>`}</div><p>${t}</p></div>`).join('');
+ $('detail').innerHTML=`<h2>${r.title}</h2><span class="muted">${r.when} · ${r.len}</span>
+  <div class="player"><button class="play" aria-label="Слушать"><svg viewBox="0 0 16 16"><path d="M4 2l10 6-10 6z"/></svg></button><div class="wave">${bars}</div><span class="muted">${r.len}</span></div>
+  <div class="tabs2" role="tablist"><button role="tab" data-tab="minutes" aria-selected="${S.tab==='minutes'}">Протокол</button><button role="tab" data-tab="talk" aria-selected="${S.tab==='talk'}">Разговор</button></div>
+  ${S.tab==='minutes'?`<h3>Тема</h3><div style="font-size:17px;font-weight:600">${r.topic}</div>${ul('Решения',r.dec)}${ul('Поручения',r.todo)}${ul('Открытые вопросы',r.q)}${r.dec.length+r.todo.length?'':'<p class="muted">В этой записи решений и поручений нет.</p>'}`:`<div style="margin-top:8px">${talk}</div>`}`;
+}
+
+// Clicks
+desk.addEventListener('click',e=>{
+ const t=e.target.closest('button');if(!t)return;
+ if(!e.target.closest('.menu')&&t.id!=='tb'&&t.id!=='trayBtn'){$('jump').hidden=$('trayMenu').hidden=true}
+ if(t.dataset.id){S.picked=t.dataset.id;S.userPicked=S.part==='live';S.front='rw';return render()}
+ if(t.dataset.tab){S.tab=t.dataset.tab;return detail()}
+ if(t.dataset.where){S.where=t.dataset.where;return render()}
+ if(t.dataset.open){S.picked=t.dataset.open;S.tab='minutes';hubDone();openRecords();return}
+ if(t.dataset.hub){const h=t.dataset.hub;
+  if(h==='call'&&S.cw==='gone')return launchFrom(t,'rec',cw,()=>{hubDone();showCall()});
+  if(h==='records'&&S.rw!=='open')return launchFrom(t,'list',rw,()=>{hubDone();openRecords()});
+  hubDone();if(h==='call')showCall();else if(h==='records'||h==='file')openRecords();else if(h==='stop')stop();return}
+ if(t.dataset.act){$('jump').hidden=$('trayMenu').hidden=true;({call:showCall,records:openRecords,'close-all':closeAll})[t.dataset.act]();return}
+ if('all' in t.dataset)return openRecords();
+ if('stop' in t.dataset)return stop();
+ const act={tb:tbClick,trayBtn:trayClick,hubMin:()=>{S.hub='mini';render()},hubClose:()=>{S.hub='gone';render()},newCall:showCall,showCall,nowRow:showCall,
+  cwClose:()=>{S.cw='gone';render()},mwClose:()=>{S.mw='gone';render()},mwOpen:()=>{S.mw='open';render()},start,toStrip:()=>{S.strip=true;render()},fromStrip:()=>{S.strip=false;S.front='cw';render()},
+  rwMin:()=>{S.rw='mini';S.strip=false;render()},rwClose:()=>{S.rw='gone';S.strip=false;render()}}[t.id];
+ act?.();
+});
+$('tb').addEventListener('contextmenu',e=>{e.preventDefault();$('jump').hidden=false;$('trayMenu').hidden=true;placeJump()});
+function placeJump(){const b=$('tb').getBoundingClientRect(),d=desk.getBoundingClientRect();$('jump').style.left=Math.max(8,b.left-d.left-110)+'px';$('jump').style.bottom='52px'}
+$('agree').onchange=render;
+rw.addEventListener('pointerdown',()=>{S.front='rw';if(+rw.style.zIndex!==recZ&&+rw.style.zIndex<2000)rw.style.zIndex=++recZ});
+cw.addEventListener('pointerdown',()=>{S.front='cw';if(+cw.style.zIndex!==recZ&&+cw.style.zIndex<2000)cw.style.zIndex=++recZ});
+hub.addEventListener('pointerdown',()=>{S.front='hub';if(+hub.style.zIndex!==recZ&&+hub.style.zIndex<2000)hub.style.zIndex=++recZ});
+// A flyout closes on any click outside it.
+desk.addEventListener('pointerdown',e=>{if(entry()==='tray'&&S.hub==='open'&&!e.target.closest('#hub,#trayBtn'))trayDown()},true);
+// The tray icon rises into the flyout: the flyout grows around the sign, the sign lands in its title bar.
+// In WPF the icon's place comes from Shell_NotifyIconGetRect, the flight runs in a transparent topmost window.
+function trayRects(){
+ const d=desk.getBoundingClientRect(),t=$('trayBtn').querySelector('canvas').getBoundingClientRect(),l=hub.querySelector('.head canvas.logo').getBoundingClientRect();
+ return{tray:{x:t.left-d.left,y:t.top-d.top,w:t.width,h:t.height},logo:{x:l.left-d.left,y:l.top-d.top,w:l.width,h:l.height},hub:box(hub)};
+}
+function trayFly(a,b,ms){
+ const g=document.createElement('img');g.className='ghost-sign';g.src=$('trayBtn').querySelector('canvas').toDataURL();desk.append(g);
+ const k=r=>({left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'}),mid={x:(a.x+b.x)/2-8,y:(a.y+b.y)/2-8,w:Math.max(a.w,b.w)*1.6,h:Math.max(a.h,b.h)*1.6};
+ return g.animate([k(a),{...k(mid),offset:.55},k(b)],{duration:ms,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).finished.then(()=>g.remove());
+}
+const shrunk=(r,h)=>({transformOrigin:'0 0',transform:`translate(${r.x-h.x}px,${r.y-h.y}px) scale(${r.w/h.w},${r.h/h.h})`,opacity:0,borderRadius:'50%'});
+function trayUp(){
+ hub.style.transition='none';S.hub='open';render();void hub.offsetWidth;
+ if(still.matches){hub.style.transition='';return}
+ const r=trayRects(),logo=hub.querySelector('.head canvas.logo'),ms=460;logo.style.visibility='hidden';
+ $('trayBtn').querySelector('canvas').style.opacity=.25;
+ hub.animate([shrunk(r.tray,r.hub),{opacity:1,offset:.35},{transformOrigin:'0 0',transform:'none',opacity:1,borderRadius:'12px'}],{duration:ms,easing:'cubic-bezier(.4,0,.2,1)'});
+ trayFly(r.tray,r.logo,ms).then(()=>{logo.style.visibility='';hub.style.transition=''});
+}
+function trayDown(){
+ if(still.matches||S.hub!=='open'){S.hub='gone';$('trayBtn').querySelector('canvas').style.opacity='';return render()}
+ const r=trayRects(),logo=hub.querySelector('.head canvas.logo'),ms=380;logo.style.visibility='hidden';hub.style.transition='none';
+ hub.animate([{transformOrigin:'0 0',transform:'none',opacity:1},{opacity:1,offset:.6},shrunk(r.tray,r.hub)],{duration:ms,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'});
+ trayFly(r.logo,r.tray,ms).then(()=>{S.hub='gone';render();hub.getAnimations().forEach(a=>a.cancel());logo.style.visibility='';$('trayBtn').querySelector('canvas').style.opacity='';requestAnimationFrame(()=>hub.style.transition='')});
+}
+// The button's icon (made of rays) turns into the sign, the window grows out of the button
+// and the sign flies into its title bar. ray-icons.js holds the icons and the morph.
+async function launchFrom(btn,kind,win,open){
+ const svg=btn.querySelector('canvas[data-ray],svg');
+ if(still.matches||!svg||!window.RayIcons){open();return}
+ const d=desk.getBoundingClientRect(),r=svg.getBoundingClientRect(),br=btn.getBoundingClientRect(),big=26;
+ const from={x:br.left-d.left,y:br.top-d.top,w:br.width,h:br.height};
+ const g=document.createElement('canvas');g.width=g.height=104;g.className='ghost-sign';
+ Object.assign(g.style,{left:r.left-d.left+r.width/2-big/2+'px',top:r.top-d.top+r.height/2-big/2+'px',width:big+'px',height:big+'px'});
+ svg.style.visibility='hidden';desk.append(g);
+ await RayIcons.morph(g,kind,'sign',300,btn.classList.contains('primary')?{ink:isDark()?[12,20,51]:[255,255,255]}:{});
+ win.style.transition='none';open();void win.offsetWidth;
+ const b=box(win),logo=win===cw?cw.querySelector('[data-part=prep] .head canvas.logo'):rw.dataset.kind==='old'?null:rw.querySelector('.head canvas.logo');
+ const l=logo?.getBoundingClientRect(),land=l?{x:l.left-d.left,y:l.top-d.top,w:l.width,h:l.height}:{x:b.x+14,y:b.y+16,w:18,h:18};
+ if(logo)logo.style.visibility='hidden';
+ const ms=480,gx=parseFloat(g.style.left),gy=parseFloat(g.style.top);
+ win.animate([shrunk(from,b),{opacity:1,offset:.3},{transformOrigin:'0 0',transform:'none',opacity:1,borderRadius:'14px'}],{duration:ms,easing:'cubic-bezier(.4,0,.2,1)'});
+ await g.animate([{transform:'none'},{transform:`translate(${land.x-gx}px,${land.y-gy}px) scale(${land.w/big})`,transformOrigin:'0 0'}],{duration:ms,easing:'cubic-bezier(.4,0,.2,1)',fill:'forwards'}).finished;
+ if(logo)logo.style.visibility='';else await g.animate([{opacity:1},{opacity:0}],{duration:160,fill:'forwards'}).finished;
+ g.remove();svg.style.visibility='';requestAnimationFrame(()=>win.style.transition='');
+}
+function rays(){document.querySelectorAll('canvas[data-ray]').forEach(c=>{if(c.style.visibility==='hidden')return;const main=c.closest('.primary');RayIcons.draw(c,c.dataset.ray,c.dataset.ray,1,main?{ink:isDark()?[12,20,51]:[255,255,255]}:{})})}
+function hubDone(){if(entry()==='tray'){S.hub='gone';$('trayBtn').querySelector('canvas').style.opacity=''}}
+function trayClick(){
+ $('jump').hidden=true;
+ if(entry()==='tray'){$('trayMenu').hidden=true;return S.hub==='open'?trayDown():trayUp()}
+ if(entry()==='pult'){S.hub='open';S.front='hub';return render()}
+ $('trayMenu').hidden=!$('trayMenu').hidden;
+}
+
+function tbClick(){
+ if(entry()==='pult'){if(S.hub==='open'&&S.front==='hub')S.hub='mini';else{S.hub='open';S.front='hub'}return render()}
+ if(S.cw!=='gone'&&S.part==='live'&&S.rw!=='open')return showCall();
+ if(S.rw==='open'&&S.front==='rw'){S.rw='mini';S.strip=false}else{S.rw='open';S.front='rw'}
+ render();
+}
+function openRecords(){
+ S.rw='open';S.front='rw';
+ if(S.cw==='open'&&S.part==='live')S.strip=$('variant').value==='bar'||desk.clientWidth<=1000;
+ render();
+}
+function showCall(){
+ if(S.cw==='gone'){S.part='prep';S.strip=false}
+ S.cw='open';S.strip=false;S.front='cw';render();
+}
+function closeAll(){S.rw='gone';if(S.part!=='live')S.cw='gone';S.strip=false;render()}
+function start(){
+ S.part='live';S.t0=performance.now();S.line=0;shown=0;S.mw='open';S.userPicked=false;$('feed').innerHTML='';
+ // The records window steps aside: the call is what matters now.
+ if(S.rw==='open')S.rw='mini';
+ S.front='cw';render();
+}
+async function stop(){
+ S.part='saving';S.mw='gone';S.strip=false;S.front='cw';render();
+ const t1=performance.now(),dur=still.matches?300:1800;
+ await new Promise(done=>{const f=()=>{const p=Math.min(1,(performance.now()-t1)/dur);saveP=p;if(p<1)requestAnimationFrame(f);else done()};f()});
+ const len=Math.max(1,Math.round((performance.now()-S.t0)/60000*12));
+ const rec={id:'n'+Date.now(),title:'Звонок: стенд и буклеты',when:'Сегодня, 14:20',len:len+' мин',kind:'call',topic:'Монтаж стенда',
+  dec:['Стенд везём в четверг до обеда','Буклетов берём двести'],todo:['Нина — написать площадке про розетки и свет, сегодня','Я — заказать машину на четверг'],q:['Хватит ли розеток у стены?'],talk:script.slice(0,Math.max(4,S.line))};
+ const wasOpen=S.rw==='open';S.rw='open';S.front='cw';render();
+ if(!wasOpen)await wait(450);
+ await fly(rec);
+ records.unshift(rec);
+ S.cw='gone';S.part='prep';
+ if(!S.userPicked){S.picked=rec.id;S.tab='minutes'}
+ S.front='rw';render();
+ $('list').querySelector(`[data-id="${rec.id}"]`)?.classList.add('fresh');
+ if(S.userPicked)toast(rec);
+ say('Звонок сохранён. Окно «Звонок» закрылось, запись открылась в «Записях»: плеер, протокол и весь разговор.');
+}
+async function fly(rec){
+ const d=desk.getBoundingClientRect(),a=cw.getBoundingClientRect(),first=($('rwKind').value!=='sketch'?$('oldRw'):$('list').querySelector('h3'))?.getBoundingClientRect()||a;
+ const f=document.createElement('div');f.className='fly';f.innerHTML=sign('call')+`<span><b>${rec.title}</b><br><small class="muted">${rec.when} · ${rec.len}</small></span>`;
+ f.querySelector('svg').setAttribute('width',24);f.querySelector('svg').style.cssText='fill:none;stroke:var(--accent);stroke-width:1.6';
+ desk.append(f);const w=f.offsetWidth;
+ const from={left:a.left-d.left+a.width/2-w/2+'px',top:a.top-d.top+a.height/2-30+'px',opacity:0,transform:'scale(1.3)'};
+ const to={left:first.left-d.left+8+'px',top:first.bottom-d.top+2+'px',opacity:1,transform:'scale(1)'};
+ cw.classList.add('gone');
+ await f.animate([from,{...from,opacity:1,transform:'scale(1)',offset:.25},to],{duration:still.matches?1:900,easing:'cubic-bezier(.3,.7,.2,1)',fill:'forwards'}).finished;
+ f.remove();
+}
+function toast(rec){const t=document.createElement('div');t.className='toast';t.innerHTML=`Звонок сохранён <button class="primary" style="min-height:32px;padding:0 12px">Открыть</button>`;
+ t.querySelector('button').onclick=()=>{S.picked=rec.id;t.remove();render()};rw.append(t);setTimeout(()=>t.remove(),7000)}
+
+// Live call: lines of the invented talk appear one by one.
+const clock=()=>{const s=Math.floor((performance.now()-S.t0)/1000*4);return Math.floor(s/60)+':'+String(s%60).padStart(2,'0')};
+let speaker=null,lineAt=0;
+function talkTick(now){
+ if(S.part!=='live')return;
+ if(now-lineAt>3200&&S.line<script.length){
+  const [s,n,t]=script[S.line++];lineAt=now;speaker=s;
+  const old=$('feed').querySelector('.draft');old?.classList.remove('draft');
+  const m=document.createElement('div');m.className='msg draft'+(s==='me'?' me':'');m.innerHTML=`<div class="who">${s==='me'?'Я':`<b style="--c:${color[n]}">${n}</b>`}</div><p>${t}</p>`;
+  $('feed').append(m);$('feed').scrollTop=1e6;minutes();
+  $('last').innerHTML=s==='me'?`<b style="--c:var(--ink)">Я</b> ${t}`:`<b style="--c:${color[n]}">${n}</b> ${t}`;
+  document.querySelectorAll('.tile').forEach(x=>x.classList.toggle('talk',x.dataset.who===(s==='me'?'я':n)));
+ }
+ if(now-lineAt>2400){speaker=null;document.querySelectorAll('.tile').forEach(x=>x.classList.remove('talk'))}
+ document.querySelectorAll('[data-clock]').forEach(c=>c.textContent=clock());
+}
+
+// Rings: the same drawing as window.html, «Два кольца».
+const paints={old:[[214,63,0],[173,31,105],[255,122,61],[255,156,203]],ink:[[43,70,196],[0,128,140],[157,176,255],[99,214,214]],sea:[[0,109,102],[70,130,30],[95,214,197],[178,220,110]],berry:[[173,20,87],[110,50,170],[255,143,184],[200,170,255]]};
+const mix=(a,b,p)=>`rgb(${a.map((x,i)=>Math.round(x+(b[i]-x)*p))})`;
+const isDark=()=>root.dataset.theme==='dark'||root.dataset.theme!=='light'&&matchMedia('(prefers-color-scheme:dark)').matches;
+const past={me:[],they:[]};let saveP=0;
+const voice=(t,s)=>{const syll=Math.max(0,Math.sin(t*9+s)+.5*Math.sin(t*14.3+2*s)),phrase=Math.sin(t*1.1+s)>-.6?1:0;return Math.min(1,(.35+.5*syll)*phrase)};
+function ring(c,side,mode){
+ if(!c.offsetWidth)return;const g=c.getContext('2d'),n=c.width,small=n<150,r=n/2/(mode?1.55:1.42),dark=isDark(),p=paints[$('paint').value],A=p[dark?2:0],B=p[dark?3:1];
+ g.clearRect(0,0,n,n);g.lineCap='round';const bars=small?24:48,thick=small?.085:.05,T=2*Math.PI*(side==='they'?9:15)/24,q=past[side]||[];
+ const at=away=>q[Math.max(0,q.length-1-Math.round(away*16))]||0;
+ const bar=(a,i,o,w,alpha,col)=>{g.globalAlpha=alpha;g.lineWidth=w*r;g.strokeStyle=col;g.beginPath();g.moveTo(n/2+Math.sin(a)*i*r,n/2-Math.cos(a)*i*r);g.lineTo(n/2+Math.sin(a)*o*r,n/2-Math.cos(a)*o*r);g.stroke()};
+ for(let k=0;k<bars;k++){const a=2*Math.PI*k/bars,crest=Math.pow(.5+.5*Math.cos(3*a),1.3),len=.15+.19*crest;
+  let L,col=mix(A,B,side==='me'?0:side==='they'?1:.5+.5*Math.sin(a));
+  if(mode==='logo')L=.68;else if(mode==='save'){L=k/bars<saveP?.55:0;col=mix(A,B,k/bars)}else L=at((1-crest)*.45);
+  const half=(.01+len*1.5*L)/2;bar(a,.86-half*1.25,.86+half*.75,thick,L>.03?1:.38,col)}
+ const me=mode==='logo'?.35:mode?0:at(0)*.5;bar(T,1.1,1.16+.3*me,small?.11:Math.max(.06,thick),mode==='logo'||me>.03?1:.38,mix(A,B,side==='they'?1:0));g.globalAlpha=1;
+}
+const heard={me:-9,they:-9};
+function frame(ms){
+ const t=ms/1000,on=S.part==='live'&&S.cw!=='gone';
+ for(const s of['me','they']){const l=on&&speaker===s?voice(t,s==='me'?0:2):0,q=past[s],pv=q.at(-1)||0;q.push(Math.max(l,pv*.86));if(q.length>60)q.shift();if(l>.1)heard[s]=t;
+  document.querySelectorAll(`[data-note=${s}]`).forEach(x=>x.textContent=t-heard[s]<2?'слышно':'тихо')}
+ talkTick(ms);
+ document.querySelectorAll('canvas.lvl').forEach(c=>ring(c,c.dataset.side));
+ document.querySelectorAll('canvas.logo').forEach(c=>ring(c,null,'logo'));
+ if(S.part==='saving')ring($('saveRing'),null,'save');
+ requestAnimationFrame(frame);
+}
+
+// Walk-through with a pretend mouse.
+const say=h=>$('say').innerHTML=h;
+async function point(el,right){
+ const c=$('cursor'),d=desk.getBoundingClientRect(),b=(typeof el==='string'?document.querySelector(el):el).getBoundingClientRect();
+ c.classList.remove('hide');c.style.left=b.left-d.left+b.width*.55+'px';c.style.top=b.top-d.top+b.height*.6+'px';await wait(900);
+ c.classList.remove('tap');void c.offsetWidth;c.classList.add('tap');await wait(250);
+}
+let touring=false;
+$('tour').onclick=async()=>{
+ if(touring)return;touring=true;reset();await wait(400);
+ const e=entry();
+ if(e==='records'){
+  say('<b>1.</b> Запуск с ярлыка: открывается окно «Записи». Сверху — «Открыть файл» и «Записать звонок».');
+  await point('#tb');tbClick();await wait(2200);
+  say('<b>2.</b> «Записать звонок» открывает рядом окно «Звонок»: микрофон, звук собеседников и где писать протокол.');
+  await point('#newCall');showCall();
+ }else{
+  say(e==='pult'?'<b>1.</b> Запуск с ярлыка: открывается маленький пульт. Он ничего не записывает сам — только зовёт нужное окно.':'<b>1.</b> Стенограф живёт у часов. Клик по значку — панель с выбором, что делать.');
+  if(e==='pult'){await point('#tb');tbClick()}else{await point('#trayBtn');trayClick()}
+  await wait(2600);
+  say('<b>2.</b> «Записать звонок» — открывается окно «Звонок»: микрофон, звук собеседников и где писать протокол.');
+  await point('[data-hub=call]');hubDone();showCall();
+ }
+ await wait(2200);
+ say('<b>3.</b> Протокол можно писать в облаке — тогда нужно согласие на этот звонок.');
+ await point('[data-where=cloud]');S.where='cloud';render();await wait(1000);
+ await point('#agree');$('agree').checked=true;render();await wait(1000);
+ say('<b>4.</b> Начали. «Записи» уходят в панель задач, на виду кольца звука и текст звонка.');
+ await point('#start');start();await wait(7500);
+ if(entry()==='tray'){say('<b>5а.</b> Значок у часов теперь показывает, что идёт звонок: оттуда можно вернуться к нему или остановить.');await point('#trayBtn');trayClick();await wait(2600);S.hub='gone';render()}
+ say('<b>5.</b> Нужна прошлая запись — «Все записи». Звонок не прячется: '+( $('variant').value==='bar'?'сворачивается в полосу сверху.':'прилипает сбоку и продолжает писать.'));
+ await point(cw.querySelector('[data-part=live] [data-all]'));openRecords();await wait(1600);
+ say('<b>6.</b> В «Записях» видно, что звонок идёт: красная строка в списке и кнопка в шапке ведут обратно к нему.');
+ await point('[data-id=b]');S.picked='b';render();await wait(4500);
+ say('<b>7.</b> Остановить. Пока звонок сохраняется, окно «Звонок» показывает ход, потом закрывается.');
+ const stopBtn=S.strip?cw.querySelector('[data-part=strip] [data-stop]'):cw.querySelector('[data-part=live] [data-stop]');
+ await point(stopBtn);S.userPicked=false;await stop();
+ $('cursor').classList.add('hide');touring=false;
+};
+function reset(){
+ desk.querySelectorAll('.recw').forEach(w=>w.remove());
+ S.hub='gone';S.rw='gone';S.cw='gone';S.mw='gone';S.part='prep';S.strip=false;S.where='here';S.picked='a';S.tab='minutes';S.userPicked=false;
+ $('agree').checked=false;records.splice(0,records.length-4);$('jump').hidden=$('trayMenu').hidden=true;
+ document.querySelectorAll('.tile').forEach(x=>x.classList.remove('talk'));render();
+ say('Нажмите значок Стенографа в панели задач или «Показать весь путь».');
+}
+$('rwKind').onchange=render;
+// Whatever list opens, even after closing and reopening it, learns which records have their own window,
+// so their Удалить stays blocked.
+$('oldRw').addEventListener('load',()=>setTimeout(()=>desk.querySelectorAll('.recw:not(.gone)').forEach(w=>toList('opened',w.dataset.rec)),50));
+// Records opened from the list, each in its own window.
+let recN=0;
+function recWindow(rec,title,m={}){
+ let w=desk.querySelector(`.recw[data-rec="${rec}"]`);
+ if(!w){
+  const d=desk.getBoundingClientRect(),b=rw.getBoundingClientRect(),n=recN++%4,W=Math.min(860,desk.clientWidth-80),H=Math.min(640,desk.clientHeight-110);
+  w=document.createElement('section');w.className='wnd recw gone';w.dataset.rec=rec;w.setAttribute('aria-label',title||'Запись');
+  w.innerHTML=`<iframe class="old" style="flex:1;border:0;width:100%" title="${title||'Запись'}" src="recording-window.html?frame=record&id=r${rec}&open=${rec}&view=list&still=1&palette=${$('paint').value}&theme=${root.dataset.theme||''}"></iframe>`;
+  Object.assign(w.style,{left:(desk.clientWidth-W)/2+n*28+'px',top:Math.max(12,(desk.clientHeight-46-H)/2)+n*28+'px',width:W+'px',height:H+'px',transformOrigin:'20% 30%'});
+  desk.append(w);void w.offsetWidth;
+ }
+ // The sign flies out of the list window into the new one. The new window shows up only when its page is drawn.
+ const f=$('oldRw').getBoundingClientRect(),dk=desk.getBoundingClientRect();
+ w.style.zIndex=++recZ;
+ if(m.row&&m.signAt&&m.sign&&!still.matches&&!w.landed){
+  w.from={x:f.left-dk.left+m.row.x+m.signAt.x,y:f.top-dk.top+m.row.y+m.signAt.y,w:m.signAt.w,h:m.signAt.h};w.sign=m.sign;w.pending=true;
+  return;
+ }
+ w.classList.remove('gone','mini');
+}
+// Called when the page inside the new window is ready: show the window, then fly the sign to its place there.
+function arrive(w,glyph){
+ if(!w.pending||!glyph){w.classList.remove('gone','mini');w.pending=false;post(w,'land');return}
+ w.pending=false;w.landed=true;
+ // From the window's own place, not its current box: it may still be scaled.
+ const b=box(w);w.to={x:b.x+1+glyph.x,y:b.y+1+glyph.y,w:glyph.w,h:glyph.h};
+ w.style.transition='none';w.classList.remove('gone','mini');requestAnimationFrame(()=>w.style.transition='');
+ grow(w,true).finished.then(()=>post(w,'land'));
+ fly2(w.sign,w.from,w.to,0,true,dur(w));
+}
+// The window grows out of the sign: at the start it is the size of the sign in the list.
+const dur=w=>Math.min(560,Math.max(380,260+Math.hypot(w.to.x-w.from.x,w.to.y-w.from.y)*.4));
+const box=w=>({x:parseFloat(w.style.left),y:parseFloat(w.style.top),w:parseFloat(w.style.width),h:parseFloat(w.style.height)});
+function grow(w,open){
+ const b=box(w),a=w.from,sx=a.w/b.w,sy=a.h/b.h,tx=a.x-b.x,ty=a.y-b.y;
+ const small={transformOrigin:'0 0',transform:`translate(${tx}px,${ty}px) scale(${sx},${sy})`,borderRadius:'50%',opacity:0},
+  half={transformOrigin:'0 0',opacity:1,offset:.25},big={transformOrigin:'0 0',transform:'none',borderRadius:'14px',opacity:1};
+ return w.animate(open?[small,half,big]:[big,{...half,offset:.75},small],{duration:dur(w),easing:'cubic-bezier(.4,0,.2,1)',fill:open?'none':'forwards'});
+}
+const toList=(cmd,rec)=>$('oldRw').contentWindow.postMessage({steno:1,cmd,rec},'*');
+// Close a record window the way it opened; with erase the row goes too.
+function shut(w,erase=false){
+ w.erase=erase;
+ if(w.to&&S.rw==='open'&&!still.matches){w.closing=true;post(w,'lift');return}
+ w.classList.add('gone');setTimeout(()=>w.remove(),450);toList(erase?'remove':'restore',w.dataset.rec);
+}
+const post=(w,cmd)=>w.querySelector('iframe').contentWindow.postMessage({steno:1,cmd},'*');
+// One sign, drawn above every window: in Windows this is a transparent topmost window for the flight.
+function fly2(src,a,b,delay=0,land=false,time=0){
+ const g=document.createElement('img');g.src=src;g.className='ghost-sign';desk.append(g);
+ // Straight line, size eased along with the place; time grows with distance.
+ const k=r=>({left:r.x+'px',top:r.y+'px',width:r.w+'px',height:r.h+'px'}),dist=Math.hypot(b.x-a.x,b.y-a.y);
+ const run=g.animate([k(a),k(b)],{duration:time||Math.min(520,Math.max(300,220+dist*.45)),delay,easing:'cubic-bezier(.45,.05,.25,1)',fill:'forwards'});
+ return run.finished.then(()=>{if(!land)return g.remove();g.animate([{opacity:1},{opacity:0}],{duration:200,fill:'forwards'}).finished.then(()=>g.remove())});
+}
+addEventListener('message',e=>{const m=e.data;if(!m?.steno)return;
+ if(m.id==='records'&&m.ev==='openWindow'&&m.again){const x=desk.querySelector(`.recw[data-rec="${m.rec}"]`);if(x){x.classList.remove('mini');x.style.zIndex=++recZ}return}
+ if(m.id==='records'&&m.ev==='openWindow'){recWindow(m.rec,m.title,m);toList('opened',m.rec)}
+ if(m.id==='records'&&m.ev==='closeWindow'){const x=desk.querySelector(`.recw[data-rec="${m.rec}"]`);if(x)shut(x)}
+ if(m.id==='records'&&m.ev==='focus'){rw.style.zIndex=++recZ;S.front='rw'}
+ const w=String(m.id).startsWith('r')&&m.id!=='records'?desk.querySelector(`.recw[data-rec="${m.id.slice(1)}"]`):null;if(!w)return;
+ if(m.ev==='ready')arrive(w,m.glyph);
+ // The record folded back into its list: the sign flies home, the window goes.
+ if(m.ev==='lifted'){const from=m.sign?(()=>{const b=box(w);return{x:b.x+1+m.sign.x,y:b.y+1+m.sign.y,w:m.sign.w,h:m.sign.h}})():w.to;
+  grow(w,false);fly2(w.sign,from,w.from,0,false,dur(w)).then(()=>toList(w.erase?'remove':'restore',w.dataset.rec));setTimeout(()=>w.remove(),dur(w)+50);}
+ if(m.ev==='focus')w.style.zIndex=++recZ;
+ if(m.ev==='minimize')w.classList.add('mini');
+ if(m.ev==='close')shut(w);
+ if(m.ev==='delete')shut(w,true);
+ if(m.ev==='list'){S.rw='open';S.front='rw';render();rw.style.zIndex=++recZ}});
+addEventListener('message',e=>{const m=e.data;if(!m?.steno||m.id!=='records')return;
+
+ if(m.ev==='minimize'){S.rw='mini';S.strip=false;render()}
+ if(m.ev==='close'){S.rw='gone';S.strip=false;render()}});
+$('reset').onclick=()=>{if(!touring)reset()};
+$('entry').onchange=()=>{if(!touring)reset()};
+$('variant').onchange=()=>{if(S.rw==='open'&&S.part==='live')openRecords();else layout()};
+$('paint').onchange=e=>{root.dataset.paint=e.target.value;oldRw()};root.dataset.paint=$('paint').value;
+$('theme').onchange=e=>{e.target.value?root.dataset.theme=e.target.value:delete root.dataset.theme;oldRw()};
+addEventListener('resize',layout);
+render();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — значки меню из лучей: варианты</title>
+<style>
+/* Только макет: сравнение значков, которые превращаются в ромашку. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#151515);--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--tint:light-dark(#2b46c414,#9db0ff24);--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.45 var(--ui)}
+.top{max-width:1400px;margin:auto;padding:20px 20px 8px}.top h1{margin:0;font-size:30px;font-weight:650}.top p{margin:6px 0 0;max-width:80ch;color:var(--muted)}
+.toc{display:flex;flex-wrap:wrap;gap:6px;max-width:1400px;margin:8px auto 12px;padding:0 20px}.toc a{padding:4px 12px;border-radius:999px;background:var(--raised);border:1px solid var(--line);color:inherit;text-decoration:none;font-size:14px}.toc a b{color:var(--accent)}
+section{max-width:1400px;margin:0 auto 16px;padding:14px 20px 16px;background:var(--surface);border:1px solid var(--line);border-radius:14px;box-sizing:border-box}
+section h2{margin:0 0 10px;font-size:19px;font-weight:600}section h2 small{font-weight:400;color:var(--muted);font-size:14px;margin-left:8px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:12px}
+.card{display:grid;gap:6px;padding:12px;border:1px solid var(--line);border-radius:12px;background:var(--raised);cursor:pointer}.card:hover{border-color:var(--muted)}
+.card.on{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
+.card .row{display:flex;align-items:center;gap:14px}.card canvas.big{width:120px;height:120px;border-radius:10px;background:var(--surface)}
+.card .sizes{display:grid;gap:10px;justify-items:center}.card .sizes canvas{display:block}
+.btnlike{display:flex;align-items:center;gap:8px;padding:6px 10px;border-radius:7px;background:var(--surface);font-size:13px}
+.card b{font-size:15px;font-weight:600}.card small{color:var(--muted)}.by{display:inline-block;padding:0 8px;border-radius:999px;font-size:12px;font-weight:600;color:#fff;background:var(--c)}
+.empty{color:var(--muted)}
+.bad{color:light-dark(#b3261e,#ff8a80);font-size:13px}
+</style>
+</head>
+<body>
+<header class="top"><h1>Значки меню из лучей</h1><p>У каждого пункта меню значок собран из тех же 24 лучей, что и ромашка. По клику лучи перестраиваются в ромашку, и она летит в заголовок нового окна. Здесь варианты значков от Claude, Codex и Antigravity. Слева — значок в настоящем размере, 16 точек, и на кнопке. Справа — превращение в ромашку и обратно. Хвост ромашки — главный герой: в каждом значке он сам стал смысловой частью (подпись под названием), выделен цветом и при превращении переходит на своё место в ромашке. Нажмите карточку, чтобы выбрать; выбор запоминается в этом браузере.</p></header>
+<div class="toc"><label>Лучей в значке <select id="dense"><option value="48">48, тоньше</option><option value="24">24</option></select></label><label>Ромашка <select id="sign"><option value="sign">24 луча, как сейчас</option><option value="sign48">48 лучей</option></select></label></div>
+<nav class="toc" id="toc"></nav>
+<main id="main"></main>
+<script src="ray-icons.js"></script>
+<script>
+// Our current icons count as variants too.
+window.IconVariants=[
+ {by:'claude',icon:'gear',name:'Зубцы парами',note:'восемь пар коротких зубцов и кольцо',shape:'gear'},
+ {by:'claude',icon:'rec',name:'Два кольца, красные',note:'точка записи из двух колец штрихов, красная, как запись везде',shape:'rec'},
+ {by:'claude',icon:'list',name:'Три строки',note:'три строки штрихов, последняя короче',shape:'list'},
+ {by:'claude',icon:'file',name:'Лист',note:'контур листа с загнутым углом',shape:'file'},
+];
+</script>
+<script src="icons-codex.js" onerror="window.noCodex=1"></script>
+<script src="icons-agy.js" onerror="window.noAgy=1"></script>
+<script src="icons-48.js" onerror="window.no48=1"></script>
+<script src="icons-48-tail.js" onerror="window.noTail=1"></script>
+<script>
+const $=id=>document.getElementById(id);
+const q=new URLSearchParams(location.search),dense=q.get('dense')||'48',SIGN=q.get('sign')||'sign';
+$('dense').value=dense;$('sign').value=SIGN;
+$('dense').onchange=$('sign').onchange=()=>{location.search=`?dense=${$('dense').value}&sign=${$('sign').value}`};
+// 48-ray variants replace the 24-ray ones with the same author, icon and name.
+if(dense==='48'&&window.IconVariants48)for(const v of IconVariants48){const i=IconVariants.findIndex(x=>x.by===v.by&&x.icon===v.icon&&x.name===v.name);if(i>=0)IconVariants[i]=v;else IconVariants.push(v)}
+const titles={rec:'Записать звонок',list:'Записи и файлы',gear:'Настройки',show:'Показать звонок',stop:'Остановить звонок',file:'Открыть файл',update:'Обновление',mail:'Написать разработчику'};
+const who={claude:['Claude','#b5651d'],codex:['Codex','#2b46c4'],agy:['Antigravity','#1e7a46']};
+const picked=JSON.parse(localStorage.getItem('steno-icons')||'{}');
+// Register every variant as a shape; skip broken ones but say so.
+const all=IconVariants.map((v,i)=>{const name=v.shape||`v${i}`;let ok=true,why='';
+ if(!v.shape){try{const r=v.rays();ok=Array.isArray(r)&&(r.length===24||r.length===48)&&r.every(x=>[x.x,x.y,x.a,x.h].every(Number.isFinite));if(!ok)why=`лучей ${r?.length}, нужно 24 или 48`;else RayIcons.add(name,()=>r,v.tail,v.ink)}catch(e){ok=false;why=e.message}}
+ return{...v,name2:name,ok,why,key:`${v.by}:${v.icon}:${v.name}`}});
+const icons=Object.keys(titles).filter(k=>all.some(v=>v.icon===k));
+$('toc').innerHTML=icons.map(k=>`<a href="#i-${k}">${titles[k]} <b>${all.filter(v=>v.icon===k).length}</b></a>`).join('')+(window.noCodex?'<span class="empty">Codex ещё не прислал</span>':'')+(window.noAgy?'<span class="empty"> · Antigravity ещё не прислал</span>':'');
+$('main').innerHTML=icons.map(k=>`<section id="i-${k}"><h2>${titles[k]}<small>${k}</small></h2><div class="cards">${all.filter(v=>v.icon===k).map(v=>`
+ <div class="card ${picked[k]===v.key?'on':''}" data-key="${v.key}" data-icon="${k}">
+  <div><span class="by" style="--c:${who[v.by][1]}">${who[v.by][0]}</span> <b>${v.name}</b></div><small>${v.note||''}${v.tailNote?`<br><b style="color:var(--accent);font-weight:600">${v.tailNote}</b>`:''}</small>
+  ${v.ok?`<div class="row"><div class="sizes"><canvas data-s="${v.name2}" width="64" height="64" style="width:16px;height:16px"></canvas><canvas data-s="${v.name2}" width="128" height="128" style="width:32px;height:32px"></canvas><span class="btnlike"><canvas data-s="${v.name2}" width="64" height="64" style="width:16px;height:16px"></canvas>${titles[k]}</span></div><canvas class="big" data-m="${v.name2}" width="240" height="240"></canvas></div>`:`<p class="bad">Не рисуется: ${v.why}</p>`}
+ </div>`).join('')}</div></section>`).join('');
+document.querySelectorAll('canvas[data-s]').forEach(c=>RayIcons.draw(c,c.dataset.s,c.dataset.s,1));
+// Loop: icon, morph into the sign, hold, back. Only while on screen.
+const loops=new Map();
+const io=new IntersectionObserver(es=>es.forEach(e=>{const c=e.target;if(e.isIntersecting&&!loops.has(c)){let on=true;loops.set(c,()=>on=false);(async()=>{const n=c.dataset.m;while(on){RayIcons.draw(c,n,n,1);await new Promise(r=>setTimeout(r,700));if(!on)break;await RayIcons.morph(c,n,SIGN,380);await new Promise(r=>setTimeout(r,700));if(!on)break;await RayIcons.morph(c,SIGN,n,380)}})()}else if(!e.isIntersecting&&loops.has(c)){loops.get(c)();loops.delete(c)}}));
+document.querySelectorAll('canvas[data-m]').forEach(c=>io.observe(c));
+$('main').onclick=e=>{const c=e.target.closest('.card');if(!c)return;const k=c.dataset.icon;picked[k]=c.dataset.key;localStorage.setItem('steno-icons',JSON.stringify(picked));document.querySelectorAll(`.card[data-icon="${k}"]`).forEach(x=>x.classList.toggle('on',x===c))};
+</script>
+</body>
+</html>
