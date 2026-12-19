@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
@@ -112,6 +112,13 @@ public partial class CallsView : UserControl
     internal Func<string, bool>? IsSeparate { get; set; }
     internal Func<string, FrameworkElement, Task>? OpenSeparate { get; set; }
     internal Action<string>? CloseSeparate { get; set; }
+    /// <summary>Opens a record from its row with the usual unrolling, or plainly when the row is not on screen.</summary>
+    internal void OpenFromRow(string id)
+    {
+        if (rows.TryGetValue(id, out var row) && row.IsVisible) Open(id, row.Sign, row.SignState);
+        else Open(id);
+    }
+
     internal FrameworkElement? RowSign(string id) => rows.TryGetValue(id, out var row) && row.IsVisible ? row.Sign : null;
     internal FrameworkElement? ReturnSign(string id)
     {
@@ -634,6 +641,8 @@ public partial class CallsView : UserControl
         private SavedCall call = null!;
         private FileWork? file;
         private (SavedCall, FileWork?, bool Busy, string? Shown, string? Folder, string Day)? drawn;
+
+        internal RaySignState SignState => ring.State;
 
         public RecordRow(CallsView list, string id)
         {

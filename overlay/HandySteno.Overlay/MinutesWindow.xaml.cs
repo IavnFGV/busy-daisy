@@ -43,6 +43,8 @@ public partial class MinutesWindow : Window
     private string? reading, intakeShown, finishing;
     // The ring of a row that is being opened, where it flies from.
     private (string Call, Point Center, double Radius, RaySignState State)? flying;
+    // Where the open record unrolled from, so it can roll back into its row (transition 19).
+    private (string Call, Point Center, double Radius)? unrolledFrom;
     private string? hintTold, searchTold, recoveredTold, readOnlyTold;
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
@@ -335,7 +337,7 @@ public partial class MinutesWindow : Window
     // #103 transitions 57, 58: plain line and buttons, no animation.
     private void OpenRecovered(object sender, RoutedEventArgs e)
     {
-        if (client.Recovered.FirstOrDefault() is { } recovered) CallsPage.Open(recovered.Id);
+        if (client.Recovered.FirstOrDefault() is { } recovered) CallsPage.OpenFromRow(recovered.Id); // Transition 58: as a click on its row.
     }
 
     private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
@@ -380,6 +382,7 @@ public partial class MinutesWindow : Window
         if (flying is not { } f || f.Call != client.Id || calls) return;
         var intake = Intake.IsVisible;
         flying = null;
+        unrolledFrom = intake ? null : (f.Call, f.Center, f.Radius);
         Dispatcher.BeginInvoke(() =>
         {
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
@@ -594,16 +597,25 @@ public partial class MinutesWindow : Window
         if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }
 
-    private void SwitchPage(object sender, RoutedEventArgs e)
+    private void SwitchPage(object sender, RoutedEventArgs e) => Run(async () =>
     {
         if (BackToLibrary != null) { BackToLibrary(); return; }
         var back = client.Id;
         if (calls && back != null && separate?.Raise(back) == true) return;
+        if (!calls && unrolledFrom is { } from && from.Call == back && Player.IsVisible && Track() != null
+            && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
+        {
+            // Transition 19: back the same way it came, into its row.
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true);
+            await Flight.Completion;
+            Player.Opacity = 1;
+        }
+        unrolledFrom = null;
         ShowPage(!calls);
         if (calls) RecordsShown?.Invoke();
-        if (calls && back != null) Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
+        if (calls && back != null) _ = Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
         else if (!calls) focusHeading = true;
-    }
+    });
 
     private void SwitchTalk(object sender, RoutedEventArgs e) => SetTalk(!talk);
 
