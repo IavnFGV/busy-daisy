@@ -714,11 +714,22 @@ public partial class MinutesWindow : Window
         CopyChoices.IsOpen = false;
         SavePlace();
         // A reply still on its way is no work: waiting for it would leave a hidden program behind.
-        if (ExitProgram != null && !client.Working && !starting())
-        {
-            Dispatcher.BeginInvoke(ExitProgram);
-            return;
-        }
-        Dispatcher.BeginInvoke(Hide);
+        var choice = ExitProgram == null ? CloseRecords.Hide
+            : ExitPlan.OnClose(starting(), client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
+        if (choice == CloseRecords.Exit) Dispatcher.BeginInvoke(ExitProgram!);
+        else if (choice == CloseRecords.Ask) Dispatcher.BeginInvoke(() => app.Guard(AskToFinish));
+        else Dispatcher.BeginInvoke(Hide);
+    }
+
+    // #103 transition 64: a plain question, no animation.
+    private void AskToFinish()
+    {
+        var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
+        if (pending.Count == 0) { ExitProgram?.Invoke(); return; } // Finished while the close was on its way.
+        var answer = MessageBox.Show(this, ExitPlan.Question(pending), "Доделать в фоне?",
+            MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.Yes);
+        // #103 transition 65: to the icon near the clock at once; the work goes on in the core.
+        if (answer == MessageBoxResult.Yes) Hide();
+        else if (answer == MessageBoxResult.No) ExitProgram?.Invoke();
     }
 }

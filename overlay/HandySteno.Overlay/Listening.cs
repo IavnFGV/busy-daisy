@@ -66,6 +66,8 @@ internal sealed class Listening
 
     public void CloseVideo() => video?.CloseForGood();
 
+    internal VideoWindow? Video => video;
+
     internal void PrepareVideo()
     {
         if (!HasVideo || client.File?.Source == null || media.Path != null || !Choice.Playable) return;
