@@ -52,6 +52,7 @@ public partial class OverlayWindow : Window
     private MinutesWindow? minutes;
     private MeetingMinutesWindow? meeting;
     private bool meetingDismissed, meetingHidden;
+    private Rect? meetingOrigin; // the button the minutes window grows out of, once
     private string? meetingCall;
     private bool hadCall, exitRequested, loaded;
     private ShownWindows hiddenWindows;
@@ -108,6 +109,7 @@ public partial class OverlayWindow : Window
         MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
         MinutesStrip.Opening += () =>
         {
+            meetingOrigin = MinutesStrip.ButtonBounds();
             meetingDismissed = false;
             DrawMeeting();
         };
@@ -335,13 +337,15 @@ public partial class OverlayWindow : Window
                 meetingDismissed = true;
                 MinutesStrip.ShowMeetingButton(true);
                 DrawTray();
-            });
+            }, () => bar || !IsVisible || WindowState != WindowState.Normal ? null : MinutesStrip.ShownButtonBounds());
             PlaceMeeting(force: true);
         }
         if (!meeting.IsVisible)
         {
             PlaceMeeting();
-            meeting.Open();
+            var origin = meetingOrigin;
+            meetingOrigin = null;
+            meeting.Open(origin);
             DrawTray();
         }
         meeting.Draw();

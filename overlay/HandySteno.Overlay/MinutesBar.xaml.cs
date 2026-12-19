@@ -42,6 +42,16 @@ public partial class MinutesBar : UserControl
         OpenButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    /// <summary>Where the button is on the screen, shown for the moment if it was hidden. Null when the strip is not in view.</summary>
+    internal Rect? ShownButtonBounds()
+    {
+        ShowMeetingButton(true);
+        UpdateLayout();
+        return DesktopFlight.ScreenBounds(OpenButton);
+    }
+
+    internal Rect? ButtonBounds() => DesktopFlight.ScreenBounds(OpenButton);
+
     private void OpenWindow(object sender, RoutedEventArgs e) => opening?.Invoke();
 
     internal bool MenuOpen => Choices.IsOpen;
