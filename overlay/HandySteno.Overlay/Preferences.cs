@@ -51,6 +51,7 @@ public sealed record Preferences
     /// <summary>The window with the minutes.</summary>
     public MinutesPlace? MinutesWindow { get; init; }
     public VideoPlace? VideoWindow { get; init; }
+    public ProtocolPlace? RecordProtocolWindow { get; init; }
 
     public static (Preferences Options, SettingsLoss Loss) Load(string path)
     {

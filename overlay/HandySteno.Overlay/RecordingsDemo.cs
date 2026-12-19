@@ -230,6 +230,39 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(150);
         CheckReading(window.Talk.IsVisible && window.MinutesList.IsVisible, "760: две колонки с готовым протоколом");
         window.Width = 1180;
+        await Task.Delay(150);
+        window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        await Task.Delay(1200);
+        var protocol = Window.GetWindow(window.MinutesList);
+        CheckReading(protocol != null && protocol != window && window.ProtocolNotice.IsVisible && window.Talk.IsVisible,
+            "Протокол открыт отдельно, разговор занял всю ширину");
+        shot("record-protocol-detached");
+        Save("protocol-window-" + theme + ".png", protocol);
+        protocol!.Close();
+        for (var i = 0; i < 50 && Window.GetWindow(window.MinutesList) != window; i++) await Task.Delay(100);
+        await Task.Delay(150);
+        shot("record-protocol-returned");
+        CheckReading(Window.GetWindow(window.MinutesList) == window && window.MinutesList.IsVisible && !window.ProtocolNotice.IsVisible,
+            "Протокол вернулся в запись");
+        RayMotion.Current.Windows = false;
+        try
+        {
+            window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            protocol = Window.GetWindow(window.MinutesList);
+            CheckReading(protocol != null && protocol != window, "Протокол открылся без анимации");
+            protocol!.Width = 570;
+            protocol.Height = 510;
+            window.ReturnProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            CheckReading(Window.GetWindow(window.MinutesList) == window, "Кнопка «Вернуть» вернула протокол без анимации");
+            window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+            protocol = Window.GetWindow(window.MinutesList);
+            CheckReading(protocol is { Width: 570, Height: 510 }, "Размер окна протокола восстановлен");
+            window.Open(calls: true);
+            CheckReading(Window.GetWindow(window.MinutesList) == window && !Application.Current.Windows.OfType<Window>().Contains(protocol),
+                "При выходе из записи окно протокола закрыто");
+            window.Open(calls: false);
+        }
+        finally { RayMotion.Current.Windows = animations; }
 
         // The same file again.
         window.Import(new([Path.Combine(root, "Лекция 3.mp4")], []));

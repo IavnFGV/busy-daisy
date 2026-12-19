@@ -118,6 +118,7 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
         pending.Add(id);
         try
         {
+            entry.Window.CloseProtocolWindow();
             entry.Sound.Stop();
             await entry.Window.DetachedUnroll(reverse: true);
             if (disposed) return;
@@ -146,6 +147,11 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
     internal void StopSound()
     {
         foreach (var entry in windows.Values) entry.Window.RefreshDetachedPlayback();
+    }
+
+    internal void CloseProtocols()
+    {
+        foreach (var entry in windows.Values) entry.Window.CloseProtocolWindow();
     }
 
     public void Dispose()
