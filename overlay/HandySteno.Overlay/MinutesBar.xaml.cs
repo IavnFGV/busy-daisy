@@ -15,6 +15,7 @@ public partial class MinutesBar : UserControl
     private readonly App app = (App)Application.Current;
     private CallClient client = null!;
     private Action<Func<Task>> run = null!;
+    private string? stateTold, routeTold;
 
     public MinutesBar() => InitializeComponent();
 
@@ -72,6 +73,8 @@ public partial class MinutesBar : UserControl
         Toggle.ToolTip = status?.Error?.Message;
         Toggle.IsEnabled = !client.CoreLost;
         AutomationProperties.SetName(Toggle, $"{NameText.Text}. {StateText.Text}. {RouteText.Text}");
+        Announce.Changed(StateText, StateText.Text, ref stateTold);
+        Announce.Changed(RouteText, RouteText.Text, ref routeTold);
     }
 
     // The menu

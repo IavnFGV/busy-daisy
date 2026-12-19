@@ -53,6 +53,7 @@ public partial class OverlayWindow : Window
     private string? meetingCall;
     private bool hadCall, exitRequested, loaded;
     private ShownWindows hiddenWindows;
+    private string? statusTold, loadingTold;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
     public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update, bool showRecords = true)
@@ -260,6 +261,8 @@ public partial class OverlayWindow : Window
             Show(StageList, true);
             DrawLoading(phase == Phase.Loading);
         }
+        // The progress percent changes every tick: only the saving phase itself is news.
+        Announce.Changed(LoadingText, phase == Phase.Saving ? "saving" : "", ref loadingTold); // a key, not the text with its percent
         Feed.Draw(Loading.Visibility == Visibility.Visible);
         var newer = support.Updates.State == UpdateState.Available;
         Show(NewDot, newer);
@@ -276,7 +279,10 @@ public partial class OverlayWindow : Window
         Show(CopyButton, !idle && client.Feed.Count > 0);
         Show(MinutesStrip, !idle && panelVisible);
         FileStrip.Draw(panelVisible);
-        StatusText.Text = Status(phase);
+        var status = Status(phase);
+        StatusText.Text = status;
+        // The live lag number changes every tick: same news until the phase itself changes.
+        Announce.Changed(StatusText, phase == Phase.Live && client.Lag >= 3 ? "Текст отстаёт" : status, ref statusTold);
         DrawLast(phase, problems, micWarning);
     }
 

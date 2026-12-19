@@ -33,7 +33,7 @@
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center" AutomationProperties.Name="Идёт запись"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
-                               Margin="14,0,10,0" Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite"/>
+                               Margin="14,0,10,0" Typography.NumeralAlignment="Tabular"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
                         <Button x:Name="StopButton" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
@@ -174,7 +174,7 @@
                                         </Border>
                                     </StackPanel>
                                     <TextBlock x:Name="SavedText" FontSize="13" Foreground="{DynamicResource Muted}"
-                                               TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
+                                               TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
                             </StackPanel>
                         </Border>
@@ -185,8 +185,7 @@
                                     <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
                                                      To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
                                     <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
-                                               AutomationProperties.LiveSetting="Polite"/>
+                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                                 </Grid>
                                 <StackPanel x:Name="StageList"/>
                                 <TextBlock Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
