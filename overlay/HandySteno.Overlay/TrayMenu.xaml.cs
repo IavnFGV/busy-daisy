@@ -18,10 +18,28 @@ public partial class TrayMenu : Window
 
     internal event Action<TrayAction, Rect?, Rect?>? Chosen;
     internal event Action<Rect?, Rect?>? Settings;
+    internal event Action<TrayAction, Rect?, Rect?>? Preparing;
     private (double X, double Y) slide = (0, 16);
     private bool moving, closeRequested;
 
-    public TrayMenu() => InitializeComponent();
+    public TrayMenu()
+    {
+        InitializeComponent();
+        Watch(SettingsButton, SettingsIcon, () => TrayAction.Settings);
+        Watch(RecordsButton, RecordsIcon, () => TrayAction.Records);
+        Watch(RecordButton, RecordIcon, () => state?.MenuRecord ?? TrayAction.None);
+    }
+
+    private void Watch(Button button, FrameworkElement icon, Func<TrayAction> action)
+    {
+        void Prepare()
+        {
+            if (!IsVisible || moving || !button.IsEnabled) return;
+            Preparing?.Invoke(action(), DesktopFlight.ScreenBounds(button), DesktopFlight.ScreenBounds(icon));
+        }
+        button.MouseEnter += (_, _) => Prepare();
+        button.GotKeyboardFocus += (_, _) => Prepare();
+    }
 
     /// <summary>A click on the icon while the menu is open closes it; Windows deactivates the menu first.</summary>
     internal bool Ready => IsVisible && !moving;
@@ -53,7 +71,7 @@ public partial class TrayMenu : Window
     }
 
     /// <summary>The items in reading order: the settings icon in the header, then the actions below.</summary>
-    private Button[] Items => [SettingsButton, RecordButton, WindowButton, ExitButton];
+    private Button[] Items => [SettingsButton, RecordButton, RecordsButton, WindowButton, ExitButton];
 
     internal void Draw(TrayState now)
     {

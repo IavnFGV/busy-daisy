@@ -126,6 +126,8 @@ public partial class MinutesWindow : Window
         DrawSize();
     }
 
+    internal bool ShowingCalls => calls && sheetProject == null;
+
     internal void Open(bool calls)
     {
         ShowPage(calls);

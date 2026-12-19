@@ -54,3 +54,10 @@ internal static class FlightLayerBounds
         return clipped;
     }
 }
+
+internal static class FlightPreparation
+{
+    internal const long LifetimeMilliseconds = 5000;
+
+    internal static bool IsFresh(long preparedAt, long now) => now - preparedAt < LifetimeMilliseconds;
+}

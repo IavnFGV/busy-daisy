@@ -1,10 +1,11 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace HandySteno.Overlay;
 
@@ -15,8 +16,17 @@ internal sealed class DesktopFlight : Window
     private const double PlaySeconds = .42, GatherSeconds = .45;
     private readonly Canvas canvas = new();
     private bool displayChanged;
+
+    private void DisplayChanged() => displayChanged = true;
     private static DesktopFlight? active;
+    private static readonly Dictionary<Window, PreparedFlight> prepared = new();
+    // Only the window's picture and place: a layer made ahead was never closed by WPF and kept the program alive.
+    private sealed record PreparedFlight(Rect Bounds, Rect? Sign, ImageSource? Preview, long PreparedAt, DispatcherTimer Expiry, DependencyPropertyChangedEventHandler Visibility,
+        EventHandler Closed, DpiChangedEventHandler Dpi);
+
     internal static bool Flying => active != null;
+    /// <summary>Layers not closed yet, for the demo: each one is a hidden window.</summary>
+    internal static int Layers { get; private set; }
     private readonly MenuIconView menuIcon = new();
     private readonly Border panel = new() { CornerRadius = new(14), BorderThickness = new(1) };
     private readonly RaySign daisy = new() { Width = 48, Height = 48, State = new() { Count = 24 } };
@@ -34,13 +44,15 @@ internal sealed class DesktopFlight : Window
         IsHitTestVisible = false;
         Width = Height = 1;
         Content = canvas;
+        Layers++;
+        Closed += (_, _) => Layers--;
         panel.SetResourceReference(Border.BackgroundProperty, "Surface");
         panel.SetResourceReference(Border.BorderBrushProperty, "Line");
         canvas.Children.Add(panel);
         canvas.Children.Add(daisy);
         canvas.Children.Add(menuIcon);
         menuIcon.Visibility = Visibility.Collapsed;
-        DpiChanged += (_, _) => displayChanged = true;
+        DpiChanged += (_, _) => DisplayChanged();
         SourceInitialized += (_, _) =>
         {
             var handle = new WindowInteropHelper(this).Handle;
@@ -53,7 +65,7 @@ internal sealed class DesktopFlight : Window
             SetWindowPos(handle, new IntPtr(-1), bounds.X, bounds.Y, bounds.Width, bounds.Height, NoFocus);
             ((HwndSource)PresentationSource.FromVisual(this)).AddHook((IntPtr _, int message, IntPtr _, IntPtr _, ref bool handled) =>
             {
-                if (message == 0x007E) displayChanged = true; // WM_DISPLAYCHANGE
+                if (message == 0x007E) DisplayChanged(); // WM_DISPLAYCHANGE
                 return IntPtr.Zero;
             });
         };
@@ -161,8 +173,13 @@ internal sealed class DesktopFlight : Window
         finally { sign.Opacity = opacity; }
     }
 
-    internal static async Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false)
+    internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly);
+
+    private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
         var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
@@ -206,7 +223,7 @@ internal sealed class DesktopFlight : Window
             Draw(0);
             await layer.RenderFrames(PlaySeconds, Draw);
         }
-        finally { if (active == layer) active = null; layer.Close(); }
+        finally { reveal?.Invoke(); if (active == layer) active = null; layer.Close(); }
     }
 
     internal static MenuIconView? MenuSign(DependencyObject element)
@@ -220,28 +237,89 @@ internal sealed class DesktopFlight : Window
     internal static Rect? TrayBounds(System.Drawing.Rectangle? rect) => rect is { Width: > 0, Height: > 0 } r
         ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
 
-    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
-        Rect? sourceSign = null, Action? open = null)
+    internal static void ClearPrepared()
     {
-        if (from == null || !RayMotion.Current.Allows(RayRole.Morph))
+        foreach (var window in prepared.Keys.ToArray()) DropPrepared(window);
+    }
+
+    private static PreparedFlight? TakePrepared(Window window)
+    {
+        if (!prepared.Remove(window, out var ready)) return null;
+        ready.Expiry.Stop();
+        window.IsVisibleChanged -= ready.Visibility;
+        window.Closed -= ready.Closed;
+        window.DpiChanged -= ready.Dpi;
+        return ready;
+    }
+
+    private static void DropPrepared(Window window) => TakePrepared(window);
+
+    internal static void Prepare(Window window, FrameworkElement sign, Action open, Rect? from = null, Rect? sourceSign = null)
+    {
+        if (window.IsVisible || from == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        if (prepared.TryGetValue(window, out var previous) &&
+            FlightPreparation.IsFresh(previous.PreparedAt, Environment.TickCount64)) return;
+        DropPrepared(window);
+        var activated = window.ShowActivated;
+        if (!Native.Cloak(window, true)) return;
+        try
+        {
+            window.ShowActivated = false;
+            open();
+            window.UpdateLayout();
+            if (ScreenBounds(window) is not { } bounds) return;
+            var target = ScreenBounds(sign);
+            var preview = Capture(window, sign);
+            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FlightPreparation.LifetimeMilliseconds) };
+            DependencyPropertyChangedEventHandler visibility = (_, _) => DropPrepared(window);
+            EventHandler closed = (_, _) => DropPrepared(window);
+            DpiChangedEventHandler dpi = (_, _) => DropPrepared(window);
+            timer.Tick += (_, _) => DropPrepared(window);
+            window.Hide();
+            prepared.Add(window, new(bounds, target, preview, Environment.TickCount64, timer, visibility, closed, dpi));
+            window.IsVisibleChanged += visibility;
+            window.Closed += closed;
+            window.DpiChanged += dpi;
+            timer.Start();
+        }
+        finally
+        {
+            if (window.IsVisible) window.Hide();
+            Native.Cloak(window, false);
+            window.ShowActivated = activated;
+        }
+    }
+
+    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
+        Rect? sourceSign = null, Action? open = null, bool refreshPreview = true)
+    {
+        var ready = TakePrepared(window);
+        if (ready != null && !FlightPreparation.IsFresh(ready.PreparedAt, Environment.TickCount64)) ready = null;
+        if (from == null || !RayMotion.Current.Allows(RayRole.Morph) || !Native.Cloak(window, true))
         {
             open?.Invoke();
             return;
         }
-        var opacity = window.Opacity;
-        var hit = window.IsHitTestVisible;
-        window.Opacity = 0;
-        window.IsHitTestVisible = false;
+        var revealed = false;
+        void Reveal()
+        {
+            if (revealed) return;
+            revealed = true;
+            Native.Cloak(window, false);
+            if (window.IsVisible) window.Activate();
+        }
         try
         {
             open?.Invoke();
             window.UpdateLayout();
             var bounds = ScreenBounds(window);
             var target = ScreenBounds(sign);
-            var preview = Capture(window, sign);
-            await Play(from, bounds, target, preview, icon: icon, sourceSign: sourceSign);
+            var preview = !refreshPreview && ready is { } cached &&
+                cached.Bounds == bounds && cached.Sign == target ? cached.Preview : Capture(window, sign);
+            if (bounds == null) return;
+            await PlayCore(from, bounds, target, preview, icon: icon, sourceSign: sourceSign, reveal: Reveal);
         }
-        finally { window.Opacity = opacity; window.IsHitTestVisible = hit; }
+        finally { Reveal(); }
     }
 
     internal static async Task Depart(Window window, FrameworkElement sign, Rect? to)

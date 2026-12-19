@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -80,6 +80,12 @@ public partial class SettingsWindow : Window
     internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
     internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Func<Task> close) =>
         UpdateScreen.Connect(installer, busy, freeze, unfreeze, close);
+
+    internal void Preview(Window owner)
+    {
+        Show();
+        Native.PlaceSettings(this, owner, minimum);
+    }
 
     internal void Open(Window owner, Button from, SettingsSection section, bool problem, string? message = null)
     {

@@ -1,4 +1,4 @@
-﻿using System.Runtime.InteropServices;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -60,6 +60,16 @@ internal static class Native
 
     /// <summary>False when the point is on a monitor that is no longer connected.</summary>
     public static bool OnScreen(Point pixel) => MonitorFromPoint(new NativePoint((int)pixel.X, (int)pixel.Y), 0) != IntPtr.Zero;
+
+    internal static bool Cloak(Window window, bool cloak)
+    {
+        var handle = cloak ? new WindowInteropHelper(window).EnsureHandle() : new WindowInteropHelper(window).Handle;
+        var value = cloak ? 1 : 0;
+        return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
+    }
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
     internal static IReadOnlyList<(System.Drawing.Rectangle Screen, System.Drawing.Rectangle Work, double Scale)> FlightMonitors()
     {

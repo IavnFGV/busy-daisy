@@ -1,4 +1,4 @@
-﻿using System.ComponentModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -138,10 +138,12 @@ public partial class OverlayWindow : Window
         faultTimer.Tick += (_, _) => ForgetFault();
         app.Privacy.Changed += Draw;
         app.ThemeChanged += Draw;
+        app.ThemeChanged += DesktopFlight.ClearPrepared;
         RayMotion.Current.Changed += () =>
         {
             if (!RayMotion.Current.Allows(RayRole.Morph))
             {
+                DesktopFlight.ClearPrepared();
                 meeting?.FinishMotion();
                 FinishBarMotion();
                 if (client.Phase == Phase.Saving) Draw();
@@ -223,6 +225,7 @@ public partial class OverlayWindow : Window
 
     private void Draw()
     {
+        DesktopFlight.ClearPrepared();
         DrawTray();
         sound.Follow();
         if (client.Busy && !client.Past) hadCall = true;
@@ -750,13 +753,13 @@ public partial class OverlayWindow : Window
                 {
                     ShowFromTray();
                     PrepareAgain(this, new RoutedEventArgs());
-                });
+                }, refreshPreview: !Idle || bar);
                 break;
             case TrayAction.Records:
                 var library = Minutes();
                 var newLibrary = !library.IsVisible || library.WindowState == WindowState.Minimized;
                 await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, MenuIcon.Records, sign,
-                    () => OpenMinutes(calls: true));
+                    () => OpenMinutes(calls: true), refreshPreview: !library.ShowingCalls);
                 break;
             case TrayAction.Start:
                 ShowFromTray();
@@ -773,6 +776,7 @@ public partial class OverlayWindow : Window
         if (trayMenu is null)
         {
             trayMenu = new TrayMenu();
+            trayMenu.Preparing += (action, from, sign) => app.Guard(() => PrepareTray(action, from, sign));
             trayMenu.Chosen += (action, from, sign) => app.Guard(() => FromTray(action, from, sign));
             trayMenu.Settings += (from, sign) => app.Guard(() => OpenSettingsFromTray(from, sign));
         }
@@ -780,13 +784,34 @@ public partial class OverlayWindow : Window
         trayMenu.Show(DescribeTray(), tray?.Bounds() ?? demoTrayPlace);
     }
 
+    private void PrepareTray(TrayAction action, Rect? from, Rect? sign)
+    {
+        if (closing || client.Installing || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        switch (action)
+        {
+            case TrayAction.Settings:
+                DesktopFlight.Prepare(settings, settings.HeaderSign,
+                    () => settings.Preview(minutes is { IsVisible: true } ? minutes : this), from, sign);
+                break;
+            case TrayAction.Records:
+                var library = Minutes();
+                DesktopFlight.Prepare(library, library.LibrarySign, library.Show, from, sign);
+                break;
+            case TrayAction.Prepare when !client.Busy:
+                DesktopFlight.Prepare(this, HeaderSign, Show, from, sign);
+                break;
+        }
+    }
+
     private async void OpenSettingsFromTray(Rect? from, Rect? sign)
     {
         if (closing || client.Installing) return;
         var wasVisible = settings.IsVisible;
+        var owner = minutes is { IsVisible: true } ? (Window)minutes : this;
+        var section = support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording;
         await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : from, MenuIcon.Settings, sign,
-            () => settings.Open(minutes is { IsVisible: true } ? minutes : this, SettingsButton,
-                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, false));
+            () => settings.Open(owner, SettingsButton, section, false),
+            refreshPreview: settings.Navigation.SelectedIndex != (int)section);
     }
 
     // Transition 2: the models are there, the download window flies into the tray and the records open.
@@ -1285,6 +1310,7 @@ public partial class OverlayWindow : Window
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => trayMenu?.Close());
+        app.Guard(DesktopFlight.ClearPrepared); // A hidden prepared layer would keep the program alive.
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);
