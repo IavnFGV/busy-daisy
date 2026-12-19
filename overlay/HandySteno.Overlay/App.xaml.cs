@@ -287,10 +287,19 @@ public partial class App : Application
         ApplyPalette();
     }
 
+    /// <summary>light, dark or null for the Windows theme. High contrast of Windows still wins.</summary>
+    internal void ChooseTheme(string? theme)
+    {
+        if (theme == Options.Theme) return;
+        SaveOptions(Options with { Theme = theme });
+        ApplyTheme();
+    }
+
     private void ApplyTheme(bool first = false)
     {
         // HANDY_STENO_THEME=light, dark or contrast helps to check a design without changing Windows.
-        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME");
+        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { Length: > 0 } named ? named
+            : SystemParameters.HighContrast ? null : Options.Theme;
         var high = theme is null or "" ? SystemParameters.HighContrast : theme == "contrast";
         var now = high ? IsDark(SystemColors.WindowColor)
             : theme is null or "" ? Registry.GetValue(Personalize, "AppsUseLightTheme", 1) is 0 : theme == "dark";

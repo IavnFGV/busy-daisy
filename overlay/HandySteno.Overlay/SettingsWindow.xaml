@@ -116,7 +116,18 @@
                     <local:MinutesPage x:Name="MinutesScreen" Visibility="Collapsed"/>
                     <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <TextBlock Text="Тема" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <StackPanel x:Name="ThemeChoices" HorizontalAlignment="Left" MinWidth="218">
+                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Как в Windows" Checked="ChooseTheme"/>
+                                <RadioButton x:Name="ThemeLight" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Светлая" Checked="ChooseTheme"/>
+                                <RadioButton x:Name="ThemeDark" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Тёмная" Checked="ChooseTheme"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ThemeText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                                       Visibility="Collapsed" Text="В Windows включена высокая контрастность: пока она включена, программа берёт её цвета."/>
+                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
                             <StackPanel x:Name="PaletteChoices" HorizontalAlignment="Left" MinWidth="218"/>
                             <TextBlock Text="Движение" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
                             <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="Анимация">

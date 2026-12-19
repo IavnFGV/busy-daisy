@@ -76,6 +76,8 @@ public partial class SettingsWindow : Window
             PaletteChoices.Children.Add(button);
             swatches.Add((palette, first, second));
         }
+        (app.Options.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
+        themesReady = true;
         DrawSwatches();
         app.ThemeChanged += DrawSwatches;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
@@ -174,8 +176,17 @@ public partial class SettingsWindow : Window
         CaptureProblem.Visibility = CaptureProblem.Text != "" ? Visibility.Visible : Visibility.Collapsed;
     }
 
+    private bool themesReady;
+
+    private void ChooseTheme(object sender, RoutedEventArgs e)
+    {
+        if (!themesReady) return;
+        app.ChooseTheme(sender == ThemeLight ? "light" : sender == ThemeDark ? "dark" : null);
+    }
+
     private void DrawSwatches()
     {
+        ThemeText.Visibility = SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
         foreach (var (palette, first, second) in swatches)
         {
             var colors = palette.In(app.Dark);
