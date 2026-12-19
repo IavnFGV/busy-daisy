@@ -37,6 +37,13 @@
             <Button Content="Собрать в проект" Click="GatherSelected"/>
             <Button Content="Снять выбор" Click="ClearSelected"/>
         </StackPanel>
+        <Border x:Name="DeletedNote" DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" CornerRadius="9"
+                Margin="18,4,18,8" Padding="14,4,4,4" Visibility="Collapsed">
+            <DockPanel>
+                <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="Отменить" Click="Restore"/>
+                <TextBlock Text="Запись удалена" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+            </DockPanel>
+        </Border>
         <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="False" Padding="10,0,10,18">
             <StackPanel>
                 <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="8,6,8,0" Visibility="Collapsed"/>

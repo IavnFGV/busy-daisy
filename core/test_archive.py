@@ -136,6 +136,23 @@ class ArchiveTests(unittest.TestCase):
         self.service.command('list_calls', {})
         self.assertEqual(self.mirror.state['calls'], [])
 
+    def test_deleted_call_can_be_restored_and_failed_restore_can_be_retried(self):
+        call = self.call(minutes=False)
+        folder = self.recordings.folder / call
+        trash = self.folder / 'trash'
+        self.service.remove = lambda path: path.rename(trash)
+        self.service.restore = lambda path, _: trash.rename(path)
+        self.assertTrue(self.service.delete_call(call))
+        self.assertFalse(folder.exists())
+        self.refuse('unknown_call', 'restore_call', call='other')
+        with patch.object(self.service, 'restore', side_effect=OSError):
+            self.refuse('storage', 'restore_call', call=call)
+        self.assertTrue(self.service.command('restore_call', dict(call=call)))
+        self.assertTrue(folder.is_dir())
+        self.service.list_calls()
+        self.assertEqual(self.mirror.state['calls'][0]['id'], call)
+        self.refuse('unknown_call', 'restore_call', call=call)
+
     def test_minutes_that_cannot_be_read_do_not_hide_the_call(self):
         first = self.call()
         self.saved(first, lambda data: data['complete'])
