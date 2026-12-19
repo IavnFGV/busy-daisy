@@ -708,7 +708,7 @@ public partial class CallsView : UserControl
             has = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right };
             has.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             state = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
-            var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var right = this.right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             right.Children.Add(has);
             right.Children.Add(state);
             var inside = new Grid();
@@ -793,6 +793,7 @@ public partial class CallsView : UserControl
         public FrameworkElement Sign => sign;
         public void Invalidate() => drawn = null;
         private readonly Border shelf;
+        private readonly StackPanel right;
 
         // Transitions 28 and 71: the chevron turns a quarter, 0.15 s, as in recording-window.html.
         private void TurnChevron(bool open)
@@ -827,6 +828,8 @@ public partial class CallsView : UserControl
         {
             var lit = IsMouseOver || IsKeyboardFocusWithin;
             buttons.Opacity = lit || list.IsSeparate?.Invoke((string)Tag) == true ? 1 : 0;
+            // The buttons stand where the state is written: one at a time, never one over the other.
+            right.Opacity = buttons.Opacity == 1 ? 0 : 1;
             // The buttons cover the state only while they are seen.
             shelf.IsHitTestVisible = lit || list.IsSeparate?.Invoke((string)Tag) == true;
             if (lit)
