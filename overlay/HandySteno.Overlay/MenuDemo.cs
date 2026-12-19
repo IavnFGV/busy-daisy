@@ -61,6 +61,8 @@ public partial class OverlayWindow
                 gear.Hover!.SetHovered(true);
                 await WaitFor(() => gear.Morph == 1, "Шестерёнка списка не превратилась в ромашку.");
                 DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-hover-{theme}.png"));
+                await WaitFor(() => gear.Live.Strength == 1 && gear.Live.Phase > .25, "Ромашка списка не ожила.");
+                DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-live-{theme}.png"));
             }
             finally
             {

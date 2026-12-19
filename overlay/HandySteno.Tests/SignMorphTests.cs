@@ -63,4 +63,26 @@ public class SignMorphTests
         Assert.False(gear.Moving);
         Assert.Equal(SignMorph.Daisy, gear.Toggle(true).Advance(2));
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LifeStartsAtTheTargetAndFadesOnLeave(bool daisy)
+    {
+        var rest = daisy ? SignMorph.Icon : SignMorph.Daisy;
+        var morph = rest.Toggle(true);
+        var life = new SignLife();
+        Assert.Equal(default, life.Advance(.3, morph, true, true));
+        morph = morph.Advance(.6);
+        life = life.Advance(.2, morph, true, true);
+        life = life.Advance(.6, morph, true, true);
+        Assert.Equal(.25, life.Phase, 8);
+        Assert.Equal(1, life.Strength);
+        Assert.Equal(life.Phase, life.Advance(SignLife.Lap, morph, true, true).Phase, 8);
+        var fading = life.Advance(.1, morph.Toggle(true), false, true);
+        Assert.Equal(.5, fading.Strength, 8);
+        Assert.Equal(life.Phase, fading.Phase);
+        Assert.Equal(default, fading.Advance(.1, morph, false, true));
+        Assert.Equal(default, life.Advance(0, morph, true, false));
+    }
 }

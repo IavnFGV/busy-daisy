@@ -190,6 +190,8 @@ public partial class SettingsWindow : Window
             ToggleHeaderSign();
     }
 
+    private void HeaderSignLeft(object sender, MouseEventArgs e) => headerMorph.Leave();
+
     internal void ToggleHeaderSign() => headerMorph.Toggle();
 
     internal void ResetHeaderSign() => headerMorph.Reset();

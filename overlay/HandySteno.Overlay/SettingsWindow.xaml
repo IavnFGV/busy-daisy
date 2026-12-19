@@ -77,7 +77,7 @@
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                         <Border DockPanel.Dock="Left" Width="28" Height="28" Margin="12,0,0,0" Background="Transparent"
-                                MouseEnter="HeaderSignEntered">
+                                MouseEnter="HeaderSignEntered" MouseLeave="HeaderSignLeft">
                             <local:MenuIconView x:Name="HeaderSignView" Icon="Settings" Morph="1" Width="24" Height="24"/>
                         </Border>
                         <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
