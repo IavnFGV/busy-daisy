@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -36,10 +35,14 @@ public sealed class SoundRing : FrameworkElement
     {
         timer.Tick += Tick;
         IsVisibleChanged += (_, _) => Refresh();
-        Loaded += (_, _) => SystemParameters.StaticPropertyChanged += MotionChanged;
+        Loaded += (_, _) =>
+        {
+            RayMotion.Current.Changed += MotionChanged;
+            Refresh();
+        };
         Unloaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged -= MotionChanged;
+            RayMotion.Current.Changed -= MotionChanged;
             timer.Stop();
         };
     }
@@ -63,10 +66,10 @@ public sealed class SoundRing : FrameworkElement
         {
             if (muted == value) return;
             muted = value;
-            turnedAt = Stopwatch.GetTimestamp();
+            turnedAt = RayMotion.Current.Allows(RayRole.Morph) ? Stopwatch.GetTimestamp() : 0;
             if (!IsVisible) return;
             InvalidateVisual();
-            if (!SystemParameters.ClientAreaAnimation || timer.IsEnabled) return;
+            if (turnedAt == 0 || timer.IsEnabled) return;
             tickedAt = turnedAt;
             timer.Start();
         }
@@ -81,9 +84,13 @@ public sealed class SoundRing : FrameworkElement
         target = level > Floor ? level : 0;
         sampledAt = Stopwatch.GetTimestamp();
         if (!IsVisible) return;
-        if (!SystemParameters.ClientAreaAnimation)
+        if (!RayMotion.Current.Allows(RayRole.Wave))
         {
-            if (history[head] != target) Refresh();
+            if (history[head] != target)
+            {
+                Array.Fill(history, target);
+                InvalidateVisual();
+            }
         }
         else if (target > 0 && !timer.IsEnabled)
         {
@@ -98,25 +105,22 @@ public sealed class SoundRing : FrameworkElement
         Refresh();
     }
 
-    private void MotionChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) Refresh();
-    }
+    private void MotionChanged() => Refresh(keepTurn: RayMotion.Current.Allows(RayRole.Morph));
 
-    private void Refresh()
+    private void Refresh(bool keepTurn = false)
     {
         timer.Stop();
-        turnedAt = 0; // A ring that has just appeared shows the result, not the way to it.
+        if (!keepTurn) turnedAt = 0;
         if (!IsVisible) return;
         var level = CurrentTarget();
         Array.Fill(history, level);
         InvalidateVisual();
-        if (!SystemParameters.ClientAreaAnimation || level == 0) return;
+        if (Turned() >= MicShape.Seconds && (!RayMotion.Current.Allows(RayRole.Wave) || level == 0)) return;
         tickedAt = Stopwatch.GetTimestamp();
         timer.Start();
     }
 
-    private double Turned() => turnedAt == 0 || !SystemParameters.ClientAreaAnimation ? MicShape.Seconds
+    private double Turned() => turnedAt == 0 || !RayMotion.Current.Allows(RayRole.Morph) ? MicShape.Seconds
         : Stopwatch.GetElapsedTime(turnedAt).TotalSeconds;
 
     private double CurrentTarget() => Stopwatch.GetElapsedTime(sampledAt).TotalSeconds <= 0.2 ? target : 0;
@@ -129,7 +133,8 @@ public sealed class SoundRing : FrameworkElement
         var level = CurrentTarget();
         var previous = history[head];
         // Core peaks arrive at 10 Hz. Ease toward each peak and keep the mockup's decay between samples.
-        var next = level >= previous
+        var waves = RayMotion.Current.Allows(RayRole.Wave);
+        var next = !waves ? level : level >= previous
             ? level + (previous - level) * Math.Exp(-45 * elapsed)
             : Math.Max(level, previous * Math.Pow(0.86, 60 * elapsed));
         if (Math.Abs(level - next) < 0.005) next = level;
@@ -137,10 +142,11 @@ public sealed class SoundRing : FrameworkElement
         var changed = Array.Exists(history, value => value != next);
         head = (head + 1) % history.Length;
         history[head] = next;
-        if (next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
-        var turning = Turned() < MicShape.Seconds + 0.1; // One more frame draws the end of the way.
-        if (changed || turning) InvalidateVisual();
-        if (!turning && next == 0 && !Array.Exists(history, value => value > 0)) timer.Stop();
+        if (waves && next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
+        var turning = Turned() < MicShape.Seconds;
+        if (changed || turnedAt != 0) InvalidateVisual();
+        if (!turning) turnedAt = 0;
+        if (!turning && (!waves || next == 0 && !Array.Exists(history, value => value > 0))) timer.Stop();
     }
 
     protected override void OnRender(DrawingContext context)
@@ -151,7 +157,7 @@ public sealed class SoundRing : FrameworkElement
         var thickness = Compact ? 0.085 : Math.Max(0.036, 0.1 * Math.Pow(24.0 / 48, 0.85));
         var rays = Compact ? Small : Large;
         MakeShades();
-        var still = !SystemParameters.ClientAreaAnimation;
+        var still = !RayMotion.Current.Allows(RayRole.Wave);
         var turned = Turned();
         var turning = muted || turned < MicShape.Seconds;
         var strokes = Compact ? MicShape.Small : MicShape.Large;
@@ -180,15 +186,9 @@ public sealed class SoundRing : FrameworkElement
             else lines.Add((from, to, (level > Floor ? 1 : Dim) * (1 - share) + share, color));
         }
         if (turning) DrawTurning();
-        var tailOpacity = turning ? 1 - MicShape.Ease(muted ? turned / 0.35 : 1 - turned / 0.35) : 1;
-        if (tailOpacity > 0)
-        {
-            context.PushOpacity(tailOpacity);
-            var tail = Small[Others ? 9 : 15].Direction;
-            Draw(tail, 1.1, 1.16 + 0.15 * history[head],
-                radius * (Compact ? 0.11 : Math.Max(0.06, thickness)), history[head] * 0.5);
-            context.Pop();
-        }
+        var tail = Small[Others ? 9 : 15].Direction;
+        Draw(tail, 1.1, 1.16 + 0.15 * history[head],
+            radius * (Compact ? 0.11 : Math.Max(0.06, thickness)), turning ? 1 : history[head] * 0.5);
 
         Point Place(System.Numerics.Vector2 at) => new(center.X + at.X * radius, center.Y + at.Y * radius);
 

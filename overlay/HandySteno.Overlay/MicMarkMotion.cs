@@ -33,6 +33,16 @@ internal sealed class MicMarkMotion(Func<MicMarkVariant>? chooseVariant = null)
 
     public bool Moving(double now) => State.Kind != MicMarkKind.None && now < Until;
 
+    public bool Recheck(double now, RayMotion policy)
+    {
+        if (!policy.Allows(RayRole.Morph))
+        {
+            Finish(now);
+            return false;
+        }
+        return Moving(now);
+    }
+
     public bool Set(MicMarkState state, double now)
     {
         if (state == State) return false;

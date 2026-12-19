@@ -1,4 +1,3 @@
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Media;
@@ -27,7 +26,7 @@ public sealed class DownloadRing : FrameworkElement
         IsVisibleChanged += (_, _) => Refresh();
         Loaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged += MotionChanged;
+            RayMotion.Current.Changed += MotionChanged;
             window = Window.GetWindow(this);
             owner = window?.Owner;
             if (window != null) window.StateChanged += WindowChanged;
@@ -36,7 +35,7 @@ public sealed class DownloadRing : FrameworkElement
         };
         Unloaded += (_, _) =>
         {
-            SystemParameters.StaticPropertyChanged -= MotionChanged;
+            RayMotion.Current.Changed -= MotionChanged;
             if (window != null) window.StateChanged -= WindowChanged;
             if (owner != null) owner.StateChanged -= WindowChanged;
             (window, owner) = (null, null);
@@ -84,20 +83,15 @@ public sealed class DownloadRing : FrameworkElement
     private static DependencyProperty Colored(string name) => DependencyProperty.Register(name, typeof(SolidColorBrush),
         typeof(DownloadRing), new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
 
-    private void MotionChanged(object? sender, PropertyChangedEventArgs e)
-    {
-        if (e.PropertyName == nameof(SystemParameters.ClientAreaAnimation)) Dispatcher.BeginInvoke(Refresh);
-    }
+    private void MotionChanged() => Refresh();
 
     private void WindowChanged(object? sender, EventArgs e) => Refresh();
 
     private void Refresh()
     {
         if (shape == null) return;
-        var still = !SystemParameters.ClientAreaAnimation;
         var visible = IsLoaded && IsVisible && window?.WindowState != WindowState.Minimized && owner?.WindowState != WindowState.Minimized;
-        if (still || !visible && state == DownloadState.Done) shape.JumpTo(share, state);
-        if (!still && visible && shape.Moving(state))
+        if (shape.Recheck(share, state, visible, RayMotion.Current))
         {
             if (!timer.IsEnabled)
             {
@@ -126,7 +120,7 @@ public sealed class DownloadRing : FrameworkElement
         var radius = Math.Min(ActualWidth, ActualHeight) / 2 / 1.34;
         if (shape == null || radius <= 0) return;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        foreach (var stroke in shape.Frame(share, state, !SystemParameters.ClientAreaAnimation, 1.5 / radius,
+        foreach (var stroke in shape.Frame(share, state, !RayMotion.Current.Allows(RayRole.Morph), 1.5 / radius,
             Rgb(From.Color), Rgb(To.Color), Rgb(Rest.Color)))
         {
             var brush = new SolidColorBrush(Color.FromRgb((byte)(stroke.Ink >> 16), (byte)(stroke.Ink >> 8), (byte)stroke.Ink));

@@ -191,6 +191,21 @@ public sealed class RaySignTests
         Assert.False(motion.Moving(0));
     }
 
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(false, false)]
+    public void EitherAnimationSwitchStopsWavesAndMorphs(bool user, bool windows)
+    {
+        var policy = new RayMotion { User = user, Windows = windows };
+        Assert.False(policy.Allows(RayRole.Wave));
+        Assert.False(policy.Allows(RayRole.Morph));
+        Assert.False(policy.Allows(RayRole.Flower));
+        policy.User = policy.Windows = true;
+        Assert.True(policy.Allows(RayRole.Wave));
+        Assert.True(policy.Allows(RayRole.Morph));
+    }
+
     [Fact]
     public void SlowComputerStopsFlowersFirstThenWaves()
     {
