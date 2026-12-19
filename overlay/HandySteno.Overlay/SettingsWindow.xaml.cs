@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -22,6 +23,17 @@ public partial class SettingsWindow : Window
     private readonly Size minimum;
     private Button? openedFrom;
     private bool ending, captureUnsaved, leaving;
+    private SignMorph headerMorph = SignMorph.Daisy;
+    private readonly Stopwatch morphClock = new();
+    private readonly RayTicker morphTicker;
+
+    // Flight callers always take the resting sign, including departure on restart.
+    internal FrameworkElement HeaderSign
+    {
+        get { ResetHeaderSign(); return HeaderSignView; }
+    }
+
+    internal double HeaderSignMorph => headerMorph.Value;
 
     internal Func<Rect?>? TrayTarget { get; set; }
 
@@ -29,6 +41,9 @@ public partial class SettingsWindow : Window
     {
         this.support = support;
         InitializeComponent();
+        morphTicker = new RayTicker(() => CompositionTarget.Rendering += MorphFrame,
+            () => CompositionTarget.Rendering -= MorphFrame);
+        IsVisibleChanged += (_, _) => { if (!IsVisible) ResetHeaderSign(); };
         minimum = new Size(MinWidth, MinHeight);
         SettingsScreen.Use(client, preparation);
         SettingsScreen.MicCheckStarted += () =>
@@ -108,6 +123,7 @@ public partial class SettingsWindow : Window
     internal void CloseWithOwner()
     {
         ending = true;
+        ResetHeaderSign();
         UpdateScreen.Stop();
         app.ThemeChanged -= DrawSwatches;
         app.Privacy.Changed -= DrawCapture;
@@ -147,6 +163,7 @@ public partial class SettingsWindow : Window
 
     private void DrawAnimation()
     {
+        if (!RayMotion.Current.Allows(RayRole.Morph)) ResetHeaderSign();
         AnimationBox.IsChecked = RayMotion.Current.User;
         const string still = "Без анимации знаки из лучей сразу показывают итог: ход работы, говорящие и значки остаются.";
         // The setting itself needs no explanation, the other reasons do.
@@ -171,16 +188,50 @@ public partial class SettingsWindow : Window
         }
     }
 
+    private void HeaderSignEntered(object sender, MouseEventArgs e)
+    {
+        if (IsVisible && !leaving && !DesktopFlight.Flying && HeaderSignView.RenderTransform is not TranslateTransform)
+            ToggleHeaderSign();
+    }
+
+    internal void ToggleHeaderSign()
+    {
+        headerMorph = headerMorph.Toggle(RayMotion.Current.Allows(RayRole.Morph));
+        morphClock.Restart();
+        DrawHeaderMorph();
+    }
+
+    internal void ResetHeaderSign()
+    {
+        headerMorph = SignMorph.Daisy;
+        morphClock.Reset();
+        DrawHeaderMorph();
+    }
+
+    private void MorphFrame(object? sender, EventArgs e)
+    {
+        headerMorph = headerMorph.Advance(morphClock.Elapsed.TotalSeconds);
+        morphClock.Restart();
+        DrawHeaderMorph();
+    }
+
+    private void DrawHeaderMorph()
+    {
+        HeaderSignView.Morph = headerMorph.Value;
+        morphTicker.Want(headerMorph.Moving);
+    }
+
     // #123 transition 35: the sign flies up for a moment and comes back.
     private void FlashSign()
     {
+        ResetHeaderSign();
         if (!RayMotion.Current.Allows(RayRole.Morph) || !IsVisible) return;
         var move = new TranslateTransform();
-        HeaderSign.RenderTransform = move;
+        HeaderSignView.RenderTransform = move;
         var up = new DoubleAnimationUsingKeyFrames();
         up.KeyFrames.Add(new EasingDoubleKeyFrame(-16, TimeSpan.FromMilliseconds(220), new CubicEase { EasingMode = EasingMode.EaseOut }));
         up.KeyFrames.Add(new EasingDoubleKeyFrame(0, TimeSpan.FromMilliseconds(500), new CubicEase { EasingMode = EasingMode.EaseIn }));
-        up.Completed += (_, _) => HeaderSign.RenderTransform = null;
+        up.Completed += (_, _) => HeaderSignView.RenderTransform = null;
         move.BeginAnimation(TranslateTransform.YProperty, up);
     }
 

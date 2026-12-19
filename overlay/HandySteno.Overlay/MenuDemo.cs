@@ -72,6 +72,23 @@ public partial class OverlayWindow
             settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
+            var userAnimation = RayMotion.Current.User;
+            RayMotion.Current.User = true;
+            RayMotion.Current.Windows = true;
+            try
+            {
+                settings.ResetHeaderSign();
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не превратилась в шестерёнку.");
+                DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-gear-{theme}.png"));
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 1, "Шестерёнка не превратилась в ромашку.");
+            }
+            finally
+            {
+                RayMotion.Current.User = userAnimation;
+                RayMotion.Current.Windows = animations;
+            }
             // Every flight closes its layer: a hidden layer left open would keep the program alive.
             if (DesktopFlight.Layers > 0) throw new InvalidOperationException($"Слоёв полёта не закрыто: {DesktopFlight.Layers}.");
             settings.UpdateScreen.DownloadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
