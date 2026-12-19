@@ -85,20 +85,11 @@ public partial class CallsView : UserControl
         foreach (var (choice, name, form) in Choices)
         {
             var words = new StackPanel { Orientation = Orientation.Horizontal };
-            RaySign? sign = null;
             if (form is { } kind)
-                words.Children.Add(sign = new RaySign { Width = 20, Height = 20, Margin = new Thickness(0, 0, 6, 0), State = new() { Form = kind, Count = 12 } });
+                // Like every sign of rays: under the mouse it gathers into the daisy, its tail runs around (RayHover).
+                words.Children.Add(new MenuIconView { Icon = KindIcon(kind), Width = 20, Height = 20, Margin = new Thickness(0, 0, 6, 0) });
             words.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
             var button = new Button { Content = words, Margin = new Thickness(0, 0, 2, 0), Padding = new Thickness(10, 0, 10, 0) };
-            if (sign != null && form is { } own)
-            {
-                // Like every sign of rays: under the mouse or the keyboard it gathers into the ring of the daisy, then back.
-                void Hover() => sign.State = sign.State with
-                    { Form = button.IsMouseOver || button.IsKeyboardFocused ? RaySignForm.Ring : own };
-                button.MouseEnter += (_, _) => Hover();
-                button.MouseLeave += (_, _) => Hover();
-                button.IsKeyboardFocusedChanged += (_, _) => Hover();
-            }
             AutomationProperties.SetName(button, name);
             button.Click += (_, _) => Choose(choice);
             filters[choice] = button;
@@ -231,6 +222,14 @@ public partial class CallsView : UserControl
         DrawFilters();
         Draw();
     }
+
+    private static MenuIcon KindIcon(RaySignForm form) => form switch
+    {
+        RaySignForm.Phone => MenuIcon.Phone,
+        RaySignForm.Camera => MenuIcon.Camera,
+        RaySignForm.Speaker => MenuIcon.Speaker,
+        _ => MenuIcon.Project,
+    };
 
     private void DrawFilters()
     {

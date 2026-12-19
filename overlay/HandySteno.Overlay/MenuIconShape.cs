@@ -1,11 +1,12 @@
 namespace HandySteno.Overlay;
 
 /// <summary>Menu icons drawn from rays (design/ray-icons-chosen.js). The tail is last and is part of the drawing.</summary>
-public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write }
+public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project }
 
 internal static class MenuIconShape
 {
     private const double JsRingRadius = 0.69;
+    private const int KindRays = 12;
     private const double RecordWidth = 0.055 / JsRingRadius;
     private const double ChosenWidth = 0.055 * 24 / 48 / JsRingRadius;
     private const double TailWidthScale = 1.15;
@@ -20,6 +21,11 @@ internal static class MenuIconShape
         MenuIcon.OpenFile => FromChosen(File),
         MenuIcon.Update => FromChosen(Update),
         MenuIcon.Write => FromChosen(Mail),
+        // The kinds of recordings: the same shapes and 12 rays as the signs of the list had.
+        MenuIcon.Phone => RaySignShape.Icon(RaySignForm.Phone, KindRays),
+        MenuIcon.Camera => RaySignShape.Icon(RaySignForm.Camera, KindRays),
+        MenuIcon.Speaker => RaySignShape.Icon(RaySignForm.Speaker, KindRays),
+        MenuIcon.Project => RaySignShape.Icon(RaySignForm.Project, KindRays),
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 

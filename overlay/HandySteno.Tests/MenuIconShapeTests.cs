@@ -39,7 +39,7 @@ public sealed class MenuIconShapeTests
     [Fact]
     public void TailIsTheLastStrokeOfEachChosenIcon()
     {
-        Assert.Equal(8, Enum.GetValues<MenuIcon>().Length);
+        Assert.Equal(12, Enum.GetValues<MenuIcon>().Length);
         CheckTail(MenuIcon.Record, 0, 0, RaySignShape.TailAngle, 0.05);
         CheckTail(MenuIcon.Records, -0.47, -0.54, 1.5708, 0.22);
         CheckTail(MenuIcon.Settings, -0.575, -0.35, 1.5708, 0.115);
@@ -48,6 +48,20 @@ public sealed class MenuIconShapeTests
         CheckTail(MenuIcon.OpenFile, -0.52, -0.56, 1.5708, 0.21);
         CheckTail(MenuIcon.Update, 0, -0.02, 3.1416, 0.32);
         CheckTail(MenuIcon.Write, -0.385, -0.225, 2.2565, 0.4474);
+    }
+
+    [Theory]
+    [InlineData(MenuIcon.Phone)]
+    [InlineData(MenuIcon.Camera)]
+    [InlineData(MenuIcon.Speaker)]
+    [InlineData(MenuIcon.Project)]
+    public void KindIconsGatherIntoTheDaisyAndItsTailRuns(MenuIcon icon)
+    {
+        Assert.Equal(13, MenuIconShape.Strokes(icon).Length);
+        Assert.All(MenuIconShape.Frame(icon, .5, default), ray => Assert.True(double.IsFinite(ray.X) && double.IsFinite(ray.Y)));
+        var still = MenuIconShape.Frame(icon, 1, new SignLife(0, 1))[^1];
+        var moved = MenuIconShape.Frame(icon, 1, new SignLife(.25, 1))[^1];
+        Assert.True(Math.Abs(still.X - moved.X) + Math.Abs(still.Y - moved.Y) > .5, "the tail runs around the ring");
     }
 
     [Fact]
