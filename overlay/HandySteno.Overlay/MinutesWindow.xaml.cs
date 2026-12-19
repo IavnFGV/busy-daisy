@@ -53,6 +53,7 @@ public partial class MinutesWindow : Window
         (this.client, this.listening, this.files) = (client, listening, files);
         this.starting = starting;
         InitializeComponent();
+        Native.ThemeFrame(this);
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
         Feed.SearchChanged += (index, count) =>
