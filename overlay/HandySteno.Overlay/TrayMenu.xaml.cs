@@ -1,12 +1,14 @@
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Media.Animation;
 
 namespace HandySteno.Overlay;
 
 /// <summary>
 /// The small window over the icon near the clock (design/two-windows-plan.md, «меню у часов»).
-/// It hides when the user clicks elsewhere or presses Esc. The right click keeps the menu of Windows itself.
+/// It hides when the user clicks elsewhere or presses Esc. The right click opens the same menu.
 /// </summary>
 public partial class TrayMenu : Window
 {
@@ -16,7 +18,7 @@ public partial class TrayMenu : Window
 
     internal event Action<TrayAction, Rect?, Rect?>? Chosen;
     internal event Action<Rect?, Rect?>? Settings;
-    private Rect? trayBounds;
+    private (double X, double Y) slide = (0, 16);
     private bool moving, closeRequested;
 
     public TrayMenu() => InitializeComponent();
@@ -32,14 +34,14 @@ public partial class TrayMenu : Window
         if (moving) return;
         moving = true;
         closeRequested = false;
-        trayBounds = DesktopFlight.TrayBounds(icon);
         try
         {
-            await DesktopFlight.Arrive(this, HeaderSign, trayBounds, open: () =>
-            {
-                if (!IsVisible) Show();
-                if (icon is { } place) Native.PlaceOver(this, place);
-            });
+            // Like the flyouts of Windows 11: the window stands in place, its content slides in and fades in.
+            var animate = RayMotion.Current.Allows(RayRole.Morph);
+            Card.Opacity = animate ? 0 : 1;
+            if (!IsVisible) Show();
+            if (icon is { } place) slide = Native.PlaceOver(this, place);
+            if (animate) await Move(slide, (0, 0), 1, OpenTime, EasingMode.EaseOut);
         }
         finally { moving = false; }
         if (!IsVisible) return;
@@ -123,8 +125,29 @@ public partial class TrayMenu : Window
         if (moving) { closeRequested = true; return; }
         moving = true;
         hidden = Environment.TickCount64;
-        try { await DesktopFlight.Depart(this, HeaderSign, trayBounds); }
+        try
+        {
+            if (RayMotion.Current.Allows(RayRole.Morph)) await Move((0, 0), slide, 0, CloseTime, EasingMode.EaseIn);
+            Hide();
+        }
         finally { moving = false; }
+    }
+
+    private static readonly TimeSpan OpenTime = TimeSpan.FromMilliseconds(200), CloseTime = TimeSpan.FromMilliseconds(120);
+
+    /// <summary>Animated on the composition thread, so a busy window thread does not make it jerk.</summary>
+    private Task Move((double X, double Y) from, (double X, double Y) to, double opacity, TimeSpan time, EasingMode mode)
+    {
+        var ease = new CubicEase { EasingMode = mode };
+        var shift = new TranslateTransform(from.X, from.Y);
+        Card.RenderTransform = shift;
+        var done = new TaskCompletionSource();
+        var fade = new DoubleAnimation(opacity, time) { EasingFunction = ease, FillBehavior = FillBehavior.Stop };
+        fade.Completed += (_, _) => { Card.Opacity = opacity; done.TrySetResult(); };
+        shift.BeginAnimation(TranslateTransform.XProperty, new DoubleAnimation(from.X, to.X, time) { EasingFunction = ease });
+        shift.BeginAnimation(TranslateTransform.YProperty, new DoubleAnimation(from.Y, to.Y, time) { EasingFunction = ease });
+        Card.BeginAnimation(OpacityProperty, fade);
+        return done.Task;
     }
 
     private void HideNow()
