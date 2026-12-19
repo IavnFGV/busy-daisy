@@ -23,8 +23,8 @@ internal static class RayUnroll
     /// <summary>How long the opening goes.</summary>
     public static double Seconds => (OpenAge + Fade) / Pace;
 
-    /// <summary>The player fades in over the last part of the way.</summary>
-    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw * (OpenAge + Fade) - Fade - 1.38) / (OpenAge - 1.38)));
+    /// <summary>The player shows only after the rays have landed on its line, while they fade (author, 19 December 2026).</summary>
+    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw - .9) / .1));
 
     /// <summary>Not the same way twice in a row.</summary>
     public static RayTurn Choose(RayTurn? previous, Random random)
