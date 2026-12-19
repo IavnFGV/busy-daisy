@@ -655,7 +655,7 @@ public partial class CallsView : UserControl
 
         internal RaySignState SignState => ring.State;
 
-        /// <summary>The one menu of a row: by the right button, by «⋯» and by the keyboard. Its buttons do the same things.</summary>
+        /// <summary>The one menu of a row: by the right button, by «⋯» and by the keyboard (menu key, Shift+F10).</summary>
         internal ContextMenu? OpenMenu(bool keyboard, Point? position = null, FrameworkElement? from = null)
         {
             var menu = from != null ? ContextMenus.ForButton(from) : ContextMenus.Create(open, keyboard, position);
@@ -791,12 +791,15 @@ public partial class CallsView : UserControl
             });
             delete = Quiet("Удалить", () => list.Ask(call, delete!), MenuIcon.Delete);
             close = Quiet("Закрыть окно", () => list.CloseSeparate?.Invoke(id), MenuIcon.Close);
-            more = Quiet("Ещё", () => OpenMenu(false, from: more!), MenuIcon.More);
-            more.ToolTip = "Ещё: открыть, переименовать, удалить";
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
-            // Under the mouse only «⋯» and the next step for a file, if there is one. Everything else is in the menu.
-            foreach (var button in new[] { action, more }) buttons.Children.Add(button);
+            // Just the dots, no button around them: under the mouse they gather into the daisy like every sign of rays.
+            more = Quiet("Ещё", () => OpenMenu(false, from: more!), MenuIcon.More);
+            more.ToolTip = "Ещё: открыть, переименовать, удалить";
+            more.Style = (Style)list.FindResource("Bare");
+            // Under the mouse «⋯» and the next step for a file, if there is one. Everything else is in the menu.
+            buttons.Children.Add(action);
+            buttons.Children.Add(more);
             var shelf = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(9), IsHitTestVisible = false };
             this.shelf = shelf;
             Children.Add(open);
@@ -939,7 +942,7 @@ public partial class CallsView : UserControl
             else open.ClearValue(BackgroundProperty);
             AutomationProperties.SetName(open, string.Join(". ", new[] { name, meta.Text, has.Text, state.Text, open.ToolTip as string ?? "" }
                 .Where(text => text != "")) + (separate ? ". Открыта в отдельном окне" : call.Id == client.Id ? ". Открыта сейчас" : ""));
-            AutomationProperties.SetHelpText(open, "Ctrl+Enter — открыть в новом окне, F2 — переименовать, Delete — удалить");
+            AutomationProperties.SetHelpText(open, "Ctrl+Enter — открыть в новом окне, F2 — переименовать, Delete — удалить, Shift+F10 — меню");
             AutomationProperties.SetName(delete, $"{(call.Project == null ? "Удалить" : "Убрать из проекта")}: {name}");
             AutomationProperties.SetName(rename, $"Переименовать: {name}");
             var focused = Keyboard.FocusedElement as Button;
