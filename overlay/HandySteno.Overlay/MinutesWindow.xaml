@@ -43,7 +43,11 @@
                         </Button>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
                         <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол"/>
-                        <Button x:Name="MoreButton" Click="MoreMenu" Content="Ещё ▾" Margin="0,0,4,0" Visibility="Collapsed"/>
+                        <!-- The same «⋯» as in the rows of the list: just the dots. -->
+                        <Button x:Name="MoreButton" Click="MoreMenu" Style="{StaticResource Bare}" Margin="0,0,4,0" Visibility="Collapsed"
+                                ToolTip="Ещё" AutomationProperties.Name="Ещё">
+                            <local:MenuIconView Icon="More" Width="32" Height="32"/>
+                        </Button>
                         <Button Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
