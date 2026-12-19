@@ -73,6 +73,12 @@ internal sealed class RaysGallery : Window
                 new() { Form = RaySignForm.Flower, Count = 18, Bloom = bloom, Progress = heard, Speakers = [new(2, 1)] });
         page.Children.Add(flowers);
 
+        var menu = Row("Значки меню: 48 лучей, хвост цвета знака");
+        foreach (var size in new[] { 20, 48 })
+        foreach (var icon in Enum.GetValues<MenuIcon>())
+            menu.Children.Add(new MenuIconView { Icon = icon, Width = size, Height = size, Margin = new Thickness(10), ToolTip = icon.ToString() });
+        page.Children.Add(menu);
+
         var buttons = new WrapPanel { Margin = new Thickness(-10, 12, 0, 0) };
         buttons.Children.Add(Button("Перестроить", Reshape));
         buttons.Children.Add(Button("Ход работы заново", Restart));
