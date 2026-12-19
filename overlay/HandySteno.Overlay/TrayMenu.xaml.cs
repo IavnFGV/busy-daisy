@@ -21,10 +21,12 @@ public partial class TrayMenu : Window
     internal event Action<TrayAction, Rect?, Rect?>? Preparing;
     private (double X, double Y) slide = (0, 16);
     private bool moving, closeRequested;
+    private TrayMenuWatch? watch;
 
     public TrayMenu()
     {
         InitializeComponent();
+        IsVisibleChanged += Watched;
         Watch(SettingsButton, SettingsIcon, () => TrayAction.Settings);
         Watch(RecordsButton, RecordsIcon, () => TrayAction.Records);
         Watch(RecordButton, RecordIcon, () => state?.MenuRecord ?? TrayAction.None);
@@ -41,8 +43,33 @@ public partial class TrayMenu : Window
         button.GotKeyboardFocus += (_, _) => Prepare();
     }
 
-    /// <summary>A click on the icon while the menu is open closes it; Windows deactivates the menu first.</summary>
+    /// <summary>A click on the icon while the menu is open closes it: the press comes before the icon's message.</summary>
     internal bool Ready => IsVisible && !moving;
+
+    /// <summary>The menu opens without the keyboard, so the flyout of hidden icons stays open; the first key takes it.</summary>
+    private void Watched(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        watch?.Dispose();
+        watch = IsVisible ? new TrayMenuWatch(this, () => Dispatcher.InvokeAsync(Close2), Pressed) : null;
+    }
+
+    private bool Pressed(int key)
+    {
+        const int tab = 0x09, enter = 0x0D, escape = 0x1B, space = 0x20, left = 0x25, down = 0x28;
+        if (IsActive || !IsVisible) return false;
+        if (key == escape)
+        {
+            Dispatcher.InvokeAsync(Close2);
+            return true;
+        }
+        if (key is tab or enter or space or >= left and <= down)
+        {
+            // Taken before Windows delivers this key, so the menu itself gets it.
+            Native.NoActivate(this, false);
+            Activate();
+        }
+        return false;
+    }
 
     internal bool JustHidden => Environment.TickCount64 - hidden < 300;
 
@@ -57,6 +84,7 @@ public partial class TrayMenu : Window
             // Like the flyouts of Windows 11: the window stands in place, its content slides in and fades in.
             var animate = RayMotion.Current.Allows(RayRole.Morph);
             Card.Opacity = animate ? 0 : 1;
+            Native.NoActivate(this, true);
             if (!IsVisible) Show();
             if (icon is { } place) slide = Native.PlaceOver(this, place);
             if (animate) await Move(slide, (0, 0), 1, OpenTime, EasingMode.EaseOut);
@@ -64,7 +92,6 @@ public partial class TrayMenu : Window
         finally { moving = false; }
         if (!IsVisible) return;
         if (closeRequested) { Close2(); return; }
-        Activate();
         var actions = new[] { RecordButton, RecordsButton, ExitButton };
         var first = KeyboardGuide.First(actions.Select(button => button.IsEnabled).ToArray());
         if (first >= 0) actions[first].Focus();

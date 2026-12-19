@@ -141,6 +141,19 @@ internal static class Native
         return TrayMenuPlacement.Slide(icon, info.Work.Rectangle);
     }
 
+    /// <summary>A click does not activate such a window, and it does not take the keyboard from the window in use.</summary>
+    public static void NoActivate(Window window, bool on)
+    {
+        const int extendedStyle = -20;
+        const long noActivate = 0x08000000;
+        var handle = new WindowInteropHelper(window).EnsureHandle();
+        var style = (long)GetWindowLongPtr(handle, extendedStyle);
+        SetWindowLongPtr(handle, extendedStyle, (IntPtr)(on ? style | noActivate : style & ~noActivate));
+    }
+
+    [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
+    [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
+
     internal static void UseDemoTaskbar() => SetCurrentProcessExplicitAppUserModelID("HandySteno.Demo");
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]

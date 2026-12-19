@@ -24,6 +24,8 @@ public partial class OverlayWindow
             ShowTrayMenu();
             await WaitFor(() => trayMenu?.Ready == true, "Меню не открылось.");
             var menu = trayMenu!;
+            // Taking the keyboard would close the flyout of hidden icons the menu was opened from.
+            if (menu.IsActive) throw new InvalidOperationException("Меню забрало клавиатуру при открытии.");
             var animated = RayMotion.Current.Allows(RayRole.Morph);
             var theme = app.Dark ? "dark" : "light";
             DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
