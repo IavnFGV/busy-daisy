@@ -40,6 +40,7 @@ public partial class OverlayWindow : Window
     private long heardMic = Stopwatch.GetTimestamp(), heardSystem = Stopwatch.GetTimestamp();
     private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private bool bar, setup, starting, closing, closed, ended, fault;
+    private Size? barSize;
     private TrayIcon? tray;
     private TrayMenu? trayMenu;
     private string failure = "";
@@ -1024,6 +1025,7 @@ public partial class OverlayWindow : Window
         bar = value;
         (MinWidth, MinHeight, MaxHeight) = (0, 0, double.PositiveInfinity);
         (Width, Height) = bar ? (BarWidth, BarHeight) : (panel.Width, panel.Height);
+        barSize = new Size(Width, Height);
         var position = bar ? stripPosition : panelPixels;
         var sameMonitor = true;
         if (position is { } pixels && WindowState == WindowState.Normal)
@@ -1059,6 +1061,9 @@ public partial class OverlayWindow : Window
     {
         foreach (var property in new[] { WidthProperty, HeightProperty, LeftProperty, TopProperty })
             BeginAnimation(property, null);
+        // Windows writes each frame's size back into Width and Height, so a motion stopped early leaves a frame's
+        // size behind (#118). Put the size it was going to.
+        if (barSize is { } size) { (Width, Height) = (size.Width, size.Height); barSize = null; }
         (MinWidth, MinHeight, MaxHeight) = bar ? (480, BarHeight, BarHeight) : (404, 380, double.PositiveInfinity);
         PlaceMeeting();
     }
