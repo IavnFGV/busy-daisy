@@ -42,6 +42,11 @@ internal static class PlayerPlan
     /// <summary>Arrows move by this many seconds.</summary>
     public const double Step = 5;
 
+    public static bool NarrowReading(double width) => width < 760;
+
+    public static bool AcceptKeys(bool modified, bool editing, bool recordVisible, bool playable) =>
+        !modified && !editing && recordVisible && playable;
+
     /// <summary>A row is heard from a moment before its start, as the eye goes there first.</summary>
     public const double Lead = .05;
 

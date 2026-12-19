@@ -7,7 +7,7 @@ namespace HandySteno.Overlay;
 public partial class MinutesWindow
 {
     private bool protocolPane;
-    private bool NarrowReading => ActualWidth < 760;
+    private bool NarrowReading => PlayerPlan.NarrowReading(ActualWidth);
     private bool HasProtocol => !client.Project && (client.MinuteItems.Count > 0 || client.Busy && client.Minutes?.On == true
         || client.Minutes?.State is "finishing" or "updating" or "waiting");
 
@@ -15,10 +15,11 @@ public partial class MinutesWindow
     {
         if (Talk == null) return;
         var detached = ProtocolDetached;
+        if (!HasProtocol) protocolPane = false;
         var single = NarrowReading || !HasProtocol || detached;
         Show(ProtocolNotice, detached);
         Show(OpenProtocolButton, client.Past && HasProtocol && !detached && !returningProtocol);
-        Show(PaneTabs, CallPage.Visibility == Visibility.Visible && NarrowReading && !detached);
+        Show(PaneTabs, CallPage.Visibility == Visibility.Visible && NarrowReading && HasProtocol && !detached);
         Show(NarrowCopyProtocol, !detached && protocolPane && client.MinuteItems.Count > 0);
         Show(ProtocolHost, !detached && (!single || protocolPane && NarrowReading));
         Show(Talk, detached || (single ? !protocolPane || !NarrowReading : talk));
@@ -76,7 +77,8 @@ public partial class MinutesWindow
         if (e.Key == Key.Escape) { CloseSearch(this, new()); return true; }
         if (SearchBox.IsKeyboardFocusWithin && e.Key == Key.Enter && Keyboard.Modifiers is ModifierKeys.None or ModifierKeys.Shift)
         {
-            Feed.NextSearch(Keyboard.Modifiers == ModifierKeys.Shift ? -1 : 1);
+            if (Keyboard.Modifiers == ModifierKeys.Shift) Feed.NextSearch(-1);
+            else Feed.JumpToSearch();
             return true;
         }
         return false;

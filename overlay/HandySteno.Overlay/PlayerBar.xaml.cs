@@ -18,7 +18,7 @@ public partial class PlayerBar : UserControl
     public PlayerBar()
     {
         InitializeComponent();
-        Seams.SizeChanged += (_, _) => DrawSeams();
+        Seams.SizeChanged += (_, _) => { DrawSeams(); DrawWaveform(); };
         IsVisibleChanged += (_, _) =>
         {
             if (listening != null) Draw();
@@ -45,12 +45,14 @@ public partial class PlayerBar : UserControl
         var choice = listening.Choice;
         VideoButton.Visibility = videoButton && listening.HasVideo ? Visibility.Visible : Visibility.Collapsed;
         Silence.Text = choice.Message ?? "";
-        Silence.Visibility = choice.Playable || client.Project ? Visibility.Collapsed : Visibility.Visible;
-        Controls.Visibility = choice.Playable || client.Project ? Visibility.Visible : Visibility.Collapsed;
+        Silence.Visibility = choice.Playable ? Visibility.Collapsed : Visibility.Visible;
+        Controls.Visibility = Visibility.Visible;
         PlayButton.IsEnabled = choice.Playable;
+        SpeedButton.IsEnabled = choice.Playable;
         PlayButton.ToolTip = choice.Message ?? "Пробел";
         ToolTipService.SetShowOnDisabled(PlayButton, true);
         DrawSeams();
+        DrawWaveform();
         var playing = listening.Playing;
         PlayText.Text = playing ? "Пауза" : "Слушать";
         AutomationProperties.SetName(PlayButton, PlayText.Text);
@@ -72,6 +74,27 @@ public partial class PlayerBar : UserControl
             Canvas.SetLeft(line, 13 + Math.Max(0, Seams.ActualWidth - 26) * item.StartS / listening.Length);
             Canvas.SetTop(line, 11);
             Seams.Children.Add(line);
+        }
+    }
+
+    private void DrawWaveform()
+    {
+        Waveform.Children.Clear();
+        if (client == null || listening.Length <= 0 || Waveform.ActualWidth <= 26) return;
+        var width = Waveform.ActualWidth - 26;
+        var count = Math.Max(1, (int)(width / 4));
+        var peaks = client.Loudness;
+        for (var i = 0; i < count; i++)
+        {
+            var fraction = (i + .5) / count;
+            var speaker = PlayerPlan.Voice(client.Feed, fraction * listening.Length);
+            var peak = peaks is { Count: > 0 } ? Math.Clamp(peaks[(int)(fraction * peaks.Count)], 0, 1) : 0;
+            var height = 3 + peak * 29;
+            var bar = new System.Windows.Shapes.Rectangle { Width = 2, Height = height, RadiusX = 1, RadiusY = 1 };
+            bar.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, speaker == null ? "Muted" : SpeakerBrush.Key(speaker));
+            Canvas.SetLeft(bar, 13 + fraction * width - 1);
+            Canvas.SetTop(bar, (Waveform.ActualHeight - height) / 2);
+            Waveform.Children.Add(bar);
         }
     }
 

@@ -17,6 +17,11 @@ internal sealed partial class RecordingsDemo
     private async Task CheckReadingSearch()
     {
         CheckReading(window.SearchCount.Text == "1 из 3", "Поиск по трём записям проекта");
+        window.SearchBox.Focus();
+        window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Enter)
+            { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+        var first = client.Feed.First(row => row.Part.Text.Contains("карты"));
+        CheckReading(Math.Abs(listening.Position - first.Start) < .01 && !listening.Playing, "Enter переносит к найденной фразе без запуска звука");
         window.Feed.NextSearch(1);
         await Task.Delay(100);
         CheckReading(window.SearchCount.Text == "2 из 3", "Следующее совпадение");
@@ -45,5 +50,29 @@ internal sealed partial class RecordingsDemo
             foreach (var link in text.Inlines.OfType<Hyperlink>()) yield return link;
         for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
             foreach (var link in SearchLinks(VisualTreeHelper.GetChild(parent, i))) yield return link;
+    }
+
+    private void CheckPlayerKeys()
+    {
+        void Press(Key key) => window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice,
+            PresentationSource.FromVisual(window), Environment.TickCount, key) { RoutedEvent = Keyboard.PreviewKeyDownEvent });
+
+        listening.Go(22);
+        window.TitleButton.Focus();
+        Press(Key.Right);
+        CheckReading(Math.Abs(listening.Position - 27) < .01, "Стрелка вправо перематывает на 5 секунд");
+        Press(Key.Left);
+        CheckReading(Math.Abs(listening.Position - 22) < .01, "Стрелка влево перематывает на 5 секунд");
+        window.FindConversation("карт");
+        window.SearchBox.Focus();
+        Press(Key.Right);
+        Press(Key.Space);
+        CheckReading(Math.Abs(listening.Position - 22) < .01 && !listening.Playing, "Клавиши в поле поиска не управляют звуком");
+        Press(Key.Escape);
+        Press(Key.Space);
+        CheckReading(listening.Playing, "Пробел запускает звук");
+        Press(Key.Space);
+        CheckReading(!listening.Playing, "Пробел ставит звук на паузу");
+        listening.Go(22);
     }
 }
