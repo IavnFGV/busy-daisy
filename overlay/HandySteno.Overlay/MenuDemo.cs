@@ -28,8 +28,9 @@ public partial class OverlayWindow
             var theme = app.Dark ? "dark" : "light";
             DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
             menu.Close2();
-            if (menu.IsVisible || animated && !DesktopFlight.Flying)
-                throw new InvalidOperationException("Меню не вернулось к значку у часов.");
+            // It slides back toward the taskbar for a moment, then hides.
+            if (animated && !menu.IsVisible) throw new InvalidOperationException("Меню закрылось без анимации.");
+            await WaitFor(() => !menu.IsVisible, "Меню не закрылось.");
             await WaitFor(() => !DesktopFlight.Flying, "Полёт меню не закончился.");
             await Task.Delay(350);
             ShowTrayMenu();
