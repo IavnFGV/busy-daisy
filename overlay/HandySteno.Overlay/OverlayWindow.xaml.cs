@@ -63,7 +63,10 @@ public partial class OverlayWindow : Window
         InitializeComponent();
         // First of all and apart from the window: a failed drawing must not hide that a recording goes on.
         client.PropertyChanged += (_, _) => DrawTray();
-        settings = new SettingsWindow(client, preparation, support);
+        settings = new SettingsWindow(client, preparation, support)
+        {
+            TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
+        };
         settings.ConnectUpdate(update, () => UpdateWork.Busy(closing, starting, preparation is { Busy: true },
                 client.RequestsWaiting, client.Phase, client.FileJob is { Active: true }, client.Minutes?.State),
             () =>
@@ -694,6 +697,7 @@ public partial class OverlayWindow : Window
             case TrayAction.Prepare:
                 if (client.Busy) { ShowFromTray(); if (bar) SetBar(false); break; }
                 var newCall = !IsVisible || WindowState == WindowState.Minimized;
+                if (newCall) prepareSource = null;
                 await DesktopFlight.Arrive(this, HeaderSign, newCall ? from : null, MenuIcon.Record, sign, () =>
                 {
                     ShowFromTray();
@@ -798,6 +802,7 @@ public partial class OverlayWindow : Window
         PrepareCall = () =>
         {
             ShowFromTray();
+            prepareSource = () => minutes is { IsVisible: true } m ? DesktopFlight.ScreenBounds(m.NewCallButton) : null;
             if (client.Busy) { if (bar) SetBar(false); }
             else PrepareAgain(this, new RoutedEventArgs());
         },
@@ -1072,9 +1077,33 @@ public partial class OverlayWindow : Window
 
     private void CloseWindow(object sender, RoutedEventArgs e) => Close();
 
+    private Func<Rect?>? prepareSource;
+    private bool flyingBack;
+
+    // #123 transition 46: closing the preparation shrinks into the button it came from, or the tray.
+    private async Task CloseCall()
+    {
+        if (flyingBack) return;
+        flyingBack = true;
+        try
+        {
+            if (IsVisible && WindowState == WindowState.Normal)
+            {
+                if (bar) SetBar(false);
+                SavePlace();
+                var to = FlightTargetRect.Choose(prepareSource?.Invoke(), DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace));
+                await DesktopFlight.Depart(this, HeaderSign, to);
+            }
+        }
+        finally
+        {
+            flyingBack = false;
+            HideCall();
+        }
+    }
+
     private void HideCall()
     {
-        // The preparation sign will fly to the tray here in a later transition.
         if (bar) SetBar(false);
         SavePlace();
         Hide();
@@ -1109,7 +1138,7 @@ public partial class OverlayWindow : Window
         if (!exitRequested)
         {
             if (client.Busy) { if (!bar && client.Phase != Phase.Saving) SetBar(true); }
-            else _ = Dispatcher.BeginInvoke(HideCall);
+            else _ = Dispatcher.BeginInvoke(() => app.Guard(() => _ = CloseCall()));
             return;
         }
         if (client.Phase == Phase.SaveFailed && MessageBox.Show(this,

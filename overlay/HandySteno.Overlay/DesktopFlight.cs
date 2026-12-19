@@ -187,3 +187,9 @@ internal sealed class DesktopFlight : Window
     [DllImport("user32.dll", EntryPoint = "SetWindowLongW")]
     private static extern int SetWindowLong(IntPtr hwnd, int index, int value);
 }
+
+internal static class FlightTargetRect
+{
+    internal static System.Windows.Rect? Choose(System.Windows.Rect? button, System.Windows.Rect? tray) =>
+        button is { Width: > 0, Height: > 0 } ? button : tray;
+}
