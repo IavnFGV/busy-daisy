@@ -60,5 +60,6 @@
     <Compile Include="..\HandySteno.Overlay\WindowsHiding.cs" Link="WindowsHiding.cs" />
     <Compile Include="..\HandySteno.Overlay\UpdateWork.cs" Link="UpdateWork.cs" />
     <Compile Include="..\HandySteno.Overlay\CardMorph.cs" Link="CardMorph.cs" />
+    <Compile Include="..\HandySteno.Overlay\TaskbarButtonChoice.cs" Link="TaskbarButtonChoice.cs" />
   </ItemGroup>
 </Project>
