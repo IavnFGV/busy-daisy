@@ -55,7 +55,7 @@ public partial class OverlayWindow : Window
     private bool restoreCall, restoreRecords;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
-    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update)
+    public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update, bool showRecords = true)
     {
         (this.client, this.channel, this.support, this.preparation) = (client, channel, support, preparation);
         InitializeComponent();
@@ -74,7 +74,7 @@ public partial class OverlayWindow : Window
                 client.CancelUpdate();
                 if (preparation != null) preparation.Installing = false;
                 Draw();
-            }, ExitProgram);
+            }, RestartAfterUpdate);
         client.UpdateWorkChanged += () => app.Guard(settings.UpdateWorkChanged);
         client.PropertyChanged += (_, _) => app.Guard(settings.UpdateWorkChanged);
         settings.UpdateChanged += Draw;
@@ -153,7 +153,7 @@ public partial class OverlayWindow : Window
             // A build made by hand asks only when the update screen is opened.
             if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
             if (preparation != null) _ = preparation.LoadAsync();
-            OpenMinutes(calls: true);
+            if (showRecords) OpenMinutes(calls: true);
             Hide();
             await (listening = Listen());
         };
@@ -655,14 +655,45 @@ public partial class OverlayWindow : Window
     private bool AnyWindowVisible => IsVisible && WindowState != WindowState.Minimized ||
         minutes is { IsVisible: true, WindowState: not WindowState.Minimized } || meeting is { IsVisible: true };
 
-    private void FromTray(TrayAction action)
+    internal async void FromTaskbar(LaunchAction action)
     {
+        if (action == LaunchAction.Show) { ShowFromTray(); return; }
+        var from = Native.CursorBounds();
+        await NavigateTray(action == LaunchAction.Prepare ? TrayAction.Prepare : TrayAction.Records, from, from);
+        if (action == LaunchAction.Recent) await OpenRecent();
+    }
+
+    private async Task OpenRecent()
+    {
+        if (closing || client.Installing) return;
+        if (client.Calls == null) await client.ListCallsAsync();
+        if (client.Calls?.OrderByDescending(call => call.Started).FirstOrDefault() is not { } recent) return;
+        var page = Minutes().CallsPage;
+        page.Open(recent.Id, page.RowSign(recent.Id));
+    }
+
+    private async void FromTray(TrayAction action, Rect? from, Rect? sign) => await NavigateTray(action, from, sign);
+
+    private async Task NavigateTray(TrayAction action, Rect? from, Rect? sign)
+    {
+        if (closing || client.Installing) return;
         switch (action)
         {
             case TrayAction.ToggleWindow: ToggleHidden(); break;
             case TrayAction.Prepare:
-                ShowFromTray();
-                PrepareAgain(this, new RoutedEventArgs());
+                if (client.Busy) { ShowFromTray(); if (bar) SetBar(false); break; }
+                var newCall = !IsVisible || WindowState == WindowState.Minimized;
+                await DesktopFlight.Arrive(this, HeaderSign, newCall ? from : null, MenuIcon.Record, sign, () =>
+                {
+                    ShowFromTray();
+                    PrepareAgain(this, new RoutedEventArgs());
+                });
+                break;
+            case TrayAction.Records:
+                var library = Minutes();
+                var newLibrary = !library.IsVisible || library.WindowState == WindowState.Minimized;
+                await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, MenuIcon.Records, sign,
+                    () => OpenMinutes(calls: true));
                 break;
             case TrayAction.Start:
                 ShowFromTray();
@@ -679,12 +710,20 @@ public partial class OverlayWindow : Window
         if (trayMenu is null)
         {
             trayMenu = new TrayMenu();
-            trayMenu.Chosen += action => app.Guard(() => FromTray(action));
-            trayMenu.Settings += _ => app.Guard(() => OpenSettings(SettingsButton,
-                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording));
+            trayMenu.Chosen += (action, from, sign) => app.Guard(() => FromTray(action, from, sign));
+            trayMenu.Settings += (from, sign) => app.Guard(() => OpenSettingsFromTray(from, sign));
         }
-        if (trayMenu.IsVisible || trayMenu.JustHidden) { if (trayMenu.IsVisible) trayMenu.Hide(); return; }
-        trayMenu.Show(DescribeTray(), tray?.Bounds());
+        if (trayMenu.IsVisible || trayMenu.JustHidden) { if (trayMenu.IsVisible) trayMenu.Close2(); return; }
+        trayMenu.Show(DescribeTray(), tray?.Bounds() ?? demoTrayPlace);
+    }
+
+    private async void OpenSettingsFromTray(Rect? from, Rect? sign)
+    {
+        if (closing || client.Installing) return;
+        var wasVisible = settings.IsVisible;
+        await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : from, MenuIcon.Settings, sign,
+            () => settings.Open(minutes is { IsVisible: true } ? minutes : this, SettingsButton,
+                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, false));
     }
 
     internal void ShowFromTray()
@@ -852,11 +891,17 @@ public partial class OverlayWindow : Window
 
     private void OpenUpdates(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Update);
 
-    private void OpenSettings(Button from, SettingsSection section, string? message = null)
+    private async void OpenSettings(Button from, SettingsSection section, string? message = null)
     {
         if (closing) return;
         ClosePopups();
-        settings.Open(Window.GetWindow(from) ?? this, from, section, from == TellButton || message != null, message);
+        var wasVisible = settings.IsVisible;
+        var start = DesktopFlight.ScreenBounds(from);
+        var icon = DesktopFlight.MenuSign(from);
+        var sign = icon == null ? null : DesktopFlight.ScreenBounds(icon);
+        await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : start,
+            icon?.Icon ?? (section == SettingsSection.Feedback ? MenuIcon.Write : MenuIcon.Settings), sign,
+            () => settings.Open(Window.GetWindow(from) ?? this, from, section, from == TellButton || message != null, message));
     }
 
     private void ClosePopups()
@@ -999,6 +1044,18 @@ public partial class OverlayWindow : Window
         DrawTray();
     }
 
+    private async Task RestartAfterUpdate()
+    {
+        try
+        {
+            var target = DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace);
+            if (settings.IsVisible) await DesktopFlight.Depart(settings, settings.HeaderSign, target);
+            else if (minutes is { IsVisible: true }) await DesktopFlight.Depart(minutes, minutes.LibrarySign, target);
+            else if (IsVisible) await DesktopFlight.Depart(this, HeaderSign, target);
+        }
+        finally { ExitProgram(); }
+    }
+
     private void ExitProgram()
     {
         exitRequested = true;
@@ -1026,6 +1083,7 @@ public partial class OverlayWindow : Window
         // None of this may get in the way of saving the call.
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
+        app.Guard(() => trayMenu?.Close());
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);

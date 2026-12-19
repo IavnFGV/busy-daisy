@@ -37,7 +37,9 @@ internal sealed record RayPalette(RayColor Pale, RayColor Accent, RayColor Other
             RayColor.FromArgb(accent), RayColor.FromArgb(others), RayColor.FromArgb(ink), RayColor.FromArgb(muted),
             speakers.Select(RayColor.FromArgb).ToArray());
 
-    public RayColor Work(double angle) => Accent.Mix(Others, .5 + .5 * Math.Sin(angle));
+    public RayColor Work(double angle) => Work(Accent, Others, angle);
+
+    internal static RayColor Work(RayColor accent, RayColor others, double angle) => accent.Mix(others, .5 + .5 * Math.Sin(angle));
 
     public RayColor Speaker(int? speaker) => speaker switch
     {

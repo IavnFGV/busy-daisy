@@ -1,0 +1,113 @@
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+
+namespace HandySteno.Overlay;
+
+public partial class OverlayWindow
+{
+    private System.Drawing.Rectangle? demoTrayPlace;
+
+    internal async void MenuShots(string folder)
+    {
+        Directory.CreateDirectory(folder);
+        try
+        {
+            for (var i = 0; i < 100 && !client.Connected; i++) await Task.Delay(50);
+            if (!client.Connected) throw new InvalidOperationException("Демо не подключилось.");
+            var trayFound = DesktopFlight.TrayBounds(tray?.Bounds()) != null;
+            if (!trayFound && DesktopFlight.ScreenBounds(Minutes()) is { } library)
+                demoTrayPlace = new System.Drawing.Rectangle((int)library.Right - 24, (int)library.Bottom, 24, 24);
+            Minutes().Hide();
+            ShowTrayMenu();
+            await WaitFor(() => trayMenu?.Ready == true, "Меню не открылось.");
+            var menu = trayMenu!;
+            var animated = RayMotion.Current.Allows(RayRole.Morph);
+            var theme = app.Dark ? "dark" : "light";
+            DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
+            menu.Close2();
+            if (menu.IsVisible || animated && !DesktopFlight.Flying)
+                throw new InvalidOperationException("Меню не вернулось к значку у часов.");
+            await WaitFor(() => !DesktopFlight.Flying, "Полёт меню не закончился.");
+            await Task.Delay(350);
+            ShowTrayMenu();
+            await WaitFor(() => menu.Ready, "Меню не открылось снова.");
+            menu.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок записи не полетел.");
+            await WaitFor(() => IsVisible && Opacity == 1, "Окно подготовки не открылось.");
+            DemoSnapshot.Save(this, Path.Combine(folder, $"call-prepare-{theme}.png"));
+            HideCall();
+            await Task.Delay(350);
+            ShowTrayMenu();
+            await WaitFor(() => menu.Ready, "Меню списка не открылось.");
+            menu.RecordsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок списка не полетел.");
+            await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1, "Список не открылся.");
+            DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"list-menu-{theme}.png"));
+            Minutes().Hide();
+            await Task.Delay(350);
+            var animations = RayMotion.Current.Windows;
+            RayMotion.Current.Windows = false;
+            try
+            {
+                ShowTrayMenu();
+                menu.RecordsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                if (!Minutes().IsVisible || Minutes().Opacity != 1) throw new InvalidOperationException("Список не открылся сразу.");
+            }
+            finally { RayMotion.Current.Windows = animations; }
+            await Task.Delay(400);
+            ShowTrayMenu();
+            await WaitFor(() => menu.Ready, "Меню настроек не открылось.");
+            menu.SettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок настроек не полетел.");
+            await WaitFor(() => settings.IsVisible && settings.Opacity == 1, "Настройки не открылись.");
+            settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
+            settings.UpdateLayout();
+            DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
+            settings.UpdateScreen.DownloadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            if (settings.IsVisible || animated && !DesktopFlight.Flying)
+                throw new InvalidOperationException("Настройки не улетели при перезапуске.");
+            File.WriteAllText(Path.Combine(folder, "menu.txt"),
+                $"Меню, подготовка, список, настройки и перезапуск: да. Прямоугольник трея: {(trayFound ? "Windows" : "демо")}. Анимация Windows: {animated}.");
+        }
+        catch (Exception error)
+        {
+            File.WriteAllText(Path.Combine(folder, "menu.txt"), error.Message);
+            Environment.ExitCode = 1;
+            ExitProgram();
+        }
+    }
+
+    private static async Task WaitFor(Func<bool> ready, string message)
+    {
+        for (var i = 0; i < 100; i++)
+        {
+            if (ready()) return;
+            await Task.Delay(50);
+        }
+        throw new InvalidOperationException(message);
+    }
+}
+
+internal static class DemoSnapshot
+{
+    internal static void Save(Window window, string path)
+    {
+        window.UpdateLayout();
+        var content = (FrameworkElement)window.Content;
+        var scale = VisualTreeHelper.GetDpi(window);
+        var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * scale.DpiScaleX),
+            (int)(content.ActualHeight * scale.DpiScaleY), scale.PixelsPerInchX, scale.PixelsPerInchY, PixelFormats.Pbgra32);
+        var back = new DrawingVisual();
+        using (var context = back.RenderOpen())
+            context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
+        bitmap.Render(back);
+        bitmap.Render(content);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path);
+        png.Save(file);
+    }
+}

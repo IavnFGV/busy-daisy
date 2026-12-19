@@ -12,13 +12,15 @@ public partial class UpdatePage : UserControl
     private CallSupport? support;
     private UpdateInstall? installer;
     private Func<bool> busy = () => false, freeze = () => false;
-    private Action? unfreeze, close;
+    private Action? unfreeze;
+    private Func<Task>? close;
     private CancellationTokenSource? transfer;
     private BuildVersion? selected;
     private VerifiedUpdate? verified;
     private DownloadProgress progress;
     private DownloadState state = DownloadState.Paused;
     private string? problem;
+    private bool DemoReady => ((App)Application.Current).Demo;
     private bool canInstall, deferred, asking, installing, stopped, checking, lastWork, restartRing;
 
     public UpdatePage() => InitializeComponent();
@@ -31,7 +33,7 @@ public partial class UpdatePage : UserControl
         Draw();
     }
 
-    internal void Connect(UpdateInstall value, Func<bool> work, Func<bool> lockWork, Action unlockWork, Action exit)
+    internal void Connect(UpdateInstall value, Func<bool> work, Func<bool> lockWork, Action unlockWork, Func<Task> exit)
     {
         (installer, busy, freeze, unfreeze, close) = (value, work, lockWork, unlockWork, exit);
         canInstall = value.CanInstall;
@@ -56,19 +58,20 @@ public partial class UpdatePage : UserControl
         deferred = false;
         asking = true;
         var app = (App)Application.Current;
-        Native.Notice(app.Options.HideFromCapture, "Обновление скачано. Установить сейчас?", "Стенограф",
+        Native.Notice(app.Options.HideFromCapture, "Обновление скачано. Перезапустить сейчас?", "Стенограф",
             yes: () => Dispatcher.BeginInvoke(() => { if (!stopped) _ = InstallAsync(); }),
             closed: () => Dispatcher.BeginInvoke(() => { asking = false; if (!stopped) Draw(); }));
     }
 
     public void Begin()
     {
+        if (DemoReady) return;
         if (support!.Updates.State is UpdateState.NotChecked or UpdateState.Failed) _ = CheckAsync();
     }
 
     public async Task CheckAsync()
     {
-        if (transfer != null || installing) return;
+        if (DemoReady || transfer != null || installing) return;
         var check = support!.Updates.CheckAsync();
         Draw();
         Changed?.Invoke();
@@ -107,7 +110,7 @@ public partial class UpdatePage : UserControl
         Show(DownloadButton, !active && (available || selected != null));
         DownloadButton.IsEnabled = !asking && (!deferred || !busy());
         DownloadButton.Content = !canInstall ? "Скачать в браузере" : busy() ? "Поставить после звонка"
-            : verified != null ? "Установить" : selected != null ? "Продолжить" : "Обновить";
+            : verified != null ? "Перезапустить" : selected != null ? "Продолжить" : "Обновить";
         Show(CancelButton, transfer != null || deferred && verified != null);
         Show(ManualButton, canInstall && (available || selected != null));
         Show(ProgressPanel, selected != null && !restartRing);
@@ -120,6 +123,16 @@ public partial class UpdatePage : UserControl
             : canInstall && available ? "Стенограф скачает обновление. Во время скачивания можно продолжать работу."
             : "Программа спрашивает у GitHub только список версий. О вас и звонках ничего не отправляется.");
         HowText.SetResourceReference(TextBlock.ForegroundProperty, problem == null ? "Muted" : "Warning");
+        if (DemoReady)
+        {
+            StateText.Text = "Обновление готово";
+            Show(DownloadButton, !installing);
+            DownloadButton.Content = "Перезапустить";
+            DownloadButton.IsEnabled = !busy();
+            CheckButton.IsEnabled = false;
+            Show(ManualButton, false);
+            HowText.Text = "Демо: закрытие окна после обновления.";
+        }
     }
 
     internal static string Title(BuildVersion version) => $"{version.Product}, сборка {version.Build}";
@@ -135,6 +148,14 @@ public partial class UpdatePage : UserControl
 
     private async void Update(object sender, RoutedEventArgs e)
     {
+        if (DemoReady)
+        {
+            if (installing || busy() || close == null || !freeze()) return;
+            installing = true;
+            Draw();
+            await close();
+            return;
+        }
         if (!canInstall) { Manual(sender, e); return; }
         if (verified != null) { await InstallAsync(); return; }
         if (transfer != null || stopped) return;
@@ -187,7 +208,6 @@ public partial class UpdatePage : UserControl
         if (verified == null || cancel.IsCancellationRequested || stopped) return;
         if (busy()) deferred = true;
         if (deferred) WorkChanged();
-        else await InstallAsync();
     }
 
     private void DrawTransfer()
@@ -229,7 +249,7 @@ public partial class UpdatePage : UserControl
                     return;
                 }
                 installer.Commit(prepared);
-                close!();
+                await close!();
             }
             finally
             {

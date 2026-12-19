@@ -29,6 +29,7 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
+                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="24" Height="24" Margin="12,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -38,16 +39,14 @@
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
                         <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
                             <Grid Width="18" Height="22">
-                                <Path Style="{StaticResource Icon}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                      Data="M0,2.5 H7 M11,2.5 H14 M9,0.5 A2,2 0 1 1 8.99,0.5 M0,9.5 H3 M7,9.5 H14 M5,7.5 A2,2 0 1 1 4.99,7.5"/>
+                                <local:MenuIconView Icon="Settings" Width="18" Height="22"/>
                                 <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
                                          VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
                         <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="Написать разработчику"
                                 AutomationProperties.Name="Написать разработчику">
-                            <Path Style="{StaticResource Icon}"
-                                  Data="M2,0 H12 A2,2 0 0 1 14,2 V8 A2,2 0 0 1 12,10 H7 L3.5,13 V10 H2 A2,2 0 0 1 0,8 V2 A2,2 0 0 1 2,0 Z"/>
+                            <local:MenuIconView Icon="Write" Width="18" Height="22"/>
                         </Button>
                         <Button x:Name="FoldButton" Click="ToggleBar" ToolTip="Свернуть в полосу"
                                 AutomationProperties.Name="Свернуть в полосу">

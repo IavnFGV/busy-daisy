@@ -14,6 +14,9 @@ internal sealed class DesktopFlight : Window
     private const int ExtendedStyle = -20, NoFocus = 0x0010;
     private readonly Canvas canvas = new();
     private bool displayChanged;
+    private static DesktopFlight? active;
+    internal static bool Flying => active != null;
+    private readonly MenuIconView menuIcon = new();
     private readonly Border panel = new() { CornerRadius = new(14), BorderThickness = new(1) };
     private readonly RaySign daisy = new() { Width = 48, Height = 48, State = new() { Count = 24 } };
 
@@ -37,6 +40,8 @@ internal sealed class DesktopFlight : Window
         panel.SetResourceReference(Border.BorderBrushProperty, "Line");
         canvas.Children.Add(panel);
         canvas.Children.Add(daisy);
+        canvas.Children.Add(menuIcon);
+        menuIcon.Visibility = Visibility.Collapsed;
         DpiChanged += (_, _) => displayChanged = true;
         SourceInitialized += (_, _) =>
         {
@@ -58,20 +63,28 @@ internal sealed class DesktopFlight : Window
         var height = (int)Math.Ceiling(content.ActualHeight * scale.DpiScaleY);
         if (width <= 0 || height <= 0) return null;
         var bitmap = new RenderTargetBitmap(width, height, scale.PixelsPerInchX, scale.PixelsPerInchY, PixelFormats.Pbgra32);
+        var opacity = sign.Opacity;
         sign.Opacity = 0;
         try { bitmap.Render(content); }
-        finally { sign.Opacity = 1; }
+        finally { sign.Opacity = opacity; }
         bitmap.Freeze();
         return bitmap;
     }
 
     internal static async Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null)
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
-        var layer = new DesktopFlight();
+        if (active != null) active.displayChanged = true;
+        var layer = active = new DesktopFlight();
         if (preview != null) layer.panel.Background = new ImageBrush(preview) { Stretch = Stretch.Fill };
         if (state != null) layer.daisy.State = state;
+        if (icon is { } menu)
+        {
+            layer.menuIcon.Icon = menu;
+            layer.menuIcon.Visibility = Visibility.Visible;
+            layer.daisy.Visibility = Visibility.Collapsed;
+        }
         layer.Show();
         layer.displayChanged = false;
         try
@@ -81,26 +94,79 @@ internal sealed class DesktopFlight : Window
             var target = targetSign is { } sign
                 ? new Rect(layer.PointFromScreen(sign.TopLeft), layer.PointFromScreen(sign.BottomRight))
                 : new Rect(to.X + 16, to.Y + 10, 32, 32);
+            var origin = sourceSign is { } source
+                ? new Rect(layer.PointFromScreen(source.TopLeft), layer.PointFromScreen(source.BottomRight)) : from;
             var watch = Stopwatch.StartNew();
-            var screen = (SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
-            while (!layer.displayChanged && RayMotion.Current.Allows(RayRole.Morph) && screen == (SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight))
+            var screen = Screen;
+            while (!layer.displayChanged && RayMotion.Current.Allows(RayRole.Morph) && screen == Screen)
             {
                 var t = Math.Min(1, watch.Elapsed.TotalSeconds / .9);
-                layer.Draw(from, to, target, reverse ? 1 - t : t);
+                layer.Draw(from, to, target, origin, reverse ? 1 - t : t);
                 if (t >= 1) break;
                 await Task.Delay(16);
             }
         }
-        finally { layer.Close(); }
+        finally { if (active == layer) active = null; layer.Close(); }
     }
 
-    private void Draw(Rect from, Rect to, Rect target, double progress)
+    internal static MenuIconView? MenuSign(DependencyObject element)
     {
-        var frame = FlightMotion.At(Box(from), Box(to), Box(target), progress);
+        if (element is MenuIconView icon) return icon;
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
+            if (MenuSign(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
+        return null;
+    }
+
+    internal static Rect? TrayBounds(System.Drawing.Rectangle? rect) => rect is { Width: > 0, Height: > 0 } r
+        ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
+
+    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
+        Rect? sourceSign = null, Action? open = null)
+    {
+        if (from == null || !RayMotion.Current.Allows(RayRole.Morph))
+        {
+            open?.Invoke();
+            return;
+        }
+        var opacity = window.Opacity;
+        var hit = window.IsHitTestVisible;
+        window.Opacity = 0;
+        window.IsHitTestVisible = false;
+        try
+        {
+            open?.Invoke();
+            window.UpdateLayout();
+            var bounds = ScreenBounds(window);
+            var target = ScreenBounds(sign);
+            var preview = Capture(window, sign);
+            await Play(from, bounds, target, preview, icon: icon, sourceSign: sourceSign);
+        }
+        finally { window.Opacity = opacity; window.IsHitTestVisible = hit; }
+    }
+
+    internal static async Task Depart(Window window, FrameworkElement sign, Rect? to)
+    {
+        if (to == null || !RayMotion.Current.Allows(RayRole.Morph)) { window.Hide(); return; }
+        var bounds = ScreenBounds(window);
+        var target = ScreenBounds(sign);
+        var preview = Capture(window, sign);
+        window.Hide();
+        await Play(to, bounds, target, preview, reverse: true);
+    }
+
+    private void Draw(Rect from, Rect to, Rect target, Rect origin, double progress)
+    {
+        var source = menuIcon.Visibility == Visibility.Visible ? FlightMotion.IconIn(Box(origin)) : Box(origin);
+        var frame = FlightMotion.At(Box(from), Box(to), Box(target), progress, source);
         Place(panel, frame.Window);
         panel.Opacity = frame.WindowOpacity;
         Place(daisy, frame.Sign);
+        Place(menuIcon, frame.Sign);
+        menuIcon.Morph = FlightMotion.MenuMorph(progress);
     }
+
+    private static (double, double, double, double) Screen => (SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
+        SystemParameters.VirtualScreenWidth, SystemParameters.VirtualScreenHeight);
 
     private static FlightBox Box(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 

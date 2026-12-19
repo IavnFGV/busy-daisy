@@ -43,7 +43,7 @@ internal sealed partial class RecordingsDemo
 
     private string Recordings => Path.Combine(root, "recordings");
 
-    public async void Start()
+    internal (CallClient Client, ICoreChannel Channel) PrepareCore()
     {
         if (Directory.Exists(root)) Directory.Delete(root, recursive: true);
         Directory.CreateDirectory(Recordings);
@@ -51,17 +51,23 @@ internal sealed partial class RecordingsDemo
         InventProjects();
         core = new DemoCore(this);
         client = new CallClient(core);
-        _ = client.RunAsync();
         core.Say(new
         {
             type = "snapshot",
             state = new
             {
-                processing = "local", devices = new { mic = Array.Empty<object>(), system = Array.Empty<object>() }, notices = Array.Empty<object>(),
+                processing = "local", devices = new { mic = new[] { new { id = "demo-mic", name = "Демо-микрофон" } }, system = new[] { new { id = "demo-system", name = "Демо-звук" } } }, notices = Array.Empty<object>(),
                 recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
                 session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
             },
         });
+        return (client, core);
+    }
+
+    public async void Start()
+    {
+        PrepareCore();
+        _ = client.RunAsync();
         listening = new Listening(client, () => false);
         var files = new FileDesk(client, () => null);
         while (!client.Connected) await Task.Delay(30);
@@ -417,24 +423,8 @@ internal sealed partial class RecordingsDemo
         return answers.ToArray();
     }
 
-    private void Save(string name, MinutesWindow? target = null)
-    {
-        var window = target ?? this.window;
-        window.UpdateLayout();
-        var content = (FrameworkElement)window.Content;
-        var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
-        var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * scale), (int)(content.ActualHeight * scale),
-            96 * scale, 96 * scale, PixelFormats.Pbgra32);
-        var back = new DrawingVisual();
-        using (var context = back.RenderOpen())
-            context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
-        bitmap.Render(back);
-        bitmap.Render(content);
-        var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(bitmap));
-        using var file = File.Create(Path.Combine(shots!, name));
-        png.Save(file);
-    }
+    private void Save(string name, Window? target = null) =>
+        DemoSnapshot.Save(target ?? window, Path.Combine(shots!, name));
 
     /// <summary>Answers commands as the core would, with the invented recordings.</summary>
     private sealed class DemoCore(RecordingsDemo demo) : ICoreChannel
@@ -493,6 +483,6 @@ internal sealed partial class RecordingsDemo
 
         public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
 
-        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        public ValueTask DisposeAsync() { lines.Writer.TryComplete(); return ValueTask.CompletedTask; }
     }
 }
