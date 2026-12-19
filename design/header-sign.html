@@ -140,27 +140,27 @@ const tail = radial(TAIL_ANGLE, 1.12, 1.26, .10);
 home.push(tail);
 
 // The recording-window flower uses longer radial strokes; group four into each petal.
-function flowerRays(size = 1, y = 0, openness = 1) {
+function flowerRays(size = 1, y = 0, openness = 1, thin = false) {
   return Array.from({length: LOGO_BARS}, (_, i) => {
     const petal = Math.floor(i / 4), slot = i % 4;
     const direction = angleAt(4 * petal + 1.5);
-    const a = direction + (slot - 1.5) * .145 * openness;
+    const a = direction + (slot - 1.5) * (thin ? .19 : .145) * openness;
     const outer = 1 - .10 * Math.abs(slot - 1.5);
     const r = radial(a, size * (1 - (.28 + .24 * crest(a))) * .82,
-      size * outer, .12);
+      size * outer, thin ? .065 : .12);
     r.y += y;
     return r;
   });
 }
-function movePetal(r, direction, distance, turn, scale, opacity) {
-  return {...r, x: r.x + Math.sin(direction) * distance,
-    y: r.y - Math.cos(direction) * distance + .22 * distance,
-    a: r.a + turn, h: r.h * scale, width: r.width * scale, opacity};
+function movePetal(r, direction, turn, x, y, pivot = .34) {
+  const px = pivot * Math.sin(direction), py = -pivot * Math.cos(direction);
+  const dx = r.x - px, dy = r.y - py;
+  return {...r, x: px + dx * Math.cos(turn) - dy * Math.sin(turn) + x,
+    y: py + dx * Math.sin(turn) + dy * Math.cos(turn) + y, a: r.a + turn};
 }
 function flowerFrame(time, life) {
-  const rays = flowerRays(.76);
+  const rays = flowerRays(.76, 0, 1, true);
   const extras = [];
-  // Two initial departures, then one every 2.4 seconds.
   const cycle = Math.floor(time / 2.4);
   const local = time % 2.4;
   const departures = [{petal: (1 + cycle * 5) % 6, age: local - .18}];
@@ -168,13 +168,24 @@ function flowerFrame(time, life) {
   for (const {petal, age} of departures) {
     if (age <= 0 || age >= 1.35 || life === 0) continue;
     const direction = angleAt(petal * 4 + 1.5);
-    const drift = ease(age / 1.05) * life;
-    const growth = lerp(1, ease((age - .25) / .95), life);
+    const loosen = clamp(age / .25);
+    const wobble = .13 * Math.sin(TAU * loosen) * Math.sin(Math.PI * loosen);
+    const fall = clamp((age - .25) / 1.1);
+    const sway = .15 * Math.sin(TAU * fall * 1.5) * Math.sin(Math.PI * fall);
+    const turn = wobble + .7 * fall + .17 * Math.sin(TAU * fall);
+    const growth = ease((age - .25) / .95);
     for (let j = 0; j < 4; j++) {
       const i = petal * 4 + j, r = rays[i];
-      extras.push(movePetal(r, direction, .46 * drift, .38 * drift,
-        1 - .24 * drift, (1 - ease(age / 1.05)) * life));
-      rays[i] = {...r, h: r.h * growth, width: r.width * growth, opacity: growth};
+      if (age < .25) {
+        rays[i] = movePetal(r, direction, wobble * life, 0, 0);
+        continue;
+      }
+      const falling = movePetal(r, direction, turn, sway, .92 * fall * fall + .08 * fall, .55);
+      extras.push({...falling, a: falling.a + (j - 1.5) * .17 * fall,
+        h: r.h * (1 - .24 * fall), width: r.width * (1 - .24 * fall),
+        opacity: (1 - ease(fall)) * life});
+      rays[i] = mixRay(r, {...r, x: r.x * growth, y: r.y * growth,
+        h: r.h * growth, width: r.width * growth, opacity: growth}, life);
     }
   }
   rays.push(radial(TAIL_ANGLE, .83, 1.03, .10));

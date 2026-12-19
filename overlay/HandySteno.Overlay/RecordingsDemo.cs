@@ -91,6 +91,18 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        // The sign in the header under the mouse: each variant in the middle of its life, and the falling petal.
+        var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.Windows);
+        RayMotion.Current.User = true;
+        RayMotion.Current.Windows = true;
+        foreach (var name in new[] { "flower", "bud", "wave", "wind" })
+        {
+            window.SignBloomDemo(1.0);
+            await Task.Delay(60);
+            shot($"sign-{name}");
+        }
+        window.SignRestDemo();
+        (RayMotion.Current.User, RayMotion.Current.Windows) = (user, windowsMotion);
         window.CallsPage.LightRowDemo("20000000-lekcia", true);
         await Task.Delay(100);
         shot("row-hover");

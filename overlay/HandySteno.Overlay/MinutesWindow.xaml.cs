@@ -908,8 +908,12 @@ public partial class MinutesWindow : Window
         Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
     }
 
+    internal void SignBloomDemo(double seconds) => LibrarySign.BloomDemo(seconds);
+    internal void SignRestDemo() => LibrarySign.ResetHeaderBloom();
+
     private async Task LeaveToTray(Action done)
     {
+        LibrarySign.ResetHeaderBloom();
         try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
         finally
         {

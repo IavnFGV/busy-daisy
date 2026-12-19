@@ -64,7 +64,7 @@
                             ToolTip="К записям (Alt+←)" AutomationProperties.Name="К записям">
                         <local:MenuIconView Icon="Back" Width="26" Height="26"/>
                     </Button>
-                    <local:RaySign x:Name="LibrarySign" Visibility="Collapsed" Width="24" Height="24" Margin="16,0,0,0"/>
+                    <local:RaySign x:Name="LibrarySign" BloomOnHover="True" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed" Width="24" Height="24" Margin="16,0,0,0"/>
                     <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"
                                    AutomationProperties.Name="Запись открыта в своём окне"/>
                     <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"
