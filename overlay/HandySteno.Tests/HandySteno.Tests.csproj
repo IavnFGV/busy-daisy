@@ -56,6 +56,7 @@
     <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\CallFinaleMotion.cs" Link="CallFinaleMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\FlightTarget.cs" Link="FlightTarget.cs" />
+    <Compile Include="..\HandySteno.Overlay\BarMotionSize.cs" Link="BarMotionSize.cs" />
     <Compile Include="..\HandySteno.Overlay\RayUnroll.cs" Link="RayUnroll.cs" />
     <Compile Include="..\HandySteno.Overlay\LiveCallUi.cs" Link="LiveCallUi.cs" />
     <Compile Include="..\HandySteno.Overlay\AnnounceText.cs" Link="AnnounceText.cs" />
