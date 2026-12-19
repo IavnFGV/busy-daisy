@@ -41,6 +41,7 @@ public partial class OverlayWindow : Window
     private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private bool bar, setup, starting, closing, closed, ended, fault;
     private Size? barSize;
+    private bool firstRun;
     private TrayIcon? tray;
     private TrayMenu? trayMenu;
     private string failure = "";
@@ -86,6 +87,7 @@ public partial class OverlayWindow : Window
             PreparationScreen.Use(preparation);
             preparation.Changed += Draw;
             preparation.Changed += settings.UpdateWorkChanged;
+            preparation.Changed += () => app.Guard(ModelsArrived);
         }
         support.Watch(client);
         sound = new Listening(client, () => starting);
@@ -155,10 +157,24 @@ public partial class OverlayWindow : Window
                 Fail($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.");
             // A build made by hand asks only when the update screen is opened.
             if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
-            if (preparation != null) _ = preparation.LoadAsync();
-            if (showRecords) OpenMinutes(calls: true);
-            Hide();
-            await (listening = Listen());
+            // Nothing is shown until it is known whether the models are there (#121).
+            Opacity = 0;
+            listening = Listen();
+            if (preparation != null) await preparation.LoadAsync();
+            if (preparation is { Ready: false })
+            {
+                // Transition 1: the first launch shows the download, not an empty list.
+                firstRun = true;
+                Opacity = 1;
+                WindowAppear.Play(this);
+            }
+            else
+            {
+                Hide();
+                Opacity = 1;
+                if (showRecords) { OpenMinutes(calls: true); WindowAppear.Play(Minutes()); }
+            }
+            await listening;
         };
         tray = new TrayIcon(DescribeTray, FromTray);
         Draw();
@@ -737,11 +753,24 @@ public partial class OverlayWindow : Window
                 support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, false));
     }
 
+    // Transition 2: the models are there, the download window flies into the tray and the records open.
+    private async void ModelsArrived()
+    {
+        if (!firstRun || preparation is not { Ready: true, Busy: false } || client.Busy) return;
+        firstRun = false;
+        if (IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))
+            await DesktopFlight.Depart(this, HeaderSign, DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace));
+        Hide();
+        OpenMinutes(calls: true);
+        DrawTray();
+    }
+
     internal void ShowFromTray()
     {
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
+        if (LiveCallUi.IsLive(client.Phase)) RecordFlash.Play(RecordDot);
     }
 
     // #103 transition 59: a second launch raises what is there, without animation.
