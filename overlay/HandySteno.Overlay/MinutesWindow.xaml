@@ -16,6 +16,14 @@
                 <DockPanel Height="51">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
+                        <Button x:Name="LiveCallButton" Click="ShowLiveCall" Style="{StaticResource Primary}"
+                                Background="{DynamicResource Record}" Foreground="{DynamicResource Surface}"
+                                Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="Показать окно звонка">
+                            <StackPanel Orientation="Horizontal">
+                                <Ellipse Width="8" Height="8" Fill="{DynamicResource Surface}" Margin="0,0,8,0" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                            </StackPanel>
+                        </Button>
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
                         <Button x:Name="ProjectButton" Content="Весь проект ▾" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
@@ -126,6 +134,16 @@
             </Grid>
         </DockPanel>
         <local:RayFlight x:Name="Flight"/>
+        <Border x:Name="SavedNotice" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,78"
+                Padding="14,8,8,8" CornerRadius="9" Background="{DynamicResource Raised}"
+                BorderBrush="{DynamicResource Line}" BorderThickness="1" Visibility="Collapsed" Panel.ZIndex="2"
+                AutomationProperties.LiveSetting="Polite">
+            <StackPanel Orientation="Horizontal">
+                <TextBlock Text="Звонок сохранён" VerticalAlignment="Center"/>
+                <Button Content="Открыть" Click="OpenSavedCall" Style="{StaticResource Quiet}"
+                        Foreground="{DynamicResource AccentText}" FontWeight="SemiBold" Margin="8,0,0,0" Padding="8,0"/>
+            </StackPanel>
+        </Border>
         <Grid x:Name="ProjectSheet" Visibility="Collapsed" Background="#66000000" Margin="0,51,0,0"
               KeyboardNavigation.TabNavigation="Cycle" KeyDown="ProjectSheetKey">
           <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="24">

@@ -50,5 +50,6 @@
     <Compile Include="..\HandySteno.Overlay\ProjectTimeline.cs" Link="ProjectTimeline.cs" />
     <Compile Include="..\HandySteno.Overlay\ConversationSearch.cs" Link="ConversationSearch.cs" />
     <Compile Include="..\HandySteno.Overlay\RayUnroll.cs" Link="RayUnroll.cs" />
+    <Compile Include="..\HandySteno.Overlay\LiveCallUi.cs" Link="LiveCallUi.cs" />
   </ItemGroup>
 </Project>
