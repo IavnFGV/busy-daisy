@@ -707,7 +707,7 @@ public partial class OverlayWindow : Window
     internal async void FromTaskbar(LaunchAction action)
     {
         if (action == LaunchAction.Show) { ShowFromTray(); return; }
-        var from = Native.CursorBounds();
+        var from = await Native.TaskbarButtonOrCursor();
         await NavigateTray(action == LaunchAction.Prepare ? TrayAction.Prepare : TrayAction.Records, from, from);
         if (action == LaunchAction.Recent) await OpenRecent();
     }
@@ -718,7 +718,7 @@ public partial class OverlayWindow : Window
         if (client.Calls == null) await client.ListCallsAsync();
         if (client.Calls?.OrderByDescending(call => call.Started).FirstOrDefault() is not { } recent) return;
         var page = Minutes().CallsPage;
-        page.Open(recent.Id, page.RowSign(recent.Id));
+        page.Open(recent.Id); // No row ring flight: the window flight is the only motion.
     }
 
     private async void FromTray(TrayAction action, Rect? from, Rect? sign) => await NavigateTray(action, from, sign);

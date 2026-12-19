@@ -119,6 +119,40 @@ internal static class Native
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);
 
+    /// <summary>The program's own taskbar button (UI Automation), or the square around the cursor when it is not found.</summary>
+    public static async Task<Rect?> TaskbarButtonOrCursor()
+    {
+        var cursor = CursorBounds();
+        System.Drawing.Rectangle? button = null;
+        try { button = await Task.Run(FindTaskbarButton).WaitAsync(TimeSpan.FromMilliseconds(700)); }
+        catch (Exception error) when (error is TimeoutException or System.Windows.Automation.ElementNotAvailableException
+            or InvalidOperationException or System.ComponentModel.Win32Exception) { }
+        var screen = new System.Drawing.Rectangle(GetSystemMetrics(76), GetSystemMetrics(77), GetSystemMetrics(78), GetSystemMetrics(79));
+        var pick = TaskbarButtonChoice.Pick(button, screen, cursor is { } c
+            ? new System.Drawing.Rectangle((int)c.X, (int)c.Y, (int)c.Width, (int)c.Height) : null);
+        return pick is { } r ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
+    }
+
+    internal static System.Drawing.Rectangle? FindTaskbarButton()
+    {
+        var tray = FindWindow("Shell_TrayWnd", null);
+        if (tray == IntPtr.Zero) return null;
+        var root = System.Windows.Automation.AutomationElement.FromHandle(tray);
+        var buttons = root.FindAll(System.Windows.Automation.TreeScope.Descendants, new System.Windows.Automation.PropertyCondition(
+            System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button));
+        foreach (System.Windows.Automation.AutomationElement item in buttons)
+        {
+            if (!item.Current.Name.Contains("Стенограф", StringComparison.OrdinalIgnoreCase)) continue;
+            var box = item.Current.BoundingRectangle;
+            if (box.IsEmpty) continue;
+            return new System.Drawing.Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);
+        }
+        return null;
+    }
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr FindWindow(string cls, string? title);
+    [DllImport("user32.dll")] private static extern int GetSystemMetrics(int index);
+
     public static Rect? CursorBounds() => GetCursorPos(out var point) ? new Rect(point.X - 12, point.Y - 12, 24, 24) : null;
 
     [DllImport("user32.dll")] private static extern bool GetCursorPos(out NativePoint point);
