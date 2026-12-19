@@ -39,6 +39,7 @@ public partial class OverlayWindow : Window
     private readonly DispatcherTimer faultTimer = new() { Interval = TimeSpan.FromMinutes(1) };
     private bool bar, setup, starting, closing, closed, ended, fault;
     private TrayIcon? tray;
+    private TrayMenu? trayMenu;
     private string failure = "";
     private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
@@ -157,7 +158,11 @@ public partial class OverlayWindow : Window
     /// <summary>Sound is being written, also when the window has lost touch with a core that is still alive.</summary>
     private bool Recording => client.Phase is Phase.Loading or Phase.Live && !(client.CoreLost && ended);
 
-    private void DrawTray() => app.Guard(() => tray?.Draw());
+    private void DrawTray() => app.Guard(() =>
+    {
+        tray?.Draw();
+        if (trayMenu is { IsVisible: true }) trayMenu.Draw(DescribeTray());
+    });
 
     private void Draw()
     {
@@ -532,7 +537,21 @@ public partial class OverlayWindow : Window
                 break;
             case TrayAction.Stop: Run(client.StopAsync); break;
             case TrayAction.Exit: Close(); break;
+            case TrayAction.Menu: ShowTrayMenu(); break;
         }
+    }
+
+    private void ShowTrayMenu()
+    {
+        if (trayMenu is null)
+        {
+            trayMenu = new TrayMenu();
+            trayMenu.Chosen += action => app.Guard(() => FromTray(action));
+            trayMenu.Settings += _ => app.Guard(() => OpenSettings(SettingsButton,
+                support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording));
+        }
+        if (trayMenu.IsVisible || trayMenu.JustHidden) { if (trayMenu.IsVisible) trayMenu.Hide(); return; }
+        trayMenu.Show(DescribeTray(), tray?.Bounds());
     }
 
     private void ShowFromTray()

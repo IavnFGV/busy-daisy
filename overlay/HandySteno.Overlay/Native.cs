@@ -96,6 +96,24 @@ internal static class Native
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, place.Width, place.Height, noZOrder | noActivate);
     }
 
+    /// <summary>Puts the menu next to the icon near the clock, in pixels of the icon's monitor.</summary>
+    public static void PlaceOver(Window window, System.Drawing.Rectangle icon)
+    {
+        const uint noZOrder = 0x0004, noActivate = 0x0010, noSize = 0x0001;
+        var handle = new WindowInteropHelper(window).Handle;
+        var monitor = MonitorFromPoint(new NativePoint(icon.X + icon.Width / 2, icon.Y + icon.Height / 2), 2);
+        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref info)) return;
+        // Move onto that monitor first, so WPF takes its DPI before the size is measured.
+        if (MonitorFromWindow(handle, 2) != monitor)
+            SetWindowPos(handle, IntPtr.Zero, icon.X, icon.Y, 0, 0, noZOrder | noActivate | noSize);
+        window.UpdateLayout();
+        var scale = GetDpiForWindow(handle) / 96.0;
+        var size = new System.Drawing.Size((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale));
+        var place = TrayMenuPlacement.Beside(icon, info.Work.Rectangle, size, (int)Math.Round(12 * scale));
+        SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
+    }
+
     [StructLayout(LayoutKind.Sequential)]
     private readonly record struct NativePoint(int X, int Y);
 
