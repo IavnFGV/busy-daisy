@@ -1,4 +1,4 @@
-﻿using System.Windows;
+using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -119,10 +119,19 @@ public partial class PlayerBar : UserControl
         {
             voice = now;
             Sign.State = new RaySignState { Speakers = now == null ? null : [new(now, 1)] };
+            // The knob is the tail of the sign, in the color of the one who speaks.
+            Knob?.SetResourceReference(BackgroundProperty, now == null ? "Accent" : SpeakerBrush.Key(now));
         }
         // The sign moves only while something sounds.
         if (listening.Playing) Sign.Push(listening.Level);
     }
+
+    private Thumb? Knob => Seek.Template?.FindName("Knob", Seek) as Thumb;
+
+    /// <summary>Where the knob stands and its color: the tail of the unroll lands there.</summary>
+    internal (double X, System.Windows.Media.Color Fill)? KnobAt(UIElement layer) =>
+        Knob is { IsVisible: true, ActualWidth: > 0 } knob && knob.Background is System.Windows.Media.SolidColorBrush brush
+            ? (knob.TranslatePoint(new Point(knob.ActualWidth / 2, 0), layer).X, brush.Color) : null;
 
     private void OpenVideo(object sender, RoutedEventArgs e) => listening.OpenVideo(() => DesktopFlight.ScreenBounds(VideoButton));
 

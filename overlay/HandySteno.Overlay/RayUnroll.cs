@@ -7,7 +7,8 @@ public enum RayTurn { Open, Roll, Wave }
 /// Where the flight goes, in pixels of the layer that draws it. X and Cy: the center of the ring at the start.
 /// Y: the line the rays land on, 8 pixels above its middle. Start and Span: the line from left to right. Height: the whole layer.
 /// </summary>
-internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin);
+internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin,
+    double? Knob = null);
 
 /// <summary>One frame of the flight. U: the place of each ray along the recording, from 0 to 1.</summary>
 internal sealed record UnrollFrame(RayStroke[] Rays, double[] U, RayStroke Tail, double Progress);
@@ -99,7 +100,8 @@ internal static class RayUnroll
                 rays[i] = rays[i] with { Y = rays[i].Y - lift * (1 - RaySignShape.Smooth(Clamp((landed[i] - .85) / .15))) };
         }
         var home = Radial(RaySignShape.TailAngle, 1.12, 1.26, .10, l.X, l.Cy, r);
-        var dest = new RayStroke(l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
+        // The tail becomes the knob of the player, where it stands.
+        var dest = new RayStroke(l.Knob ?? l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
         var tail = Fly(home, dest, RaySignShape.Smooth(Clamp((raw - .12) / .70)));
         var lowest = rays.Max(Bottom);
         var dip = RaySignShape.Smooth(Clamp(raw / (rolling ? .20 : .29)));

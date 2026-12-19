@@ -159,7 +159,7 @@ public partial class MinutesWindow : Window
     {
         if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
         Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
-            Shelf.Speakers(client.Parts), Track, Loudness, reverse);
+            Shelf.Speakers(client.Parts), Track, Loudness, reverse, KnobAt);
         await Flight.Completion;
         if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
     }
@@ -448,6 +448,8 @@ public partial class MinutesWindow : Window
     private Rect? Track() => Player.IsVisible && Player.Seek.ActualWidth > 0
         ? new Rect(Player.Seek.TranslatePoint(new Point(), Flight), Player.Seek.RenderSize) : null;
 
+    private (double X, Color Fill)? KnobAt() => Player.KnobAt(Flight);
+
     /// <summary>Half the height of a ray along the line: loud places stand taller.</summary>
     private double Loudness(double u) => client.Loudness is { Count: > 0 } peaks
         ? 1.4 + 9.6 * Math.Clamp(peaks[Math.Clamp((int)(u * peaks.Count), 0, peaks.Count - 1)], 0, 1) : 4;
@@ -463,7 +465,7 @@ public partial class MinutesWindow : Window
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
             else if (Player.IsVisible)
                 Flight.Start(f.Center, f.Radius, client.Parts != null ? Shelf.Speakers(client.Parts) : f.State.Speakers ?? Shelf.Speakers(null),
-                    Track, Loudness);
+                    Track, Loudness, knob: KnobAt);
         }, DispatcherPriority.Loaded);
     }
 
@@ -691,7 +693,7 @@ public partial class MinutesWindow : Window
             && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
         {
             // Transition 19: back the same way it came, into its row.
-            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true);
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true, KnobAt);
             await Flight.Completion;
             Player.Opacity = 1;
         }

@@ -37,13 +37,23 @@
                                     </RepeatButton>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb x:Name="Knob" BorderBrush="Transparent">
+                                    <!-- The tail of the sign: the unroll lands it here (design/recording-window.html, dest of the tail). -->
+                                    <Thumb x:Name="Knob" BorderBrush="Transparent" Background="{DynamicResource Accent}">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Grid Width="26" Height="38" Background="Transparent">
-                                                    <Border CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"/>
-                                                    <Ellipse Width="14" Height="14" Fill="{DynamicResource Accent}"/>
+                                                <Grid Width="26" Height="44" Background="Transparent">
+                                                    <Border Height="38" CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"/>
+                                                    <Border x:Name="Halo" Width="12.5" Height="42.5" CornerRadius="6.25" Background="{DynamicResource Surface}"/>
+                                                    <Border x:Name="Stem" Width="8.5" Height="38.5" CornerRadius="4.25" Background="{TemplateBinding Background}"/>
                                                 </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Stem" Property="Width" Value="10.3"/>
+                                                        <Setter TargetName="Stem" Property="CornerRadius" Value="5.15"/>
+                                                        <Setter TargetName="Halo" Property="Width" Value="14.3"/>
+                                                        <Setter TargetName="Halo" Property="CornerRadius" Value="7.15"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>

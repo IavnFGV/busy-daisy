@@ -35,7 +35,8 @@ internal sealed class RayFlight : FrameworkElement
     /// <param name="center">Where the ring starts, in the coordinates of this layer.</param>
     /// <param name="line">The line of the player, found again each frame: the window may still be laying out.</param>
     /// <param name="height">Half height of a ray at its place along the recording.</param>
-    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false)
+    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false,
+        Func<(double X, Color Fill)?>? knob = null)
     {
         Stop();
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
@@ -43,7 +44,7 @@ internal sealed class RayFlight : FrameworkElement
         last = turn;
         this.reverse = reverse;
         completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height);
+        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height, knob);
         clock.Restart();
         (played, lastFrame) = (0, null);
         CompositionTarget.Rendering += Tick;
@@ -90,7 +91,7 @@ internal sealed class RayFlight : FrameworkElement
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray());
         var (inset, span, count) = RayUnroll.Track(line.Width);
         var place = new UnrollPlace(f.Center.X, f.Center.Y, line.Top + line.Height / 2 - 8, ActualHeight, line.Left + inset, span, count,
-            Math.Min(2.2, span / count * .49));
+            Math.Min(2.2, span / count * .49), f.Knob?.Invoke() is { } at ? at.X : null);
         var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius, f.Height);
         var p = frame.Progress;
         // Rays of one color, opacity and width go into one figure: a dozen draws a frame instead of hundreds.
@@ -121,7 +122,9 @@ internal sealed class RayFlight : FrameworkElement
             geometry.Freeze();
             context.DrawGeometry(null, MakePen(argb, opacity / 255.0, width / 20.0), geometry);
         }
-        var tail = palette.Speaker(f.Speakers.SpeakerAt(.6));
+        // The tail lands as the knob of the player and takes its color.
+        var tail = f.Knob?.Invoke() is { Fill: var fill } ? RayColor.FromArgb(0xff000000 | (uint)fill.R << 16 | (uint)fill.G << 8 | fill.B)
+            : palette.Speaker(f.Speakers.SpeakerAt(.6));
         var surface = RayColor.FromArgb(Argb("Surface"));
         Stroke(context, frame.Tail with { Width = frame.Tail.Width + 4 }, surface, RaySignShape.Smooth(Math.Clamp((p - .85) / .15, 0, 1)));
         Stroke(context, frame.Tail, tail, 1);
@@ -145,5 +148,6 @@ internal sealed class RayFlight : FrameworkElement
         return pen;
     }
 
-    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height);
+    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height,
+        Func<(double X, Color Fill)?>? Knob);
 }
