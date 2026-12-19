@@ -5,6 +5,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Media.Imaging;
 using System.Windows.Shapes;
 using System.Windows.Threading;
@@ -776,6 +777,28 @@ public partial class CallsView : UserControl
         public void Invalidate() => drawn = null;
         private readonly Border shelf;
 
+        // Transitions 28 and 71: the chevron turns a quarter, 0.15 s, as in recording-window.html.
+        private void TurnChevron(bool open)
+        {
+            if (expand.Content is not TextBlock chevron)
+            {
+                chevron = new TextBlock { Text = "▸", RenderTransformOrigin = new Point(.5, .5), RenderTransform = new RotateTransform() };
+                expand.Content = chevron;
+            }
+            var turn = (RotateTransform)chevron.RenderTransform;
+            var angle = open ? 90 : 0;
+            if (turn.Angle == angle && !turn.HasAnimatedProperties) return;
+            if (!RayMotion.Current.Allows(RayRole.Morph) || !IsLoaded)
+            {
+                turn.BeginAnimation(RotateTransform.AngleProperty, null);
+                turn.Angle = angle;
+                return;
+            }
+            var spin = new DoubleAnimation(angle, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop };
+            spin.Completed += (_, _) => turn.Angle = angle;
+            turn.BeginAnimation(RotateTransform.AngleProperty, spin);
+        }
+
         private Button Quiet(string text, Action click)
         {
             var button = new Button { Content = text, Style = (Style)list.FindResource("Quiet") };
@@ -809,7 +832,7 @@ public partial class CallsView : UserControl
             var day = Shelf.Day(now.Started, today);
             var key = (now, work, client.Busy, client.Id, folder, day);
             Show(expand, now.Sort == Kinds.Project);
-            expand.Content = list.expanded.Contains(now.Id) ? "▾" : "▸";
+            TurnChevron(list.expanded.Contains(now.Id));
             AutomationProperties.SetName(expand, "Раскрыть или свернуть записи проекта");
             if (list.selection.Ids.Contains(now.Id)) open.SetResourceReference(BackgroundProperty, "Tint");
             else if (now.Id != client.Id) open.ClearValue(BackgroundProperty);

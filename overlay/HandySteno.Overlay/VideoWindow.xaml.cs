@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls.Primitives;
@@ -42,14 +42,24 @@ public partial class VideoWindow : Window
         Draw();
     });
 
-    internal void Open()
+    private Func<Rect?>? button;
+    private bool leaving;
+
+    internal async void Open(Func<Rect?>? from = null)
     {
-        listening.Follow();
-        Show();
-        listening.PrepareVideo();
-        Draw();
-        if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
-        Activate();
+        if (from != null) button = from;
+        var fly = !IsVisible && from != null;
+        void Appear()
+        {
+            listening.Follow();
+            Show();
+            listening.PrepareVideo();
+            Draw();
+            if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
+            Activate();
+        }
+        if (fly) await DesktopFlight.Arrive(this, NameText, from!(), open: Appear);
+        else Appear();
     }
 
     private void Draw()
@@ -90,7 +100,15 @@ public partial class VideoWindow : Window
         if (ending) return;
         e.Cancel = true;
         SavePlace();
-        Hide();
+        if (leaving) return;
+        if (WindowState != WindowState.Normal || button?.Invoke() is not { } to) { Hide(); return; }
+        leaving = true;
+        // Back into the button it came out of; Depart hides at once when animation is off.
+        _ = Dispatcher.InvokeAsync(async () =>
+        {
+            try { await DesktopFlight.Depart(this, NameText, to); }
+            finally { leaving = false; }
+        });
     }
 
     private void MinimizeWindow(object sender, RoutedEventArgs e) => SystemCommands.MinimizeWindow(this);

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Windows.Threading;
 using HandySteno.Client;
 
@@ -57,11 +57,12 @@ internal sealed class Listening
     internal MediaSound Media => media;
     internal bool Recording => starting() || client.Phase != Phase.Done;
 
-    public void OpenVideo()
+    /// <param name="button">Where the window flies out of and back into (transitions 29 and 30).</param>
+    public void OpenVideo(Func<System.Windows.Rect?>? button = null)
     {
         if (!HasVideo) return;
         video ??= new VideoWindow(client, this);
-        video.Open();
+        video.Open(button);
     }
 
     public void CloseVideo() => video?.CloseForGood();
