@@ -231,6 +231,50 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>The user does not want them now: the offer is not shown again.</summary>
     public Task<bool> DeclineVdAsync() => Command("decline_vd", new { });
     /// <summary>Shows a saved call in place of the finished one.</summary>
+    public bool Detached { get; private set; }
+    private CallClient? parent;
+    private readonly SemaphoreSlim readGate = new(1);
+    private bool readClosed;
+
+    public async Task<CallClient> ReadCallAsync(string call)
+    {
+        var reply = await Request("read_call", new { call });
+        var reader = new CallClient(channel) { Detached = true, parent = this, Connected = true, Recordings = Recordings };
+        reader.OpenReadCall(reply);
+        return reader;
+    }
+
+    public async Task RefreshReadCallAsync()
+    {
+        await readGate.WaitAsync();
+        try { if (!readClosed) await RefreshReader(); }
+        finally { readGate.Release(); }
+    }
+
+    private async Task RefreshReader()
+    {
+        if (parent == null || Id == null) return;
+        var updated = await parent.Request("read_call", new { call = Id });
+        OpenReadCall(updated);
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    private void OpenReadCall(JsonElement reply)
+    {
+        Notices = reply.TryGetProperty("notices", out var notices) ? notices.Deserialize<Notice[]>(Json) ?? [] : [];
+        Open(reply.GetProperty("session"));
+    }
+
+    public async Task CloseReaderAsync()
+    {
+        readClosed = true;
+        await readGate.WaitAsync();
+        try { if (parent != null && Id != null) await parent.CloseReadCallAsync(Id); }
+        finally { readGate.Release(); }
+    }
+
+    public Task<bool> CloseReadCallAsync(string call) => Command("close_read_call", new { call });
+
     public Task<bool> OpenCallAsync(string call) => Command("open_call", new { call });
     public async Task<string> CreateProjectAsync(IEnumerable<string> calls, string? title = null) =>
         (await Request("create_project", new { calls = calls.ToArray(), title })).GetProperty("project").GetString()!;
@@ -263,6 +307,23 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 
     private async Task<JsonElement> Request(string command, object args)
     {
+        if (parent != null)
+        {
+            await readGate.WaitAsync();
+            try
+            {
+                if (readClosed) throw new CoreException("Окно записи уже закрыто.");
+                JsonElement result;
+                if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file")
+                    result = await parent.Request(command, args);
+                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "mark_file_me" or "edit_minutes")
+                    result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
+                else throw new CoreException("Эта команда доступна в основном окне записи.");
+                if (!readClosed) await RefreshReader();
+                return result;
+            }
+            finally { readGate.Release(); }
+        }
         if (installing)
             throw new CoreException("Стенограф готовится к обновлению.");
         if (CoreLost)

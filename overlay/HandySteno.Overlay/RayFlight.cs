@@ -17,6 +17,8 @@ internal sealed class RayFlight : FrameworkElement
     private readonly Stopwatch clock = new();
     private RayTurn? last;
     private Flight? flight;
+    private bool reverse;
+    private TaskCompletionSource? completed;
 
     public RayFlight()
     {
@@ -28,20 +30,23 @@ internal sealed class RayFlight : FrameworkElement
     public event Action<double>? Moved;
 
     public bool Flying => flight != null;
+    public Task Completion => completed?.Task ?? Task.CompletedTask;
 
     /// <param name="center">Where the ring starts, in the coordinates of this layer.</param>
     /// <param name="line">The line of the player, found again each frame: the window may still be laying out.</param>
     /// <param name="height">Half height of a ray at its place along the recording.</param>
-    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height)
+    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false)
     {
         Stop();
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
-        var turn = RayUnroll.Choose(last, Random.Shared);
+        var turn = reverse && last is { } opened ? opened : RayUnroll.Choose(last, Random.Shared);
         last = turn;
+        this.reverse = reverse;
+        completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
         flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height);
         clock.Restart();
         CompositionTarget.Rendering += Tick;
-        Moved?.Invoke(0);
+        Moved?.Invoke(reverse ? 1 : 0);
         InvalidateVisual();
     }
 
@@ -50,18 +55,20 @@ internal sealed class RayFlight : FrameworkElement
         if (flight == null) return;
         flight = null;
         CompositionTarget.Rendering -= Tick;
-        Moved?.Invoke(1);
+        Moved?.Invoke(reverse && RayMotion.Current.Allows(RayRole.Morph) ? 0 : 1);
+        completed?.TrySetResult();
         InvalidateVisual();
     }
 
     private double Raw => clock.Elapsed.TotalSeconds / RayUnroll.Seconds;
+    private double Progress => reverse ? 1 - Raw : Raw;
 
     private void Tick(object? sender, EventArgs e)
     {
-        if (Raw >= 1 || !IsVisible) Stop();
+        if (Raw >= 1 || !IsVisible || flight?.Line() == null || !RayMotion.Current.Allows(RayRole.Morph)) Stop();
         else
         {
-            Moved?.Invoke(Raw);
+            Moved?.Invoke(Progress);
             InvalidateVisual();
         }
     }
@@ -77,7 +84,7 @@ internal sealed class RayFlight : FrameworkElement
         var (inset, span, count) = RayUnroll.Track(line.Width);
         var place = new UnrollPlace(f.Center.X, f.Center.Y, line.Top + line.Height / 2 - 8, ActualHeight, line.Left + inset, span, count,
             Math.Min(2.2, span / count * .49));
-        var frame = RayUnroll.At(f.Turn, Raw, place, f.Radius, f.Height);
+        var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius, f.Height);
         var p = frame.Progress;
         for (var i = 0; i < frame.Rays.Length; i++)
         {

@@ -110,6 +110,7 @@ public partial class OverlayWindow : Window
         FileStrip.Use(client, files, Run, reads: false);
         FileStrip.Opening += call => Run(async () =>
         {
+            if (minutes?.RaiseDetached(call) == true) return;
             sound.Stop();
             await client.OpenCallAsync(call);
             OpenMinutes(calls: false);
@@ -768,6 +769,7 @@ public partial class OverlayWindow : Window
                     Width: ring.ActualWidth)).ToArray() : null;
         starting = true;
         sound.Stop(); // Or the recording would begin with it.
+        minutes?.StopDetachedSound();
         AllowStart();
         var (mic, system) = (Chosen(MicBox), Chosen(SystemBox));
         var previousTracks = recordingTracks;
@@ -792,6 +794,7 @@ public partial class OverlayWindow : Window
         finally
         {
             starting = false;
+            minutes?.StopDetachedSound();
             settings.UpdateWorkChanged();
             if (!started) recordingTracks = previousTracks;
             Draw();

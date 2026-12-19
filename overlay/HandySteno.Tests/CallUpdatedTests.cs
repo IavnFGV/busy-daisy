@@ -69,11 +69,47 @@ public sealed class CallUpdatedTests
         }
     }
 
+    [Fact]
+    public async Task DetachedRecordingDoesNotReplaceCurrentSession()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            channel.Lines.Writer.TryWrite("""{"type":"session_started","session":{"id":"current","phase":"live","utterances":[]}}""");
+            var request = client.ReadCallAsync("saved");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":false,"session":{"id":"saved","phase":"done","past":true,"utterances":[]}}""");
+            var detached = await request.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal("current", client.Id);
+            Assert.Equal("saved", detached.Id);
+            Assert.True(detached.Detached);
+            Assert.True(client.Busy);
+            var editing = detached.RenameAsync(1, "Имя");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":2,"ok":true,"changed":true}""");
+            await channel.Sent.Reader.ReadAsync();
+            var edit = await channel.Sent.Reader.ReadAsync();
+            Assert.Contains("\"command\":\"edit_read_call\"", edit);
+            Assert.Contains("\"call\":\"saved\"", edit);
+            await channel.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":3,"ok":true,"changed":false,"session":{"id":"saved","phase":"done","past":true,"utterances":[]}}""");
+            Assert.True(await editing.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal("current", client.Id);
+            await Assert.ThrowsAsync<CoreException>(() => detached.StopAsync());
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
     private sealed class Mute : ICoreChannel
     {
         public Channel<string> Lines { get; } = Channel.CreateUnbounded<string>();
         public IAsyncEnumerable<string> ReadAsync() => Lines.Reader.ReadAllAsync();
-        public Task SendAsync(string line) => Task.CompletedTask;
+        public Channel<string> Sent { get; } = Channel.CreateUnbounded<string>();
+        public Task SendAsync(string line) { Sent.Writer.TryWrite(line); return Task.CompletedTask; }
         public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
         public ValueTask DisposeAsync() => default;
     }

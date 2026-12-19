@@ -83,6 +83,28 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
+        window.Restore();
+        shot("list-separate");
+        await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
+        var separate = Application.Current.Windows.OfType<MinutesWindow>().Single(item => item != window);
+        Save("record-separate-" + theme + ".png", separate);
+        separate.Close();
+        for (var i = 0; i < 80 && Application.Current.Windows.OfType<MinutesWindow>().Count() > 1; i++) await Task.Delay(100);
+        CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Отдельное окно закрыто, дубликатов нет");
+
+        var animations = RayMotion.Current.Windows;
+        RayMotion.Current.Windows = false;
+        try
+        {
+            await window.CallsPage.OpenSeparateDemo("20000000-stend");
+            await window.CallsPage.OpenSeparateDemo("20000000-planerka");
+            CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 3, "Две записи открылись без анимации");
+            foreach (var reader in Application.Current.Windows.OfType<MinutesWindow>().Where(item => item != window).ToArray()) reader.Close();
+            await Task.Delay(150);
+            CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Записи закрылись без анимации");
+        }
+        finally { RayMotion.Current.Windows = animations; }
         await window.CallsPage.DeleteDemoRow("20000000-planerka");
         CheckReading(client.Calls!.All(call => call.Id != "20000000-planerka") && window.CallsPage.DeletedNote.IsVisible, "Удалённая запись исчезла из списка");
         await Task.Delay(150);
@@ -395,8 +417,9 @@ internal sealed partial class RecordingsDemo
         return answers.ToArray();
     }
 
-    private void Save(string name)
+    private void Save(string name, MinutesWindow? target = null)
     {
+        var window = target ?? this.window;
         window.UpdateLayout();
         var content = (FrameworkElement)window.Content;
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
@@ -447,6 +470,9 @@ internal sealed partial class RecordingsDemo
                         deleted = null;
                     }
                     else reply = new { type = "reply", id, ok = false, error = new { code = "unknown_call", message = "Эту запись уже нельзя вернуть." } };
+                    break;
+                case "read_call":
+                    reply = new { type = "reply", id, ok = true, changed = false, session = demo.Session(args.GetProperty("call").GetString()!) };
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });

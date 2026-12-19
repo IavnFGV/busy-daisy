@@ -29,6 +29,9 @@ public partial class MinutesWindow : Window
     private readonly DispatcherTimer hintTimer = new() { Interval = TimeSpan.FromSeconds(8) };
     private readonly DispatcherTimer finishTimer = new() { Interval = TimeSpan.FromSeconds(.8) };
     private readonly FileDesk files;
+    private readonly RecordingWindows? separate;
+    internal Action? BackToLibrary { get; set; }
+    internal Func<Task>? CloseDetached { get; set; }
     private string failure = "";
     private string? shown;
     private bool calls, talk = true, ending, focusHeading;
@@ -57,6 +60,13 @@ public partial class MinutesWindow : Window
             flying = (call, center, RayUnroll.RowRadius(sign.ActualWidth), state);
         };
         CallsPage.Picked += paths => Import(new(paths, []));
+        if (!client.Detached)
+        {
+            separate = new RecordingWindows(this, client, listening, starting);
+            CallsPage.IsSeparate = separate.Contains;
+            CallsPage.OpenSeparate = separate.Open;
+            CallsPage.CloseSeparate = separate.Close;
+        }
         Intake.Use(client, files, Run);
         Intake.Reading += () =>
         {
@@ -64,7 +74,7 @@ public partial class MinutesWindow : Window
             focusHeading = true;
             Draw();
         };
-        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : 1;
+        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : p;
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
         files.Changed += Draw;
@@ -77,6 +87,7 @@ public partial class MinutesWindow : Window
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         app.ThemeChanged += Draw;
+        Closed += (_, _) => { app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
         IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
         {
@@ -107,6 +118,42 @@ public partial class MinutesWindow : Window
         Restore();
     }
 
+    internal bool RaiseDetached(string id) => separate?.Raise(id) == true;
+    internal void StopDetachedSound() => separate?.StopSound();
+
+    internal void RefreshDetachedPlayback()
+    {
+        listening.Follow();
+        Player.Draw();
+        Show(DetachedSign, !listening.Choice.Playable);
+    }
+
+    internal bool DetachedTrack => WindowState != WindowState.Minimized && Player.Seek.IsVisible && Track() != null;
+
+    internal Rect? DetachedLanding()
+    {
+        if (!DetachedTrack) return DesktopFlight.ScreenBounds(DetachedSign);
+        var center = Flight.PointToScreen(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
+        var dpi = VisualTreeHelper.GetDpi(Flight);
+        return new Rect(center.X - 30 * dpi.DpiScaleX, center.Y - 30 * dpi.DpiScaleY, 60 * dpi.DpiScaleX, 60 * dpi.DpiScaleY);
+    }
+
+    internal async Task DetachedUnroll(bool reverse)
+    {
+        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
+            Shelf.Speakers(client.Parts), Track, Loudness, reverse);
+        await Flight.Completion;
+        if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
+    }
+
+    internal void PrepareDetached()
+    {
+        ShowPage(false);
+        Show();
+        UpdateLayout();
+    }
+
     internal void Restore()
     {
         Show();
@@ -132,8 +179,10 @@ public partial class MinutesWindow : Window
     internal void CloseForGood()
     {
         ending = true;
+        Flight.Stop();
+        separate?.Dispose();
         listening.CloseVideo();
-        SavePlace();
+        if (!client.Detached) SavePlace();
         Close();
     }
 
@@ -168,7 +217,7 @@ public partial class MinutesWindow : Window
         if (outcome.Open is { } call)
         {
             if (outcome.Notice != null) Say(outcome.Notice);
-            if (!show || client.Busy) return;
+            if (!show || client.Busy || separate?.Raise(call) == true) return;
             listening.Stop();
             await client.OpenCallAsync(call);
             if (!IsVisible) Open(calls: false);
@@ -313,7 +362,8 @@ public partial class MinutesWindow : Window
             protocolPane = false;
             if (client.Id == null) calls = true;
             else if (client.Busy) calls = PrepareCall != null;
-            reading = finishing = null;
+            reading = client.Detached ? client.Id : null;
+            finishing = null;
             Intake.Reset();
             if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         }
@@ -330,6 +380,8 @@ public partial class MinutesWindow : Window
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
+        Show(DetachedSign, client.Detached && !listening.Choice.Playable);
+        if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
         Show(RecordDot, client.Phase is Phase.Loading or Phase.Live && !client.CoreLost);
         var named = !calls && client.Past && client.Id != null;
         TitleText.Text = calls ? "Записи" : "Протокол";
@@ -355,7 +407,7 @@ public partial class MinutesWindow : Window
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
         CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File != null ? "Вернуться к записи" : "Вернуться к звонку" : "Все записи";
-        Show(CallsButton, calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null);
+        Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
@@ -365,11 +417,11 @@ public partial class MinutesWindow : Window
         Show(Intake, intake);
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial);
-        Show(Strip, !calls && !intake && present && !client.Project);
+        Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
-        Show(ProjectButton, !calls && OwnerProject != null);
+        Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
         DrawReadingLayout();
         Show(UndoButton, client.CanUndo && !partial);
@@ -438,7 +490,9 @@ public partial class MinutesWindow : Window
 
     private void SwitchPage(object sender, RoutedEventArgs e)
     {
+        if (BackToLibrary != null) { BackToLibrary(); return; }
         var back = client.Id;
+        if (calls && back != null && separate?.Raise(back) == true) return;
         ShowPage(!calls);
         if (calls) RecordsShown?.Invoke();
         if (calls && back != null) Dispatcher.BeginInvoke(() => CallsPage.FocusRow(back), DispatcherPriority.Input);
@@ -452,7 +506,7 @@ public partial class MinutesWindow : Window
         talk = value;
         Feed.CloseMenu();
         Draw();
-        SavePlace();
+        if (!client.Detached) SavePlace();
     }
 
     private void Undo(object sender, RoutedEventArgs e) => Run(client.UndoAsync);
@@ -462,6 +516,7 @@ public partial class MinutesWindow : Window
         if (ProjectSheet.Visibility == Visibility.Visible) return;
         if (SearchShortcut(e)) { e.Handled = true; return; }
         if (SearchBox.IsKeyboardFocusWithin) return;
+        if (client.Detached && e.Key == Key.Escape && !TitleEdit.IsKeyboardFocusWithin && !MinutesList.Editing && !Feed.MenuOpen) { Close(); e.Handled = true; return; }
         if (e.Key == Key.F2 && !calls && TitleButton.IsVisible && Keyboard.Modifiers == ModifierKeys.None && !TitleEdit.IsKeyboardFocusWithin)
         {
             StartRename();
@@ -574,6 +629,7 @@ public partial class MinutesWindow : Window
         base.OnClosing(e);
         if (ending) return;
         e.Cancel = true;
+        if (CloseDetached != null) { _ = CloseDetached(); return; }
         listening.Stop();
         MinutesList.CloseEditor();
         Feed.CloseMenu();

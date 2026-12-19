@@ -17,6 +17,39 @@ from test_session import workspace_temp
 
 
 class ArchiveTests(unittest.TestCase):
+    def test_read_call_leaves_current_session_alone(self):
+        first = self.call(minutes=False)
+        second = self.call(minutes=False)
+        before = deepcopy(self.session)
+        result = self.service.command('read_call', dict(call=first))
+        self.assertFalse(result['changed'])
+        self.assertEqual(result['session']['id'], first)
+        self.assertTrue(result['session']['utterances'])
+        self.assertEqual(self.session['id'], second)
+        self.assertEqual(self.session, before)
+        self.assertTrue(self.service.edit_read_call(first, 'rename_speaker', dict(speaker=1, name='Марта')))
+        renamed = self.service.read_call(first)['session']
+        self.assertTrue(any(person['name'] == 'Марта' for person in renamed['speakers']))
+        self.assertTrue(self.service.edit_read_call(first, 'undo_speaker', {}))
+        self.assertEqual(self.session, before)
+        self.refuse('busy', 'delete_call', call=first)
+        self.service.close_read_call(first)
+        self.assertTrue(self.service.delete_call(first))
+
+    def test_separate_recording_can_be_edited_during_a_live_call(self):
+        first = self.call()
+        self.saved(first, lambda data: any(item['id'] == 'A1' for item in data['items']))
+        self.service.start(mic='1', system='2')
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['phase'] == 'live'))
+        live = self.session['id']
+        self.service.read_call(first)
+        self.assertTrue(self.service.edit_read_call(first, 'edit_minutes', dict(item='A1', text='Новая задача')))
+        items = self.service.read_call(first)['session']['minutes_items']
+        self.assertEqual(next(item['text'] for item in items if item['id'] == 'A1'), 'Новая задача')
+        self.assertEqual(self.session['id'], live)
+        self.assertTrue(self.service.active)
+        self.service.close_read_call(first)
+
     def test_native_call_metadata_defaults_and_rename_survive_reopening(self):
         call = self.call(minutes=False)
         self.assertEqual((self.session['title'], self.session['kind'], self.session['marked']), (None, 'call', False))
