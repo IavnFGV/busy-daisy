@@ -40,8 +40,11 @@ if ($Full) {
     if (-not $setup) { throw 'В dist\ нет установщика.' }
     Stop-Steno
     Write-Host "Ставлю $($setup.Name)..."
-    $code = (Start-Process $setup.FullName -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
-        '/RELAUNCH=1', "/DIR=`"$target`"", "/LOG=`"$root\dist\install-local.log`"").ExitCode
+    # -Wait would also wait for the program the installer starts.
+    $installer = Start-Process $setup.FullName -PassThru -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-',
+        '/RELAUNCH=1', "/DIR=`"$target`"", "/LOG=`"$root\dist\install-local.log`""
+    $installer.WaitForExit()
+    $code = $installer.ExitCode
     if ($code) { throw "Установщик вернул $code. Журнал: dist\install-local.log" }
 }
 else {
