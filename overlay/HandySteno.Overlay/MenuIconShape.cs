@@ -1,7 +1,7 @@
 namespace HandySteno.Overlay;
 
 /// <summary>Menu icons drawn from rays (design/ray-icons-chosen.js). The tail is last and is part of the drawing.</summary>
-public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close }
+public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More }
 
 internal static class MenuIconShape
 {
@@ -29,6 +29,7 @@ internal static class MenuIconShape
         MenuIcon.Rename => Pencil(),
         MenuIcon.Delete => Bin(),
         MenuIcon.Close => Cross(),
+        MenuIcon.More => Dots(),
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 
@@ -100,6 +101,13 @@ internal static class MenuIconShape
         new(-.18, -.56), new(.18, -.56));
 
     private static RayStroke[] Cross() => Outline([[new(-.52, -.52), new(.52, .52)], [new(-.52, .52), new(.2, -.2)]], new(.32, -.32), new(.52, -.52));
+
+    // Three dots in a row, each a small ring of rays; the tail lights the middle of the last one.
+    private static RayStroke[] Dots()
+    {
+        Point[] Ring(double x) => Enumerable.Range(0, 9).Select(i => new Point(x + .11 * Math.Sin(Math.Tau * i / 8), .11 * Math.Cos(Math.Tau * i / 8))).ToArray();
+        return Outline([Ring(-.6), Ring(0), Ring(.6)], new(.6, -.035), new(.6, .035));
+    }
 
     private readonly record struct Point(double X, double Y);
 

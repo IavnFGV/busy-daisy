@@ -582,12 +582,7 @@ public partial class CallsView : UserControl
             apart.Click += (_, _) => run(() => client.DissolveProjectAsync(call.Id));
             var remove = new MenuItem { Header = "Удалить вместе с записями…",
                 IsEnabled = call.Items?.Any(item => IsSeparate?.Invoke(item.Id) == true) != true };
-            remove.Click += (_, _) =>
-            {
-                if (MessageBox.Show(Window.GetWindow(this), $"Удалить проект «{Shelf.Title(call)}» вместе с записями ({call.Items?.Count ?? 0})? Папки записей попадут в корзину. Исходные файлы останутся.",
-                    "Удаление проекта", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
-                    run(async () => { listening.Stop(); await client.DeleteProjectWithCallsAsync(call.Id); });
-            };
+            remove.Click += (_, _) => DeleteProject(call);
             menu.Items.Add(apart); menu.Items.Add(remove); menu.IsOpen = true;
             return;
         }
@@ -598,6 +593,13 @@ public partial class CallsView : UserControl
         }
         asked = (call.Id, Question(call));
         Draw();
+    }
+
+    private void DeleteProject(SavedCall call)
+    {
+        if (MessageBox.Show(Window.GetWindow(this), $"Удалить проект «{Shelf.Title(call)}» вместе с записями ({call.Items?.Count ?? 0})? Папки записей попадут в корзину. Исходные файлы останутся.",
+            "Удаление проекта", MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) == MessageBoxResult.Yes)
+            run(async () => { listening.Stop(); await client.DeleteProjectWithCallsAsync(call.Id); });
     }
 
     private void Rename(SavedCall call)
@@ -639,7 +641,7 @@ public partial class CallsView : UserControl
     private sealed class RecordRow : Grid
     {
         private readonly CallsView list;
-        private readonly Button open, delete, action, find, rename, expand, close;
+        private readonly Button open, delete, action, find, rename, expand, close, more;
         private readonly TextBlock title, meta, state, has;
         private readonly Border picture;
         private readonly RaySign ring, kind;
@@ -652,28 +654,49 @@ public partial class CallsView : UserControl
 
         internal RaySignState SignState => ring.State;
 
-        internal ContextMenu? OpenMenu(bool keyboard, Point? position = null)
+        /// <summary>The one menu of a row: by the right button, by «⋯» and by the keyboard. Its buttons do the same things.</summary>
+        internal ContextMenu? OpenMenu(bool keyboard, Point? position = null, FrameworkElement? from = null)
         {
-            if (call.Sort == Kinds.Project || list.OpenSeparate == null) return null;
-            var menu = ContextMenus.Create(open, keyboard, position);
+            var menu = from != null ? ContextMenus.ForButton(from) : ContextMenus.Create(open, keyboard, position);
             var id = call.Id;
             var separate = list.IsSeparate?.Invoke(id) == true;
-            void Add(string name, Action action, bool enabled = true)
+            void Add(string name, Action action, bool enabled = true, string keys = "")
             {
-                var item = new MenuItem { Header = name, IsEnabled = enabled };
+                var item = new MenuItem { Header = name, IsEnabled = enabled, InputGestureText = keys };
                 item.Click += (_, _) => action();
                 menu.Items.Add(item);
             }
-            if (separate)
+            void Line()
             {
-                Add("Показать окно записи", () => list.run(() => list.OpenSeparate(id, sign)));
-                Add("Закрыть", () => list.CloseSeparate?.Invoke(id));
+                if (menu.Items.Count > 0 && menu.Items[^1] is not Separator) menu.Items.Add(new Separator());
+            }
+            if (call.Sort == Kinds.Project)
+            {
+                Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
+                Line();
+                Add("Разобрать проект — записи останутся", () => list.run(() => list.client.DissolveProjectAsync(id)));
+                Add("Удалить вместе с записями…", () => list.DeleteProject(call), call.Items?.Any(item => list.IsSeparate?.Invoke(item.Id) == true) != true);
+            }
+            else if (separate)
+            {
+                if (list.OpenSeparate != null) Add("Показать окно записи", () => list.run(() => list.OpenSeparate(id, sign)));
+                Add("Закрыть окно", () => list.CloseSeparate?.Invoke(id));
+                Line();
+                Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
             }
             else
             {
                 Add("Открыть", () => list.Open(id, sign, ring.State), !list.client.Busy && !call.Missing);
-                Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing);
-                Add("Удалить", () => list.Ask(call, open), delete!.IsEnabled);
+                if (list.OpenSeparate != null)
+                    Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing, "Ctrl+Enter");
+                Line();
+                Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
+                if (file != null && FileText.Action(file) is var next && next != FileAction.None)
+                    Add(FileText.Name(next), () => FileBar.Do(next, id, list.client, list.files, list.run, list));
+                if (file != null && FileText.Action(file) != FileAction.Find && FileText.CanFind(file))
+                    Add("Указать файл", () => FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list));
+                Line();
+                Add(call.Project == null ? "Удалить" : "Убрать из проекта", () => list.Ask(call, open, keyboard), delete.IsEnabled, "Delete");
             }
             menu.IsOpen = true;
             return menu;
@@ -767,9 +790,12 @@ public partial class CallsView : UserControl
             });
             delete = Quiet("Удалить", () => list.Ask(call, delete!), MenuIcon.Delete);
             close = Quiet("Закрыть окно", () => list.CloseSeparate?.Invoke(id), MenuIcon.Close);
+            more = Quiet("Ещё", () => OpenMenu(false, from: more!), MenuIcon.More);
+            more.ToolTip = "Ещё: открыть, переименовать, удалить";
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
-            foreach (var button in new[] { action, find, rename, delete, close }) buttons.Children.Add(button);
+            // Under the mouse only «⋯» and the next step for a file, if there is one. Everything else is in the menu.
+            foreach (var button in new[] { action, more }) buttons.Children.Add(button);
             var shelf = new Border { Child = buttons, HorizontalAlignment = HorizontalAlignment.Right, CornerRadius = new CornerRadius(9), IsHitTestVisible = false };
             this.shelf = shelf;
             Children.Add(open);
@@ -836,11 +862,10 @@ public partial class CallsView : UserControl
         private void Lit()
         {
             var lit = IsMouseOver || IsKeyboardFocusWithin;
-            buttons.Opacity = lit || list.IsSeparate?.Invoke((string)Tag) == true ? 1 : 0;
-            // The buttons stand where the state is written: one at a time, never one over the other.
-            right.Opacity = buttons.Opacity == 1 ? 0 : 1;
-            // The buttons cover the state only while they are seen.
-            shelf.IsHitTestVisible = lit || list.IsSeparate?.Invoke((string)Tag) == true;
+            buttons.Opacity = lit ? 1 : 0;
+            // A step for a file stands where the state is written: one at a time, never one over the other.
+            right.Opacity = lit && action.Visibility == Visibility.Visible ? 0 : 1;
+            shelf.IsHitTestVisible = lit;
             if (lit)
             {
                 SetResourceReference(BackgroundProperty, "Tint");
