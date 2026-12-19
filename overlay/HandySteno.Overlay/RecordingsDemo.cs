@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -71,7 +71,9 @@ internal sealed partial class RecordingsDemo
         listening = new Listening(client, () => false);
         var files = new FileDesk(client, () => null);
         while (!client.Connected) await Task.Delay(30);
-        window = new MinutesWindow(client, listening, files, _ => { }, () => false) { Width = 1180, Height = 780 };
+        // The header as in the program: the buttons are there, they only do nothing here.
+        window = new MinutesWindow(client, listening, files, _ => { }, () => false)
+            { Width = 1180, Height = 780, PrepareCall = () => { }, SettingsOpening = _ => { } };
         window.Open(calls: true);
         if (shots == null) return;
         try { await Shoot(); }
