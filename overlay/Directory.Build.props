@@ -1,6 +1,6 @@
 <Project>
   <PropertyGroup>
     <!-- Product version. The build number is added by the release workflow. -->
-    <VersionPrefix>0.13.0</VersionPrefix>
+    <VersionPrefix>0.14.0</VersionPrefix>
   </PropertyGroup>
 </Project>
