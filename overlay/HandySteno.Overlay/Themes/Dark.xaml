@@ -8,6 +8,7 @@
     <SolidColorBrush x:Key="Muted" Color="#B3ABA3"/>
     <SolidColorBrush x:Key="Line" Color="#24FFFFFF"/>
     <SolidColorBrush x:Key="Record" Color="#FF6B6B"/>
+    <SolidColorBrush x:Key="MicCut" Color="#FF8080"/>
     <SolidColorBrush x:Key="Warning" Color="#FF9B9B"/>
     <SolidColorBrush x:Key="WarningTint" Color="#24FF6B6B"/>
     <SolidColorBrush x:Key="Speaker1" Color="#8FB8FF"/>

@@ -218,7 +218,7 @@ public partial class App : Application
         var colors = new ResourceDictionary();
         foreach (var name in new[] { "Surface", "Raised", "WarningTint" }) colors[name] = Solid(back);
         foreach (var name in new[] { "Ink", "Muted", "Warning" }.Concat(Enumerable.Range(1, 6).Select(i => $"Speaker{i}"))) colors[name] = Solid(text);
-        colors["Record"] = Solid(SystemColors.HotTrackColor);
+        colors["MicCut"] = colors["Record"] = Solid(SystemColors.HotTrackColor);
         colors["Line"] = Solid(Color.FromArgb(0x70, text.R, text.G, text.B)); // Also lies under the text of a chosen line.
         return colors;
     }

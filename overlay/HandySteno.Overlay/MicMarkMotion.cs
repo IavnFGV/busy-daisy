@@ -71,8 +71,10 @@ internal sealed class MicMarkMotion(Func<MicMarkVariant>? chooseVariant = null)
         answered -= remaining;
     }
 
-    public MicMarkRay[] Frame(int count, double now)
+    public MicMarkRay[] Frame(int count, double now, bool animate = true)
     {
+        if (!animate && State.Kind == MicMarkKind.Noticed)
+            return MicMarkShape.Noticed(count, 0, Variant);
         var from = count == MicMarkShape.Small ? smallFrom : largeFrom;
         var t = Math.Clamp(now - entered, 0, duration);
         var blend = MicMarkShape.Smooth(t / MicMarkShape.Divide);
