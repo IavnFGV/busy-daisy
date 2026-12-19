@@ -173,6 +173,23 @@ class ServiceTests(unittest.TestCase):
             with self.assertRaises(CommandError):
                 service.command('rename_speaker', dict(speaker=speaker, name='Имя'))
 
+    def test_device_removed_before_start_requires_a_new_choice(self):
+        service = self.demo()
+        service.list_devices = lambda: dict(mic=[], system=DEVICES['system'])
+        with self.assertRaises(CommandError) as removed:
+            service.start(mic='1', system='2')
+        self.assertEqual(removed.exception.code, 'device_missing')
+        self.assertEqual(self.mirror.state['devices']['mic'], [])
+        self.assertTrue(service.start(system='2'))
+
+    def test_device_loss_and_recovery_notices(self):
+        service = self.demo()
+        service.start(mic='1', system='2')
+        service.handle(service.session, 'lost', ('system', 'устройство отключено'))
+        self.assertTrue(any(n['code'] == 'device_system' for n in self.mirror.state['notices']))
+        service.handle(service.session, 'lost', ('system', None))
+        self.assertFalse(any(n['code'] == 'device_system' for n in self.mirror.state['notices']))
+
     def test_closed_channel_saves_a_real_session(self):
         class ASR:
             device = 'CPU'
@@ -264,12 +281,15 @@ finally:
         service.session.events.put(('error', 'Сбой обработки (ValueError)'))
         with patch('session.write_transcript', side_effect=OSError('private')):
             service.stop()
-            self.phase('done')
+            self.phase('save_failed')
+            self.assertFalse(service.retry_save())
+            self.assertEqual(self.mirror.state['session']['phase'], 'save_failed')
         notices = {n['code']: n['message'] for n in self.mirror.state['notices']}
         self.assertEqual(notices['processing'], 'Сбой обработки (ValueError)')
         self.assertEqual(notices['save_error'], 'Не удалось сохранить расшифровку (OSError)')
         self.assertTrue((folder / 'transcript.jsonl').is_file())
-        CallService(None, None, self.mirror, recordings=Recordings(self.folder, self.folder / 'personal.json'))
+        self.assertTrue(service.retry_save())
+        self.phase('done')
         self.assertTrue(load_utterances(folder / 'session.json'))
         self.assertFalse((folder / 'transcript.jsonl').exists())
 

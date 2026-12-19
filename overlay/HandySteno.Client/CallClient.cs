@@ -92,7 +92,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<SavedCall>? Calls { get; private set; }
     public ObservableCollection<FeedRow> Feed { get; } = [];
 
-    public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving;
+    public bool Busy => Phase is Phase.Loading or Phase.Live or Phase.Saving or Phase.SaveFailed;
     public bool UpdateBusy => Busy || FileJob is { Active: true } ||
         Minutes is { State: "updating" or "finishing" or "retrying" } || waiting.Count > 0;
     public bool Installing => installing;
@@ -145,6 +145,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("start", new { mic, system, minutes });
 
     public Task<bool> StopAsync() => Command("stop", new { });
+    public Task<bool> RetrySaveAsync() => Command("retry_save", new { });
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
@@ -421,7 +422,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "past": Past = field.Value.GetBoolean(); break;
                 case "file": File = field.Value.Deserialize<FileWork?>(Json); break;
                 case "folder": Folder = field.Value.GetString(); break;
-                case "phase": Phase = Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
+                case "phase": Phase = field.Value.GetString() == "save_failed" ? Phase.SaveFailed : Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
                 case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;
                 case "lag_s": Lag = field.Value.GetDouble(); break;
                 case "speakers_state": SpeakersState = field.Value.GetString()!; break;

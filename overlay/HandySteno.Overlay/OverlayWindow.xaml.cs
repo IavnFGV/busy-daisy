@@ -176,7 +176,12 @@ public partial class OverlayWindow : Window
         ClockText.Text = idle ? "Стенограф" : CallTime.Format(client.Elapsed.TotalSeconds);
         Show(StopButton, client.Busy);
         StopButton.IsEnabled = phase != Phase.Saving && !client.CoreLost;
-        StopButton.Content = phase == Phase.Saving ? "Сохраняем…" : "Остановить";
+        StopButton.Content = phase switch
+        {
+            Phase.Saving => "Сохраняем…",
+            Phase.SaveFailed => "Повторить",
+            _ => "Остановить",
+        };
         Show(AgainButton, phase == Phase.Done && !client.CoreLost);
 
         var problems = ProblemList().ToList();
@@ -295,7 +300,7 @@ public partial class OverlayWindow : Window
 
     private void DrawActivity(Phase phase)
     {
-        var showSound = client.Busy && !client.CoreLost && WindowState != WindowState.Minimized;
+        var showSound = client.Busy && phase != Phase.SaveFailed && !client.CoreLost && WindowState != WindowState.Minimized;
         Show(Meters, showSound && !bar);
         Show(BarRings, showSound && bar);
         DrawSoundState();
@@ -303,6 +308,7 @@ public partial class OverlayWindow : Window
         SavedText.Text = client.CoreLost ? Recording ? "Запись идёт, но окно её не видит" : $"До остановки записано {size}" : phase switch
         {
             Phase.Saving => $"Сохраняем звук и текст, {size}",
+            Phase.SaveFailed => "Не удалось сохранить запись",
             Phase.Done => $"В папке две дорожки звука и текст, {size}",
             _ => $"Пишем на диск: {size}",
         };
@@ -320,8 +326,8 @@ public partial class OverlayWindow : Window
 
     private void Meter(double mic, double system)
     {
-        if (recordingTracks is { Mic: false } || MicOff) mic = 0;
-        if (recordingTracks is { System: false }) system = 0;
+        if (recordingTracks is { Mic: false } || MicOff || TrackMissing("mic")) mic = 0;
+        if (recordingTracks is { System: false } || TrackMissing("system")) system = 0;
         var now = Stopwatch.GetTimestamp();
         if (SoundState.Audible(mic)) heardMic = now;
         if (SoundState.Audible(system)) heardSystem = now;
@@ -334,6 +340,8 @@ public partial class OverlayWindow : Window
     }
 
     private bool MicOff => client.Microphone?.Muted == true;
+
+    private bool TrackMissing(string track) => client.Notices.Any(notice => notice.Code == $"device_{track}" || notice.Code == $"source_{track}" || notice.Code == $"gap_live_{track}");
 
     private void DrawMicSwitch()
     {
@@ -358,8 +366,8 @@ public partial class OverlayWindow : Window
         var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic),
             client.Microphone?.Doubt);
         var system = SoundState.Describe(recordingTracks?.System, false, false, Stopwatch.GetElapsedTime(heardSystem));
-        MicState.Text = mic;
-        SystemState.Text = system;
+        MicState.Text = TrackMissing("mic") ? "Нет звука" : mic;
+        SystemState.Text = TrackMissing("system") ? "Нет звука" : system;
         MicState.ToolTip = quietMic?.Message;
         if (!bar) return;
         var label = $"Я — {mic}. Собеседники — {system}.";
@@ -435,6 +443,7 @@ public partial class OverlayWindow : Window
         if (!client.Connected && !client.CoreLost) return "Запускаемся…";
         return phase switch
         {
+            Phase.SaveFailed => "Ошибка сохранения",
             Phase.Done when client.SpeakersState == "failed" => "Сохранено, собеседники не различены",
             Phase.Done => here ? "Сохранено на диске" : "Сохранено на сервере",
             Phase.Saving when client.SpeakersState == "refining" => "Уточняем собеседников…",
@@ -467,9 +476,28 @@ public partial class OverlayWindow : Window
 
     private static string? Chosen(ComboBox box) => box.SelectedItem is Device { Id.Length: > 0 } device ? device.Id : null;
 
-    private void AllowStart() =>
+    private void AllowStart()
+    {
+        if (DeviceWarning == null) return;
+        var mic = Chosen(MicBox) != null;
+        var system = Chosen(SystemBox) != null;
+        DeviceWarning.Text = (mic, system) switch
+        {
+            (false, false) => "Нет выбранных устройств звука. Подключите устройство и обновите список.",
+            (false, true) => "Микрофон не выбран. Ваш голос не будет записан.",
+            (true, false) => "Звук компьютера не выбран. Собеседники не будут записаны.",
+            _ => "",
+        };
+        Show(DeviceWarning, DeviceWarning.Text != "");
+        StartButton.Content = (mic, system) switch
+        {
+            (true, false) => "Записать только микрофон",
+            (false, true) => "Записать только звук компьютера",
+            _ => "Начать запись",
+        };
         StartButton.IsEnabled = !starting && !closing && !client.Installing && client.Connected &&
-            (Chosen(MicBox) ?? Chosen(SystemBox)) != null;
+            (mic || system);
+    }
 
     private static void DrawDevices(ComboBox box, IReadOnlyList<Device> devices)
     {
@@ -479,7 +507,8 @@ public partial class OverlayWindow : Window
         var known = box.Tag is IReadOnlyList<Device> { Count: > 0 };
         box.Tag = devices;
         box.ItemsSource = items;
-        box.SelectedIndex = known ? Math.Max(0, items.FindIndex(device => device.Id == old?.Id)) : 0;
+        var index = items.FindIndex(device => device.Id == old?.Id && device.Name == old?.Name);
+        box.SelectedIndex = known ? index >= 0 ? index : items.Count - 1 : 0;
     }
 
     private async void Run(Func<Task> command)
@@ -519,7 +548,7 @@ public partial class OverlayWindow : Window
     // The icon near the clock
 
     private TrayState DescribeTray() => TrayState.Describe(Idle ? Phase.Idle : client.Phase, client.CoreLost, Recording,
-        StartButton.IsEnabled && preparation is not { Ready: false }, WindowState == WindowState.Minimized, closing);
+        StartButton.IsEnabled && Chosen(MicBox) != null && Chosen(SystemBox) != null && preparation is not { Ready: false }, WindowState == WindowState.Minimized, closing);
 
     private void FromTray(TrayAction action)
     {
@@ -642,7 +671,7 @@ public partial class OverlayWindow : Window
         }
     });
 
-    private void Stop(object sender, RoutedEventArgs e) => Run(client.StopAsync);
+    private void Stop(object sender, RoutedEventArgs e) => Run(client.Phase == Phase.SaveFailed ? client.RetrySaveAsync : client.StopAsync);
 
     private void Undo(object sender, RoutedEventArgs e) => Run(client.UndoAsync);
 
@@ -753,6 +782,10 @@ public partial class OverlayWindow : Window
         // Closing the channel makes the core save the call. The window shows this until the core exits.
         e.Cancel = true;
         if (closing) return;
+        if (client.Phase == Phase.SaveFailed && MessageBox.Show(this,
+                "Запись ещё не сохранена. При закрытии часть звука или текста может потеряться. Закрыть окно?",
+                "Ошибка сохранения", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
         closing = true;
         // None of this may get in the way of saving the call.
         app.Guard(sound.Stop);

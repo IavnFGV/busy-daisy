@@ -107,6 +107,7 @@
                             <ComboBox x:Name="SystemBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Собеседники, звук компьютера"/>
                             <Button Click="RefreshDevices" Content="Обновить устройства" Style="{StaticResource Quiet}"
                                     HorizontalAlignment="Left" Margin="-10,6,0,0"/>
+                            <TextBlock x:Name="DeviceWarning" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <StackPanel x:Name="MinutesSetup">
                                 <TextBlock Text="Протокол" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,4"/>
                                 <ComboBox x:Name="MinutesBox" SelectionChanged="MinutesChosen" AutomationProperties.Name="Протокол"/>

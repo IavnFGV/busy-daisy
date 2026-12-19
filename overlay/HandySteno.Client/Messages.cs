@@ -229,6 +229,6 @@ public static class Tracks
     public const string System = "system";
 }
 
-public enum Phase { Idle, Loading, Live, Saving, Done }
+public enum Phase { Idle, Loading, Live, Saving, SaveFailed, Done }
 
 public sealed class CoreException(string message) : Exception(message);

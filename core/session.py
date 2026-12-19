@@ -18,7 +18,7 @@ import wave
 import numpy as np
 import psutil
 
-from audio import Clock, EMPTY_PCM, LABEL, TRACKS, capture
+from audio import BLOCK, Clock, EMPTY_PCM, LABEL, TRACKS, WaveOutput, capture
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Parakeet
@@ -432,6 +432,7 @@ class Session:
         self.device = None
         self.recording = True
         self.text_finalized = False
+        self.saved = False
         self.folder = new_recording_folder(settings['recordings'])
         self.process = psutil.Process()
         self.initial_available = psutil.virtual_memory().available
@@ -1101,11 +1102,45 @@ class Session:
 
                 info = read_info(self.folder, from_file=False)
                 info['length_s'] = self.clock.target()[0] / RATE
+                gaps = {}
+                for track, stats in self.stats.items():
+                    source_s = max(0, stats['samples'] - stats['source_samples']) / RATE
+                    disk_s = stats.get('write_missing_samples', 0) / RATE
+                    if source_s or disk_s:
+                        gaps[track] = dict(source_s=source_s, disk_s=disk_s,
+                                           source_ranges_s=[[a / RATE, b / RATE] for a, b in stats.get('source_gap_ranges', [])],
+                                           disk_ranges_s=[[a / RATE, b / RATE] for a, b in stats.get('disk_gap_ranges', [])])
+                if gaps:
+                    info['audio_gaps'] = gaps
+                self.audio_gaps = gaps
                 write_info(self.folder, info)
+                for track, track_stats in self.stats.items():
+                    if not track_stats.get('write_down'):
+                        continue
+                    wav = WaveOutput(self.folder / f'{track}.wav', resume=True)
+                    try:
+                        wav.open()
+                        while wav.frames < track_stats['samples']:
+                            wav.write(bytes(2 * min(BLOCK, track_stats['samples'] - wav.frames)))
+                        os.fsync(wav.handle.fileno())
+                        self.written[track] = 2 * wav.frames
+                    finally:
+                        wav.close()
+                    track_stats.pop('write_down', None)
                 (self.folder / JOURNAL).unlink(missing_ok=True)
+            if final:
+                self.saved = True
             self.events.put(('save_error', None))
         except Exception as error:
-            self.failure('Не удалось сохранить расшифровку', error, 'save_error')
+            if final:
+                self.saved = False
+            reason = {errno.ENOSPC: 'нет места на диске', errno.EACCES: 'нет доступа к папке записи',
+                      errno.EPERM: 'нет доступа к папке записи'}.get(getattr(error, 'errno', None))
+            if reason:
+                self.errors += 1
+                self.events.put(('save_error', f'Не удалось сохранить расшифровку: {reason}.'))
+            else:
+                self.failure('Не удалось сохранить расшифровку', error, 'save_error')
         return rows
 
     def save_metrics(self, vad, rows):
