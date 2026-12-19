@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
@@ -65,13 +65,13 @@ public partial class TrayMenu : Window
         if (!IsVisible) return;
         if (closeRequested) { Close2(); return; }
         Activate();
-        var actions = new[] { RecordButton, WindowButton, ExitButton };
+        var actions = new[] { RecordButton, RecordsButton, ExitButton };
         var first = KeyboardGuide.First(actions.Select(button => button.IsEnabled).ToArray());
         if (first >= 0) actions[first].Focus();
     }
 
     /// <summary>The items in reading order: the settings icon in the header, then the actions below.</summary>
-    private Button[] Items => [SettingsButton, RecordButton, RecordsButton, WindowButton, ExitButton];
+    private Button[] Items => [SettingsButton, RecordButton, RecordsButton, ExitButton];
 
     internal void Draw(TrayState now)
     {
@@ -85,8 +85,6 @@ public partial class TrayMenu : Window
         System.Windows.Automation.AutomationProperties.SetName(RecordButton, RecordText.Text);
         RecordIcon.Icon = now.Recording ? MenuIcon.Stop : MenuIcon.Record;
         RecordButton.IsEnabled = now.MenuRecord != TrayAction.None;
-        WindowText.Text = now.Window;
-        System.Windows.Automation.AutomationProperties.SetName(WindowButton, now.Window);
         ExitButton.Content = now.Exit;
     }
 
@@ -101,7 +99,6 @@ public partial class TrayMenu : Window
 
     private void Record(object sender, RoutedEventArgs e) { if (state is { } now) Choose(now.MenuRecord, RecordButton, RecordIcon); }
     private void Records(object sender, RoutedEventArgs e) => Choose(TrayAction.Records, RecordsButton, RecordsIcon);
-    private void ToggleWindow(object sender, RoutedEventArgs e) => Choose(TrayAction.ToggleWindow);
     private void Exit(object sender, RoutedEventArgs e) => Choose(TrayAction.Exit);
 
     private void OpenSettings(object sender, RoutedEventArgs e)

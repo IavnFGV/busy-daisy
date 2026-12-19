@@ -1,4 +1,4 @@
-using System.ComponentModel;
+﻿using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Runtime.InteropServices;
@@ -712,7 +712,7 @@ public partial class OverlayWindow : Window
 
     private TrayState DescribeTray() => TrayState.Describe(Idle ? Phase.Idle : client.Phase, client.CoreLost, Recording,
         StartButton.IsEnabled && Chosen(MicBox) != null && Chosen(SystemBox) != null && preparation is not { Ready: false },
-        !AnyWindowVisible, closing);
+        closing);
 
     private ShownWindows ShownNow => new(IsVisible && WindowState != WindowState.Minimized,
         minutes is { IsVisible: true, WindowState: not WindowState.Minimized },
@@ -744,7 +744,6 @@ public partial class OverlayWindow : Window
         if (closing || client.Installing) return;
         switch (action)
         {
-            case TrayAction.ToggleWindow: ToggleHidden(); break;
             case TrayAction.Prepare:
                 if (client.Busy) { ShowFromTray(); if (bar) SetBar(false); break; }
                 var newCall = !IsVisible || WindowState == WindowState.Minimized;

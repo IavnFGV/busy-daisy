@@ -30,16 +30,10 @@
                     <TextBlock x:Name="RecordText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
-            <Button x:Name="RecordsButton" AutomationProperties.Name="Записи и файлы" HorizontalContentAlignment="Left" Click="Records" Margin="0,0,0,4">
+            <Button x:Name="RecordsButton" AutomationProperties.Name="Записи и файлы" HorizontalContentAlignment="Left" Click="Records">
                 <StackPanel Orientation="Horizontal">
                     <local:MenuIconView x:Name="RecordsIcon" Icon="Records" Width="24" Height="24" Margin="0,0,8,0"/>
                     <TextBlock Text="Записи и файлы" VerticalAlignment="Center"/>
-                </StackPanel>
-            </Button>
-            <Button x:Name="WindowButton" HorizontalContentAlignment="Left" Click="ToggleWindow">
-                <StackPanel Orientation="Horizontal">
-                    <local:MenuIconView Icon="ShowCall" Width="24" Height="24" Margin="0,0,8,0"/>
-                    <TextBlock x:Name="WindowText" VerticalAlignment="Center"/>
                 </StackPanel>
             </Button>
             <Separator Margin="4,6" Background="{DynamicResource Line}"/>
