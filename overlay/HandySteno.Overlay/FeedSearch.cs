@@ -24,6 +24,15 @@ public partial class FeedView
 
     internal void NextSearch(int direction) => SelectSearch(ConversationSearch.Move(searchIndex, searchHits.Count, direction));
 
+    internal void JumpToSearch()
+    {
+        if (searchIndex < 0 || searchIndex >= searchHits.Count) return;
+        var hit = searchHits[searchIndex];
+        if (hit.Row >= client.Feed.Count) return;
+        SelectSearch(searchIndex);
+        listening.Go(client.Feed[hit.Row].Start);
+    }
+
     private void RefreshSearch(bool force = false)
     {
         if (client == null) return;

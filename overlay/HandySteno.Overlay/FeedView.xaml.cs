@@ -116,6 +116,19 @@ public partial class FeedView : UserControl
 
     private void StopSound(object sender, RoutedEventArgs e) => listening.Stop();
 
+    private void ReplyFlowerLoaded(object sender, RoutedEventArgs e) => DrawReplyFlower((RaySign)sender);
+
+    private void ReplyFlowerChanged(object sender, DependencyPropertyChangedEventArgs e) => DrawReplyFlower((RaySign)sender);
+
+    private void DrawReplyFlower(RaySign flower)
+    {
+        if (flower.DataContext is not FeedRow row || listening == null) return;
+        var progress = listening.Placed ? Math.Clamp((listening.Position - row.Start) / Math.Max(.1, (row.End ?? row.Start) - row.Start), 0, 1) : 0;
+        var speaker = row.Mine ? 0 : row.Part.Speaker;
+        if (flower.State.Form == RaySignForm.Flower && flower.State.Progress == progress && flower.State.Speakers?[0].Speaker == speaker) return;
+        flower.State = new RaySignState { Form = RaySignForm.Flower, Count = 18, Progress = progress, Speakers = [new(speaker, 1)] };
+    }
+
     private void BackToSound(object sender, RoutedEventArgs e)
     {
         trail = true;
@@ -152,6 +165,13 @@ public partial class FeedView : UserControl
         if (marked != null && marked != now) Paint(marked, false);
         if (now != null) Paint(now, true);
         marked = now;
+        PaintFlowers(FeedList);
+
+        void PaintFlowers(DependencyObject parent)
+        {
+            if (parent is RaySign { Name: "ReplyFlower" } flower) DrawReplyFlower(flower);
+            for (var i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++) PaintFlowers(VisualTreeHelper.GetChild(parent, i));
+        }
 
         void Paint(ContentPresenter place, bool on)
         {

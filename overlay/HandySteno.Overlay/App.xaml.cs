@@ -78,7 +78,8 @@ public partial class App : Application
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
             : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
-        instance = SingleInstance.Take(demo ? @"Local\HandySteno-demo" : @"Local\HandySteno",
+        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
+        instance = SingleInstance.Take(instanceName,
             e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
         if (instance == null)
         {

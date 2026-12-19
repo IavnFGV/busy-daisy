@@ -35,7 +35,11 @@
                                 AutomationProperties.Name="Слушать отсюда"
                                 Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
                                     Converter={StaticResource Visible}}">
-                            <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" Typography.NumeralAlignment="Tabular"/>
+                            <StackPanel Orientation="Horizontal">
+                                <local:RaySign x:Name="ReplyFlower" Width="26" Height="26" Margin="0,0,4,0"
+                                               Loaded="ReplyFlowerLoaded" DataContextChanged="ReplyFlowerChanged"/>
+                                <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
+                            </StackPanel>
                         </Button>
                         <TextBlock Text="наложение" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>

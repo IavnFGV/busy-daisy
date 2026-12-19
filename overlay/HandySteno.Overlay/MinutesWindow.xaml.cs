@@ -751,31 +751,23 @@ public partial class MinutesWindow : Window
         else Feed.Shortcut(e);
     }
 
-    /// <summary>Space plays and pauses, arrows move by 5 seconds. Typing and the buttons of the header keep their keys.</summary>
+    /// <summary>Space plays and pauses, arrows move by 5 seconds. Editing keeps its keys.</summary>
     private bool Listen(KeyEventArgs e)
     {
-        if (Keyboard.Modifiers != ModifierKeys.None || !Player.IsVisible || !listening.Choice.Playable) return false;
-        if (Keyboard.FocusedElement is TextBoxBase or ComboBox or ComboBoxItem) return false;
-        var focused = Keyboard.FocusedElement as DependencyObject;
-        var ours = focused == null || focused == this || Within(focused, Feed) || Within(focused, MinutesList) || Within(focused, Player);
+        var focused = Keyboard.FocusedElement;
+        if (!PlayerPlan.AcceptKeys(Keyboard.Modifiers != ModifierKeys.None,
+            focused is TextBoxBase or ComboBox or ComboBoxItem, CallPage.IsVisible, Player.IsVisible && listening.Choice.Playable)) return false;
         switch (e.Key)
         {
-            case Key.Space when ours:
+            case Key.Space:
                 listening.Toggle();
                 return true;
-            case Key.Left or Key.Right when ours:
+            case Key.Left or Key.Right:
                 listening.Nudge(e.Key == Key.Left ? -1 : 1);
                 return true;
             default:
                 return false;
         }
-    }
-
-    private static bool Within(DependencyObject element, DependencyObject parent)
-    {
-        for (var at = element; at != null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-            if (at == parent) return true;
-        return false;
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
