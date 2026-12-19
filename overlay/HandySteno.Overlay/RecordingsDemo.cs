@@ -91,6 +91,10 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        window.CallsPage.LightRowDemo("20000000-lekcia", true);
+        await Task.Delay(100);
+        shot("row-hover");
+        window.CallsPage.LightRowDemo("20000000-lekcia", false);
         var rowMenu = window.CallsPage.OpenRowMenuDemo("20000000-lekcia")
             ?? throw new InvalidOperationException("Не открылось меню записи.");
         await Task.Delay(250);

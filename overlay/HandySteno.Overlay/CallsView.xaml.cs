@@ -393,6 +393,7 @@ public partial class CallsView : UserControl
         if (rows.TryGetValue(call, out var row)) row.Press();
     }
 
+    internal void LightRowDemo(string call, bool on) => rows[call].DemoLit = on;
     internal ContextMenu? OpenRowMenuDemo(string call) => rows[call].OpenMenu(false, new Point(180, 30));
 
     internal void FocusRow(string call)
@@ -859,23 +860,25 @@ public partial class CallsView : UserControl
             return button;
         }
 
+        private bool demoLit;
+
+        /// <summary>The demo shows a row as under the mouse.</summary>
+        internal bool DemoLit
+        {
+            set { demoLit = value; Lit(); }
+        }
+
         private void Lit()
         {
-            var lit = IsMouseOver || IsKeyboardFocusWithin;
+            var lit = IsMouseOver || IsKeyboardFocusWithin || demoLit;
             buttons.Opacity = lit ? 1 : 0;
             // A step for a file stands where the state is written: one at a time, never one over the other.
             right.Opacity = lit && action.Visibility == Visibility.Visible ? 0 : 1;
             shelf.IsHitTestVisible = lit;
             if (lit)
-            {
                 SetResourceReference(BackgroundProperty, "Tint");
-                shelf.SetResourceReference(Border.BackgroundProperty, "Tint");
-            }
             else
-            {
                 ClearValue(BackgroundProperty);
-                shelf.ClearValue(Border.BackgroundProperty);
-            }
         }
 
         public void Draw(SavedCall now, FileWork? work, DateTime today)
