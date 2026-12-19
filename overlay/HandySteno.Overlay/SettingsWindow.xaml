@@ -90,10 +90,30 @@
                         <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
                                  ItemContainerStyle="{StaticResource SectionItem}" AutomationProperties.Name="Разделы настроек"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectSection">
-                            <ListBoxItem Content="Запись"/>
-                            <ListBoxItem Content="Собеседники"/>
-                            <ListBoxItem Content="Протокол"/>
-                            <ListBoxItem Content="Вид"/>
+                            <ListBoxItem AutomationProperties.Name="Запись">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Mic" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Запись"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Собеседники">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="People" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Собеседники"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Протокол">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Minutes" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Протокол"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Вид">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Look" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Вид"/>
+                                </DockPanel>
+                            </ListBoxItem>
                             <ListBoxItem x:Name="UpdateItem" AutomationProperties.Name="Обновление">
                                 <DockPanel>
                                     <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"

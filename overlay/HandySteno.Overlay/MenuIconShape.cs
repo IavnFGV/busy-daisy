@@ -1,7 +1,7 @@
 namespace HandySteno.Overlay;
 
 /// <summary>Menu icons drawn from rays (design/ray-icons-chosen.js). The tail is last and is part of the drawing.</summary>
-public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More, Back, Play }
+public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More, Back, Play, Minutes, Look, Mic, People }
 
 internal static class MenuIconShape
 {
@@ -32,6 +32,10 @@ internal static class MenuIconShape
         MenuIcon.More => Dots(),
         MenuIcon.Play => Outline([[new(-.36, -.52), new(-.36, .52), new(.5, 0), new(-.36, -.52)]], new(-.12, -.18), new(-.12, .18)),
         MenuIcon.Back => Outline([[new(.34, 0), new(-.62, 0)], [new(-.2, -.42), new(-.62, 0), new(-.2, .42)]], new(.44, 0), new(.66, 0)),
+        MenuIcon.Minutes => Minutes(),
+        MenuIcon.Look => Look(),
+        MenuIcon.Mic => Mic(),
+        MenuIcon.People => People(),
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 
@@ -111,6 +115,48 @@ internal static class MenuIconShape
         Point[] Ring(double x, double r) => Enumerable.Range(0, 9).Select(i => new Point(x + r * Math.Sin(Math.Tau * i / 8), r * Math.Cos(Math.Tau * i / 8))).ToArray();
         return Outline([Ring(-.62, .17), Ring(-.62, .08), Ring(0, .17), Ring(0, .08), Ring(.62, .17), Ring(.62, .08)], new(.62, -.04), new(.62, .04));
     }
+
+    private static RayStroke[] Minutes() => Outline(
+        [
+            [new(-.46, -.58), new(.14, -.58), new(.46, -.26), new(.46, .58), new(-.46, .58), new(-.46, -.58)],
+            [new(.14, -.58), new(.14, -.26), new(.46, -.26)],
+            [new(-.25, -.18), new(-.06, -.18)],
+            [new(-.25, .07), new(.25, .07)],
+        ], new(-.25, .32), new(.02, .32));
+
+    private static RayStroke[] Look()
+    {
+        var ring = Enumerable.Range(0, 17).Select(i =>
+            new Point(.44 * Math.Sin(Math.Tau * i / 16), -.44 * Math.Cos(Math.Tau * i / 16))).ToArray();
+        return Outline(
+            [
+                ring,
+                [new(0, -.44), new(.12, -.3), new(.18, -.15), new(.2, 0), new(.18, .15), new(.12, .3), new(0, .44)],
+                [new(-.42, -.42), new(-.55, -.55)],
+                [new(-.42, .42), new(-.55, .55)],
+            ], new(-.6, 0), new(-.8, 0));
+    }
+
+    private static Point[] Arc(double x, double y, double r, double from, double to, int steps = 12) =>
+        Enumerable.Range(0, steps + 1).Select(i => from + (to - from) * i / steps)
+            .Select(a => new Point(x + r * Math.Cos(a), y + r * Math.Sin(a))).ToArray();
+
+    // A capsule on a cradle and a stand; the tail is its foot.
+    private static RayStroke[] Mic() => Outline(
+        [
+            [.. Arc(0, -.36, .2, Math.PI, Math.Tau, 8), new(.2, .04), .. Arc(0, .04, .2, 0, Math.PI, 8), new(-.2, -.36)],
+            Arc(0, .02, .38, 0, Math.PI, 12),
+            [new(0, .4), new(0, .6)],
+        ], new(-.22, .62), new(.22, .62));
+
+    // Two heads and shoulders, the second behind; the tail lies on the front shoulder.
+    private static RayStroke[] People() => Outline(
+        [
+            Arc(-.2, -.26, .2, 0, Math.Tau, 14),
+            Arc(-.2, .56, .44, Math.PI, Math.Tau, 12),
+            Arc(.34, -.34, .16, -Math.PI / 2, Math.PI / 2 + .9, 10),
+            Arc(.34, .38, .34, -Math.PI / 2 + .3, 0, 6),
+        ], new(-.44, .3), new(-.26, .18));
 
     private readonly record struct Point(double X, double Y);
 

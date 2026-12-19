@@ -39,7 +39,7 @@ public sealed class MenuIconShapeTests
     [Fact]
     public void TailIsTheLastStrokeOfEachChosenIcon()
     {
-        Assert.Equal(18, Enum.GetValues<MenuIcon>().Length);
+        Assert.Equal(22, Enum.GetValues<MenuIcon>().Length);
         CheckTail(MenuIcon.Record, 0, 0, RaySignShape.TailAngle, 0.05);
         CheckTail(MenuIcon.Records, -0.47, -0.54, 1.5708, 0.22);
         CheckTail(MenuIcon.Settings, -0.575, -0.35, 1.5708, 0.115);
@@ -61,6 +61,10 @@ public sealed class MenuIconShapeTests
     [InlineData(MenuIcon.More)]
     [InlineData(MenuIcon.Back)]
     [InlineData(MenuIcon.Play)]
+    [InlineData(MenuIcon.Minutes)]
+    [InlineData(MenuIcon.Look)]
+    [InlineData(MenuIcon.Mic)]
+    [InlineData(MenuIcon.People)]
     public void KindIconsGatherIntoTheDaisyAndItsTailRuns(MenuIcon icon)
     {
         Assert.InRange(MenuIconShape.Strokes(icon).Length, 13, 49);
