@@ -47,6 +47,9 @@ public partial class OverlayWindow : Window
     private readonly Listening sound;
     private readonly FileDesk files;
     private MinutesWindow? minutes;
+    private MeetingMinutesWindow? meeting;
+    private bool meetingDismissed, meetingHidden;
+    private string? meetingCall;
     private bool hadCall, exitRequested, loaded;
     private bool restoreCall, restoreRecords;
 
@@ -94,7 +97,13 @@ public partial class OverlayWindow : Window
             if (bar) SetBar(false);
         };
         MinutesStrip.Connect += button => OpenSettings(button, SettingsSection.Minutes);
-        MinutesStrip.Opening += () => OpenMinutes(calls: false);
+        MinutesStrip.Opening += () =>
+        {
+            meetingDismissed = false;
+            DrawMeeting();
+        };
+        LocationChanged += (_, _) => PlaceMeeting();
+        SizeChanged += (_, _) => PlaceMeeting();
         files = new FileDesk(client, () => preparation is { Ready: false } ? "Сначала скачайте модели. Без них файл не расшифровать." : null);
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: false);
@@ -119,6 +128,7 @@ public partial class OverlayWindow : Window
         {
             if (!RayMotion.Current.Allows(RayRole.Morph))
             {
+                meeting?.FinishMotion();
                 FinishBarMotion();
                 MicRing.RenderTransform = System.Windows.Media.Transform.Identity;
                 SystemRing.RenderTransform = System.Windows.Media.Transform.Identity;
@@ -234,6 +244,7 @@ public partial class OverlayWindow : Window
         DrawStages();
         OfferMinutes();
         MinutesStrip.Draw();
+        DrawMeeting();
         if (phase == Phase.Saving)
         {
             Loading.BeginAnimation(OpacityProperty, null);
@@ -268,6 +279,52 @@ public partial class OverlayWindow : Window
     }
 
     /// <summary>Before a call: the previous choice, but the consent is asked for again.</summary>
+    private void DrawMeeting()
+    {
+        var active = !closing && client.Busy && !client.Past;
+        if (!active || meetingCall != client.Id)
+        {
+            meeting?.CloseForGood();
+            meeting = null;
+            meetingDismissed = false;
+            meetingHidden = false;
+            meetingCall = active ? client.Id : null;
+        }
+        var available = active && (meeting != null || client.Minutes is { On: true } || client.MinuteItems.Count > 0);
+        MinutesStrip.ShowMeetingButton(available && meetingDismissed);
+        if (!available || meetingDismissed || meetingHidden) return;
+        if (meeting == null)
+        {
+            if (!IsVisible || WindowState == WindowState.Minimized) return;
+            meeting = new MeetingMinutesWindow(client, sound, Run, item =>
+            {
+                ShowFromTray();
+                if (bar) SetBar(false);
+                Feed.ShowWords(item);
+            }, button => OpenSettings(button, SettingsSection.Minutes), () =>
+            {
+                meetingDismissed = true;
+                MinutesStrip.ShowMeetingButton(true);
+                DrawTray();
+            });
+            PlaceMeeting(force: true);
+        }
+        if (!meeting.IsVisible)
+        {
+            PlaceMeeting();
+            meeting.Open();
+            DrawTray();
+        }
+        meeting.Draw();
+    }
+
+    private void PlaceMeeting(bool force = false)
+    {
+        if (meeting == null || (!force && (bar || !IsVisible || WindowState != WindowState.Normal))) return;
+        Native.PlaceSettings(meeting, this, new Size(280, 300), preferLeft: true);
+        meeting.FaceCall(meeting.Left < Left);
+    }
+
     private void OfferMinutes()
     {
         Show(MinutesSetup, client.MinutesModels.Count > 0);
@@ -594,7 +651,7 @@ public partial class OverlayWindow : Window
         !AnyWindowVisible, closing);
 
     private bool AnyWindowVisible => IsVisible && WindowState != WindowState.Minimized ||
-        minutes is { IsVisible: true, WindowState: not WindowState.Minimized };
+        minutes is { IsVisible: true, WindowState: not WindowState.Minimized } || meeting is { IsVisible: true };
 
     private void FromTray(TrayAction action)
     {
@@ -851,6 +908,8 @@ public partial class OverlayWindow : Window
         {
             restoreCall = IsVisible && WindowState != WindowState.Minimized;
             restoreRecords = minutes is { IsVisible: true, WindowState: not WindowState.Minimized };
+            meetingHidden = meeting is { IsVisible: true };
+            if (meetingHidden) meeting?.Hide();
             if (IsVisible) Native.HideQuietly(this);
             if (minutes is { IsVisible: true }) Native.HideQuietly(minutes);
         }
@@ -859,6 +918,8 @@ public partial class OverlayWindow : Window
             if (restoreCall || client.Busy) ShowFromTray();
             if (restoreRecords && minutes != null) minutes.Restore();
             else if (!restoreCall && !client.Busy) OpenMinutes(calls: true);
+            meetingHidden = false;
+            DrawMeeting();
             restoreCall = restoreRecords = false;
         }
         DrawTray();
@@ -909,6 +970,7 @@ public partial class OverlayWindow : Window
         foreach (var property in new[] { WidthProperty, HeightProperty, LeftProperty, TopProperty })
             BeginAnimation(property, null);
         (MinWidth, MinHeight, MaxHeight) = bar ? (480, BarHeight, BarHeight) : (404, 380, double.PositiveInfinity);
+        PlaceMeeting();
     }
 
     private void MinimizeWindow(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
@@ -952,6 +1014,7 @@ public partial class OverlayWindow : Window
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => minutes?.CloseForGood());
+        app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);
         app.Guard(() => preparation?.Stop()); // It continues from the same place next time.
         app.Guard(Draw);

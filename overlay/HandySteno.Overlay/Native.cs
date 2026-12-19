@@ -76,7 +76,7 @@ internal static class Native
         return new Thickness((GetSystemMetricsForDpi(sizeFrame, dpi) + GetSystemMetricsForDpi(paddedBorder, dpi)) * 96.0 / dpi);
     }
 
-    public static void PlaceSettings(Window window, Window owner, Size minimum)
+    public static void PlaceSettings(Window window, Window owner, Size minimum, bool preferLeft = false)
     {
         const uint noSize = 0x0001, noZOrder = 0x0004, noActivate = 0x0010;
         var parent = new WindowInteropHelper(owner).Handle;
@@ -89,7 +89,7 @@ internal static class Native
         window.MinWidth = Math.Min(minimum.Width, work.Width / scale);
         window.MinHeight = Math.Min(minimum.Height, work.Height / scale);
         var size = new System.Drawing.Size((int)Math.Round(window.Width * scale), (int)Math.Round(window.Height * scale));
-        var place = SettingsPlacement.Beside(ownerRect.Rectangle, work, size, (int)Math.Round(-4 * scale));
+        var place = SettingsPlacement.Beside(ownerRect.Rectangle, work, size, (int)Math.Round(-4 * scale), preferLeft);
         // Move to the owner's monitor first so WPF can handle its DPI change before the final resize.
         if (MonitorFromWindow(handle, 2) != monitor)
             SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
