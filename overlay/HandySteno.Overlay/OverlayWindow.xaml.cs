@@ -457,6 +457,7 @@ public partial class OverlayWindow : Window
         var now = Stopwatch.GetTimestamp();
         if (SoundState.Audible(mic)) heardMic = now;
         if (SoundState.Audible(system)) heardSystem = now;
+        DrawLost();
         MicRing.Push(mic);
         SystemRing.Push(system);
         SetupMicRing.Push(mic);
@@ -470,6 +471,20 @@ public partial class OverlayWindow : Window
     private bool MicOff => client.Microphone?.Muted == true;
 
     private bool TrackMissing(string track) => client.Notices.Any(notice => notice.Code == $"device_{track}" || notice.Code == $"source_{track}" || notice.Code == $"gap_live_{track}");
+
+    private bool lostSeen;
+
+    private void DrawLost()
+    {
+        var micLost = client.Busy && TrackMissing("mic");
+        var systemLost = client.Busy && TrackMissing("system");
+        MicRing.Lost = BarMicRing.Lost = micLost;
+        SystemRing.Lost = BarSystemRing.Lost = systemLost;
+        var any = micLost || systemLost;
+        // Unfold the bar once per new problem, so the text with the reason is seen.
+        if (any && !lostSeen && bar && client.Phase != Phase.Saving) SetBar(false);
+        lostSeen = any;
+    }
 
     private void DrawMicSwitch()
     {

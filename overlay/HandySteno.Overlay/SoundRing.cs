@@ -27,7 +27,9 @@ public sealed class SoundRing : FrameworkElement
     private int head;
     private double target;
     private long sampledAt, tickedAt, turnedAt;
-    private bool muted;
+    private bool muted, lost;
+    private double lostFrom;
+    private long lostAt;
 
     private readonly record struct Ray(Vector Direction, double Crest);
 
@@ -75,6 +77,30 @@ public sealed class SoundRing : FrameworkElement
         }
     }
 
+    /// <summary>The device is gone: rays shrink to dots of silence and gather back when it returns.</summary>
+    public bool Lost
+    {
+        get => lost;
+        set
+        {
+            if (lost == value) return;
+            lostFrom = LostProgress();
+            lost = value;
+            lostAt = RayMotion.Current.Allows(RayRole.Morph) ? Stopwatch.GetTimestamp() : 0;
+            if (!IsVisible) return;
+            InvalidateVisual();
+            if (!LostBusy() || timer.IsEnabled) return;
+            tickedAt = Stopwatch.GetTimestamp();
+            timer.Start();
+        }
+    }
+
+    private bool LostBusy() => lostAt != 0 && Stopwatch.GetElapsedTime(lostAt).TotalSeconds < SilenceDots.Seconds;
+
+    private double LostProgress() => lostAt == 0 || !RayMotion.Current.Allows(RayRole.Morph)
+        ? (lost ? 1 : 0)
+        : SilenceDots.Progress(lostFrom, lost, Stopwatch.GetElapsedTime(lostAt).TotalSeconds);
+
     public bool Compact { get; set; }
     public bool Others { get; set; }
 
@@ -115,7 +141,7 @@ public sealed class SoundRing : FrameworkElement
         var level = CurrentTarget();
         Array.Fill(history, level);
         InvalidateVisual();
-        if (Turned() >= MicShape.Seconds && (!RayMotion.Current.Allows(RayRole.Wave) || level == 0)) return;
+        if (Turned() >= MicShape.Seconds && !LostBusy() && (!RayMotion.Current.Allows(RayRole.Wave) || level == 0)) return;
         tickedAt = Stopwatch.GetTimestamp();
         timer.Start();
     }
@@ -144,9 +170,10 @@ public sealed class SoundRing : FrameworkElement
         history[head] = next;
         if (waves && next > 0) flow = (flow + elapsed / TurnSeconds) % 1;
         var turning = Turned() < MicShape.Seconds;
-        if (changed || turnedAt != 0) InvalidateVisual();
+        var fading = LostBusy();
+        if (changed || turnedAt != 0 || fading) InvalidateVisual();
         if (!turning) turnedAt = 0;
-        if (!turning && (!waves || next == 0 && !Array.Exists(history, value => value > 0))) timer.Stop();
+        if (!turning && !fading && (!waves || next == 0 && !Array.Exists(history, value => value > 0))) timer.Stop();
     }
 
     protected override void OnRender(DrawingContext context)
@@ -160,6 +187,7 @@ public sealed class SoundRing : FrameworkElement
         var still = !RayMotion.Current.Allows(RayRole.Wave);
         var turned = Turned();
         var turning = muted || turned < MicShape.Seconds;
+        var silence = LostProgress();
         var strokes = Compact ? MicShape.Small : MicShape.Large;
         var cuts = new List<(Point From, Point To, double Share, Brush Color)>();
         var lines = new List<(Point From, Point To, double Opacity, Brush Color)>();
@@ -175,7 +203,8 @@ public sealed class SoundRing : FrameworkElement
             var half = (0.01 + (0.15 + 0.19 * ray.Crest) * 1.5 * level) / 2;
             if (!turning)
             {
-                Draw(ray.Direction, 0.86 - half * 1.25, 0.86 + half * 0.75, thickness * radius, level);
+                var shown = SilenceDots.Half(half, thickness / 2, silence);
+                Draw(ray.Direction, 0.86 - shown * 1.25, 0.86 + shown * 0.75, thickness * radius, level, SilenceDots.Opacity(silence));
                 continue;
             }
             var share = MicShape.Share(i, rays.Length, turned, muted);
@@ -216,12 +245,12 @@ public sealed class SoundRing : FrameworkElement
                 context.DrawLine(RoundPen(share > 0.5 ? Cut : color, thickness * radius * (1 + 0.35 * share)), from, to);
         }
 
-        void Draw(Vector direction, double inner, double outer, double width, double level)
+        void Draw(Vector direction, double inner, double outer, double width, double level, double opacity = 1)
         {
             var dim = level <= Floor;
-            if (dim) context.PushOpacity(Dim);
+            context.PushOpacity(opacity * (dim ? Dim : 1));
             context.DrawLine(RoundPen(ColorAt(direction), width), center + direction * (inner * radius), center + direction * (outer * radius));
-            if (dim) context.Pop();
+            context.Pop();
         }
     }
 
