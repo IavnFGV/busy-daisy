@@ -197,12 +197,16 @@ internal sealed partial class RecordingsDemo
         window.Width = 720;
         await Task.Delay(350);
         shot("record-search-narrow");
-        window.ProtocolTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        await Task.Delay(150);
-        CheckReading(window.MinutesList.IsVisible && !window.Talk.IsVisible && window.Player.IsVisible, "Узкий протокол: одна колонка, плеер остаётся");
-        shot("record-protocol-narrow");
-        window.ConversationTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        CheckReading(window.Talk.IsVisible && !window.ProtocolHost.IsVisible && !window.PaneTabs.IsVisible, "Без протокола разговор занимает всю ширину");
+        shot("record-narrow");
         window.Width = 1180;
+        window.Open(calls: true);
+        await Task.Delay(350);
+        window.CallsPage.OpenRow("20000000-zvuk");
+        await Task.Delay(1500);
+        CheckPlayerKeys();
+        await Task.Delay(200);
+        shot("record-player");
 
         // From the list straight into the player.
         foreach (var turn in new[] { 1, 2 })
@@ -294,7 +298,7 @@ internal sealed partial class RecordingsDemo
             parts: [[1, .4], [0, .3], [3, .3]], minutes: true);
         Add("20000000-planerka", today.AddDays(-1).AddHours(9), null, Kinds.Call, 1500, topic: "Планёрка", parts: [[0, .25], [1, .35], [2, .25], [3, .15]], minutes: true);
         Add("20000000-podryadchik", today.AddDays(-5).AddHours(16), "Созвон с подрядчиком", Kinds.Video, 2400, frame: 3, marked: true, parts: [[0, .5], [1, .5]]);
-        Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 2000, parts: [[1, .7], [2, .3]]);
+        Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 95, parts: [[1, .7], [2, .3]]);
         Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: ("failed", "speech", 30));
         Add("20000000-staroe", today.AddDays(-40).AddHours(10), null, Kinds.Call, 3960, topic: "Итоги квартала", parts: [[0, .3], [1, .7]]);
     }

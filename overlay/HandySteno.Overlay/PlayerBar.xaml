@@ -60,9 +60,11 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Height="64" Padding="12,0">
-        <Grid>
-            <DockPanel>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+        <DockPanel>
+            <TextBlock x:Name="Silence" DockPanel.Dock="Top" Visibility="Collapsed" Margin="4,6,4,0" TextWrapping="Wrap"
+                       Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
+            <DockPanel Height="64">
                 <Button x:Name="VideoButton" DockPanel.Dock="Right" Content="Видео" Click="OpenVideo" FontSize="13" Visibility="Collapsed"/>
                 <Grid>
             <DockPanel x:Name="Controls">
@@ -79,15 +81,14 @@
                 <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
                            VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
                 <Grid VerticalAlignment="Center">
+                    <Canvas x:Name="Waveform" IsHitTestVisible="False"/>
                     <Slider x:Name="Seek" Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
                             ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
                     <Canvas x:Name="Seams" IsHitTestVisible="False"/>
                 </Grid>
             </DockPanel>
-            <TextBlock x:Name="Silence" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
                 </Grid>
             </DockPanel>
-        </Grid>
+        </DockPanel>
     </Border>
 </UserControl>

@@ -6,6 +6,20 @@ namespace HandySteno.Tests;
 
 public sealed class PlayerTests
 {
+    [Theory]
+    [InlineData(759, true)]
+    [InlineData(760, false)]
+    [InlineData(1180, false)]
+    public void ReadingColumns(double width, bool narrow) => Assert.Equal(narrow, PlayerPlan.NarrowReading(width));
+
+    [Theory]
+    [InlineData(false, false, true, true, true)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, false, true, false, false)]
+    public void PlayerKeysRespectFocus(bool modified, bool editing, bool focused, bool playable, bool expected) =>
+        Assert.Equal(expected, PlayerPlan.AcceptKeys(modified, editing, focused, playable));
     private static FeedRow Row(int utterance, double start, double? end, int? speaker = 1, string track = Tracks.System, int offset = 0) =>
         new(utterance, track, start, new Part(offset, start, end, "слова", speaker, "Вера", "certain", null, false, false, false, false));
 
