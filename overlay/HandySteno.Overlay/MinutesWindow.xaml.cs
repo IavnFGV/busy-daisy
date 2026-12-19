@@ -170,7 +170,12 @@ public partial class MinutesWindow : Window
 
     internal async Task DetachedUnroll(bool reverse)
     {
-        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph))
+        {
+            // The player was hidden for an unroll that will not come (animation turned off on the way).
+            if (!reverse) Player.Opacity = 1;
+            return;
+        }
         Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
             Shelf.Speakers(client.Parts), Track, Loudness, reverse, KnobAt);
         await Flight.Completion;
@@ -703,7 +708,18 @@ public partial class MinutesWindow : Window
         await ToList();
     });
 
+    private bool goingBack;
+
     private async Task ToList()
+    {
+        // A second press while the record rolls back would bring it in again.
+        if (goingBack) return;
+        goingBack = true;
+        try { await ToListOnce(); }
+        finally { goingBack = false; }
+    }
+
+    private async Task ToListOnce()
     {
         var back = client.Id;
         if (calls && back != null && separate?.Raise(back) == true) return;

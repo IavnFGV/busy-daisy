@@ -42,7 +42,8 @@ internal sealed class PlayGlyph : FrameworkElement
                 InvalidateVisual();
                 return;
             }
-            if (lastFrame == null) CompositionTarget.Rendering += Tick;
+            if (lastFrame != null) return; // Already on its way: it turns toward the new goal from where it is.
+            CompositionTarget.Rendering += Tick;
             lastFrame = TimeSpan.MinValue;
         }
     }

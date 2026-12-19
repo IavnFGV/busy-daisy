@@ -241,17 +241,24 @@ internal sealed class DesktopFlight : Window
         }
         finally
         {
-            shown?.Invoke();
-            if (reveal != null)
+            try
             {
-                // The flight's last frame first, exactly where the window is.
-                await Frames(1);
-                reveal();
-                // The window draws its first frame on the next ticks; the layer covers it until then.
-                await Frames(3);
+                shown?.Invoke();
+                if (reveal != null)
+                {
+                    // The flight's last frame first, exactly where the window is.
+                    await Frames(1);
+                    reveal();
+                    // The window draws its first frame on the next ticks; the layer covers it until then.
+                    await Frames(3);
+                }
             }
-            if (active == layer) active = null;
-            layer.Close();
+            finally
+            {
+                // The layer goes even if the window it flew to failed on the way.
+                if (active == layer) active = null;
+                layer.Close();
+            }
         }
     }
 

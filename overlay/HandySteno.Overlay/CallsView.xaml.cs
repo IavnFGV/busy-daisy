@@ -992,7 +992,9 @@ public partial class CallsView : UserControl
             if (separate)
             {
                 meta.Text += " · Открыта в окне";
-                state.Visibility = has.Visibility = Visibility.Collapsed;
+                has.Visibility = Visibility.Collapsed;
+                // The progress of a file in work stays, its own window or not.
+                if (!Shelf.InWork(work)) state.Visibility = Visibility.Collapsed;
             }
             open.ToolTip ??= client.Busy ? "Открыть в новом окне без звука" : null;
             ToolTipService.SetShowOnDisabled(open, true);
