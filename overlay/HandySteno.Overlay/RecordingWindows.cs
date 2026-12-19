@@ -75,11 +75,14 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             window.Closed += (_, _) => { client.PropertyChanged -= follow; mainSound.PlayingStarted -= sound.Stop; sound.Release(); };
 
             windows[id] = (window, sound, reader);
+            // Laid out and captured unseen: a plain window ignores Opacity and would flash in place.
+            var cloaked = Native.Cloak(window, true);
             window.PrepareDetached();
             var bounds = DesktopFlight.ScreenBounds(window);
             var target = window.DetachedLanding();
             var preview = window.DetachedTrack ? null : DesktopFlight.Capture(window, window.DetachedSign);
             window.Hide();
+            if (cloaked) Native.Cloak(window, false);
             await DesktopFlight.Play(DesktopFlight.ScreenBounds(sign), bounds, target, preview, state: window.DetachedSign.State);
             if (windows.ContainsKey(id))
             {
