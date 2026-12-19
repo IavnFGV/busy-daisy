@@ -173,17 +173,79 @@ public partial class MinutesWindow : Window
         Activate();
     }
 
-    internal void CallSaved()
+    internal async Task CallSaved(Window callWindow, VoiceRing ring, MeetingMinutesWindow? meeting, Action hideCall)
     {
-        // #94 transition 12/13/56
         var saved = liveCall ?? client.Id;
         if (saved == null) return;
-        if (LiveCallUi.DecideAfterSave(IsVisible, calls, client.Id, saved) == LiveCallUi.SavedCallChoice.Open)
+        if (LiveCallUi.DecideAfterSave(IsVisible, calls, client.Id, saved) == LiveCallUi.SavedCallChoice.Notice)
         {
-            HideSavedNotice();
-            ShowSavedCall(saved);
+            ShowSavedNotice(saved);
+            await FadeSavedCall(callWindow);
+            hideCall();
+            return;
         }
-        else ShowSavedNotice(saved);
+
+        HideSavedNotice();
+        if (RayMotion.Current.Allows(RayRole.Morph) && DesktopFlight.RingBounds(ring) is { } source)
+        {
+            var bounds = DesktopFlight.ScreenBounds(callWindow);
+            var preview = DesktopFlight.Capture(callWindow, ring);
+            Open(calls: true);
+            try { await client.ListCallsAsync(); }
+            catch (CoreException) { /* The record can still open without its row. */ }
+            if (CallsPage.ReturnSign(saved) is { } sign && DesktopFlight.ScreenBounds(sign) is { } destination)
+            {
+                var state = new RaySignState { Speakers = Shelf.Speakers(client.Parts) };
+                sign.Opacity = 0;
+                try
+                {
+                    hideCall();
+                    await DesktopFlight.Play(destination, bounds, source, preview, reverse: true, state: state, savedRing: true);
+                }
+                finally { sign.Opacity = 1; }
+                var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
+                flying = (saved, center, RayUnroll.RowRadius(sign.ActualWidth), state);
+            }
+        }
+        hideCall();
+        if (client.Id != saved)
+        {
+            listening.Stop();
+            await client.OpenCallAsync(saved);
+        }
+        ShowRecord();
+        Restore();
+        UpdateLayout();
+        if (meeting is { IsVisible: true } && RayMotion.Current.Allows(RayRole.Morph))
+        {
+            // Wide records have a protocol pane in place of its tab.
+            var target = DesktopFlight.ScreenBounds(ProtocolTab) ?? DesktopFlight.ScreenBounds(MinutesList);
+            if (target is { } pane && !ProtocolTab.IsVisible)
+                target = new Rect(pane.X, pane.Y, Math.Min(pane.Width, 100), Math.Min(pane.Height, 40));
+            var from = DesktopFlight.ScreenBounds(meeting);
+            var image = DesktopFlight.CaptureElement((FrameworkElement)meeting.Content);
+            meeting.Hide();
+            await DesktopFlight.Play(target, from, preview: image, reverse: true, panelOnly: true);
+        }
+    }
+
+    private static async Task FadeSavedCall(Window window)
+    {
+        if (!window.IsVisible || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        var opacity = window.Opacity;
+        var watch = Stopwatch.StartNew();
+        try
+        {
+            while (RayMotion.Current.Allows(RayRole.Morph))
+            {
+                var t = Math.Min(1, watch.Elapsed.TotalMilliseconds / 250);
+                window.Opacity = opacity * CallFinaleMotion.Fade(t);
+                if (t >= 1) break;
+                await Task.Delay(16);
+            }
+            window.Hide();
+        }
+        finally { window.Opacity = opacity; }
     }
 
     private void ShowLiveCall(object sender, RoutedEventArgs e) => PrepareCall?.Invoke();

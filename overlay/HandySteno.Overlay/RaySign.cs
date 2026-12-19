@@ -24,6 +24,8 @@ public sealed class RaySign : FrameworkElement
     private int? number;
     private double silence;
 
+    internal (FlightBox Row, FlightBox Window, FlightBox Target, double Progress)? FlightRays { get; set; }
+
     internal double Silence
     {
         get => silence;
@@ -156,13 +158,25 @@ public sealed class RaySign : FrameworkElement
             brush.Freeze();
             context.DrawEllipse(brush, null, center, Math.Max(1, radius * .12), Math.Max(1, radius * .12));
         }
-        foreach (var (s, ink) in motion.Frame(now, colors))
+        var rays = motion.Frame(now, colors);
+        for (var i = 0; i < rays.Length; i++)
         {
+            var (s, ink) = rays[i];
             var opacity = s.Opacity * fade;
             if (opacity <= .01 || s.Width <= 0) continue;
             var middle = center + new Vector(s.X, s.Y) * radius * (1 - .4 * shrink);
             var reach = new Vector(Math.Cos(s.Angle), Math.Sin(s.Angle)) * (s.Half * radius * (1 - shrink));
-            var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(1, s.Width * radius))
+            var rayScale = 1.0;
+            if (FlightRays is { } flight)
+            {
+                var own = CallFinaleMotion.RayBox(flight.Row, flight.Window, flight.Target,
+                    flight.Progress, i, rays.Length - 1);
+                var current = FlightMotion.At(flight.Row, flight.Window, flight.Target, 1 - flight.Progress).Sign;
+                rayScale = own.Width / current.Width;
+                middle = new Point(own.X - current.X, own.Y - current.Y) + (Vector)middle * rayScale;
+                reach *= rayScale;
+            }
+            var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(1, s.Width * radius * rayScale))
                 { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
             if (opacity < 1) context.PushOpacity(opacity);
