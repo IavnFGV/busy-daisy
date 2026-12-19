@@ -140,6 +140,8 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             var from = entry.Window.WindowState == WindowState.Minimized ? null : DesktopFlight.ScreenBounds(entry.Window);
             var target = from == null ? null : entry.Window.DetachedLanding();
             var preview = from == null ? null : DesktopFlight.Capture(entry.Window, entry.Window.DetachedSign);
+            // The list comes forward now; the closing window stays above it until the flight covers it.
+            entry.Window.Topmost = true;
             library.Open(calls: true);
             var row = library.CallsPage.ReturnSign(id);
             // The window goes once the flight covers it, or the list would show through for a few frames.
