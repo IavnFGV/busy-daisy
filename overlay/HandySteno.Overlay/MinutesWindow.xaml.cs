@@ -164,6 +164,12 @@ public partial class MinutesWindow : Window
         if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
     }
 
+    /// <summary>The player as the unroll's first frame has it, drawn while the window is still unseen.</summary>
+    internal void HideTrackForUnroll()
+    {
+        if (DetachedTrack && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
+    }
+
     internal void PrepareDetached()
     {
         ShowPage(false);
