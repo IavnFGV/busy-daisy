@@ -407,7 +407,7 @@ public partial class OverlayWindow : Window
             Loading.BeginAnimation(OpacityProperty, null);
             Show(Loading, true);
         }
-        else if (client.Feed.Count > 0)
+        else if (client.Feed.Count > 0 || client.MicDraft != "" || client.SystemDraft != "")
         {
             Show(Loading, false); // The text matters more than the ending.
         }
