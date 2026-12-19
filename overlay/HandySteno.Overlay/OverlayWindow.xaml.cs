@@ -291,6 +291,7 @@ public partial class OverlayWindow : Window
         }
         else
         {
+            Feed.Visibility = Visibility.Visible;
             Show(StageList, true);
             DrawLoading(phase == Phase.Loading);
         }
@@ -575,6 +576,8 @@ public partial class OverlayWindow : Window
         if (done > 0) share = Math.Max(share, LoadingRing.Share); // A stage may learn its size late. The ring must not go back.
         LoadingRing.Share = share;
         LoadingText.Text = $"{Math.Round(share * 100)}%";
+        LoadingText.FontSize = 26;
+        Show(LoadingHint, true);
     }
 
     private IEnumerable<string> ProblemList()
@@ -877,8 +880,12 @@ public partial class OverlayWindow : Window
         Loading.BeginAnimation(OpacityProperty, null);
         LoadingRing.Share = 1;
         LoadingText.Text = "Сохраняем звонок";
+        LoadingText.FontSize = 18; // Words, not a number: they must fit inside the ring.
+        Show(LoadingHint, false); // It is about the start of a call.
         Show(Loading, true);
         Show(StageList, false);
+        // The loading panel has no background: the conversation must not show through the ring (#132).
+        Feed.Visibility = Visibility.Hidden;
         if (rings.Count == 0) return;
         UpdateLayout();
         gathering = DesktopFlight.Gather(rings, LoadingRing);

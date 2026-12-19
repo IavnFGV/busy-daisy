@@ -1,4 +1,4 @@
-<Window x:Class="HandySteno.Overlay.OverlayWindow"
+﻿<Window x:Class="HandySteno.Overlay.OverlayWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
@@ -185,10 +185,11 @@
                                     <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
                                                      To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
                                     <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
+                                               MaxWidth="130" TextWrapping="Wrap" TextAlignment="Center"/>
                                 </Grid>
                                 <StackPanel x:Name="StageList"/>
-                                <TextBlock Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
+                                <TextBlock x:Name="LoadingHint" Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
                                            Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
                             </StackPanel>
                         </Grid>
