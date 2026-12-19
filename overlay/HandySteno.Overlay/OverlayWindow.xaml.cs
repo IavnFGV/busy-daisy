@@ -790,7 +790,7 @@ public partial class OverlayWindow : Window
         {
             case TrayAction.Settings:
                 DesktopFlight.Prepare(settings, settings.HeaderSign,
-                    () => settings.Preview(minutes is { IsVisible: true } ? minutes : this), from, sign);
+                    () => settings.Preview(minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? minutes : this), from, sign);
                 break;
             case TrayAction.Records:
                 var library = Minutes();
@@ -806,7 +806,7 @@ public partial class OverlayWindow : Window
     {
         if (closing || client.Installing) return;
         var wasVisible = settings.IsVisible;
-        var owner = minutes is { IsVisible: true } ? (Window)minutes : this;
+        var owner = minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? (Window)minutes : this;
         var section = support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording;
         await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : from, MenuIcon.Settings, sign,
             () => settings.Open(owner, SettingsButton, section, false),
