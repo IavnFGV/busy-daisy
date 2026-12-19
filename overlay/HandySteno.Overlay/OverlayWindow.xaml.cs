@@ -1243,6 +1243,13 @@ public partial class OverlayWindow : Window
         Close();
     }
 
+    /// <summary>The installer asks: saves the call and exits without questions.</summary>
+    internal void ExitForInstaller()
+    {
+        exitConfirmed = true;
+        ExitProgram();
+    }
+
     // #103 transitions 64 and 65: unfinished work asks first; "No" leaves the program working near the clock.
     private void ExitFromTray()
     {
