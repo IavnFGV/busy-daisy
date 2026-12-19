@@ -22,8 +22,8 @@ internal static class FlightMotion
 
     public static double MenuMorph(double progress) => Math.Clamp(progress * 2, 0, 1);
 
-    private static FlightBox Between(FlightBox a, FlightBox b, double t) => new(
+    internal static FlightBox Between(FlightBox a, FlightBox b, double t) => new(
         Mix(a.X, b.X, t), Mix(a.Y, b.Y, t), Mix(a.Width, b.Width, t), Mix(a.Height, b.Height, t));
 
-    private static double Mix(double a, double b, double t) => a + (b - a) * t;
+    internal static double Mix(double a, double b, double t) => a + (b - a) * t;
 }

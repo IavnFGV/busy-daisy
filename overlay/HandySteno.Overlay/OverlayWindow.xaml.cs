@@ -55,6 +55,8 @@ public partial class OverlayWindow : Window
     private Rect? meetingOrigin; // the button the minutes window grows out of, once
     private string? meetingCall;
     private bool hadCall, exitRequested, loaded;
+    private bool savingShown, finalizingCall;
+    private Task gathering = Task.CompletedTask;
     private ShownWindows hiddenWindows;
     private string? statusTold, loadingTold;
 
@@ -142,6 +144,7 @@ public partial class OverlayWindow : Window
             {
                 meeting?.FinishMotion();
                 FinishBarMotion();
+                if (client.Phase == Phase.Saving) Draw();
                 MicRing.RenderTransform = System.Windows.Media.Transform.Identity;
                 SystemRing.RenderTransform = System.Windows.Media.Transform.Identity;
                 Loading.BeginAnimation(OpacityProperty, null);
@@ -223,13 +226,24 @@ public partial class OverlayWindow : Window
         DrawTray();
         sound.Follow();
         if (client.Busy && !client.Past) hadCall = true;
+        if (finalizingCall) return;
         if (hadCall && client.Phase == Phase.Done && !client.Past)
         {
             hadCall = false;
-            if (!closing) Dispatcher.BeginInvoke(CallSaved);
+            if (!closing)
+            {
+                finalizingCall = true;
+                Dispatcher.BeginInvoke(new Action(CallSaved));
+                return;
+            }
         }
         var phase = Idle ? Phase.Idle : client.Phase;
         if (phase == Phase.Saving && bar) { SetBar(false); return; }
+        if (phase == Phase.Saving && barSize != null && RayMotion.Current.Allows(RayRole.Morph)) return;
+        var enteringSaving = phase == Phase.Saving && !savingShown;
+        var rings = enteringSaving && RayMotion.Current.Allows(RayRole.Morph) && IsVisible
+            ? CaptureSoundRings() : [];
+        savingShown = phase == Phase.Saving;
         var idle = phase == Phase.Idle;
         var panelVisible = !bar && WindowState != WindowState.Minimized;
         Show(RecordDot, !idle);
@@ -273,11 +287,7 @@ public partial class OverlayWindow : Window
         DrawMeeting();
         if (phase == Phase.Saving)
         {
-            Loading.BeginAnimation(OpacityProperty, null);
-            LoadingRing.Share = 1;
-            LoadingText.Text = "Сохраняем звонок";
-            Show(Loading, true);
-            Show(StageList, false);
+            ShowSavingRing(rings);
         }
         else
         {
@@ -430,7 +440,7 @@ public partial class OverlayWindow : Window
 
     private void DrawActivity(Phase phase)
     {
-        var showSound = client.Busy && phase != Phase.SaveFailed && !client.CoreLost && WindowState != WindowState.Minimized;
+        var showSound = client.Busy && phase != Phase.Saving && phase != Phase.SaveFailed && !client.CoreLost && WindowState != WindowState.Minimized;
         Show(Meters, showSound && !bar);
         Show(BarRings, showSound && bar);
         DrawSoundState();
@@ -862,13 +872,59 @@ public partial class OverlayWindow : Window
             ? SettingsSection.Update : SettingsSection.Recording),
     };
 
-    private void CallSaved()
+    private void ShowSavingRing(IReadOnlyList<(Rect Bounds, ImageSource Image)> rings)
     {
-        if (closing || client.Busy || client.Past) return;
-        Minutes().CallSaved();
-        HideCall();
-        setup = true;
-        Draw();
+        Loading.BeginAnimation(OpacityProperty, null);
+        LoadingRing.Share = 1;
+        LoadingText.Text = "Сохраняем звонок";
+        Show(Loading, true);
+        Show(StageList, false);
+        if (rings.Count == 0) return;
+        UpdateLayout();
+        gathering = DesktopFlight.Gather(rings, LoadingRing);
+    }
+
+    private List<(Rect Bounds, ImageSource Image)> CaptureSoundRings()
+    {
+        var rings = new List<(Rect, ImageSource)>();
+        foreach (var ring in new[] { MicRing, SystemRing })
+            if (DesktopFlight.ScreenBounds(ring) is { } bounds && DesktopFlight.CaptureElement(ring) is { } image)
+                rings.Add((bounds, image));
+        return rings;
+    }
+
+    private async void CallSaved()
+    {
+        try
+        {
+            if (closing || client.Busy || client.Past) return;
+            while (barSize != null && RayMotion.Current.Allows(RayRole.Morph) && !closing)
+                await Task.Delay(16);
+            if (closing || client.Busy || client.Past) return;
+            if (!savingShown && IsVisible && RayMotion.Current.Allows(RayRole.Morph))
+            {
+                var rings = CaptureSoundRings();
+                Show(Meters, false);
+                ShowSavingRing(rings);
+            }
+            await gathering;
+            if (closing || client.Busy || client.Past) return;
+            await Minutes().CallSaved(this, LoadingRing, meeting, HideCall);
+        }
+        catch (CoreException error) { Fail(error.Message); }
+        finally
+        {
+            if (!closing) meeting?.CloseForGood();
+            meeting = null;
+            savingShown = false;
+            finalizingCall = false;
+            if (!closing && !client.Busy)
+            {
+                HideCall();
+                setup = true;
+                Draw();
+            }
+        }
     }
 
     private void OpenMinutes(bool calls)
@@ -1101,7 +1157,11 @@ public partial class OverlayWindow : Window
             var duration = TimeSpan.FromMilliseconds(240);
             var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
             var height = new DoubleAnimation(from.Height, Height, duration) { EasingFunction = ease };
-            height.Completed += (_, _) => FinishBarMotion();
+            height.Completed += (_, _) =>
+            {
+                FinishBarMotion();
+                if (client.Phase == Phase.Saving) Draw();
+            };
             BeginAnimation(WidthProperty, new DoubleAnimation(from.Width, Width, duration) { EasingFunction = ease });
             BeginAnimation(LeftProperty, new DoubleAnimation(from.Left, Left, duration) { EasingFunction = ease });
             BeginAnimation(TopProperty, new DoubleAnimation(from.Top, Top, duration) { EasingFunction = ease });
