@@ -54,10 +54,11 @@
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
-                    <!-- Back to the list, as in Explorer and Windows settings; Alt+Left and the back button of a mouse do the same. -->
+                    <!-- Back to the list in place of the daisy: an arrow of rays that gathers into the daisy under the mouse.
+                         Alt+Left and the back button of a mouse do the same, as in Explorer. -->
                     <Button x:Name="BackButton" Click="SwitchPage" Margin="8,0,0,0" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True"
                             ToolTip="К записям (Alt+←)" AutomationProperties.Name="К записям">
-                        <Path Style="{StaticResource Icon}" Data="M7,0 L0,7 7,14 M0,7 L16,7"/>
+                        <local:MenuIconView Icon="Back" Width="26" Height="26"/>
                     </Button>
                     <local:RaySign x:Name="LibrarySign" Visibility="Collapsed" Width="24" Height="24" Margin="16,0,0,0"/>
                     <local:RaySign x:Name="DetachedSign" Width="32" Height="32" Margin="16,0,0,0" Visibility="Collapsed"

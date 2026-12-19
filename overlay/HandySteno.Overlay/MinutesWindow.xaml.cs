@@ -572,7 +572,7 @@ public partial class MinutesWindow : Window
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
-        Show(LibrarySign, !client.Detached);
+        Show(LibrarySign, !client.Detached && (calls || client.Recordings == null)); // In a record the back arrow stands there.
         Show(DetachedSign, client.Detached && !listening.Choice.Playable);
         if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
         if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;

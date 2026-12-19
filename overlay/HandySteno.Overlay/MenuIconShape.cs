@@ -1,7 +1,7 @@
 namespace HandySteno.Overlay;
 
 /// <summary>Menu icons drawn from rays (design/ray-icons-chosen.js). The tail is last and is part of the drawing.</summary>
-public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More }
+public enum MenuIcon { Record, Records, Settings, ShowCall, Stop, OpenFile, Update, Write, Phone, Camera, Speaker, Project, Rename, Delete, Close, More, Back }
 
 internal static class MenuIconShape
 {
@@ -30,6 +30,7 @@ internal static class MenuIconShape
         MenuIcon.Delete => Bin(),
         MenuIcon.Close => Cross(),
         MenuIcon.More => Dots(),
+        MenuIcon.Back => Outline([[new(.34, 0), new(-.62, 0)], [new(-.2, -.42), new(-.62, 0), new(-.2, .42)]], new(.44, 0), new(.66, 0)),
         _ => throw new ArgumentOutOfRangeException(nameof(icon), icon, null),
     };
 
