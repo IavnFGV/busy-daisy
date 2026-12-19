@@ -54,6 +54,19 @@ public partial class MinutesWindow : Window
         this.starting = starting;
         InitializeComponent();
         Native.ThemeFrame(this);
+        // Back to the list: Alt+Left and the back button of a mouse, as in Explorer.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.SystemKey != Key.Left || Keyboard.Modifiers != ModifierKeys.Alt || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.XButton1 || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
         Feed.SearchChanged += (index, count) =>
@@ -593,7 +606,10 @@ public partial class MinutesWindow : Window
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
         CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File == null && client.Busy ? "Вернуться к звонку" : "Вернуться к записи" : "Все записи";
-        Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
+        // In the main window a record goes back by the arrow on the left; a separate window keeps «Все записи», it opens another window.
+        var back = !calls && !client.Detached && client.Recordings != null;
+        Show(BackButton, back);
+        Show(CallsButton, !back && (client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null)));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);

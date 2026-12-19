@@ -105,8 +105,9 @@ internal static class MenuIconShape
     // Three dots in a row, each a small ring of rays; the tail lights the middle of the last one.
     private static RayStroke[] Dots()
     {
-        Point[] Ring(double x) => Enumerable.Range(0, 9).Select(i => new Point(x + .11 * Math.Sin(Math.Tau * i / 8), .11 * Math.Cos(Math.Tau * i / 8))).ToArray();
-        return Outline([Ring(-.6), Ring(0), Ring(.6)], new(.6, -.035), new(.6, .035));
+        // Two rings in each dot fill it: from afar it reads as a solid dot.
+        Point[] Ring(double x, double r) => Enumerable.Range(0, 9).Select(i => new Point(x + r * Math.Sin(Math.Tau * i / 8), r * Math.Cos(Math.Tau * i / 8))).ToArray();
+        return Outline([Ring(-.62, .17), Ring(-.62, .08), Ring(0, .17), Ring(0, .08), Ring(.62, .17), Ring(.62, .08)], new(.62, -.04), new(.62, .04));
     }
 
     private readonly record struct Point(double X, double Y);

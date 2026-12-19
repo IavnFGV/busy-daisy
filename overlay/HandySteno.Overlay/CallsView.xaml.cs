@@ -797,6 +797,7 @@ public partial class CallsView : UserControl
             more = Quiet("Ещё", () => OpenMenu(false, from: more!), MenuIcon.More);
             more.ToolTip = "Ещё: открыть, переименовать, удалить";
             more.Style = (Style)list.FindResource("Bare");
+            ((MenuIconView)more.Content).Width = ((MenuIconView)more.Content).Height = 32;
             // Under the mouse «⋯» and the next step for a file, if there is one. Everything else is in the menu.
             buttons.Children.Add(action);
             buttons.Children.Add(more);
