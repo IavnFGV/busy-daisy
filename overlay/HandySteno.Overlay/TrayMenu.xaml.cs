@@ -81,7 +81,7 @@ public partial class TrayMenu : Window
         TipText.Visibility = TipText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
         Announce.Changed(StateText, StateText.Text, ref stateTold);
         Announce.Changed(TipText, TipText.Text, ref tipTold);
-        RecordText.Text = now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Записать звонок" : now.Record;
+        RecordText.Text = now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Начать стенограмму" : now.Record;
         System.Windows.Automation.AutomationProperties.SetName(RecordButton, RecordText.Text);
         RecordIcon.Icon = now.Recording ? MenuIcon.Stop : MenuIcon.Record;
         RecordButton.IsEnabled = now.MenuRecord != TrayAction.None;

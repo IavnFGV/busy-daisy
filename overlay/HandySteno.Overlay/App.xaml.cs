@@ -160,7 +160,7 @@ public partial class App : Application
         var records = TaskbarIcon(icons, MenuIcon.Records);
         foreach (var (title, command, icon) in new[]
         {
-            ("Записать звонок", "prepare", record),
+            ("Начать стенограмму", "prepare", record),
             ("Все записи", "records", records),
             ("Последняя запись", "recent", records),
         })
