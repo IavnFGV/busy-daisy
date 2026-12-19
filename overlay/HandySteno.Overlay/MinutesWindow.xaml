@@ -73,6 +73,17 @@
                                Text="Распознавание ещё идёт. Текст доступен только для чтения: собеседников можно будет поправить, когда файл распознается целиком."/>
                 </DockPanel>
             </Border>
+            <Border x:Name="RecoveredNote" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9"
+                    Margin="18,4,18,4" Padding="14,4,4,4" Visibility="Collapsed">
+                <DockPanel>
+                    <Button DockPanel.Dock="Right" Content="Скрыть" Click="DismissRecovered" Style="{StaticResource Quiet}"
+                            ToolTip="Убрать строку о восстановленном звонке"/>
+                    <Button DockPanel.Dock="Right" Content="Открыть" Click="OpenRecovered" Style="{StaticResource Quiet}"
+                            Foreground="{DynamicResource AccentText}" FontWeight="SemiBold" Margin="8,0,0,0" Padding="8,0"/>
+                    <TextBlock x:Name="RecoveredText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+            </Border>
             <local:MinutesBar x:Name="Strip" DockPanel.Dock="Bottom"/>
             <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <local:PlayerBar x:Name="Player" DockPanel.Dock="Bottom" Visibility="Collapsed"/>

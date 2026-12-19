@@ -11,6 +11,8 @@ public sealed record Device(string Id, string Name)
 }
 
 public sealed record Notice(string Code, string Level, string Message);
+/// <summary>A call the core finished from its journal after a crash. Title is null when the user never named it.</summary>
+public sealed record RecoveredCall(string Id, string? Title);
 public sealed record Speaker(int Id, string Name, int Count);
 /// <summary>One model being loaded: waiting, loading, ready or failed. Total is 0 when steps are unknown.</summary>
 public sealed record Stage(string Id, string State, int Done, int Total);

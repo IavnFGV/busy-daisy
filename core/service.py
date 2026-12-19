@@ -125,17 +125,25 @@ class CallService:
         self.pump_thread = None
         self.utterances = {}
         self.hearing = {}
-        recovery_errors = set(recover_recordings(recordings.folder)) if recordings is not None else set()
+        recovered, recovery_errors = [], set()
+        if recordings is not None:
+            for event in recover_recordings(recordings.folder):
+                if event[0] == 'recovered':
+                    recovered.append(dict(id=event[1], title=event[2]))
+                else:
+                    recovery_errors.add(event[1])
         notices = [dict(code=f'recovery_{error}', level='error', message=f'Не удалось восстановить расшифровку ({error})')
                    for error in sorted(recovery_errors)]
+        recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices, recordings=recordings and recordings.state(),
+                          session=None, notices=notices, recovered=recovered, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), file_job=None, file_jobs=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
         self.commands = dict(start=self.start, set_recordings=self.set_recordings,
-                             keep_sound=self.keep_sound, stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
+                             keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
+                             stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
@@ -394,6 +402,14 @@ class CallService:
             self.send(type='recordings', recordings=state)
         self.tidying.set()
         return changed
+
+    def dismiss_recovered(self):
+        with self.lock:
+            changed = bool(self.state['recovered'])
+            if changed:
+                self.state['recovered'] = []
+                self.send(type='recovered', recovered=[])
+            return changed
 
     def tidy_loop(self):
         while not self.closed:

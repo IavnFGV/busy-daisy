@@ -298,7 +298,7 @@ def recover_recordings(root):
     except FileNotFoundError:
         return
     except OSError as error:
-        yield type(error).__name__
+        yield 'error', type(error).__name__
         return
     for folder in folders:
         journal = folder / JOURNAL
@@ -322,8 +322,14 @@ def recover_recordings(root):
                 rows = merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
                 write_transcript(folder, rows)
                 journal.unlink()
+                from recording_info import read_info
+                try:
+                    title = read_info(folder)['title']
+                except (OSError, ValueError, TypeError):
+                    title = None
+                yield 'recovered', folder.name, title
         except Exception as error:
-            yield type(error).__name__
+            yield 'error', type(error).__name__
 
 
 def write_transcript(folder, rows):

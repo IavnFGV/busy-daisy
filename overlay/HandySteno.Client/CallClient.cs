@@ -74,6 +74,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Device> Microphones { get; private set; } = [];
     public IReadOnlyList<Device> Outputs { get; private set; } = [];
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
+    /// <summary>Calls finished from the journal on this start of the core, until the user hides them.</summary>
+    public IReadOnlyList<RecoveredCall> Recovered { get; private set; } = [];
     /// <summary>Null when this core does not let the folder be chosen.</summary>
     public RecordingsFolder? Recordings { get; private set; }
     /// <summary>Video Descriptor is on this computer. Null when it is not or the core does not say.</summary>
@@ -153,6 +155,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
     public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
+    /// <summary>Puts away the line about calls finished after a crash.</summary>
+    public Task<bool> DismissRecoveredAsync() => Command("dismiss_recovered", new { });
     /// <summary>Switches the microphone of the call in Windows, so for every program.</summary>
     public Task<bool> MuteAsync(bool muted) => Command("mute_mic", new { muted });
     /// <summary>Answers <see cref="Microphone.Ask"/>: the microphone is on. Changes the icon, not the microphone.</summary>
@@ -354,6 +358,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 LocalProcessing = state.GetProperty("processing").GetString() == "local";
                 ReadDevices(state.GetProperty("devices"));
                 Notices = Read<Notice[]>(state, "notices");
+                Recovered = state.TryGetProperty("recovered", out var recovered) ? recovered.Deserialize<RecoveredCall[]>(Json) ?? [] : [];
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
@@ -377,6 +382,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 break;
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
+            case "recovered": Recovered = Read<RecoveredCall[]>(message, "recovered"); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "vd_import": VdImport = message.GetProperty("vd_import").Deserialize<VdImport?>(Json); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;

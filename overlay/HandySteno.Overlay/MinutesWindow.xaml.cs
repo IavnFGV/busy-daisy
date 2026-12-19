@@ -321,6 +321,18 @@ public partial class MinutesWindow : Window
         if (text != null) hintTimer.Start();
     }
 
+    private string RecoveredTitle(RecoveredCall recovered) =>
+        recovered.Title is { Length: > 0 } title ? title
+        : client.Calls?.FirstOrDefault(call => call.Id == recovered.Id) is { } saved ? Shelf.Title(saved) : "Звонок";
+
+    // #103 transitions 57, 58: plain line and buttons, no animation.
+    private void OpenRecovered(object sender, RoutedEventArgs e)
+    {
+        if (client.Recovered.FirstOrDefault() is { } recovered) CallsPage.Open(recovered.Id);
+    }
+
+    private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
+
     private string RecordTitle() => client.Title is { Length: > 0 } title ? title
         : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : "Запись из файла"
         : client.Started is { } started ? "Звонок, " + CallsText.Title(started, DateTime.Now).ToLower(CallsText.Russian) : "Звонок";
@@ -494,6 +506,10 @@ public partial class MinutesWindow : Window
         Show(Intake, intake);
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial);
+        var recovered = calls ? client.Recovered.FirstOrDefault() : null;
+        Show(RecoveredNote, recovered != null);
+        if (recovered != null)
+            RecoveredText.Text = "Звонок восстановлен после сбоя: " + RecoveredTitle(recovered);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);
