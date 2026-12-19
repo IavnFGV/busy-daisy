@@ -13,6 +13,7 @@
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />
+    <Compile Include="..\HandySteno.Overlay\SingleInstance.cs" Link="SingleInstance.cs" />
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />

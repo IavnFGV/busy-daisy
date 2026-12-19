@@ -554,7 +554,7 @@ public partial class OverlayWindow : Window
         trayMenu.Show(DescribeTray(), tray?.Bounds());
     }
 
-    private void ShowFromTray()
+    internal void ShowFromTray()
     {
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
