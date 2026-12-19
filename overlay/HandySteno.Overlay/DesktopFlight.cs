@@ -174,8 +174,8 @@ internal sealed class DesktopFlight : Window
     }
 
     internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false) =>
-        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly);
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal);
 
     private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
         bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,

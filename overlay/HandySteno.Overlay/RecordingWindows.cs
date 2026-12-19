@@ -81,13 +81,23 @@ internal sealed class RecordingWindows(MinutesWindow library, CallClient client,
             var bounds = DesktopFlight.ScreenBounds(window);
             var target = window.DetachedLanding();
             var preview = window.DetachedTrack ? null : DesktopFlight.Capture(window, window.DetachedSign);
-            window.Hide();
-            if (cloaked) Native.Cloak(window, false);
-            await DesktopFlight.Play(DesktopFlight.ScreenBounds(sign), bounds, target, preview, state: window.DetachedSign.State);
+            window.Opacity = 1;
+            window.ShowActivated = true;
+            // Cloaked, the window stays shown and drawn during the flight and appears with its last frame:
+            // shown only after the flight, its first frame would be empty.
+            if (!cloaked) window.Hide();
+            var revealed = false;
+            void Reveal()
+            {
+                if (revealed || !cloaked) return;
+                revealed = true;
+                Native.Cloak(window, false);
+                if (window.IsVisible) window.Activate();
+            }
+            try { await DesktopFlight.Play(DesktopFlight.ScreenBounds(sign), bounds, target, preview, state: window.DetachedSign.State, reveal: Reveal); }
+            finally { Reveal(); }
             if (windows.ContainsKey(id))
             {
-                window.Opacity = 1;
-                window.ShowActivated = true;
                 window.Restore();
                 await window.DetachedUnroll(reverse: false);
             }
