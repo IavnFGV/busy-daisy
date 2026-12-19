@@ -2,7 +2,9 @@ namespace HandySteno.Overlay;
 
 internal readonly record struct SignMorph(double Value, double Target)
 {
-    internal const double Duration = .35;
+    internal const double Duration = .6;
+    internal static SignMorph Icon => new(0, 0);
+    internal SignMorph Hover(bool hovered, bool allowed) => allowed ? this with { Target = hovered ? 1 : 0 } : Icon;
     internal static SignMorph Daisy => new(1, 1);
     internal bool Moving => Value != Target;
 

@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Controls;
 
 namespace HandySteno.Overlay;
 
@@ -28,9 +29,32 @@ public sealed class MenuIconView : FrameworkElement
         new FrameworkPropertyMetadata(0.0, FrameworkPropertyMetadataOptions.AffectsRender));
 
     private readonly object? defaultInk;
+    internal RayHover? Hover { get; private set; }
+
+    internal static void UpdateDot(Button gear, FrameworkElement dot, bool newer)
+    {
+        dot.Visibility = newer ? Visibility.Visible : Visibility.Collapsed;
+        var name = newer ? "Настройки, есть новая версия" : "Настройки";
+        gear.ToolTip = name;
+        System.Windows.Automation.AutomationProperties.SetName(gear, name);
+    }
+
+    private void AttachHover()
+    {
+        if (Hover != null) return;
+        for (var parent = VisualTreeHelper.GetParent(this); parent != null; parent = VisualTreeHelper.GetParent(parent))
+        {
+            if (parent is Button or ListBoxItem)
+            {
+                Hover = new RayHover(this, (FrameworkElement)parent);
+                break;
+            }
+        }
+    }
 
     public MenuIconView()
     {
+        Loaded += (_, _) => AttachHover();
         IsHitTestVisible = false;
         Focusable = false;
         SetResourceReference(InkProperty, "Ink");

@@ -6,6 +6,26 @@ namespace HandySteno.Tests;
 public class SignMorphTests
 {
     [Fact]
+    public void ButtonHoverEntersLeavesAndReverses()
+    {
+        var hovering = SignMorph.Icon.Hover(true, true);
+        Assert.Equal(SignMorph.Daisy, hovering.Advance(.6));
+        var halfway = hovering.Advance(.3);
+        var leaving = halfway.Hover(false, true);
+        Assert.Equal(halfway.Value, leaving.Value);
+        Assert.Equal(SignMorph.Icon, leaving.Advance(.3));
+        Assert.Equal(SignMorph.Icon, SignMorph.Daisy.Hover(false, true).Advance(.6));
+    }
+
+    [Fact]
+    public void ButtonHoverWithAnimationDisabledKeepsIcon()
+    {
+        Assert.Equal(SignMorph.Icon, SignMorph.Icon.Hover(true, false));
+        Assert.Equal(SignMorph.Icon, SignMorph.Daisy.Hover(true, false));
+        Assert.Equal(SignMorph.Icon, SignMorph.Icon.Hover(true, true).Advance(.3).Hover(false, false));
+    }
+
+    [Fact]
     public void EachHoverTogglesTheTarget()
     {
         var gear = SignMorph.Daisy.Toggle(true).Advance(SignMorph.Duration);

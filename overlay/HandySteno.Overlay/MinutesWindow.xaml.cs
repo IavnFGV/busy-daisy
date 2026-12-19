@@ -321,6 +321,8 @@ public partial class MinutesWindow : Window
         if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new(paths, []));
     }
     internal void FocusFileButton() => OpenFileButton.Focus();
+    internal void SetUpdateDot(bool newer) => MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+
     private void OpenSettings(object sender, RoutedEventArgs e) => SettingsOpening?.Invoke((Button)sender);
 
     internal void CloseForGood()

@@ -1,5 +1,4 @@
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -23,9 +22,7 @@ public partial class SettingsWindow : Window
     private readonly Size minimum;
     private Button? openedFrom;
     private bool ending, captureUnsaved, leaving;
-    private SignMorph headerMorph = SignMorph.Daisy;
-    private readonly Stopwatch morphClock = new();
-    private readonly RayTicker morphTicker;
+    private readonly RayHover headerMorph;
 
     // Flight callers always take the resting sign, including departure on restart.
     internal FrameworkElement HeaderSign
@@ -33,7 +30,7 @@ public partial class SettingsWindow : Window
         get { ResetHeaderSign(); return HeaderSignView; }
     }
 
-    internal double HeaderSignMorph => headerMorph.Value;
+    internal double HeaderSignMorph => HeaderSignView.Morph;
 
     internal Func<Rect?>? TrayTarget { get; set; }
 
@@ -41,8 +38,7 @@ public partial class SettingsWindow : Window
     {
         this.support = support;
         InitializeComponent();
-        morphTicker = new RayTicker(() => CompositionTarget.Rendering += MorphFrame,
-            () => CompositionTarget.Rendering -= MorphFrame);
+        headerMorph = new RayHover(HeaderSignView);
         IsVisibleChanged += (_, _) => { if (!IsVisible) ResetHeaderSign(); };
         minimum = new Size(MinWidth, MinHeight);
         SettingsScreen.Use(client, preparation);
@@ -194,32 +190,9 @@ public partial class SettingsWindow : Window
             ToggleHeaderSign();
     }
 
-    internal void ToggleHeaderSign()
-    {
-        headerMorph = headerMorph.Toggle(RayMotion.Current.Allows(RayRole.Morph));
-        morphClock.Restart();
-        DrawHeaderMorph();
-    }
+    internal void ToggleHeaderSign() => headerMorph.Toggle();
 
-    internal void ResetHeaderSign()
-    {
-        headerMorph = SignMorph.Daisy;
-        morphClock.Reset();
-        DrawHeaderMorph();
-    }
-
-    private void MorphFrame(object? sender, EventArgs e)
-    {
-        headerMorph = headerMorph.Advance(morphClock.Elapsed.TotalSeconds);
-        morphClock.Restart();
-        DrawHeaderMorph();
-    }
-
-    private void DrawHeaderMorph()
-    {
-        HeaderSignView.Morph = headerMorph.Value;
-        morphTicker.Want(headerMorph.Moving);
-    }
+    internal void ResetHeaderSign() => headerMorph.Reset();
 
     // #123 transition 35: the sign flies up for a moment and comes back.
     private void FlashSign()

@@ -91,6 +91,7 @@ public partial class TrayMenu : Window
     private void Choose(TrayAction action, FrameworkElement? button = null, FrameworkElement? icon = null)
     {
         if (moving) return;
+        (icon as MenuIconView)?.Hover?.Reset();
         var from = button == null ? null : DesktopFlight.ScreenBounds(button);
         var sign = icon == null ? null : DesktopFlight.ScreenBounds(icon);
         HideNow();
@@ -101,9 +102,12 @@ public partial class TrayMenu : Window
     private void Records(object sender, RoutedEventArgs e) => Choose(TrayAction.Records, RecordsButton, RecordsIcon);
     private void Exit(object sender, RoutedEventArgs e) => Choose(TrayAction.Exit);
 
+    internal void SetUpdateDot(bool newer) => MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+
     private void OpenSettings(object sender, RoutedEventArgs e)
     {
         if (moving) return;
+        SettingsIcon.Hover?.Reset();
         var from = DesktopFlight.ScreenBounds(SettingsButton);
         var sign = DesktopFlight.ScreenBounds(SettingsIcon);
         HideNow();

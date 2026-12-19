@@ -50,6 +50,24 @@ public partial class OverlayWindow
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок списка не полетел.");
             await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1 && !DesktopFlight.Flying, "Список не открылся.");
             DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"list-menu-{theme}.png"));
+            var gear = Minutes().SettingsIcon;
+            if (Minutes().NewDot.Visibility != Visibility.Visible)
+                throw new InvalidOperationException("На шестерёнке списка нет точки обновления.");
+            var hoverUser = RayMotion.Current.User;
+            var hoverWindows = RayMotion.Current.Windows;
+            RayMotion.Current.User = RayMotion.Current.Windows = true;
+            try
+            {
+                gear.Hover!.SetHovered(true);
+                await WaitFor(() => gear.Morph == 1, "Шестерёнка списка не превратилась в ромашку.");
+                DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-hover-{theme}.png"));
+            }
+            finally
+            {
+                gear.Hover!.Reset();
+                RayMotion.Current.User = hoverUser;
+                RayMotion.Current.Windows = hoverWindows;
+            }
             Minutes().Hide();
             await Task.Delay(350);
             var animations = RayMotion.Current.Windows;

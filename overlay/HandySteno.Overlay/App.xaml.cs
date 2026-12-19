@@ -94,6 +94,7 @@ public partial class App : Application
         })));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+        if (demo) support.Updates.UseDemoRelease();
         if (menuShots == null) Guard(() => SetTaskbarMenu(demo));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
         {

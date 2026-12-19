@@ -225,6 +225,7 @@ public partial class OverlayWindow : Window
 
     private void Draw()
     {
+        DrawUpdateDots();
         DesktopFlight.ClearPrepared();
         DrawTray();
         sound.Follow();
@@ -302,10 +303,6 @@ public partial class OverlayWindow : Window
         Announce.Changed(LoadingText, phase == Phase.Saving ? "saving" : "", ref loadingTold); // a key, not the text with its percent
         Feed.Draw(Loading.Visibility == Visibility.Visible);
         var newer = support.Updates.State == UpdateState.Available;
-        Show(NewDot, newer);
-        var settingsName = newer ? "Настройки, есть обновление" : "Настройки";
-        SettingsButton.ToolTip = settingsName;
-        AutomationProperties.SetName(SettingsButton, settingsName);
         Show(VersionButton, idle);
         Show(AllRecordsButton, !idle || !prepared);
         Show(CallsPanel, client.Recordings != null);
@@ -770,11 +767,20 @@ public partial class OverlayWindow : Window
         }
     }
 
+    private void DrawUpdateDots()
+    {
+        var newer = support.Updates.State == UpdateState.Available;
+        MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+        minutes?.SetUpdateDot(newer);
+        trayMenu?.SetUpdateDot(newer);
+    }
+
     private void ShowTrayMenu()
     {
         if (trayMenu is null)
         {
             trayMenu = new TrayMenu();
+            trayMenu.SetUpdateDot(support.Updates.State == UpdateState.Available);
             trayMenu.Preparing += (action, from, sign) => app.Guard(() => PrepareTray(action, from, sign));
             trayMenu.Chosen += (action, from, sign) => app.Guard(() => FromTray(action, from, sign));
             trayMenu.Settings += (from, sign) => app.Guard(() => OpenSettingsFromTray(from, sign));
@@ -881,22 +887,29 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private MinutesWindow Minutes() => minutes ??= new MinutesWindow(client, sound, files,
-        button => OpenSettings(button, SettingsSection.Minutes), () => starting)
+    private MinutesWindow Minutes() => minutes ??= CreateMinutes();
+
+    private MinutesWindow CreateMinutes()
     {
-        PrepareCall = () =>
+        var window = new MinutesWindow(client, sound, files,
+            button => OpenSettings(button, SettingsSection.Minutes), () => starting)
         {
-            ShowFromTray();
-            prepareSource = () => minutes is { IsVisible: true } m ? DesktopFlight.ScreenBounds(m.NewCallButton) : null;
-            if (client.Busy) { if (bar) SetBar(false); }
-            else PrepareAgain(this, new RoutedEventArgs());
-        },
-        RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
-        VisibilityChanged = DrawTray,
-        TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
-        SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
-            ? SettingsSection.Update : SettingsSection.Recording),
-    };
+            PrepareCall = () =>
+            {
+                ShowFromTray();
+                prepareSource = () => minutes is { IsVisible: true } m ? DesktopFlight.ScreenBounds(m.NewCallButton) : null;
+                if (client.Busy) { if (bar) SetBar(false); }
+                else PrepareAgain(this, new RoutedEventArgs());
+            },
+            RecordsShown = () => { if (client.Busy && !bar && client.Phase != Phase.Saving) SetBar(true); },
+            VisibilityChanged = DrawTray,
+            TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
+            SettingsOpening = button => OpenSettings(button, support.Updates.State == UpdateState.Available
+                ? SettingsSection.Update : SettingsSection.Recording),
+        };
+        window.SetUpdateDot(support.Updates.State == UpdateState.Available);
+        return window;
+    }
 
     private void ShowSavingRing(IReadOnlyList<(Rect Bounds, ImageSource Image)> rings)
     {
@@ -1062,6 +1075,7 @@ public partial class OverlayWindow : Window
         var wasVisible = settings.IsVisible;
         var start = DesktopFlight.ScreenBounds(from);
         var icon = DesktopFlight.MenuSign(from);
+        icon?.Hover?.Reset();
         var sign = icon == null ? null : DesktopFlight.ScreenBounds(icon);
         await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : start,
             icon?.Icon ?? (section == SettingsSection.Feedback ? MenuIcon.Write : MenuIcon.Settings), sign,
