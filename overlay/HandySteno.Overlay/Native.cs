@@ -1,4 +1,4 @@
-using System.Runtime.InteropServices;
+﻿using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
@@ -142,7 +142,10 @@ internal static class Native
             System.Windows.Automation.AutomationElement.ControlTypeProperty, System.Windows.Automation.ControlType.Button));
         foreach (System.Windows.Automation.AutomationElement item in buttons)
         {
-            if (!item.Current.Name.Contains("Стенограф", StringComparison.OrdinalIgnoreCase)) continue;
+            // Windows names the button after the executable ("HandySteno - 1 running window"), not the window title.
+            var name = item.Current.Name;
+            if (!name.StartsWith("HandySteno", StringComparison.OrdinalIgnoreCase)
+                && !name.StartsWith("Стенограф", StringComparison.OrdinalIgnoreCase)) continue;
             var box = item.Current.BoundingRectangle;
             if (box.IsEmpty) continue;
             return new System.Drawing.Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);
