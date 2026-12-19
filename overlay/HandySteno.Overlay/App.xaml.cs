@@ -15,6 +15,7 @@ public partial class App : Application
     private readonly ScreenPrivacy privacy = new();
     private bool dark, contrast;
     private SettingsLoss loss;
+    private SingleInstance? instance;
     private CallSupport? support;
     private OverlayWindow? window;
     internal Preferences Options { get; private set; } = new();
@@ -67,6 +68,14 @@ public partial class App : Application
         }
         // An invented call must not get into the journal of real ones.
         var demo = e.Args.Contains("--demo");
+        instance = SingleInstance.Take(demo ? @"Local\HandySteno-demo" : @"Local\HandySteno",
+            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero);
+        if (instance == null)
+        {
+            Shutdown(0);
+            return;
+        }
+        instance.OnSecondCopy(() => Dispatcher.BeginInvoke(() => Guard(() => window?.ShowFromTray())));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
@@ -116,6 +125,7 @@ public partial class App : Application
     protected override void OnExit(ExitEventArgs e)
     {
         window?.RemoveTrayIcon();
+        instance?.Dispose();
         privacy.Dispose();
         base.OnExit(e);
     }

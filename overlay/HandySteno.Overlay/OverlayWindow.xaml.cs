@@ -535,7 +535,7 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private void ShowFromTray()
+    internal void ShowFromTray()
     {
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
