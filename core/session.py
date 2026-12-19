@@ -6,6 +6,7 @@ from dataclasses import asdict, dataclass
 import errno
 from heapq import merge
 import json
+import logging
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
@@ -28,6 +29,109 @@ from segment import OVERLAP, RATE, Piece, Segmenter, stitch
 MODEL_IDLE_S = 30
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
 MODEL_POLL_S = 0.05
+RECOGNITION_BACKLOG_S = 120
+
+log = logging.getLogger(__name__)
+
+
+@dataclass(frozen=True)
+class Gap:
+    """A span of sound skipped to keep an audio queue bounded."""
+
+    start: int
+    end: int
+
+
+class _Entry:
+    __slots__ = ('track', 'value', 'start', 'end', 'gap')
+
+    def __init__(self, track, value, start, end, gap):
+        self.track, self.value, self.start, self.end, self.gap = track, value, start, end, gap
+
+
+class BoundedAudio:
+    """Audio queue bounded by seconds of sound per track; oldest blocks become a Gap."""
+
+    def __init__(self, limit=None, *, track=None, label='распознавания'):
+        self.limit = RECOGNITION_BACKLOG_S * RATE if limit is None else limit
+        self.track = track
+        self.label = label
+        self.items = deque()
+        self.held = dict.fromkeys(TRACKS, 0)
+        self.dropped = dict.fromkeys(TRACKS, 0)
+        self.next = dict.fromkeys(TRACKS, 0)
+        self.condition = threading.Condition()
+
+    def put(self, item):
+        if self.track is None:
+            track, value = item
+        else:
+            track, value = self.track, item
+        with self.condition:
+            if value is None:
+                self.items.append(_Entry(track, None, None, None, False))
+            else:
+                start = self.next[track]
+                end = start + len(value)
+                self.next[track] = end
+                self.held[track] += len(value)
+                entry = _Entry(track, value, start, end, False)
+                self.items.append(entry)
+                self.trim(track, entry)
+            self.condition.notify()
+
+    def trim(self, track, newest):
+        skipped = 0
+        while self.held[track] > self.limit:
+            victim = None
+            for entry in self.items:
+                if entry.track == track and not entry.gap and entry is not newest:
+                    victim = entry
+                    break
+            if victim is None:
+                break
+            start, end = victim.start, victim.end
+            skipped += end - start
+            self.held[track] -= end - start
+            self.dropped[track] += end - start
+            previous = None
+            for entry in self.items:
+                if entry is victim:
+                    break
+                if entry.track == track:
+                    previous = entry
+            if previous is not None and previous.gap and previous.end >= start:
+                previous.end = max(previous.end, end)
+                self.items.remove(victim)
+            else:
+                self.items[self.items.index(victim)] = _Entry(track, None, start, end, True)
+        if skipped:
+            log.warning('Очередь %s: пропущено %.3f с (%s)', self.label, self.dropped[track] / RATE, track)
+
+    def unwrap(self, entry):
+        value = Gap(entry.start, entry.end) if entry.gap else entry.value
+        if entry.track in self.held and not entry.gap and entry.value is not None:
+            self.held[entry.track] -= len(entry.value)
+        return value if self.track is not None else (entry.track, value)
+
+    def get(self):
+        with self.condition:
+            self.condition.wait_for(lambda: bool(self.items))
+            return self.unwrap(self.items.popleft())
+
+    def get_nowait(self):
+        with self.condition:
+            if not self.items:
+                raise Empty
+            return self.unwrap(self.items.popleft())
+
+    def empty(self):
+        with self.condition:
+            return not self.items
+
+    def qsize(self):
+        with self.condition:
+            return len(self.items)
 
 
 class ModelStalled(TimeoutError):
@@ -111,9 +215,12 @@ def same_piece(a, b):
 
 
 class Jobs:
-    def __init__(self):
+    def __init__(self, limit=None):
         self.ready = threading.Condition()
         self.required = deque()
+        self.limit = RECOGNITION_BACKLOG_S * RATE if limit is None else limit
+        self.required_samples = dict.fromkeys(TRACKS, 0)
+        self.dropped = dict.fromkeys(TRACKS, 0)
         self.drafts = {}
         self.early = {}
         self.running_early = None
@@ -124,6 +231,45 @@ class Jobs:
         self.waits = []
         self.pending_peak = 0
         self.execution_max = 0
+
+    @staticmethod
+    def gap_for(piece):
+        start = piece.seam if piece.seam is not None else piece.speech_start
+        end = max(start, piece.speech_end)
+        return Piece('gap', start, EMPTY_PCM, start, end, None)
+
+    def trim(self, track, newest):
+        skipped = 0
+        while self.required_samples[track] > self.limit:
+            victim = None
+            for index, job in enumerate(self.required):
+                piece = job[2]
+                if job[1] == track and piece.kind != 'gap' and len(piece.samples) and job is not newest:
+                    victim = index
+                    break
+            if victim is None:
+                break
+            queued, _, piece, candidate = self.required[victim]
+            self.required_samples[track] -= len(piece.samples)
+            if candidate is not None:
+                candidate.cancelled = True
+            gap = self.gap_for(piece)
+            skipped += gap.speech_end - gap.speech_start
+            previous = None
+            for index in range(victim - 1, -1, -1):
+                if self.required[index][1] == track:
+                    previous = index
+                    break
+            if previous is not None and self.required[previous][2].kind == 'gap' and \
+                    gap.speech_start <= self.required[previous][2].speech_end:
+                old = self.required[previous][2]
+                merged = Piece('gap', old.origin, EMPTY_PCM, old.speech_start,
+                               max(old.speech_end, gap.speech_end), None)
+                self.required[previous] = (self.required[previous][0], track, merged, self.required[previous][3])
+                del self.required[victim]
+            else:
+                self.required[victim] = (queued, track, gap, None)
+        return skipped
 
     def put(self, track, piece):
         with self.ready:
@@ -140,6 +286,13 @@ class Jobs:
                         candidate.cancelled = True
                 self.required.append(job)
                 self.pending_peak = max(self.pending_peak, len(self.required))
+                if piece.kind != 'gap':
+                    self.required_samples[track] += len(piece.samples)
+                    skipped = self.trim(track, job)
+                    if skipped:
+                        self.dropped[track] += skipped
+                        log.warning('Очередь распознавания: пропущено %.3f с (%s)',
+                                    self.dropped[track] / RATE, track)
             self.ready.notify()
 
     def offer(self, track, piece):
@@ -168,6 +321,8 @@ class Jobs:
             self.queued_at = None
             if self.required:
                 queued, track, piece, self.running_early = self.required.popleft()
+                if piece.kind != 'gap':
+                    self.required_samples[track] -= len(piece.samples)
                 self.queued_at = queued
                 self.running_since = time.perf_counter()
                 self.waits.append(self.running_since - queued)
@@ -391,7 +546,7 @@ class Session:
         self.duration = duration
         self.models = models
         self.events = SimpleQueue()
-        self.audio = SimpleQueue()
+        self.audio = BoundedAudio()
         self.jobs = Jobs()
         self.jobs.early_disabled = not early
         self.latency_parts = {name: [] for name in ('waiting', 'queue', 'recognition', 'rest')}
@@ -401,7 +556,7 @@ class Session:
         self.diar_factory = diar_factory
         self.reference = reference
         self.diar_state = 'pending' if diar_factory or settings.get('diarization_models') else 'off'
-        self.diar_audio = SimpleQueue()
+        self.diar_audio = BoundedAudio(track='system', label='диаризации')
         self.diar_abort = threading.Event()
         self.diar_feed_lock = threading.Lock()
         self.diar_edge = 0
@@ -524,6 +679,25 @@ class Session:
                 self.emit_utterance('speaker_update', key, self.speaker_parts(key))
             self.pending_labels.clear()
 
+    def push_diarization(self, engine, pcm, final=False):
+        for edge, spans in engine.push(pcm, final=final):
+            self.diar_progress += 1
+            replacement = None
+            if not final and getattr(engine, 'revision_due', False):
+                started = time.perf_counter()
+                replacement = self.recluster(engine)
+            with self.lock:
+                if self.diar_abort.is_set():
+                    return
+                if replacement is not None:
+                    self.recluster_times.append(time.perf_counter() - started)
+                self.diar_edge = edge
+                if replacement is None:
+                    self.timeline.extend(spans)
+                    self.publish_labels()
+                else:
+                    self.apply_revision(replacement)
+
     def diarize(self):
         self.stage('speakers', 'loading')
         try:
@@ -538,6 +712,14 @@ class Session:
             while not self.diar_abort.is_set():
                 pcm = self.diar_audio.get()
                 self.diar_progress += 1
+                if isinstance(pcm, Gap):
+                    remaining = pcm.end - pcm.start
+                    while remaining > 0 and not self.diar_abort.is_set():
+                        size = min(remaining, RATE)
+                        remaining -= size
+                        self.diar_progress += 1
+                        self.push_diarization(engine, np.zeros(size, dtype=np.int16))
+                    continue
                 if pcm is None:
                     finalized_at = time.perf_counter()
                     with self.lock:
@@ -547,23 +729,7 @@ class Session:
                             self.online_spans = list(self.timeline.spans)
                         self.diar_state = 'refining'
                         self.events.put(('speaker_finalize', None))
-                for edge, spans in engine.push(pcm if pcm is not None else EMPTY_PCM, final=pcm is None):
-                    self.diar_progress += 1
-                    replacement = None
-                    if pcm is not None and getattr(engine, 'revision_due', False):
-                        started = time.perf_counter()
-                        replacement = self.recluster(engine)
-                    with self.lock:
-                        if self.diar_abort.is_set():
-                            break
-                        if replacement is not None:
-                            self.recluster_times.append(time.perf_counter() - started)
-                        self.diar_edge = edge
-                        if replacement is None:
-                            self.timeline.extend(spans)
-                            self.publish_labels()
-                        else:
-                            self.apply_revision(replacement)
+                self.push_diarization(engine, pcm if pcm is not None else EMPTY_PCM, final=pcm is None)
                 if pcm is None:
                     replacement = (self.recluster(engine) if hasattr(engine, 'recluster') and
                                    not self.diar_abort.is_set() else None)
@@ -787,6 +953,30 @@ class Session:
         unavailable = dict.fromkeys(TRACKS, (0, None)) if self.vad_stalled else {}
         while len(finished) < len(TRACKS):
             track, samples = self.audio.get()
+            if isinstance(samples, Gap):
+                gap = samples
+                tails[track] = max(tails[track] + gap.end - gap.start, gap.end)
+                self.progress[track] = max(self.progress[track], gap.end)
+                if track in segments:
+                    segment = segments[track]
+                    try:
+                        segment.skip(gap.end)
+                        self.progress[track] = segment.edge
+                        self.jobs.put(track, Piece('gap', gap.start, EMPTY_PCM, gap.start, gap.end, None))
+                        self.jobs.offer(track, None)
+                    except ModelStalled:
+                        if not unavailable:
+                            self.events.put(('error', 'Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.'))
+                        start = segment.speech_start if segment.speech_start is not None else segment.edge
+                        unavailable[track] = (start, segment.seam)
+                        self.vad_stalled = True
+                        self.jobs.offer(track, None)
+                        del segments[track]
+                    except Exception as error:
+                        self.jobs.offer(track, None)
+                        del segments[track]
+                        self.failure(f'{LABEL[track]}: VAD остановлен', error)
+                continue
             if samples is None:
                 finished.add(track)
             else:
@@ -825,14 +1015,23 @@ class Session:
 
     def decode_jobs(self, model, calls):
         previous = {track: [] for track in TRACKS}
+        bounds = {track: None for track in TRACKS}
         drafts = {track: (0, 0, []) for track in TRACKS}
         preview = {track: [] for track in TRACKS}
         failed = dict.fromkeys(TRACKS, 0)
         empty = dict.fromkeys(TRACKS, 0)
-        while (job := self.jobs.get()) is not None:
-            track, piece = job
-            candidate = self.jobs.running_early
-            queued = self.jobs.queued_at
+        pending = deque()
+        while True:
+            if pending:
+                track, piece, owns_job, queued, candidate = pending.popleft()
+            else:
+                job = self.jobs.get()
+                if job is None:
+                    break
+                track, piece = job
+                owns_job = True
+                candidate = self.jobs.running_early
+                queued = self.jobs.queued_at
             if candidate is not None and queued is None:
                 if model is not None and not self.clock.target()[1]:
                     try:
@@ -859,28 +1058,42 @@ class Session:
                     except Exception:
                         pass
                 continue
+            if piece.kind == 'gap' and previous[track]:
+                start, end = bounds[track] or (piece.speech_start, piece.speech_end)
+                pending.appendleft((track, piece, owns_job, queued, candidate))
+                pending.appendleft((track, Piece('flush', 0, EMPTY_PCM, start, end, None),
+                                    False, time.perf_counter(), None))
+                continue
+            gap = piece.kind == 'gap'
+            flush = piece.kind == 'flush'
             recognition_start = time.perf_counter()
-            try:
-                if model is None or piece.kind == 'unavailable':
-                    raise RuntimeError('модель не загружена')
-                kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
-                current = (candidate.words if candidate is not None and candidate.words is not None else
-                           calls.call(model.decode, piece.samples, piece.origin, **kwargs))
-                if piece.kind != 'draft':
-                    self.covered[track].append((piece.origin / RATE, (piece.origin + len(piece.samples)) / RATE))
-                    if not current and (piece.seam is None or piece.speech_end > piece.seam):
-                        empty[track] += 1
-            except ModelStalled:
-                self.events.put(('error', 'Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.'))
-                model = None
-                failed[track] += piece.kind != 'draft'
+            if gap:
                 current = []
-            except Exception as error:
-                if piece.kind != 'draft':
-                    failed[track] += 1
-                    if model is not None and piece.kind != 'unavailable':
-                        self.failure(f'{LABEL[track]}: сбой распознавания', error)
-                current = []
+            elif flush:
+                current = previous[track]
+                previous[track] = []
+            else:
+                try:
+                    if model is None or piece.kind == 'unavailable':
+                        raise RuntimeError('модель не загружена')
+                    kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
+                    current = (candidate.words if candidate is not None and candidate.words is not None else
+                               calls.call(model.decode, piece.samples, piece.origin, **kwargs))
+                    if piece.kind != 'draft':
+                        self.covered[track].append((piece.origin / RATE, (piece.origin + len(piece.samples)) / RATE))
+                        if not current and (piece.seam is None or piece.speech_end > piece.seam):
+                            empty[track] += 1
+                except ModelStalled:
+                    self.events.put(('error', 'Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.'))
+                    model = None
+                    failed[track] += piece.kind != 'draft'
+                    current = []
+                except Exception as error:
+                    if piece.kind != 'draft':
+                        failed[track] += 1
+                        if model is not None and piece.kind != 'unavailable':
+                            self.failure(f'{LABEL[track]}: сбой распознавания', error)
+                    current = []
             recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
@@ -894,6 +1107,8 @@ class Session:
             combined = stitch(previous[track], current, piece.seam)
             if piece.kind == 'split':
                 previous[track] = combined
+                start, end = bounds[track] or (piece.speech_start, piece.speech_end)
+                bounds[track] = (min(start, piece.speech_start), max(end, piece.speech_end))
                 if recognized:
                     preview[track] = []
             if piece.kind in ('split', 'draft'):
@@ -902,16 +1117,19 @@ class Session:
                         preview[track] = combined
                     self.events.put(('draft', (track, text(combined))))
             else:
-                using_preview = not recognized and bool(preview[track])
+                using_preview = not recognized and not gap and not flush and bool(preview[track])
                 if using_preview:
                     combined = preview[track]
+                row_failed = 0 if gap else failed[track]
+                row_empty = 0 if gap else empty[track]
+                row_incomplete = True if gap else bool(using_preview or failed[track] or empty[track])
                 final = dict(track=track, start=(combined[0].start if combined else piece.speech_start) / RATE,
                              end=(combined[-1].end / RATE if combined and combined[-1].end is not None else None),
                              speech_start=piece.speech_start / RATE, speech_end=piece.speech_end / RATE,
                              text=text(combined), words=[seconds(word) for word in combined],
                              delay_s=max(0.0, time.perf_counter() - self.clock.started - piece.speech_end / RATE),
-                             status='ok' if combined else 'unrecognized', failed_chunks=failed[track],
-                             empty_chunks=empty[track], incomplete=bool(using_preview or failed[track] or empty[track]))
+                             status='ok' if combined else 'unrecognized', failed_chunks=row_failed,
+                             empty_chunks=row_empty, incomplete=row_incomplete)
                 delay = final['delay_s']
                 confirmed = piece.confirmed_at if piece.confirmed_at is not None else queued
                 waiting = min(delay, max(0, confirmed - self.clock.started - piece.speech_end / RATE))
@@ -941,9 +1159,11 @@ class Session:
                             self.pending_labels[key] = final
                 previous[track] = []
                 preview[track] = []
+                bounds[track] = None
                 failed[track] = 0
                 empty[track] = 0
-            self.jobs.done()
+            if owns_job:
+                self.jobs.done()
 
     def remember_part_ends(self, key, parts):
         # An offset alone cannot distinguish a displayed part from a newer, longer one.

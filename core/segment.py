@@ -114,6 +114,13 @@ class Segmenter:
         self.audio = self.slice(keep, end)
         self.offset = keep
 
+    def skip(self, end):
+        """Flush speech before a skipped span and continue after it."""
+        self.push(np.empty(0, dtype=np.int16), final=True)
+        self.audio = np.empty(0, dtype=np.int16)
+        self.offset = self.edge = self.origin = self.last_draft = end
+        self.speech_start = self.low = self.seam = None
+
     def slice(self, begin, end):
         return self.audio[begin - self.offset:end - self.offset]
 
