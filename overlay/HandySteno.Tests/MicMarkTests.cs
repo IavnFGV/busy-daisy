@@ -144,6 +144,20 @@ public sealed class MicMarkTests
         Assert.Equal(2, choices);
     }
 
+    [Theory]
+    [InlineData(48)]
+    [InlineData(24)]
+    public void NoticeWithoutAnimationKeepsTheRedSlash(int count)
+    {
+        var motion = new MicMarkMotion();
+        motion.Set(new(MicMarkKind.Noticed), 0);
+        motion.Finish(0);
+        var frame = motion.Frame(count, 1, animate: false);
+        Assert.Equal(count / 4, frame.Count(ray => ray.Ink.Cut == 1));
+        Assert.Equal<MicMarkRay>(frame, motion.Frame(count, 10, animate: false));
+        Assert.False(motion.Moving(1));
+    }
+
     [Fact]
     public void TurningOffAnimationFinishesBothSizesAndDoesNotReplayTheStep()
     {

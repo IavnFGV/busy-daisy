@@ -63,7 +63,7 @@
                     <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Button x:Name="BarMicButton" Click="SwitchMic" Style="{StaticResource Plain}">
                             <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
-                                             Cut="{DynamicResource Record}"/>
+                                             Cut="{DynamicResource MicCut}"/>
                         </Button>
                         <local:SoundRing x:Name="BarSystemRing" Width="32" Height="32" Compact="True" Others="True"
                                          From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
@@ -142,7 +142,7 @@
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="MicButton" Click="SwitchMic" Style="{StaticResource Plain}">
                                         <local:SoundRing x:Name="MicRing" Width="80" Height="80" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
-                                                         Cut="{DynamicResource Record}"/>
+                                                         Cut="{DynamicResource MicCut}"/>
                                     </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
                                         <TextBlock Text="Я" FontWeight="SemiBold"/>
