@@ -21,8 +21,7 @@
                                 Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="Показать окно звонка">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource Surface}" Margin="0,0,8,0" VerticalAlignment="Center"/>
-                                <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
-                                           AutomationProperties.LiveSetting="Polite"/>
+                                <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
@@ -57,7 +56,7 @@
                              WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="Название записи"
                              KeyDown="TitleKey" LostKeyboardFocus="TitleLost" KeyboardNavigation.TabIndex="0"/>
                     <TextBlock x:Name="WhenText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
-                               Typography.NumeralAlignment="Tabular" AutomationProperties.LiveSetting="Polite"/>
+                               Typography.NumeralAlignment="Tabular"/>
                 </DockPanel>
             </Border>
             <Border x:Name="Problems" DockPanel.Dock="Top" Background="{DynamicResource WarningTint}" Padding="18,8" Visibility="Collapsed">

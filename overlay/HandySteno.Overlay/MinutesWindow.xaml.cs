@@ -42,6 +42,7 @@ public partial class MinutesWindow : Window
     private string? reading, intakeShown, finishing;
     // The ring of a row that is being opened, where it flies from.
     private (string Call, Point Center, double Radius, RaySignState State)? flying;
+    private string? hintTold, searchTold, recoveredTold, readOnlyTold;
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
@@ -50,7 +51,11 @@ public partial class MinutesWindow : Window
         InitializeComponent();
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
-        Feed.SearchChanged += (index, count) => SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
+        Feed.SearchChanged += (index, count) =>
+        {
+            SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
+            Announce.Changed(SearchCount, SearchCount.Text, ref searchTold);
+        };
         SizeChanged += (_, _) => DrawReadingLayout();
         MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
@@ -317,6 +322,7 @@ public partial class MinutesWindow : Window
     {
         HintText.Text = text ?? "";
         Hint.Visibility = text == null ? Visibility.Collapsed : Visibility.Visible;
+        Announce.Changed(HintText, HintText.Text, ref hintTold);
         hintTimer.Stop();
         if (text != null) hintTimer.Start();
     }
@@ -506,10 +512,12 @@ public partial class MinutesWindow : Window
         Show(Intake, intake);
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial);
+        Announce.Changed(ReadOnlyText, ReadOnlyNote.Visibility == Visibility.Visible ? ReadOnlyText.Text : "", ref readOnlyTold);
         var recovered = calls ? client.Recovered.FirstOrDefault() : null;
         Show(RecoveredNote, recovered != null);
         if (recovered != null)
             RecoveredText.Text = "Звонок восстановлен после сбоя: " + RecoveredTitle(recovered);
+        Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);

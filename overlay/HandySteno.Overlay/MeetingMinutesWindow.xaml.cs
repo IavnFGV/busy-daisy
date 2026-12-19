@@ -14,6 +14,7 @@ public partial class MeetingMinutesWindow : Window
     private readonly Action dismissed;
     private bool closing;
     private bool dismissing;
+    private string? whereTold;
 
     internal MeetingMinutesWindow(CallClient client, Listening sound, Action<Func<Task>> run,
         Action<MinuteItem> chosen, Action<Button> settings, Action dismissed)
@@ -53,6 +54,7 @@ public partial class MeetingMinutesWindow : Window
         Where.Text = client.Minutes is { On: true } status
             ? client.MinutesModels.FirstOrDefault(model => model.Id == status.Provider)?.Name ?? status.Provider ?? ""
             : "Протокол остановлен";
+        Announce.Changed(Where, Where.Text, ref whereTold);
         CopyButton.IsEnabled = client.MinuteItems.Count > 0;
     }
 

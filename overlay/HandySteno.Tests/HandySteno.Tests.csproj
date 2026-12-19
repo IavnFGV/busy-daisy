@@ -53,6 +53,7 @@
     <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\RayUnroll.cs" Link="RayUnroll.cs" />
     <Compile Include="..\HandySteno.Overlay\LiveCallUi.cs" Link="LiveCallUi.cs" />
+    <Compile Include="..\HandySteno.Overlay\AnnounceText.cs" Link="AnnounceText.cs" />
     <Compile Include="..\HandySteno.Overlay\ExitPlan.cs" Link="ExitPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\WindowsHiding.cs" Link="WindowsHiding.cs" />
   </ItemGroup>

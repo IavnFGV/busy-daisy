@@ -12,6 +12,7 @@ public partial class TrayMenu : Window
 {
     private TrayState? state;
     private long hidden;
+    private string? stateTold, tipTold;
 
     internal event Action<TrayAction>? Chosen;
     internal event Action<FrameworkElement>? Settings;
@@ -41,6 +42,8 @@ public partial class TrayMenu : Window
         StateText.Text = now.Tip.Replace("Стенограф: ", "") is var text && text.Length > 0 ? char.ToUpper(text[0]) + text[1..] : text;
         TipText.Text = now.Recording ? "Окно звонка можно спрятать — запись идёт дальше" : "";
         TipText.Visibility = TipText.Text.Length > 0 ? Visibility.Visible : Visibility.Collapsed;
+        Announce.Changed(StateText, StateText.Text, ref stateTold);
+        Announce.Changed(TipText, TipText.Text, ref tipTold);
         RecordButton.Content = now.Record;
         RecordButton.IsEnabled = now.Action != TrayAction.None;
         WindowButton.Content = now.Window;
