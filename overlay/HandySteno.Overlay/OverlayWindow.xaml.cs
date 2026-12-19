@@ -52,7 +52,7 @@ public partial class OverlayWindow : Window
     private bool meetingDismissed, meetingHidden;
     private string? meetingCall;
     private bool hadCall, exitRequested, loaded;
-    private bool restoreCall, restoreRecords;
+    private ShownWindows hiddenWindows;
 
     /// <param name="preparation">Null for an invented call, which needs no models.</param>
     public OverlayWindow(CallClient client, ICoreChannel channel, CallSupport support, Preparation? preparation, UpdateInstall update)
@@ -651,8 +651,11 @@ public partial class OverlayWindow : Window
         StartButton.IsEnabled && Chosen(MicBox) != null && Chosen(SystemBox) != null && preparation is not { Ready: false },
         !AnyWindowVisible, closing);
 
-    private bool AnyWindowVisible => IsVisible && WindowState != WindowState.Minimized ||
-        minutes is { IsVisible: true, WindowState: not WindowState.Minimized } || meeting is { IsVisible: true };
+    private ShownWindows ShownNow => new(IsVisible && WindowState != WindowState.Minimized,
+        minutes is { IsVisible: true, WindowState: not WindowState.Minimized },
+        sound.Video is { IsVisible: true, WindowState: not WindowState.Minimized });
+
+    private bool AnyWindowVisible => ShownNow.Any || meeting is { IsVisible: true };
 
     private void FromTray(TrayAction action)
     {
@@ -691,6 +694,14 @@ public partial class OverlayWindow : Window
         if (!IsVisible) Show();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();
+    }
+
+    // #103 transition 59: a second launch raises what is there, without animation.
+    internal void RaiseFromSecondCopy()
+    {
+        if (closing) return;
+        BringBack(WindowsHiding.Raise(ShownNow, hiddenWindows, client.Busy));
+        DrawTray();
     }
 
     internal void RemoveTrayIcon() => tray?.Dispose();
@@ -907,23 +918,31 @@ public partial class OverlayWindow : Window
     {
         if (AnyWindowVisible)
         {
-            restoreCall = IsVisible && WindowState != WindowState.Minimized;
-            restoreRecords = minutes is { IsVisible: true, WindowState: not WindowState.Minimized };
+            // #103 transition 66: every window at once, no animation.
+            hiddenWindows = ShownNow;
             meetingHidden = meeting is { IsVisible: true };
             if (meetingHidden) meeting?.Hide();
             if (IsVisible) Native.HideQuietly(this);
             if (minutes is { IsVisible: true }) Native.HideQuietly(minutes);
+            if (sound.Video is { IsVisible: true } video) Native.HideQuietly(video);
         }
-        else
-        {
-            if (restoreCall || client.Busy) ShowFromTray();
-            if (restoreRecords && minutes != null) minutes.Restore();
-            else if (!restoreCall && !client.Busy) OpenMinutes(calls: true);
-            meetingHidden = false;
-            DrawMeeting();
-            restoreCall = restoreRecords = false;
-        }
+        else BringBack(WindowsHiding.Return(hiddenWindows, client.Busy)); // #103 transition 67
         DrawTray();
+    }
+
+    private void BringBack(ShownWindows back)
+    {
+        if (back.Video) sound.Video?.Open();
+        if (back.Call) ShowFromTray();
+        if (back.Records)
+        {
+            // A minimized window is still visible to WPF: it keeps its page.
+            if (minutes is { IsVisible: true }) minutes.Restore();
+            else OpenMinutes(calls: true);
+        }
+        meetingHidden = false;
+        DrawMeeting();
+        hiddenWindows = default;
     }
 
     private void ToggleBar(object sender, RoutedEventArgs e) => SetBar(!bar);

@@ -76,7 +76,7 @@ public partial class App : Application
             Shutdown(0);
             return;
         }
-        instance.OnSecondCopy(() => Dispatcher.BeginInvoke(() => Guard(() => window?.ShowFromTray())));
+        instance.OnSecondCopy(() => Dispatcher.BeginInvoke(() => Guard(() => window?.RaiseFromSecondCopy())));
         var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
         support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
         AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
