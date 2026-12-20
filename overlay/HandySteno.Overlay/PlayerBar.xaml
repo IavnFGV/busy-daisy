@@ -41,17 +41,15 @@
                                     <Thumb x:Name="Knob" BorderBrush="Transparent" Background="{DynamicResource Accent}">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Grid Width="26" Height="44" Background="Transparent">
-                                                    <Border Height="38" CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"/>
-                                                    <Border x:Name="Halo" Width="12.5" Height="42.5" CornerRadius="6.25" Background="{DynamicResource Surface}"/>
-                                                    <Border x:Name="Stem" Width="8.5" Height="38.5" CornerRadius="4.25" Background="{TemplateBinding Background}"/>
+                                                <!-- Only the tip shows: a small triangle under the scale; the whole height still grabs. -->
+                                                <Grid Width="16" Height="44" Background="Transparent">
+                                                    <Path x:Name="Tip" Data="M0,7 L5,0 L10,7 Z" Fill="{TemplateBinding Background}" Stretch="Fill"
+                                                          Width="10" Height="7" VerticalAlignment="Bottom" Margin="0,0,0,-8"/>
                                                 </Grid>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsMouseOver" Value="True">
-                                                        <Setter TargetName="Stem" Property="Width" Value="10.3"/>
-                                                        <Setter TargetName="Stem" Property="CornerRadius" Value="5.15"/>
-                                                        <Setter TargetName="Halo" Property="Width" Value="14.3"/>
-                                                        <Setter TargetName="Halo" Property="CornerRadius" Value="7.15"/>
+                                                        <Setter TargetName="Tip" Property="Width" Value="12"/>
+                                                        <Setter TargetName="Tip" Property="Height" Value="8.4"/>
                                                     </Trigger>
                                                 </ControlTemplate.Triggers>
                                             </ControlTemplate>

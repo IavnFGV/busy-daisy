@@ -81,6 +81,10 @@ public sealed partial class GardenStrip
         double pull = Ease((age - 3.35) / .18);
         bool final = ready || !motion && !failed;
         double sweep = motion && final ? Unit((now - toggleAt) / 1.6) : 1;
+        bool mowing = sweep < 1 && !showSpeakers;
+        double mowFrom = Left - 10, mowTo = ActualWidth + 45;
+        double mowX = Mix(mowFrom, mowTo, sweep);
+        var cart = new List<Brush>();
         double progress = model.Duration > 0 ? model.Position / model.Duration : 0;
         double ribbonProgress = final ? 1 : returnProgress;
         double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((wave * 1.2 - fraction) * 5)), 2);
@@ -137,7 +141,23 @@ public sealed partial class GardenStrip
             double x = Left + mark.X;
             double f = mark.X / Span;
             double visibility = showSpeakers ? 1 : 0;
-            if (sweep < 1) visibility = showSpeakers ? Ease((sweep - f * .7) / .3) : 1 - Ease((sweep - f * .7) / .3);
+            if (sweep < 1 && showSpeakers) visibility = Ease((sweep - f * .7) / .3);
+            if (mowing)
+            {
+                // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
+                double flight = (sweep - (x - 29 - mowFrom) / (mowTo - mowFrom)) * 1.6 / .4;
+                if (flight >= 1) { cart.Add(mark.Speakers.Count > 0 ? ColorFor(mark.Speakers[0]) : Muted); continue; }
+                if (flight > 0)
+                {
+                    double top = Ribbon - mark.Level * 16;
+                    double lift = Ease(flight);
+                    double fx = Mix(x, mowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
+                    Line(dc, Muted, .8, new(x, Ground), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
+                    DrawMark(dc, mark, fx, fy, 1 - .45 * lift, now, stem: false);
+                    continue;
+                }
+                visibility = 1;
+            }
             if (!final && !busy && age < 0 && planted.TryGetValue(mark.Pieces[0].StartS, out double plantedAt))
                 visibility *= Ease((now - plantedAt) / .15);
             if (visibility <= 0) continue;
@@ -251,9 +271,10 @@ public sealed partial class GardenStrip
             }
             if (final && !failed && sweep < 1)
             {
-                double tx = Left + Span * sweep;
+                double tx = mowing ? mowX : Left + Span * sweep;
                 Tractor(dc, tx, Ribbon, tx / 8.5, -2.5, 1, false, showSpeakers, !showSpeakers);
                 if (showSpeakers) Water(dc, tx - 12, Ribbon, now);
+                else Cart(dc, tx, Ribbon, cart);
             }
             if (editing != null && now - editAt < 1.2)
             {
@@ -300,12 +321,25 @@ public sealed partial class GardenStrip
         }
     }
 
-    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, double now)
+    private void Cart(DrawingContext dc, double x, double ground, IReadOnlyList<Brush> heads)
+    {
+        // A small cart hitched behind the mowing tractor; cut heads pile up in it.
+        Line(dc, Accent, 1, new(x - 10, ground - 4), new(x - 15, ground - 4));
+        Line(dc, Accent, 1.3, new(x - 31, ground - 9), new(x - 31, ground - 3), new(x - 15, ground - 3), new(x - 15, ground - 9));
+        dc.DrawEllipse(null, Pen(Accent, 1), new(x - 23, ground - 1.2), 1.8, 1.8);
+        for (int i = 0; i < heads.Count; i++)
+        {
+            int row = i / 4 % 3, column = i % 4;
+            Daisy(dc, x - 28 + column * 3.6 + row * 1.8, ground - 7 - row * 2.4, 2.2, [heads[i]], 8);
+        }
+    }
+
+    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, double now, bool stem = true)
     {
         var colors = new Brush[Math.Max(1, mark.Speakers.Count)];
         colors[0] = Muted;
         for (int i = 0; i < mark.Speakers.Count; i++) colors[i] = ColorFor(mark.Speakers[i]);
-        Line(dc, colors[0], .8, new(x, Ground), new(x, y));
+        if (stem) Line(dc, colors[0], .8, new(x, Ground), new(x, y));
         if (mark.Sign == WorkSigns.Unknown)
         {
             var people = Speakers;
