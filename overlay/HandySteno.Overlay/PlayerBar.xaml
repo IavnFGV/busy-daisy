@@ -15,7 +15,7 @@
                         <Grid Background="Transparent" Height="44">
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton x:Name="PlayedTrack" Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
@@ -26,7 +26,7 @@
                                     </RepeatButton>
                                 </Track.DecreaseRepeatButton>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton x:Name="RemainingTrack" Command="Slider.IncreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
@@ -94,6 +94,10 @@
                         Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
                         ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
                 <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
+            </Grid>
+            <Grid Margin="13,0,13,4">
+                <TextBlock x:Name="ZoomHintSpace" TextWrapping="Wrap" FontSize="11" Visibility="Hidden"/>
+                <TextBlock x:Name="ZoomHintText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}"/>
             </Grid>
             <DockPanel Margin="13,0,13,6" MinHeight="20">
                 <CheckBox x:Name="SpeakersCheck" DockPanel.Dock="Right" Margin="8,0,0,0"

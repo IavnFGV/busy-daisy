@@ -42,7 +42,9 @@ public static class GardenLayout
     /// Signs closer than signWidth go one step up; past MaxLevel steps they merge into one overlap sign.
     /// </summary>
     public static IReadOnlyList<GardenMark> Place(
-        IReadOnlyList<WorkSpeakerPiece> pieces, double durationS, double width, double signWidth)
+        IReadOnlyList<WorkSpeakerPiece> pieces, double durationS, double width, double signWidth) => Place(pieces, durationS, width, signWidth, t => t / durationS * width, _ => 1);
+
+    internal static IReadOnlyList<GardenMark> Place(IReadOnlyList<WorkSpeakerPiece> pieces, double durationS, double width, double signWidth, Func<double, double> position, Func<double, double> size, int maxLevels = MaxLevel)
     {
         if (pieces.Count == 0 || durationS <= 0 || width <= 0)
             return Array.Empty<GardenMark>();
@@ -77,7 +79,7 @@ public static class GardenLayout
                 }
                 else
                 {
-                    x = piece.StartS / durationS * width;
+                    x = position(piece.StartS);
                     x = Math.Min(Math.Max(x, lo), hi);
                 }
 
@@ -89,14 +91,14 @@ public static class GardenLayout
         }
 
         var placed = new List<Mark>();
-        var lastAtLevel = new Mark?[MaxLevel];
+        var lastAtLevel = new Mark?[maxLevels];
         foreach (var mark in marks)
         {
             var level = -1;
-            for (var l = 0; l < MaxLevel; l++)
+            for (var l = 0; l < maxLevels; l++)
             {
                 var other = lastAtLevel[l];
-                if (other is null || Math.Abs(mark.X - other.X) >= gap)
+                if (other is null || Math.Abs(mark.X - other.X) >= gap * (size(mark.Pieces[0].StartS) + size(other.Pieces[0].StartS)) / 2)
                 {
                     level = l;
                     break;

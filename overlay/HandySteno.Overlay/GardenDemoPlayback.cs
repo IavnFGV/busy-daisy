@@ -1,4 +1,4 @@
-﻿using System.Diagnostics;
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -10,10 +10,12 @@ internal sealed class GardenDemoPlayback
     private readonly GardenDemoStream stream = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
 
-    internal static void Start()
+    private string? onlyCall;
+
+    internal static void Start(string? onlyCall = null)
     {
         if (Current != null) return;
-        var playback = Current = new GardenDemoPlayback();
+        var playback = Current = new GardenDemoPlayback { onlyCall = onlyCall };
         var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(50) };
         timer.Tick += (_, _) =>
         {
@@ -25,7 +27,7 @@ internal sealed class GardenDemoPlayback
         timer.Start();
     }
 
-    internal bool Contains(string? call) => stream.Contains(call);
+    internal bool Contains(string? call) => (onlyCall == null || onlyCall == call) && stream.Contains(call);
 
     internal int Draw(GardenStrip garden, string call, int cursor)
     {

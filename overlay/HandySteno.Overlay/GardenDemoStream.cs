@@ -1,4 +1,4 @@
-﻿using HandySteno.Client;
+using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
@@ -10,10 +10,11 @@ internal sealed record GardenDemoEvent(double Time, string Call, GardenDemoActio
 
 internal sealed class GardenDemoStream
 {
+    internal const string Dense = "20000000-lekcia";
     internal const string Silence = "20000000-tishina", Busy = "20000000-zanyato";
     private static readonly (string Id, int Duration, bool Speakers, int Steps)[] Calls =
     [
-        ("20000000-lekcia", 1980, true, 10),
+        (Dense, 1980, true, 10),
         ("20000000-planerka", 1500, true, 10),
         ("20000000-zametka", 240, false, 5),
         ("20000000-staroe", 3960, false, 0),
@@ -58,7 +59,8 @@ internal sealed class GardenDemoStream
                 events.Add(new(time, id, GardenDemoAction.Loudness, from, Values: peaks));
                 events.Add(new(time, id, GardenDemoAction.Plow, At: at, Duration: duration));
                 if (!voices) continue;
-                double start = duration * step / 10.0;
+                double start = id == Dense && step < 5 ? step * 4 : duration * step / 10.0;
+                if (id == Dense && step < 4) at = start + 4;
                 var piece = (step % 5) switch
                 {
                     0 => new WorkSpeakerPiece(start, at, 1, null, WorkSigns.Sure),

@@ -11,6 +11,7 @@
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
+    <Compile Include="..\HandySteno.Overlay\ScaleZoom.cs" Link="ScaleZoom.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenLayout.cs" Link="GardenLayout.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenModel.cs" Link="GardenModel.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenHomeMotion.cs" Link="GardenHomeMotion.cs" />

@@ -14,6 +14,7 @@ internal sealed class GardenDemo : Window
     private readonly CheckBox speakers = new() { Content = "Собеседники", IsChecked = true };
     private readonly ContentControl host = new();
     private GardenStrip strip = new();
+    private TextBlock? zoomHint;
     private CancellationTokenSource? run;
     private readonly string? shots;
     private bool noAnimation;
@@ -47,6 +48,10 @@ internal sealed class GardenDemo : Window
         page.Children.Add(controls);
         page.Children.Add(host);
         page.Children.Add(speakers);
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+        hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        page.Children.Add(hint);
+        zoomHint = hint;
         Content = new Border { Child = page };
         speakers.Click += (_, _) => strip.ShowSpeakers = speakers.IsChecked == true;
         scenario.SelectionChanged += (_, _) => { if (IsLoaded && shots == null) Restart(); };
@@ -99,6 +104,12 @@ internal sealed class GardenDemo : Window
     {
         strip = new GardenStrip { ShowSpeakers = speakers.IsChecked == true };
         host.Content = strip;
+        if (zoomHint != null)
+        {
+            zoomHint.Text = strip.ZoomHint;
+            strip.ZoomChanged += () => zoomHint.Text = strip.ZoomHint;
+        }
+        strip.ZoomSeek = time => { strip.PlaybackTime = time; strip.RefreshZoomPosition(); };
         const double duration = 240;
         if (mode == 7)
         {

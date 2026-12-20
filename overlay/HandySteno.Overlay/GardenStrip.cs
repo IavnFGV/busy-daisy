@@ -57,6 +57,8 @@ public sealed partial class GardenStrip : FrameworkElement
         {
             if (subscribed) return;
             subscribed = true;
+            AttachZoom();
+            IsVisibleChanged += ZoomVisibility;
             RayMotion.Current.Changed += MotionChanged;
             if (Application.Current is App app) app.ThemeChanged += InvalidateVisual;
             MotionChanged();
@@ -65,6 +67,8 @@ public sealed partial class GardenStrip : FrameworkElement
         {
             if (!subscribed) return;
             subscribed = false;
+            IsVisibleChanged -= ZoomVisibility;
+            DetachZoom();
             RayMotion.Current.Changed -= MotionChanged;
             if (Application.Current is App app) app.ThemeChanged -= InvalidateVisual;
             Tick(false);
@@ -86,7 +90,7 @@ public sealed partial class GardenStrip : FrameworkElement
         };
         KeyDown += (_, e) =>
         {
-            if (e.Key == Key.Escape && signMenu?.IsOpen == true) { signMenu.IsOpen = false; e.Handled = true; return; }
+            if (e.Key == Key.Escape && signMenu?.IsOpen == true) { signMenu.IsOpen = false; escapeZoom = Ctrl; ResetZoom(); e.Handled = true; return; }
             if (hits.Count == 0) return;
             if (e.Key is Key.Left or Key.Up or Key.Right or Key.Down)
             {
@@ -228,6 +232,7 @@ public sealed partial class GardenStrip : FrameworkElement
             sweepSpeakers = showSpeakers;
             UpdateHome();
             Tick(false);
+            if (zoomAnimating) { StopZoomMotion(); RefreshZoom(); }
             InvalidateVisual();
         }
         else Wake();
@@ -235,6 +240,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private void Wake()
     {
+        RefreshZoomPosition();
         PlayerChanged?.Invoke();
         UpdateHome();
         if (!Animate) { MotionChanged(); return; }
@@ -299,6 +305,7 @@ public sealed partial class GardenStrip : FrameworkElement
         moving |= Sweeping(now) || now - revisedAt < 1.2 || now - editAt < 1.2 || now - extinguishAt < .45;
         UpdateHome();
         InvalidateVisual();
+        RefreshZoomPosition();
         Tick(moving);
     }
 
@@ -342,13 +349,14 @@ public sealed partial class GardenStrip : FrameworkElement
         protected override string GetHelpTextCore() => owner.status.Length > 0 ? owner.status : owner.ready ? "Готово" : "Фоновая работа над записью";
     }
 
-    private void OpenMenu(Point point)
+    private void OpenMenu(Point point, GardenMark? chosen = null)
     {
-        var mark = Hit(point);
+        var mark = chosen ?? Hit(point);
         if (mark == null) return;
         var menu = ContextMenus.Create(this, position: point);
         signMenu = menu;
-        menu.Closed += (_, _) => { signMenu = null; Focus(); };
+        menu.PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { escapeZoom = Ctrl; ResetZoom(); } };
+        menu.Closed += (_, _) => { signMenu = null; if (!Ctrl) ResetZoom(); Focus(); };
         foreach (var piece in mark.Pieces)
         {
             var target = mark.Pieces.Count == 1 ? null : new MenuItem { Header = TimeSpan.FromSeconds(piece.StartS).ToString(@"mm\:ss") };
