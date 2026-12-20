@@ -36,6 +36,10 @@ public sealed partial class GardenStrip : FrameworkElement
     private bool layoutDirty = true;
     private HashSet<WorkSpeakerPiece> changedSet = [];
     private Dictionary<double, GardenMark> oldMarks = new();
+    // The revise as a walk: the gardener goes to each changed sign, thinks, digs the old one out and plants the new.
+    private sealed record Replant(GardenMark Mark, GardenMark? Old, double X, double Arrive, double ThinkEnd, double DigEnd, double PlantEnd);
+    private List<Replant> replants = [];
+    private double replantFrom, replantStartX, replantEnd = -10;
     private string status = "";
 
     private readonly List<(GardenMark Mark, Rect Bounds)> hits = [];
@@ -166,12 +170,42 @@ public sealed partial class GardenStrip : FrameworkElement
         oldMarks = new();
         foreach (var mark in marks)
             foreach (var piece in mark.Pieces) oldMarks[piece.StartS] = mark;
+        double fromX = sowing ? X(gardener) : Left - 25;
+        if (sowing) { gardener = pieceEnd; foreach (var piece in model.Pieces) planted.TryAdd(piece.StartS, Now); }
         changedSet = new(model.Revise(final));
         RefreshPieces();
-        if (sowing) sowDoneAt = Now + 1.3;
+        PlanReplants(fromX);
+        if (sowing) sowDoneAt = Math.Max(Now, replantEnd) + .1;
         revisedAt = Now;
         Wake();
     }
+
+    private void PlanReplants(double fromX)
+    {
+        EnsureLayout();
+        replants = [];
+        replantFrom = Now + (sowing ? 0 : .2);
+        replantStartX = fromX;
+        replantEnd = -10;
+        if (!Animate) return;
+        var left = marks.Where(m => m.Pieces.Any(changedSet.Contains)).ToList();
+        double t = replantFrom, x = fromX;
+        while (left.Count > 0)
+        {
+            // Nearest first, so the walk does not zigzag.
+            var next = left.MinBy(m => Math.Abs(Left + m.X - 7 - x))!;
+            left.Remove(next);
+            double to = Left + next.X - 7;
+            double arrive = t + Math.Max(.25, Math.Abs(to - x) / 140);
+            oldMarks.TryGetValue(next.Pieces[0].StartS, out var old);
+            var step = new Replant(next, old, to, arrive, arrive + .6, arrive + .9, arrive + 1.3);
+            replants.Add(step);
+            (t, x) = (step.PlantEnd, to);
+        }
+        if (replants.Count > 0) replantEnd = t;
+    }
+
+    private Replant? ReplantOf(GardenMark mark) => replants.FirstOrDefault(r => SamePlace(r.Mark, mark));
 
     public void Finish()
     {
@@ -322,7 +356,7 @@ public sealed partial class GardenStrip : FrameworkElement
         }
         moving |= now - sowReturnAt < HomeReturn + .1;
         if (failed && !ready) { ready = now - failedAt >= .45; moving |= !ready; }
-        if (now - revisedAt >= 1.2) { oldMarks.Clear(); changedSet.Clear(); }
+        if (now - revisedAt >= 1.2 && now >= replantEnd) { oldMarks.Clear(); changedSet.Clear(); replants.Clear(); }
         if (now - editAt >= 1.2) editing = null;
         if (Home != null && ready && !failed && !Sweeping(now) && sweepSpeakers != showSpeakers)
         {
@@ -330,7 +364,7 @@ public sealed partial class GardenStrip : FrameworkElement
             sweepSpeakers = showSpeakers;
             toggleAt = now;
         }
-        moving |= Sweeping(now) || now - revisedAt < 1.2 || now - editAt < 1.2 || now - extinguishAt < .45;
+        moving |= Sweeping(now) || now - revisedAt < 1.2 || now < replantEnd + .35 || now - editAt < 1.2 || now - extinguishAt < .45;
         UpdateHome();
         InvalidateVisual();
         RefreshZoomPosition();

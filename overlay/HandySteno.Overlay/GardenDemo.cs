@@ -135,8 +135,12 @@ internal sealed class GardenDemo : Window
                 if (shots != null && !noAnimation && step == 6) Capture(mode, "working");
             }
             await Task.Delay(600, token);
+            // The final pass changes three signs: the gardener walks to each, thinks and replants.
             all[0] = all[0] with { Sign = WorkSigns.Weak };
+            all[2] = all[2] with { Speaker = 2, Sign = WorkSigns.Sure };
+            all[6] = all[6] with { Speaker = 3 };
             strip.Revise(all);
+            if (shots != null && !noAnimation) { await Task.Delay(1000, token); Capture(mode, "revise"); }
             return;
         }
         strip.SetQueue(2);

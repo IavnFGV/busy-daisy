@@ -174,13 +174,13 @@ public sealed partial class GardenStrip
             var displayed = mark;
             bool replant = false;
             foreach (var piece in mark.Pieces) replant |= changedSet.Contains(piece);
-            if (motion && replant && now - revisedAt < 1.2)
+            if (motion && replant && ReplantOf(mark) is { } step && now < step.PlantEnd)
             {
-                double t = now - revisedAt;
-                if (t < .35 && oldMarks.TryGetValue(mark.Pieces[0].StartS, out var old)) displayed = old;
-                visibility *= t < .35 ? 1 - Ease(t / .35) : Ease((t - .55) / .35);
+                // Old sign until it is dug out, then the new one grows.
+                if (now < step.DigEnd) displayed = step.Old ?? mark;
+                if (now >= step.ThinkEnd)
+                    visibility *= now < step.DigEnd ? 1 - Ease((now - step.ThinkEnd) / .3) : Ease((now - step.DigEnd) / .4);
                 y = Mix(Ground, y, visibility);
-                Walker(dc, x - 7, Ground, now, false, WorkSigns.Sure);
             }
             if (motion && editing != null && SamePlace(editing, mark) && now - editAt < 1.2)
             {
@@ -286,7 +286,7 @@ public sealed partial class GardenStrip
                             Walker(dc, Mix(x, gx, intro), Ground, now, false, emotion);
                             dc.Pop();
                         }
-                        else Walker(dc, gx, Ground, now, !busy && now - speakerAt < .8, emotion);
+                        else if (now >= replantEnd) Walker(dc, gx, Ground, now, !busy && now - speakerAt < .8, emotion);
                     }
                     else Daisy(dc, x - 8 * intro, Ground - 9, 8, [Accent], 24);
                 }
@@ -302,7 +302,8 @@ public sealed partial class GardenStrip
                 dc.Pop();
             }
             bool sowFlight = final && (sowing || now - sowReturnAt < HomeReturn + .05);
-            if (sowing && now - sowAt >= HomeDeparture)
+            if (motion && now < replantEnd + .3) DrawReplantWalk(dc, now);
+            if (sowing && now - sowAt >= HomeDeparture && now >= replantEnd)
             {
                 string? mood = null;
                 foreach (var piece in model.Pieces)
@@ -487,22 +488,62 @@ public sealed partial class GardenStrip
         dc.Pop();
     }
 
-    private void Walker(DrawingContext dc, double x, double ground, double now, bool moving, string? emotion)
+    private void DrawReplantWalk(DrawingContext dc, double now)
+    {
+        if (replants.Count == 0) return;
+        double fromX = replantStartX, fromT = replantFrom;
+        foreach (var step in replants)
+        {
+            if (now < step.Arrive)
+            {
+                double p = Ease((now - fromT) / Math.Max(.01, step.Arrive - fromT));
+                Walker(dc, Mix(fromX, step.X, p), Ground, now, true, null);
+                return;
+            }
+            if (now < step.ThinkEnd) { Walker(dc, step.X, Ground, now, false, null, GardenerPose.Think); return; }
+            if (now < step.PlantEnd) { Walker(dc, step.X, Ground, now, false, WorkSigns.Sure, GardenerPose.Dig); return; }
+            (fromX, fromT) = (step.X, step.PlantEnd);
+        }
+        // Done: without the sowing walk the gardener leaves to the left.
+        if (!sowing) { dc.PushOpacity(1 - Ease((now - replantEnd) / .3)); Walker(dc, fromX, Ground, now, false, WorkSigns.Sure); dc.Pop(); }
+    }
+
+    private enum GardenerPose { Stand, Think, Dig }
+
+    private void Walker(DrawingContext dc, double x, double ground, double now, bool moving, string? emotion, GardenerPose pose = GardenerPose.Stand)
     {
         double step = moving ? Math.Sin(now * 18) * 3 : 0;
         dc.PushTransform(new TranslateTransform(x, ground));
-        dc.DrawEllipse(null, Pen(Ink, 1.2), new(0, moving ? -13 : -12), 3.5, 3.8);
-        dc.DrawEllipse(Ink, null, new(1.2, -14), .55, .55);
+        // Thinking: the head goes down a little, a hand to the chin, three dots run.
+        double nod = pose == GardenerPose.Think ? 1.2 : pose == GardenerPose.Dig ? 2 : 0;
+        dc.DrawEllipse(null, Pen(Ink, 1.2), new(nod * .5, (moving ? -13 : -12) + nod), 3.5, 3.8);
+        dc.DrawEllipse(Ink, null, new(1.2 + nod * .5, -14 + nod), .55, .55);
+        dc.PushTransform(new TranslateTransform(nod * .5, nod));
         dc.DrawGeometry(null, Pen(Ink, .8), emotion == WorkSigns.Sure ? SureFace : emotion == WorkSigns.Weak ? WeakFace : ListeningFace);
+        dc.Pop();
         Line(dc, Accent, 1.4, new(0, -9), new(0, -4), new(-2 - step, 0));
         Line(dc, Accent, 1.4, new(0, -4), new(2 + step, 0));
-        Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(3, -7), new(4, moving ? -5 : -11));
+        if (pose == GardenerPose.Think)
+        {
+            Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(3, -7), new(2.5, -9.5));
+            for (int i = 0; i < 3; i++)
+                dc.DrawEllipse(Ink, null, new(6 + i * 2.6, -22 - (Math.Floor(now * 4) % 3 == i ? 1.2 : 0)), .7, .7);
+        }
+        else if (pose == GardenerPose.Dig)
+        {
+            // The tail-spade goes into the ground and back.
+            double dig = Math.Abs(Math.Sin(now * 9)) * 3;
+            Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(5, -5 + dig));
+            Line(dc, Accent, 1.4, new(5, -5 + dig), new(7, 1 + dig * .4));
+        }
+        else Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(3, -7), new(4, moving ? -5 : -11));
         dc.DrawRectangle(null, Pen(Accent), new Rect(-23, -6, 13, 5));
         dc.DrawEllipse(null, Pen(Accent), new(-20, -1), 1.5, 1.5);
         dc.DrawEllipse(null, Pen(Accent), new(-12, -1), 1.5, 1.5);
         Line(dc, Accent, 1, new(-10, -5), new(-8, -5));
         DrawBoxFlowers(dc, -21, -7);
-        if (!moving && !busy) Text(dc, "…", 4, -25, 10);
+        if (pose != GardenerPose.Stand) { }
+        else if (!moving && !busy) Text(dc, "…", 4, -25, 10);
         else if (emotion == WorkSigns.Weak) Text(dc, "?", 4, -25, 10);
         else if (emotion == WorkSigns.Unknown)
         {
