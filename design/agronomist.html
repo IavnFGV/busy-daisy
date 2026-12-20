@@ -39,12 +39,12 @@ input { accent-color: var(--accent); }
 .time input { width: 420px; }
 .preview { overflow-x: auto; }
 canvas { display: block; background: var(--raised); }
-#large { width: 1260px; height: 498px; border-radius: 14px; }
+#large { width: 1260px; height: 528px; border-radius: 14px; }
 .window { width: 420px; border-radius: 14px; overflow: hidden; background: var(--raised); }
-#small { width: 420px; height: 166px; }
+#small { width: 420px; height: 176px; }
 .frames { display: grid; grid-template-columns: repeat(3, 420px); gap: 14px 16px; }
 .frames figure { margin: 0; }
-.frames canvas { width: 420px; height: 166px; border-radius: 10px; }
+.frames canvas { width: 420px; height: 176px; border-radius: 10px; }
 .frames figcaption { font-size: 13px; color: var(--muted); margin-top: 5px; }
 .notes { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 900px; }
 .notes b { color: var(--ink); font-weight: 600; }
@@ -100,13 +100,15 @@ canvas { display: block; background: var(--raised); }
 const $ = id => document.getElementById(id);
 const TAU = Math.PI * 2;
 // Window coordinates (GardenStrip): height 132, ground 96, ribbon 75, left 13.
-const W0 = 420, STRIP = 132, H0 = 166, GROUND = 96, RIBBON = 75, LEFT = 13, SPAN = W0 - LEFT * 2, COUNT = 1000;
-const FLY_IN = .45, INTRO = .9, OPEN = FLY_IN + INTRO, APPEAR = .45, FOLD = .35, BACK = .55;
+const ROW = 44, W0 = 420, STRIP = 132, H0 = ROW + STRIP, GROUND = 96, RIBBON = 75, LEFT = 13, SPAN = W0 - LEFT * 2, COUNT = 1000;
+// GardenHomeMotion: the glyph folds into the ring in 0.3 s, the ring flies 0.45 s; the tractor intro takes 0.9 s.
+const HOME_FOLD = .3, HOME_FLY = .45, INTRO = .9, INTRO_AT = HOME_FOLD + HOME_FLY + .12, OPEN = INTRO_AT + INTRO;
+const MORPH = .6, MELT = .35;
 const LISTEN = .34, SOW = .3, SHRUG = .7, PLANT = .55, STEP_PX = 18, QUIET = 5, LEAVE_AFTER = 2, DT = 1 / 120;
-const BTN_Y = 149;
+// Glyph centers in the button row above the strip, like the play button of PlayerBar (44 × 44).
 const HOMES = {
-  listen: { x: 26, y: BTN_Y, bx: 13, w: 80, label: 'Слушать' },
-  text: { x: 337, y: BTN_Y, bx: 324, w: 70, label: 'Текст' }
+  listen: { x: 34, y: 22, label: 'Слушать' },
+  text: { x: 318, y: 22, label: 'Текст' }
 };
 // Invented recordings: speech pieces in seconds and the speaker number.
 const TALK = [[4, 30, 1], [32, 66, 2], [68, 86, 2], [93, 130, 1], [133, 160, 3], [162, 200, 1], [203, 230, 2]];
@@ -194,19 +196,29 @@ function build() {
   }
   if (cfg.words && !cfg.ready) t.gard = simulateGarden(t, Math.min(...t.sprouts.map(s => s.born)) + .1);
   const success = cfg.words;
-  if (sc === 'silence') { t.end = t.tractorDone; t.total = t.end + 2.4; }
-  else {
+  const away = MORPH + HOME_FLY;
+  t.homes = { listen: { leave: 0, back: 0 }, text: { leave: Infinity, back: Infinity } };
+  if (sc === 'silence') {
+    t.end = t.tractorDone;
+    t.homes.listen.back = t.end + 1.2 + HOME_FLY;
+  } else {
     t.end = Math.max(t.tractorDone, t.agro ? t.agro.finish : 0, t.gard ? t.gard.finish : 0) + .35;
+    t.waveAt = success ? t.end + MELT : null;
     if (t.agro) t.agro.leave = success ? t.end : t.agro.finish + LEAVE_AFTER;
     if (t.gard) t.gard.leave = t.end;
-    t.total = Math.max(t.end, t.agro ? t.agro.leave : 0) + FOLD + BACK + .6;
+    t.homes.listen.back = t.end + MELT + HOME_FLY;
+    for (const H of [t.agro, t.gard]) if (H) {
+      const ev = t.homes[H.home];
+      ev.leave = Math.min(ev.leave, H.out);
+      ev.back = Math.max(ev.back === Infinity ? 0 : ev.back, H.leave + away);
+    }
   }
+  t.total = Math.max(t.homes.listen.back, t.homes.text.back === Infinity ? 0 : t.homes.text.back) + HOME_FOLD + .6;
   t.frames = frameList(t);
   return t;
 }
 function emerge(t, out, home) {
-  const fly = .35 + Math.abs(LEFT + 10 - HOMES[home].x) / 700;
-  return { out, fly, ready: out + fly + APPEAR, home, startX: LEFT + 10, samples: [], shrugs: [] };
+  return { out, ready: out + HOME_FOLD + HOME_FLY + MORPH, home, startX: LEFT + 10, samples: [], shrugs: [] };
 }
 function tractorX(time) { return T.X(T.pos(time)); }
 function simulateAgro(t, out, home) {
@@ -295,6 +307,16 @@ function sampleAt(H, time) {
   return H.samples[Math.min(H.samples.length - 1, Math.max(0, Math.floor((time - H.ready) / DT)))];
 }
 function frameList(t) {
+  const list = sceneFrames(t), a = t.agro;
+  if (!a) return list;
+  // The ring leaves its button and becomes the agronomist: the tail turns into the stethoscope.
+  const where = a.home === 'text' ? '«Текст»' : '«Слушать»';
+  const f = a.out + HOME_FOLD, m = f + HOME_FLY;
+  return [[a.out + HOME_FOLD * .5, `Ромашка складывается в кнопке ${where}`], [f + HOME_FLY * .5, 'Ромашка летит к грядке'],
+    [m + MORPH * .4, 'Лучи перестраиваются в человечка'], [m + MORPH * .8, 'Хвостик становится фонендоскопом'], ...list]
+    .sort((x, y) => x[0] - y[0]);
+}
+function sceneFrames(t) {
   const a = t.agro, g = t.gard, plant = g ? t.changes[0].plantAt + .3 : 0;
   const at = sec => OPEN + sec / t.rec * t.W;
   switch (t.sc) {
@@ -305,7 +327,7 @@ function frameList(t) {
     case 'silence': return [[.5, 'Ромашка вылетает из «Слушать»'], [at(12), '5 с тишины — высовывается'],
       [at(130), 'Больше 20 с — курит'], [t.tractorDone + 1, 'Тихо — ничего не слышно'], [t.total, 'Итог']];
     case 'old': return [[.3, 'Ростки и ромашки уже стоят'], [OPEN + t.W * .4, 'Пашет только трактор'],
-      [t.tractorDone - .2, 'У края грядки'], [t.end + FOLD + .2, 'Ромашка летит домой'], [t.total, 'Итог']];
+      [t.tractorDone - .2, 'У края грядки'], [t.end + MELT + .2, 'Ромашка летит домой'], [t.total, 'Итог']];
     default: return [[a.ready + .2, 'Агроном пришёл и слушает'], [a.shrugs[0] + .3, 'Слов нет — пожимает плечами'],
       [OPEN + t.W * .7, 'Идёт прямо, не наклоняясь'], [a.finish + .9, 'Разводит руками'], [t.total, 'Ушёл, надпись осталась']];
   }
@@ -489,70 +511,189 @@ function text(g, s, x, y, size, color) {
   g.fillText(s, x, y);
 }
 
-// ---------- Scene ----------
-function homeOf(key) { return { x: HOMES[key].x, y: HOMES[key].y }; }
-function flyDaisy(g, from, to, p, rFrom = 8, rTo = 6) {
-  const q = ease(p), bow = Math.min(30, 10 + Math.abs(to.x - from.x) / 8);
-  daisy(g, mix(from.x, to.x, q), mix(from.y, to.y, q) - bow * Math.sin(Math.PI * q), mix(rFrom, rTo, q), [P.accent], 24);
+// ---------- Homes: RaySignShape.Ring, PlayGlyph.DrawFold, GardenStrip.DrawHomeFlight ----------
+const crestA = a => Math.pow(.5 + .5 * Math.cos(3 * a), 1.3);
+const TAIL_ANGLE = TAU * 15 / 24;
+function radialStroke(a, inner, outer, width) {
+  const m = (inner + outer) / 2;
+  return { x: Math.sin(a) * m, y: -Math.cos(a) * m, a: a - Math.PI / 2, h: (outer - inner) / 2, w: width };
 }
+// The logo ring: 24 rays and the tail last, in radiuses of the ring.
+const RING = [...Array.from({ length: 24 }, (_, i) => {
+  const a = TAIL_ANGLE + TAU * i / 24;
+  return radialStroke(a, 1 - (.15 + .19 * crestA(a)), 1, .10);
+}), radialStroke(TAIL_ANGLE, 1.12, 1.26, .10)];
+// Button glyphs in a 44 × 44 box: the fan of «Слушать» (PlayGlyph.Fan) and three lines of «Текст».
+const FAN = Array.from({ length: 6 }, (_, i) => ({ x: 13.5 + 3.45 * i, y: 22, a: Math.PI / 2, h: 10.5 - 1.85 * i, w: 2.45 }));
+const LINES = [[16.5, 14, 4.6], [27.5, 14, 4.6], [16.5, 22, 4.6], [27.5, 22, 4.6], [15.5, 30, 3.6], [23.5, 30, 3.6]]
+  .map(([x, y, h]) => ({ x, y, a: 0, h, w: 2.45 }));
+function ringAt(cx, cy, r = 8) {
+  return RING.map(s => ({ x: cx + s.x * r, y: cy + s.y * r, a: s.a, h: s.h * r, w: s.w * r }));
+}
+function strokeOf(g, s, color, alpha = 1) {
+  if (s.h <= 0 && s.w <= 0) return;
+  const dx = Math.cos(s.a) * s.h, dy = Math.sin(s.a) * s.h;
+  g.save();
+  g.globalAlpha *= alpha;
+  line(g, color, s.w, [s.x - dx, s.y - dy], [s.x + dx + .001, s.y + dy]);
+  g.restore();
+}
+function drawRing(g, cx, cy, color, alpha = 1, r = 8) { for (const s of ringAt(cx, cy, r)) strokeOf(g, s, color, alpha); }
+// PlayGlyph.DrawFold: every glyph ray splits into four pieces that fly onto the ring.
+function foldStrokes(glyph, cx, cy, fold) {
+  return RING.map((ray, i) => {
+    const a = glyph[Math.min(5, Math.floor(i / 4))];
+    const off = a.h * (-.75 + .5 * (i % 4));
+    const gx = a.x + Math.cos(a.a) * off, gy = a.y + Math.sin(a.a) * off;
+    return { x: cx - 22 + mix(gx, 22 + ray.x * 8, fold), y: cy - 22 + mix(gy, 22 + ray.y * 8, fold),
+      a: mix(a.a, ray.a, fold), h: mix(a.h / 4, ray.h * 8, fold), w: mix(a.w, ray.w * 8, fold) };
+  });
+}
+function homeFlight(g, from, to, p, lift) {
+  const q = ease(p);
+  drawRing(g, mix(from.x, to.x, q), mix(from.y, to.y, q) - lift * Math.sin(Math.PI * q), P.accent);
+}
+// Strip coordinates of the glyph centers: the button row lies above the strip, as in PlayerBar.
+function homeOf(key) { return { x: HOMES[key].x, y: HOMES[key].y - ROW }; }
+function glyphFold(key, now) {
+  const ev = T.homes[key];
+  if (!ev || now < ev.leave) return 0;
+  if (now < ev.leave + HOME_FOLD) return ease((now - ev.leave) / HOME_FOLD);
+  if (now < ev.back) return null; // away
+  if (now < ev.back + HOME_FOLD) return 1 - ease((now - ev.back) / HOME_FOLD);
+  return 0;
+}
+
+// ---------- Agronomist from the ring, as the tractor wheel from the daisy ----------
+// Target strokes of the standing agronomist: 24 rays, the tail becomes the stethoscope tube.
+const AGRO = (() => {
+  const seg = (x1, y1, x2, y2, w, ink = false) => ({ x: (x1 + x2) / 2, y: (y1 + y2) / 2, a: Math.atan2(y2 - y1, x2 - x1), h: Math.hypot(x2 - x1, y2 - y1) / 2, w, ink });
+  const head = Array.from({ length: 8 }, (_, k) => {
+    const t = k * TAU / 8, x = 3.5 * Math.cos(t), y = -12 + 3.8 * Math.sin(t);
+    return { x, y, a: Math.atan2(3.8 * Math.cos(t), -3.5 * Math.sin(t)), h: 1.45, w: 1.2, ink: true };
+  });
+  return [...head,
+    seg(-5.4, -14.7, 0, -14.7, 1.1, true), seg(0, -14.7, 5.4, -14.7, 1.1, true),
+    seg(-3.3, -14.7, -2.6, -18.2, 1.1, true), seg(-2.6, -18.2, 2.6, -18.2, 1.1, true), seg(2.6, -18.2, 3.3, -14.7, 1.1, true),
+    seg(-1, -12, 2, -12, .8, true),
+    seg(0, -9, 0, -6.5, 1.4), seg(0, -6.5, 0, -4, 1.4), seg(0, -4, -2, 0, 1.4), seg(0, -4, 2, 0, 1.4),
+    seg(0, -8.5, -3, -6.5, 1.2), seg(-3, -6.5, -3.6, -4.2, 1.2), seg(0, -8.5, 2.6, -6.3, 1.2), seg(2.6, -6.3, 3.2, -4.2, 1.2),
+    seg(-2, -9.8, .5, -6.2, .9), seg(2, -10, .5, -6.2, .9),
+    seg(.5, -6.2, 1.9, -3.2, .9)]; // tail → tube
+})();
+// The leftmost ray of the ring flies to the leftmost stroke (RaySignShape.Icon order); the tail stays the tail.
+const AGRO_MAP = (() => {
+  const order = list => list.map((s, i) => i).sort((i, j) => list[i].x - list[j].x || list[i].y - list[j].y);
+  const from = order(RING.slice(0, 24)), to = order(AGRO.slice(0, 24));
+  const map = new Array(25);
+  from.forEach((ri, k) => { map[ri] = to[k]; });
+  map[24] = 24;
+  return map;
+})();
+function turnShort(from, to) { let t = (to - from + Math.PI / 2) % Math.PI; if (t < 0) t += Math.PI; return t - Math.PI / 2; }
+function blendStroke(a, b, p) {
+  return { x: mix(a.x, b.x, p), y: mix(a.y, b.y, p), a: a.a + turnShort(a.a, b.a) * p, h: mix(a.h, b.h, p), w: mix(a.w, b.w, p) };
+}
+function mixHex(c1, c2, p) {
+  const n = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16));
+  const a = n(c1), b = n(c2);
+  return `rgb(${a.map((v, i) => Math.round(mix(v, b[i], p))).join(',')})`;
+}
+// p = 0: the ring sitting on the bed; p = 1: the agronomist. One by one from the tail (RaySignShape.Delay).
+function agroMorph(g, x, p) {
+  const ring = ringAt(x, GROUND - 9);
+  for (let i = 0; i < 25; i++) {
+    const delay = i >= 24 ? 0 : .3 * (i + .5) / 24;
+    const q = ease((p - delay) / .7);
+    const target = AGRO[AGRO_MAP[i]];
+    const s = blendStroke(ring[i], { ...target, x: x + target.x, y: GROUND + target.y }, q);
+    strokeOf(g, s, target.ink ? mixHex(P.accent, P.ink, q) : P.accent);
+  }
+  // The chest piece swells at the end of the tube.
+  const c = ease((p - .75) / .25);
+  if (c > 0) ellipse(g, null, P.accent, .9, x + 1.9, GROUND - 2.1, 1.1 * c);
+}
+
+// ---------- Scene ----------
 function drawField(g, now) {
-  const final = T.cfg.ready || now >= T.end && T.cfg.words;
+  const wave = T.waveAt == null ? 0 : (now - T.waveAt) / .8;
   line(g, P.muted, .6, [LEFT, GROUND], [LEFT + SPAN, GROUND]);
-  const bars = Math.floor(SPAN / 2), progress = T.cfg.ready ? 1 : T.pos(now) / T.rec;
+  const bars = Math.floor(SPAN / 2), progress = T.pos(now) / T.rec;
   for (let i = 0; i < bars; i++) {
     const f = (i + .5) / bars;
     if (f > progress) break;
     const x = LEFT + SPAN * f, index = Math.min(COUNT - 1, Math.floor(f * COUNT));
     const turn = T.changes.find(c => x >= c.x && x < c.until && now >= c.planted);
-    line(g, turn ? speakerHex(turn.sp) : P.muted, 1.5, [x, GROUND], [x, GROUND + T.depth(index)]);
+    const color = turn ? speakerHex(turn.sp) : P.muted;
+    // GardenStrip.OnRender: the furrow goes down, after the wave it stands up as grass blades.
+    const rise = ease((wave * 1.25 - f) * 4);
+    if (rise < 1) line(g, color, 1.5, [x, GROUND], [x, GROUND + T.depth(index) * (1 - rise)]);
+    if (rise > 0) {
+      const base = mix(GROUND, GROUND + 13, rise), tip = mix(0, T.peaks[index] * 20, rise);
+      if (tip < .6) ellipse(g, color, null, 0, x, base, .65);
+      else {
+        const bend = tip < 5 ? 0 : (i % 2 === 0 ? .7 : -.7);
+        pen(g, color, 1.4);
+        g.beginPath(); g.moveTo(x, base); g.quadraticCurveTo(x + bend * .25, base - tip * .55, x + bend, base - tip); g.stroke();
+      }
+    }
   }
-  for (const s of T.sprouts) sprout(g, s, now);
-  for (const sow of T.sows) for (const s of sow.sprouts) {
-    const p = (now - (s.born - .18)) / .18;
-    if (p < 0 || p > 1) continue;
-    ellipse(g, $('sprout').value === 'green' ? P.green : P.muted, null, 0,
-      mix(sow.x + 6.6, s.x, p), mix(GROUND - 9, GROUND - .5, p) - 4 * Math.sin(Math.PI * p), .7);
+  const fade = 1 - ease(wave * 1.25);
+  if (fade > 0) {
+    g.save(); g.globalAlpha = fade;
+    for (const s of T.sprouts) sprout(g, s, now);
+    for (const sow of T.sows) for (const s of sow.sprouts) {
+      const p = (now - (s.born - .18)) / .18;
+      if (p < 0 || p > 1) continue;
+      ellipse(g, $('sprout').value === 'green' ? P.green : P.muted, null, 0,
+        mix(sow.x + 6.6, s.x, p), mix(GROUND - 9, GROUND - .5, p) - 4 * Math.sin(Math.PI * p), .7);
+    }
+    g.restore();
   }
-  // Signs: low while working (ground - 10), up on the ribbon at the end, as in the window.
-  const rise = T.cfg.ready ? 1 : ease((now - T.end) / .5);
+  // DrawMark: daisy of radius 5 with 12 rays on a stem from the ground; low while working, up on the ribbon at the end.
   for (const c of T.changes) {
     if (now < c.planted) continue;
     const v = c.planted < 0 ? 1 : ease((now - c.planted) / .15);
-    const y = mix(GROUND, mix(GROUND - 10, RIBBON, rise), v);
+    const f = (c.x - LEFT) / SPAN;
+    const growth = T.cfg.ready ? 1 : ease((now - T.end - (1 - f) * .5) / .3);
+    const y = mix(GROUND, mix(GROUND - 10, RIBBON, growth), v);
     line(g, speakerHex(c.sp), .8, [c.x, GROUND], [c.x, y]);
     daisy(g, c.x, y, 5 * v, [speakerHex(c.sp)], 12);
   }
-  return final;
 }
 function personPhase(H, now) {
   if (now < H.out) return { phase: 'home' };
-  if (now < H.out + H.fly) return { phase: 'fly', p: (now - H.out) / H.fly };
-  if (now < H.ready) return { phase: 'appear', p: (now - H.out - H.fly) / APPEAR };
+  if (now < H.out + HOME_FOLD) return { phase: 'fold', p: (now - H.out) / HOME_FOLD };
+  if (now < H.out + HOME_FOLD + HOME_FLY) return { phase: 'fly', p: (now - H.out - HOME_FOLD) / HOME_FLY };
+  if (now < H.ready) return { phase: 'morph', p: (now - H.out - HOME_FOLD - HOME_FLY) / MORPH };
   if (now >= H.leave) {
     const back = now - H.leave, s = H.samples[H.samples.length - 1];
-    if (back < FOLD) return { phase: 'fold', p: 1 - back / FOLD, s };
-    if (back < FOLD + BACK) return { phase: 'back', p: (back - FOLD) / BACK, s };
+    if (back < MORPH) return { phase: 'morph', p: 1 - back / MORPH, s };
+    if (back < MORPH + HOME_FLY) return { phase: 'back', p: (back - MORPH) / HOME_FLY, s };
     return { phase: 'home' };
   }
   return { phase: 'act', s: sampleAt(H, now) };
 }
-function drawPerson(g, H, now, draw) {
+function drawPerson(g, H, now, morph, draw) {
   if (!H) return;
   const ph = personPhase(H, now), home = homeOf(H.home);
   if (ph.phase === 'home') return;
-  if (ph.phase === 'fly') return flyDaisy(g, home, { x: H.startX, y: GROUND - 9 }, ph.p, 6, 8);
-  if (ph.phase === 'back') return flyDaisy(g, { x: ph.s.x, y: GROUND - 9 }, home, ph.p);
-  if (ph.phase === 'appear' || ph.phase === 'fold') {
-    const x = ph.s ? ph.s.x : H.startX;
-    daisy(g, x, GROUND - 9, 8 * (1 - ease(ph.p)), [P.accent], 24);
-    g.save(); g.globalAlpha = ease(ph.p); draw(x, { mode: 'wait', since: now }, 0, true); g.restore();
+  if (ph.phase === 'fold') {
+    // The glyph of a home still in its button folds there; otherwise the ring grows out of the empty button.
+    if (T.homes[H.home].leave !== H.out) drawRing(g, home.x, home.y, P.accent, ease(ph.p), 8 * ease(ph.p));
     return;
   }
-  draw(ph.s.x, ph.s, now - ph.s.since, false);
+  if (ph.phase === 'fly') return homeFlight(g, home, { x: H.startX, y: GROUND - 9 }, ph.p, 16);
+  if (ph.phase === 'back') return homeFlight(g, { x: ph.s.x, y: GROUND - 9 }, home, ph.p, 24);
+  if (ph.phase === 'morph') return morph(ph.s ? ph.s.x : H.startX, ph.p);
+  draw(ph.s.x, ph.s, now - ph.s.since);
 }
 function drawAgro(g, now) {
-  drawPerson(g, T.agro, now, (x, s, age, still) => {
-    const o = { moving: !still && s.moving };
+  drawPerson(g, T.agro, now, (x, p) => {
+    if (p >= 1) agronomist(g, x, GROUND, now, {});
+    else agroMorph(g, x, p);
+  }, (x, s, age) => {
+    const o = { moving: s.moving };
     if (s.mode === 'listen') {
       const down = ease(age / .12) * (1 - ease((age - LISTEN + .08) / .08));
       o.bend = down; o.listen = down > .3;
@@ -561,10 +702,9 @@ function drawAgro(g, now) {
     else if (s.mode === 'giveup') o.shrug = clamp(age / .3);
     else if (s.mode === 'wait') o.happy = true;
     agronomist(g, x, GROUND, now, o);
-    if (s.mode === 'listen' && age > .12) {
+    if (s.mode === 'listen' && age > .12 && T.sows.some(w => Math.abs(w.at - (s.since + LISTEN)) < DT * 3)) {
       // Words heard: small arcs at the ear.
-      const heard = T.sows.some(w => Math.abs(w.at - (s.since + LISTEN)) < DT * 3);
-      if (heard) for (let i = 0; i < 2; i++) {
+      for (let i = 0; i < 2; i++) {
         g.save();
         g.globalAlpha = clamp((age - .12 - i * .06) / .1);
         pen(g, P.muted, .7);
@@ -575,47 +715,51 @@ function drawAgro(g, now) {
   });
 }
 function drawGardener(g, now) {
-  drawPerson(g, T.gard, now, (x, s, age, still) => {
-    walker(g, x, GROUND, now, !still && s.moving, s.mode === 'dig' ? 'dig' : 'stand', s.mode === 'dig' && age > PLANT * .6);
+  // As in the window, the walker fades in where the ring lands.
+  drawPerson(g, T.gard, now, (x, p) => {
+    drawRing(g, x, GROUND - 9, P.accent, 1 - ease(p));
+    g.save(); g.globalAlpha = ease(p); walker(g, x, GROUND, now, false); g.restore();
+  }, (x, s, age) => {
+    walker(g, x, GROUND, now, s.moving, s.mode === 'dig' ? 'dig' : 'stand', s.mode === 'dig' && age > PLANT * .6);
   });
 }
 function drawTractorScene(g, now) {
-  const listen = homeOf('listen'), start = { x: LEFT, y: GROUND - 9 };
-  if (now < FLY_IN) return flyDaisy(g, listen, start, now / FLY_IN, 6, 8);
+  const listen = homeOf('listen'), landing = { x: LEFT, y: GROUND - 9 };
+  if (now < HOME_FOLD) return;
+  if (now < HOME_FOLD + HOME_FLY) return homeFlight(g, listen, landing, (now - HOME_FOLD) / HOME_FLY, 16);
+  if (now < INTRO_AT) return drawRing(g, landing.x, landing.y, P.accent);
   const theta = x => (x - LEFT) / 8.5;
   if (now < OPEN) {
-    const intro = ease((now - FLY_IN) / INTRO), x = LEFT + 32 * Math.sin(Math.PI * intro);
+    const intro = ease((now - INTRO_AT) / INTRO), x = LEFT + 32 * Math.sin(Math.PI * intro);
     return tractor(g, x, GROUND, theta(x), 0, intro, { now });
   }
   const x = tractorX(now), pos = T.pos(now);
-  const depth = T.sc === 'silence' && now >= T.tractorDone ? -2.5 : T.depth(Math.floor(pos / T.rec * 999));
   const ext = T.extinguish.filter(e => e <= now).pop();
   const o = { now, pose: T.driverPose(now), extinguishAt: ext };
   if (T.sc === 'silence') {
-    if (now >= T.tractorDone) o.noSpeech = true;
-    return tractor(g, x, GROUND, theta(x), depth, 1, o);
+    // GardenStrip: no speech — the plough rises, the driver shrugs, fades after 0.8 s and flies home.
+    if (now < T.tractorDone) return tractor(g, x, GROUND, theta(x), T.depth(Math.floor(pos / T.rec * 999)), 1, o);
+    const age = now - T.tractorDone;
+    if (age < 1.2) return tractor(g, x, GROUND, theta(x), -2.5, 1 - ease((age - .8) / .4), { ...o, noSpeech: true });
+    if (age < 1.2 + HOME_FLY) homeFlight(g, { x, y: GROUND - 8.5 }, listen, (age - 1.2) / HOME_FLY, 24);
+    return;
   }
-  if (now < T.end) return tractor(g, x, GROUND, theta(x), depth, 1, o);
+  if (now < T.end) return tractor(g, x, GROUND, theta(x), T.depth(Math.floor(pos / T.rec * 999)), 1, o);
   const back = now - T.end;
-  if (back < FOLD) return tractor(g, x, GROUND, theta(x), -2.5, 1 - ease(back / FOLD), { now });
-  if (back < FOLD + BACK) flyDaisy(g, { x, y: GROUND - 8.5 }, listen, (back - FOLD) / BACK);
-}
-function heroesOut(key, now) {
-  let out = 0;
-  if (key === 'listen' && !(T.sc !== 'silence' && now >= T.end + FOLD + BACK)) out++;
-  for (const H of [T.agro, T.gard]) if (H && H.home === key && now >= H.out && now < H.leave + FOLD + BACK) out++;
-  return out;
+  if (back < MELT) return tractor(g, x, GROUND, theta(x), -2.5, 1 - ease(back / MELT), { now });
+  if (back < MELT + HOME_FLY) homeFlight(g, { x, y: GROUND - 8.5 }, listen, (back - MELT) / HOME_FLY, 24);
 }
 function drawButton(g, key, now) {
-  const h = HOMES[key], top = BTN_Y - 11;
-  pen(g, P.line, 1);
-  g.beginPath(); g.roundRect(h.bx + .5, top + .5, h.w, 22, 6); g.stroke();
-  const lives = key === 'listen' || T.home === 'b';
-  if (!lives) for (let i = 0; i < 3; i++) line(g, P.muted, 1, [h.x - 4, h.y - 3 + i * 3], [h.x + (i === 2 ? 1.5 : 4), h.y - 3 + i * 3]);
-  else if (heroesOut(key, now) > 0) {
-    g.save(); g.globalAlpha = .35; ellipse(g, null, P.muted, .8, h.x, h.y, 4.4); g.restore();
-  } else daisy(g, h.x, h.y, 6, [P.accent], 24);
-  text(g, h.label, h.x + 11, BTN_Y - 7, 11, P.ink);
+  const h = HOMES[key];
+  const glyph = key === 'listen' ? FAN : LINES;
+  const fold = glyphFold(key, now);
+  if (fold != null) {
+    const strokes = fold === 0
+      ? glyph.map(s => ({ ...s, x: h.x - 22 + s.x, y: h.y - 22 + s.y }))
+      : foldStrokes(glyph, h.x, h.y, fold);
+    for (const s of strokes) strokeOf(g, s, P.accent);
+  }
+  text(g, h.label, h.x + 24, h.y - 9, 13, P.ink);
 }
 function status(now) {
   const t = T;
@@ -642,15 +786,18 @@ function render(canvas, scale, now) {
   g.lineCap = 'round';
   g.lineJoin = 'round';
   g.globalAlpha = 1;
+  drawButton(g, 'listen', now);
+  drawButton(g, 'text', now);
+  line(g, P.line, 1, [0, ROW + .5], [W0, ROW + .5]);
+  g.save();
+  g.translate(0, ROW);
   drawField(g, now);
   drawGardener(g, now);
   drawAgro(g, now);
   drawTractorScene(g, now);
+  g.restore();
   g.globalAlpha = 1;
-  line(g, P.line, 1, [0, STRIP + .5], [W0, STRIP + .5]);
-  drawButton(g, 'listen', now);
-  drawButton(g, 'text', now);
-  text(g, status(now), LEFT, 2, 11, P.ink);
+  text(g, status(now), LEFT, ROW + 2, 11, P.ink);
 }
 
 // ---------- Page ----------
@@ -728,7 +875,7 @@ $('scrub').addEventListener('input', () => {
 });
 preferred.addEventListener('change', () => reset());
 
-// URL: ?theme=dark&scenario=pauses&home=a&sprout=green&dur=10&t=4.5|end&reduced=1 (for snapshots).
+// URL: ?theme=dark&scenario=pauses&home=a&sprout=green&dur=10&t=4.5|end|f2&reduced=1 (f2: the third frame; for snapshots).
 const params = new URLSearchParams(location.search);
 for (const [key, id] of [['theme', 'theme'], ['scenario', 'scenario'], ['home', 'home'], ['sprout', 'sprout'], ['dur', 'duration']])
   if (params.has(key)) $(id).value = params.get(key);
@@ -738,7 +885,7 @@ restyle();
 reset();
 if (params.has('t')) {
   const v = params.get('t');
-  clock = v === 'end' ? T.total : clamp(Number(v), 0, T.total);
+  clock = v === 'end' ? T.total : v.startsWith('f') ? T.frames[Number(v.slice(1))][0] : clamp(Number(v), 0, T.total);
   playing = false;
   $('pause').textContent = 'Играть';
   paint();
