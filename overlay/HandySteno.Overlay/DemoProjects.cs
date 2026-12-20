@@ -13,7 +13,7 @@ internal sealed partial class RecordingsDemo
             Add($"demo-part-{i}", DateTime.Today.AddHours(8).AddMinutes(i), $"Курс по картам. Часть {i}", Kinds.Audio, 95,
                 parts: [[1, .6], [2, .4]]);
         projects["project-demo-lecture"] = ("Курс по картам", ["demo-part-1", "demo-part-2", "demo-part-3"]);
-        projects["project-demo-busy"] = ("Заметки к выставке", ["20000000-intervju", "20000000-zametka"]);
+        projects["project-demo-busy"] = ("Заметки к выставке", ["20000000-intervju", gardenDemo ? "demo-project-failed" : "20000000-zametka"]);
     }
 
     private Dictionary<string, object?> ProjectRow(string id)

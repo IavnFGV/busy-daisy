@@ -186,7 +186,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void SetQueue(int place)
     {
-        status = place switch { 0 => "", 1 => "В очереди первая", 2 => "В очереди вторая", 3 => "В очереди третья", _ => $"Место в очереди — {place}" };
+        status = place switch { 0 => "", 1 => "В очереди первая", 2 => "В очереди вторая", 3 => "В очереди третья", 4 => "В очереди четвёртая", 5 => "В очереди пятая", _ => $"Место в очереди — {place}" };
         if (place == 0 && busy) { model.Continue(); opened = Now - 2; }
         Wake();
     }

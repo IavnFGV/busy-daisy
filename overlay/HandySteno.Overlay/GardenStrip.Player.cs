@@ -21,6 +21,13 @@ public sealed partial class GardenStrip
     internal string Status => status;
     internal bool Waiting => !started && !ready;
 
+    internal void RestoreDemoProgress()
+    {
+        model.Advance(0, false);
+        gardener = Math.Min(model.Position, pieceEnd);
+        layoutDirty = true;
+    }
+
     internal void ResetForPlayer()
     {
         Tick(false);
