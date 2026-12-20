@@ -1,0 +1,965 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Грядка: тракторист, агроном, садовник</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf8; --raised: #fff; --ink: #171513;
+  --muted: #635d57; --line: #dedad5; --accent: #2b46c4;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1d1c1b; --raised: #272625; --ink: #f6f3ef;
+  --muted: #b3aba3; --line: #47433f; --accent: #9db0ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px; background: var(--paper); color: var(--ink);
+  font: 15px "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+main { max-width: 1290px; margin: auto; }
+h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+p.lead { margin: 0 0 18px; color: var(--muted); max-width: 900px; line-height: 1.45; }
+h2 { font-size: 15px; font-weight: 500; color: var(--muted); margin: 24px 0 8px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
+label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+select, button {
+  font: inherit; font-size: 15px; height: 36px; border-radius: 9px;
+  padding: 0 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink);
+}
+button { background: var(--accent); color: var(--paper); border: 0; cursor: pointer; }
+button.quiet { background: var(--raised); color: var(--ink); border: 1px solid var(--line); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.check { display: flex; align-items: center; min-height: 36px; gap: 6px; }
+input { accent-color: var(--accent); }
+.time { display: flex; align-items: center; gap: 10px; margin-top: 12px; font-size: 13px; color: var(--muted); }
+.time input { width: 420px; }
+.preview { overflow-x: auto; }
+canvas { display: block; background: var(--raised); }
+#large { width: 1260px; height: 360px; border-radius: 14px; }
+.window { width: 420px; border-radius: 14px; overflow: hidden; background: var(--raised); }
+#small { width: 420px; height: 120px; }
+.frames { display: grid; grid-template-columns: repeat(3, 420px); gap: 14px 16px; }
+.frames figure { margin: 0; }
+.frames canvas { width: 420px; height: 120px; border-radius: 10px; }
+.frames figcaption { font-size: 13px; color: var(--muted); margin-top: 5px; }
+.notes { color: var(--muted); font-size: 14px; line-height: 1.5; max-width: 900px; }
+.notes b { color: var(--ink); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+<h1>Грядка: тракторист, агроном, садовник</h1>
+<p class="lead">Порядок без слов: вспахать → послушать → рассадить. Тракторист пашет громкость, агроном с фонендоскопом слушает борозду и сажает ростки там, где услышал слова, садовник сажает над ростками ромашки собеседников. Каждый выходит, только когда ему есть работа. Данные выдуманные.</p>
+<div class="controls">
+  <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Сценарий<select id="scenario">
+    <option value="new" selected>Новая запись</option>
+    <option value="silence">Тишина (silence)</option>
+    <option value="sound">Звук без слов (sound)</option>
+    <option value="unknown">Слов нет (unknown)</option>
+    <option value="old">Старая запись, текст уже есть</option>
+  </select></label>
+  <label>Где живёт агроном<select id="home">
+    <option value="a" selected>А: в кнопке «Слушать», вместе с трактором</option>
+    <option value="b">Б: в кнопке «Текст»</option>
+  </select></label>
+  <label>Длительность работы<select id="duration">
+    <option value="6">6 с</option><option value="10" selected>10 с</option><option value="16">16 с</option>
+  </select></label>
+  <label class="check"><input id="reduced" type="checkbox">Анимации Windows выключены</label>
+  <button id="restart">Сначала</button>
+  <button id="pause" class="quiet">Пауза</button>
+</div>
+<div class="time"><span>Время</span><input id="scrub" type="range" min="0" max="10" step="0.01" value="0"><span id="clock">0,0 с</span></div>
+<h2>Увеличение ×3</h2>
+<div class="preview"><canvas id="large" width="1260" height="360" aria-label="Грядка, увеличено"></canvas></div>
+<h2>Настоящий размер</h2>
+<div class="preview"><div class="window"><canvas id="small" width="420" height="120" aria-label="Грядка"></canvas></div></div>
+<h2>Кадры сценария</h2>
+<div class="frames" id="frames"></div>
+<h2>Что решить</h2>
+<div class="notes">
+  <p><b>А: агроном живёт в кнопке «Слушать».</b> Все трое — из одной ромашки: первой вылетает ромашка трактора, вторая — агроном (как только плуг нашёл звук), третья — садовник (как только пробился первый росток). В конце все возвращаются в «Слушать».</p>
+  <p><b>Б: агроном живёт в кнопке «Текст».</b> Он перебегает от текста к началу борозды, а в конце уносит ростки обратно в текст. Связь «ростки = текст» видна сразу, но путь длиннее, а у кнопки «Текст» появляется своя ромашка.</p>
+  <p>Если агроном не нужен (тишина, старая запись с готовым текстом), он не выходит. В случаях «Звук без слов» и «Слов нет» садовник не выходит: ему нечего рассаживать.</p>
+</div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, N = 24, TAIL = TAU * 15 / N;
+const W0 = 420, H0 = 120;
+const LEFT = 13, RIGHT = 380, SPAN = RIGHT - LEFT, GROUND = 64, FLOWER_Y = 38, ROLL_R = 8.5;
+const X0 = LEFT + 16, X1 = RIGHT + 12, OPEN = .9, FLY_IN = .45, MORPH = .45, FOLD = .35, BACK = .55;
+const LISTEN = .34, SOW = .3, PLANT = .55, STEP = 26, DT = 1 / 120;
+const BTN_Y = 101;
+const HOMES = {
+  listen: { x: 26, y: BTN_Y, s: .6, bx: 13, w: 80, label: 'Слушать' },
+  text: { x: 337, y: BTN_Y, s: .6, bx: 324, w: 70, label: 'Текст' }
+};
+// Invented recording: speech pieces as fractions of the length, speaker number.
+const SEGMENTS = [[.03, .12, 1], [.15, .27, 2], [.30, .36, 2], [.41, .55, 1], [.58, .66, 3], [.70, .83, 1], [.86, .95, 2]];
+const PAL = {
+  light: { accent: '#2b46c4', to: '#00808c', rest: '#635d57', line: '#dedad5', ink: '#171513', sprout: '#2f7d32',
+    s: ['#2b46c4', '#00808c', '#b53700', '#7a3db8', '#8a6d00'] },
+  dark: { accent: '#9db0ff', to: '#63d6d6', rest: '#b3aba3', line: '#47433f', ink: '#f6f3ef', sprout: '#8fd694',
+    s: ['#9db0ff', '#63d6d6', '#ff8a5c', '#c59bff', '#e0c060'] }
+};
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
+const turn = (a, b) => ((b - a + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
+const ray = (x, y, a, h, w) => ({ x, y, a, h, w });
+const radial = (x, y, a, inner, outer, w) => {
+  const m = (inner + outer) / 2;
+  return ray(x + Math.sin(a) * m, y - Math.cos(a) * m, a - Math.PI / 2, (outer - inner) / 2, w);
+};
+const fly = (a, b, p, bow = 0) => ray(
+  lerp(a.x, b.x, p), lerp(a.y, b.y, p) - bow * 4 * p * (1 - p),
+  a.a + turn(a.a, b.a) * p, lerp(a.h, b.h, p), lerp(a.w, b.w, p));
+const decode = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+  .map(v => v <= 10 ? v / (255 * 12.92) : ((v / 255 + .055) / 1.055) ** 2.4);
+const encode = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+const ink = c => 'rgb(' + c.map(encode).join(',') + ')';
+const mixC = (a, b, p) => a.map((v, i) => lerp(v, b[i], p));
+const xOf = f => LEFT + f * SPAN;
+const FONT = size => `${size}px "Segoe UI Variable", "Segoe UI", sans-serif`;
+
+const preferred = matchMedia('(prefers-reduced-motion: reduce)');
+let palette, colors, T, clock = 0, playing = true, raf = 0, last = 0;
+const reducedMotion = () => $('reduced').checked || preferred.matches;
+const heroColor = t => ink(mixC(colors.a, colors.b, .5 + .5 * Math.sin(t * .8)));
+
+// ---------- Timeline: everything is a pure function of time ----------
+function noise(x) {
+  return clamp(.5 + .32 * Math.sin(x * .91) * Math.sin(x * .23 + 1) + .18 * Math.sin(x * 2.7 + .4));
+}
+function loudness(x, sc) {
+  if (sc === 'silence') return 0;
+  if (sc === 'sound') return .26 + .2 * noise(x);
+  const f = (x - LEFT) / SPAN;
+  return SEGMENTS.some(s => f >= s[0] && f <= s[1]) ? .32 + .6 * noise(x) : .03 * noise(x);
+}
+function build() {
+  const sc = $('scenario').value, home = $('home').value, W = Number($('duration').value);
+  const t = { sc, home, W, vt: SPAN / W };
+  t.tractorDone = OPEN + W;
+  t.tipAt = time => LEFT + t.vt * clamp(time - OPEN, 0, W);
+  t.timeAt = x => OPEN + (x - LEFT) / t.vt;
+  t.bars = [];
+  for (let x = LEFT; x <= RIGHT; x += 2) t.bars.push({ x, v: loudness(x, sc) });
+  const speech = sc === 'new' || sc === 'old';
+  t.sprouts = [];
+  if (speech) for (const [s, e] of SEGMENTS)
+    for (let x = xOf(s) + 1.5; x <= xOf(e); x += 3.5) t.sprouts.push({ x, born: sc === 'old' ? -1 : Infinity, i: t.sprouts.length });
+  t.changes = [];
+  if (speech) {
+    let prev = 0;
+    for (const [s, e, sp] of SEGMENTS) {
+      if (sp !== prev) t.changes.push({ x: xOf(s), sp, planted: Infinity, until: RIGHT });
+      prev = sp;
+    }
+    t.changes.forEach((c, i) => { if (t.changes[i + 1]) c.until = t.changes[i + 1].x; });
+  }
+  t.sows = [];
+  t.agro = null; t.gard = null;
+  const agroHome = home === 'a' ? 'listen' : 'text';
+  if (sc === 'new' || sc === 'sound' || sc === 'unknown') {
+    const first = t.bars.find(b => b.v > .2).x;
+    t.agro = simulateAgro(t, t.timeAt(first) + .2, agroHome);
+  }
+  if (speech) {
+    const firstBorn = sc === 'old' ? OPEN + .5 : Math.min(...t.sprouts.map(s => s.born)) + .1;
+    t.gard = simulateGarden(t, firstBorn);
+  }
+  if (sc === 'silence') {
+    t.end = t.tractorDone;
+    t.total = t.end + 2.2;
+  } else {
+    const success = sc === 'new' || sc === 'old';
+    t.end = Math.max(t.tractorDone, t.agro ? t.agro.finish : 0, t.gard ? t.gard.finish : 0) + .35;
+    t.total = t.end + FOLD + BACK + (success ? .6 : 1.6);
+    if (t.agro) t.agro.returns = success;
+    if (t.gard) t.gard.returns = true;
+  }
+  t.frames = frameList(t);
+  return t;
+}
+function emergeTimes(t, out, home, startX) {
+  const from = HOMES[home];
+  const fly = .35 + Math.abs(startX - from.x) / 700;
+  return { out, fly, ready: out + fly + MORPH, home, startX };
+}
+function simulateAgro(t, out, home) {
+  const P = emergeTimes(t, out, home, LEFT + 3);
+  P.samples = [];
+  const va = Math.max(t.vt * 1.35, 26);
+  const points = [];
+  for (let p = LEFT + 14; p <= RIGHT - 2; p += STEP) points.push(p);
+  let time = P.ready, x = P.startX, mode = 'walk', since = time, k = 0, heard = false, any = false, finished = false;
+  const next = () => {
+    k++;
+    since = time;
+    if (k < points.length) mode = 'walk';
+    else { mode = any ? 'wait' : 'shrug'; P.finish = time; finished = true; }
+  };
+  for (let guard = 0; guard < 20000 && !finished; guard++) {
+    let moving = false;
+    if (mode === 'walk') {
+      const limit = t.tipAt(time) - 12;
+      const nx = Math.min(points[k], x + va * DT, Math.max(x, limit));
+      moving = nx > x + 1e-4;
+      x = nx;
+      if (x >= points[k] - 1e-6) {
+        mode = 'listen'; since = time;
+        heard = t.sprouts.some(s => Math.abs(s.x - points[k]) < STEP / 2 && s.born === Infinity);
+      }
+    } else if (mode === 'listen' && time - since >= LISTEN) {
+      if (heard) {
+        mode = 'sow'; since = time; any = true;
+        const batch = t.sprouts.filter(s => Math.abs(s.x - points[k]) < STEP / 2 && s.born === Infinity);
+        batch.forEach((s, i) => { s.born = since + .12 + i * .035; });
+        t.sows.push({ at: since, x, sprouts: batch });
+      } else next();
+    } else if (mode === 'sow' && time - since >= SOW) next();
+    P.samples.push({ x, mode, since, moving, heard });
+    time += DT;
+  }
+  P.lastX = x;
+  return P;
+}
+function agroXAt(t, time) {
+  const P = t.agro;
+  if (!P || time < P.ready) return -Infinity;
+  return P.samples[Math.min(P.samples.length - 1, Math.floor((time - P.ready) / DT))].x;
+}
+function simulateGarden(t, out) {
+  const P = emergeTimes(t, out, 'listen', LEFT + 3);
+  P.samples = [];
+  const vg = Math.max(t.vt * 1.5, 30);
+  let time = P.ready, x = P.startX, mode = 'walk', since = time, j = 0, finished = false;
+  const targets = t.changes;
+  for (let guard = 0; guard < 20000 && !finished; guard++) {
+    let moving = false;
+    if (mode === 'walk') {
+      const c = targets[j];
+      const limit = t.sc === 'old' ? t.tipAt(time) - 12 : agroXAt(t, time) - 16;
+      const sproutReady = t.sc === 'old' || t.sprouts.some(s => s.x >= c.x && s.x < c.x + 5 && s.born <= time);
+      const stand = c.x - 7;
+      const nx = Math.min(stand, x + vg * DT, Math.max(x, limit));
+      moving = nx > x + 1e-4;
+      x = nx;
+      if (x >= stand - 1e-6 && sproutReady) { mode = 'plant'; since = time; c.planted = time + .3; c.plantAt = time; }
+    } else if (mode === 'plant' && time - since >= PLANT) {
+      j++; since = time;
+      if (j < targets.length) mode = 'walk';
+      else { mode = 'wait'; P.finish = time; finished = true; }
+    }
+    P.samples.push({ x, mode, since, moving });
+    time += DT;
+  }
+  return P;
+}
+function sampleAt(P, time) {
+  return P.samples[Math.min(P.samples.length - 1, Math.max(0, Math.floor((time - P.ready) / DT)))];
+}
+function frameList(t) {
+  const a = t.agro, g = t.gard, firstPlant = g ? t.changes[0].plantAt + .35 : 0;
+  switch (t.sc) {
+    case 'new': return [[.55, 'Ромашка вылетает из кнопки'], [a.ready + 1.1, 'Трактор пашет, агроном слушает'],
+      [firstPlant, 'Ростки есть — садовник сажает'], [t.end - .15, 'Все у края грядки'], [t.total, 'Итог']];
+    case 'silence': return [[.55, 'Ромашка вылетает из кнопки'], [OPEN + t.W * .45, 'Плуг поднят: звука нет'],
+      [t.tractorDone + .3, 'Тракторист высовывается'], [t.tractorDone + 1.2, 'Тихо — ничего не слышно'], [t.total, 'Итог']];
+    case 'old': return [[.3, 'Ростки уже стоят'], [OPEN + t.W * .3, 'Трактор пашет, агроном не выходит'],
+      [firstPlant, 'Садовник сажает'], [t.end - .15, 'Все у края грядки'], [t.total, 'Итог']];
+    default: return [[.55, 'Ромашка вылетает из кнопки'], [a.ready + 1.1, 'Агроном слушает'],
+      [OPEN + t.W * .75, 'Ростков нет'], [a.finish + .9, 'Агроном разводит руками'], [t.total, 'Итог']];
+  }
+}
+
+// ---------- Drawing primitives (from plough.html) ----------
+function strokeRay(g, r, color, alpha = 1) {
+  const dx = r.h * Math.cos(r.a), dy = r.h * Math.sin(r.a);
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = r.w;
+  g.beginPath();
+  g.moveTo(r.x - dx, r.y - dy);
+  g.lineTo(r.x + dx + .001, r.y + dy);
+  g.stroke();
+}
+function daisyRays(x, y, theta = 0) {
+  return Array.from({ length: N }, (_, i) => {
+    const local = TAIL + TAU * i / N;
+    const peak = crest(local);
+    return radial(x, y, local + theta, 4.9 - .3 * peak, 6.6 + 1.35 * peak, 1.1);
+  });
+}
+function daisyTail(x, y, theta = 0) { return radial(x, y, TAIL + theta, 9.5, 12, 1.4); }
+const HUB_RAYS = [20, 21, 22, 23];
+const RIM_RAYS = Array.from({ length: 12 }, (_, i) => i);
+const SPOKE_RAYS = Array.from({ length: N }, (_, i) => i).filter(i => !RIM_RAYS.includes(i) && !HUB_RAYS.includes(i));
+function wheelRays(x, y, theta) {
+  return Array.from({ length: N }, (_, i) => {
+    const rim = RIM_RAYS.indexOf(i);
+    if (rim >= 0) {
+      const a = TAIL + TAU * rim / 12 + theta;
+      return ray(x + Math.sin(a) * 7.6, y - Math.cos(a) * 7.6, a, 1.55, 1.4);
+    }
+    const hub = HUB_RAYS.indexOf(i);
+    if (hub >= 0) {
+      const a = theta + TAU * hub / 4;
+      return ray(x + Math.sin(a) * 1.15, y - Math.cos(a) * 1.15, a, 1.05, 1);
+    }
+    const a = TAIL + TAU * SPOKE_RAYS.indexOf(i) / 8 + theta;
+    return radial(x, y, a, 2.1, 6.65, 1.15);
+  });
+}
+const rayProgress = (p, i) => ease(clamp((p - .52 * i / (N - 1)) / .48));
+function segmentRay(x1, y1, x2, y2, width = 1.6) {
+  return ray((x1 + x2) / 2, (y1 + y2) / 2, Math.atan2(y2 - y1, x2 - x1), Math.hypot(x2 - x1, y2 - y1) / 2, width);
+}
+// The standing person made of the same 24 rays (head ring and body strokes).
+function personRays(x, ground, dir) {
+  const y = ground - 12.4;
+  const segments = [
+    [-2.8, -1.5, 0, -3.1], [0, -3.1, 2.8, -1.5], [-2.8, -1.5, 4.5, -1.5],
+    [0, 2.6, 0, 4.2], [0, 4.2, 0, 6.4],
+    [-1, 3.4, -3.2, 5.4], [-3.2, 5.4, -5, 4.4],
+    [1, 3.4, 2.5, 5], [2.5, 5, 2.8, 7],
+    [0, 6.4, -.4, 8.9], [-.4, 8.9, -1.6, 11.4], [-1.6, 11.4, -.2, 11.4],
+    [0, 6.4, 1.4, 8.9], [1.4, 8.9, 1.6, 11.4], [1.6, 11.4, 3, 11.4]
+  ];
+  const head = Array.from({ length: 9 }, (_, i) => {
+    const a = i * TAU / 9;
+    return ray(x + 2.6 * Math.cos(a), y + 2.6 * Math.sin(a), a + Math.PI / 2, .92, 1.6);
+  });
+  return [...head, ...segments.map(([a, b, c, d]) => segmentRay(x + dir * a, y + b, x + dir * c, y + d))];
+}
+function daisyPair(kind) {
+  if (kind === 'agro') return [colors.a, colors.sprout];
+  if (kind === 'gard') return [colors.b, colors.speakers[2]];
+  return [colors.a, colors.b];
+}
+function drawRays(g, rays, kind, t, alpha = 1, toHero = 0) {
+  const [c1, c2] = daisyPair(kind), hero = decode(heroHex(t));
+  for (let i = 0; i < N; i++) {
+    const blend = .5 + .5 * Math.sin(TAIL + TAU * i / N + t * .8);
+    const own = mixC(c1, c2, blend);
+    strokeRay(g, rays[i], ink(mixC(own, hero, typeof toHero === 'function' ? toHero(i) : toHero)), alpha);
+  }
+  g.globalAlpha = 1;
+}
+function heroHex(t) {
+  const c = mixC(colors.a, colors.b, .5 + .5 * Math.sin(t * .8));
+  return '#' + c.map(encode).map(v => v.toString(16).padStart(2, '0')).join('');
+}
+function drawDaisyAt(g, x, y, s, kind, t, alpha = 1) {
+  g.save();
+  g.translate(x, y);
+  g.scale(s, s);
+  drawRays(g, daisyRays(0, 0), kind, t, alpha);
+  strokeRay(g, daisyTail(0, 0), heroColor(t), alpha);
+  g.restore();
+  g.globalAlpha = 1;
+}
+function outline(g, d, color, width = 1.6, alpha = 1) {
+  if (alpha <= 0) return;
+  g.save();
+  g.globalAlpha *= alpha;
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.stroke(new Path2D(d));
+  g.restore();
+}
+function drawWheel(g, x, y, r, angle, alpha, color) {
+  outline(g, `M ${x + r} ${y} a ${r} ${r} 0 1 1 ${-2 * r} 0 a ${r} ${r} 0 1 1 ${2 * r} 0`, color, 1.7, alpha);
+  for (let i = 0; i < 4; i++) {
+    const a = angle + TAU * i / 4;
+    outline(g, `M ${x + Math.cos(a) * 1.3} ${y + Math.sin(a) * 1.3} L ${x + Math.cos(a) * (r - 1.1)} ${y + Math.sin(a) * (r - 1.1)}`, color, 1.1, alpha);
+  }
+}
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1) {
+  if (q <= 0) return;
+  for (let i = 0; i < petals; i++) {
+    const a = TAIL + TAU * i / petals, peak = crest(a);
+    strokeRay(g, radial(x, y, a, r * (.59 - .035 * peak) * q, r * (.78 + .155 * peak) * q, r * .13 * q), color, alpha);
+  }
+  g.globalAlpha = alpha * q;
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(x, y, r * .16 * q, 0, TAU);
+  g.fill();
+  g.globalAlpha = 1;
+}
+function line(g, x1, y1, x2, y2, color, width, alpha = 1) {
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.stroke();
+  g.globalAlpha = 1;
+}
+
+// ---------- The field ----------
+function speakerHex(n) { return palette.s[(n - 1) % palette.s.length]; }
+function turnAt(x, time) {
+  return T.changes.find(c => x >= c.x && x < c.until && time >= c.planted);
+}
+function drawField(g, time) {
+  line(g, LEFT, GROUND, RIGHT, GROUND, palette.rest, .75, .45);
+  const tip = T.tipAt(time);
+  for (const b of T.bars) {
+    if (b.x > tip) break;
+    if (b.v < .035) {
+      if (Math.round(b.x - LEFT) % 4 === 0) {
+        g.globalAlpha = .5;
+        g.fillStyle = palette.rest;
+        g.beginPath();
+        g.arc(b.x, GROUND + 1.6, .45, 0, TAU);
+        g.fill();
+      }
+      continue;
+    }
+    const turn = turnAt(b.x, time);
+    let color = palette.rest, alpha = .55;
+    if (turn) {
+      const q = ease(clamp((time - turn.planted - (b.x - turn.x) * .004) / .25));
+      color = ink(mixC(colors.rest, decode(speakerHex(turn.sp)), q));
+      alpha = lerp(.55, .9, q);
+    }
+    line(g, b.x, GROUND + 1.2, b.x, GROUND + 1.2 + b.v * 12, color, 1.5, alpha);
+  }
+  g.globalAlpha = 1;
+}
+function drawSprout(g, s, time) {
+  const q = s.born < 0 ? 1 : ease(clamp((time - s.born) / .22));
+  if (q <= 0) return;
+  const h = (3.6 + (s.i * 7 % 3) * .9) * q, x = s.x, top = GROUND - h;
+  const color = palette.sprout;
+  line(g, x, GROUND - .3, x, top, color, .9);
+  g.strokeStyle = color;
+  g.lineWidth = .8;
+  g.beginPath();
+  g.moveTo(x, top + .6);
+  g.quadraticCurveTo(x - 1.9 * q, top - .2, x - 2.1 * q, top - 1.4 * q);
+  g.quadraticCurveTo(x - .6, top - .6, x, top + .6);
+  g.moveTo(x, top + .2);
+  g.quadraticCurveTo(x + 1.9 * q, top - .6, x + 2.1 * q, top - 1.8 * q);
+  g.quadraticCurveTo(x + .6, top - 1, x, top + .2);
+  g.stroke();
+}
+function drawSeeds(g, time) {
+  for (const sow of T.sows) {
+    for (const s of sow.sprouts) {
+      const p = (time - (s.born - .2)) / .2;
+      if (p < 0 || p > 1) continue;
+      const hx = sow.x + 5, hy = GROUND - 9;
+      g.globalAlpha = 1;
+      g.fillStyle = palette.sprout;
+      g.beginPath();
+      g.arc(lerp(hx, s.x, p), lerp(hy, GROUND - .5, p) - 4 * Math.sin(Math.PI * p), .75, 0, TAU);
+      g.fill();
+    }
+  }
+}
+function drawPlanted(g, time, petals) {
+  for (const c of T.changes) {
+    if (time < c.planted) continue;
+    const q = ease(clamp((time - c.planted) / .35));
+    const top = lerp(GROUND - 3, FLOWER_Y + 3.5, q);
+    line(g, c.x, GROUND - .5, c.x, top, speakerHex(c.sp), .8);
+    drawFlower(g, c.x, lerp(GROUND - 4, FLOWER_Y, q), 4.2, petals, speakerHex(c.sp), clamp(q * 1.4));
+  }
+}
+
+// ---------- Tractor ----------
+function plowDepthAt(x) {
+  const near = T.bars.filter(b => Math.abs(b.x - x) <= 6);
+  const v = near.reduce((s, b) => s + b.v, 0) / Math.max(1, near.length);
+  return v < .035 ? -3 : lerp(-.5, 12, v);
+}
+function drawDriver(g, color, alpha, lean, shrug, t) {
+  const p = ease(lean), sh = ease(shrug);
+  const x = lerp(1, -12, p), y = lerp(-24, -23, p), size = lerp(.75, 1.15, p), facing = lerp(1, -1, p);
+  g.save();
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = 1.6;
+  g.translate(x, y);
+  g.scale(size, size);
+  g.beginPath();
+  g.moveTo(-3.9, lerp(5, 8, p));
+  g.quadraticCurveTo(-3.5, 2.5, 0, 2.5);
+  g.quadraticCurveTo(3.5, 2.5, lerp(3.9, 6, p), lerp(5, 8, p));
+  g.stroke();
+  g.save();
+  g.rotate(p * (-.2 + .12 * sh * Math.sin(t * 3)));
+  g.beginPath();
+  g.arc(0, 0, 2.6, 0, TAU);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-2.8, -1.5);
+  g.quadraticCurveTo(0, -4.7, 2.8, -1.5);
+  g.moveTo(-2.8 * facing, -1.5);
+  g.lineTo(4.5 * facing, -1.5);
+  g.stroke();
+  g.restore();
+  if (p > 0) {
+    g.globalAlpha *= p;
+    g.beginPath();
+    g.moveTo(-2.5, 3.5);
+    g.lineTo(lerp(-5.3, -8, sh), lerp(4, 2.3, sh));
+    g.lineTo(lerp(-4, -10, sh), lerp(-1.3, .5, sh));
+    g.moveTo(2.5, 3.5);
+    g.lineTo(lerp(5, 8, sh), lerp(7, 2.3, sh));
+    g.lineTo(lerp(8, 10, sh), lerp(7, .5, sh));
+    g.stroke();
+  }
+  g.restore();
+}
+function drawTractor(g, x, time, reveal, wheelMorph, lean = 0, shrug = 0, moving = false) {
+  const color = heroColor(time);
+  const part = start => clamp((reveal - start) / .2);
+  const theta = (x - X0) / ROLL_R;
+  g.save();
+  g.translate(x, GROUND);
+  if (moving) g.rotate(.012 * Math.sin(time * 5));
+  outline(g, 'M -10 -10 Q -10 -19 0 -19 Q 8 -19 10 -11', color, 1.6, part(0));
+  outline(g, 'M -6 -19 V -27 Q -6 -29 -3 -29 H 6 Q 9 -29 9 -26 V -17', color, 1.8, part(0));
+  outline(g, 'M -10 -29 Q 1 -31 12 -29', color, 2, part(0));
+  outline(g, 'M 7 -26 V -20', color, 1.6, part(0));
+  outline(g, 'M 10 -17 H 18 Q 23 -17 23 -12 V -7 H 10', color, 1.8, part(.2));
+  outline(g, 'M 20 -14 V -10', color, 1.6, part(.2));
+  outline(g, 'M 15 -17 V -23 Q 15 -25 17 -25 H 18', color, 1.7, part(.6));
+  drawDriver(g, color, part(0), lean, shrug, time);
+  g.restore();
+  drawWheel(g, x + 19, GROUND - 5, 5, theta * ROLL_R / 5, part(.4), color);
+  // Plough: the daisy tail became its stand.
+  const d = plowDepthAt(x - 15);
+  const pa = part(.8);
+  outline(g, `M ${x - 7} ${GROUND - 10} L ${x - 12} ${GROUND - 7} L ${x - 15} ${GROUND + d} L ${x - 11} ${GROUND + d - 3}`, color, 1.6, pa);
+  drawRays(g, wheelMorph >= 1 ? wheelRays(x, GROUND - ROLL_R, theta)
+    : daisyRays(x, GROUND - ROLL_R, theta).map((r, i) => fly(r, wheelRays(x, GROUND - ROLL_R, theta)[i], rayProgress(wheelMorph, i), 2.5)), 'tractor', time);
+  if (wheelMorph < 1) strokeRay(g, daisyTail(x, GROUND - ROLL_R), color, 1 - wheelMorph);
+  if (moving) {
+    for (let i = 0; i < 3; i++) {
+      const a = (time * 1.1 + i / 3) % 1;
+      g.globalAlpha = (1 - a) * .42 * reveal;
+      g.strokeStyle = color;
+      g.lineWidth = .8;
+      g.beginPath();
+      g.arc(x + 17.5 - a * 6, GROUND - 26 - a * 13, 1 + a * 2.6, 0, TAU);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+}
+function tractorX(time) { return X0 + (X1 - X0) * clamp((time - OPEN) / T.W); }
+function drawTractorScene(g, time) {
+  const home = HOMES.listen, start = { x: X0, y: GROUND - ROLL_R };
+  if (time < FLY_IN) { flyDaisy(g, home, start, time / FLY_IN, 'tractor', time); return; }
+  if (time < OPEN) {
+    const p = (time - FLY_IN) / (OPEN - FLY_IN);
+    drawTractor(g, X0, time, clamp((p - .3) / .7), p);
+    return;
+  }
+  const x = tractorX(time);
+  if (T.sc === 'silence') {
+    const lean = clamp((time - T.tractorDone - .1) / .45), shrug = clamp((time - T.tractorDone - .6) / .3);
+    drawTractor(g, x, time, 1, 1, lean, shrug, time < T.tractorDone);
+    if (shrug > 0) message(g, 'Тихо — ничего не слышно', x - 4, GROUND - 38, shrug, 'right');
+    return;
+  }
+  if (time < T.end) { drawTractor(g, x, time, 1, 1, 0, 0, time < T.tractorDone); return; }
+  const back = time - T.end;
+  if (back < FOLD) { const p = 1 - back / FOLD; drawTractor(g, x, time, p, p); return; }
+  if (back < FOLD + BACK) flyDaisy(g, { x, y: GROUND - ROLL_R, s: 1 }, home, (back - FOLD) / BACK, 'tractor', time);
+}
+function flyDaisy(g, from, to, p, kind, t) {
+  const q = ease(clamp(p));
+  const bow = Math.min(24, 8 + Math.abs(to.x - from.x) / 8);
+  const x = lerp(from.x, to.x, q), y = lerp(from.y, to.y, q) - bow * Math.sin(Math.PI * q);
+  drawDaisyAt(g, x, y, lerp(from.s ?? 1, to.s ?? 1, q), kind, t);
+}
+
+// ---------- People ----------
+function drawPerson(g, o) {
+  const { x, ground, dir, time } = o;
+  const walk = o.walk ?? 0, gait = o.moving ? 1 : 0, alpha = o.alpha ?? 1;
+  const color = heroColor(time);
+  const step = 3, cycle = walk / (2 * step), phase = cycle * TAU;
+  const bob = -.7 * gait * Math.abs(Math.sin(phase));
+  const b = ease(o.bend ?? 0), sh = ease(o.shrug ?? 0);
+  const hipX = -b * 1.2, hipY = -6 + bob + b * .9;
+  const shX = b * 2.6, shY = -9.5 + bob + b * 1.6;
+  const headX = shX + b * 2.2, headY = -12.4 + bob + b * 2.4;
+  g.save();
+  g.globalAlpha = alpha;
+  g.translate(x, ground);
+  g.scale(dir, 1);
+  for (const offset of [0, .5]) {
+    const p = ((cycle + offset) % 1 + 1) % 1;
+    const footX = lerp(offset ? -1.6 : 1.6, p < .5 ? step * (.5 - 2 * p) : step * (2 * p - 1.5), gait);
+    const lift = p >= .5 ? gait * 2.8 * Math.sin((p - .5) * TAU) : 0;
+    outline(g, `M ${hipX} ${hipY} L ${footX * .55 + .5 - b} ${-3.5 - lift * .5} L ${footX} ${-1 - lift} h 1.4`, color);
+  }
+  outline(g, `M ${shX} ${shY} L ${hipX} ${hipY}`, color);
+  const swing = 1.8 * gait * Math.sin(phase);
+  const arm = (hx, hy, side) => {
+    const sx = shX + side * .9, sy = shY + .5;
+    const cx = (sx + hx) / 2 + side * 1.2, cy = (sy + hy) / 2 + 1.2;
+    outline(g, `M ${sx} ${sy} Q ${cx} ${cy} ${hx} ${hy}`, color);
+  };
+  let back = o.cart ? [-5, -8] : [shX - 2.2 - swing, shY + 4.2];
+  let front = [shX + 2.4 + swing, shY + 4.2];
+  if (o.hold) front = [shX + 1.6, shY + 3];
+  if (o.reach) front = [(o.reach.x - x) * dir, o.reach.y - ground];
+  if (sh > 0) {
+    back = [lerp(back[0], shX - 6.5, sh), lerp(back[1], shY - 1.5, sh)];
+    front = [lerp(front[0], shX + 6.5, sh), lerp(front[1], shY - 1.5, sh)];
+  }
+  arm(back[0], back[1], -1);
+  arm(front[0], front[1], 1);
+  // Head with a hat: cap for the gardener, panama for the agronomist.
+  const tilt = .12 + b * .55 + (o.shake ?? 0) + sh * .15 * Math.sin(time * 4);
+  g.save();
+  g.translate(headX, headY);
+  g.rotate(tilt);
+  outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0', color);
+  if (o.hat === 'panama') outline(g, 'M -4.6 -1.7 H 4.6 M -2.6 -1.7 Q -2.5 -5 0 -5 Q 2.5 -5 2.6 -1.7', color, 1.5, o.extra ?? 1);
+  else outline(g, 'M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 M -2.8 -1.5 H 4.5', color);
+  // Listening: ear tubes in the ears. Otherwise the stethoscope hangs round the neck.
+  const inEars = o.steth && b > .3;
+  if (inEars) outline(g, 'M -2.4 .6 Q -2.6 3.2 -.2 4.6 M 2.4 .6 Q 2.6 3.2 .2 4.6', color, 1, o.extra ?? 1);
+  g.restore();
+  if (o.steth) {
+    // Daisy tail became the tube, petals the ear tubes; the chest piece is the daisy centre.
+    let jx, jy;
+    if (inEars) { jx = headX - Math.sin(tilt) * 4.6; jy = headY + Math.cos(tilt) * 4.6; }
+    else {
+      jx = shX + .6; jy = shY + 2.6;
+      outline(g, `M ${shX - 1.7} ${shY - .4} Q ${shX - 1.2} ${jy} ${jx} ${jy} M ${shX + 1.7} ${shY - .6} Q ${shX + 1.6} ${jy - 1} ${jx} ${jy}`, color, 1, o.extra ?? 1);
+    }
+    const end = o.reach ? front : [shX + 3.2, shY + 5];
+    const cx = o.reach ? (jx + end[0]) / 2 - 1 : jx + .6, cy = o.reach ? Math.max(jy, end[1]) + 1 : end[1] + .6;
+    outline(g, `M ${jx} ${jy} Q ${cx} ${cy} ${end[0]} ${end[1]}`, color, 1, o.extra ?? 1);
+    g.globalAlpha = alpha * (o.extra ?? 1);
+    g.strokeStyle = color;
+    g.lineWidth = 1;
+    g.beginPath();
+    g.arc(end[0] + (o.reach ? .4 : .5), end[1] + (o.reach ? -.3 : .9), 1.3, 0, TAU);
+    g.stroke();
+  }
+  g.restore();
+  g.globalAlpha = 1;
+  return { headX: x + dir * headX, headY: ground + headY };
+}
+function drawCart(g, x, ground, walk, time, petals, alpha = 1) {
+  const color = heroColor(time);
+  outline(g, `M ${x - 6} ${ground - 10} h 12 l -1 5 h -10 Z`, color, 1.6, alpha);
+  for (const side of [-1, 1]) drawWheel(g, x + side * 3, ground - 2.3, 1.5, walk / 1.5, alpha, color);
+  for (let i = 0; i < 3; i++) {
+    const fx = x + (i - 1) * 3.6;
+    line(g, fx, ground - 10, fx, ground - 13, speakerHex(i + 1), .7, alpha);
+    drawFlower(g, fx, ground - 14, 2.1, petals, speakerHex(i + 1), 1, alpha);
+  }
+}
+function morphPerson(g, x, kind, time, p, dir) {
+  const target = personRays(x, GROUND, dir);
+  const rays = daisyRays(x, GROUND - ROLL_R).map((r, i) => fly(r, target[i], rayProgress(p, i), 2));
+  drawRays(g, rays, kind, time, 1, i => rayProgress(p, i));
+  const tail = daisyTail(x, GROUND - ROLL_R);
+  const goal = kind === 'agro' ? segmentRay(x + dir * 1.6, GROUND - 7.6, x + dir * 1.4, GROUND - 4.4, .9)
+    : segmentRay(x - dir * 5, GROUND - 8, x - dir * 10, GROUND - 6);
+  strokeRay(g, fly(tail, goal, ease(p), 2), heroColor(time));
+  g.globalAlpha = 1;
+}
+// Emerge from the home button, act, fold back. Returns true while drawn.
+function personPhase(P, time) {
+  if (time < P.out) return { phase: 'home' };
+  if (time < P.out + P.fly) return { phase: 'fly', p: (time - P.out) / P.fly };
+  if (time < P.ready) return { phase: 'morph', p: (time - P.out - P.fly) / MORPH };
+  if (P.returns && time >= T.end) {
+    const back = time - T.end;
+    if (back < FOLD) return { phase: 'fold', p: 1 - back / FOLD, s: P.samples[P.samples.length - 1] };
+    if (back < FOLD + BACK) return { phase: 'back', p: (back - FOLD) / BACK, s: P.samples[P.samples.length - 1] };
+    return { phase: 'home' };
+  }
+  return { phase: 'act', s: sampleAt(P, time) };
+}
+function drawAgronomist(g, time) {
+  const P = T.agro;
+  if (!P) return;
+  const ph = personPhase(P, time), home = HOMES[P.home];
+  const start = { x: P.startX, y: GROUND - ROLL_R, s: 1 };
+  if (ph.phase === 'home') return;
+  if (ph.phase === 'fly') return flyDaisy(g, home, start, ph.p, 'agro', time);
+  if (ph.phase === 'morph' || ph.phase === 'fold') {
+    const x = ph.s ? ph.s.x : P.startX;
+    morphPerson(g, x, 'agro', time, ph.p, 1);
+    if (ph.p > .7) drawPerson(g, { x, ground: GROUND, dir: 1, time, hat: 'panama', steth: true, alpha: (ph.p - .7) / .3 });
+    return;
+  }
+  if (ph.phase === 'back') return flyDaisy(g, { x: ph.s.x, y: GROUND - ROLL_R, s: 1 }, home, ph.p, 'agro', time);
+  const s = ph.s, age = time - s.since;
+  const o = { x: s.x, ground: GROUND, dir: 1, time, hat: 'panama', steth: true, walk: s.x, moving: s.moving };
+  if (s.mode === 'listen') {
+    const down = ease(clamp(age / .12)) * (1 - ease(clamp((age - LISTEN + .08) / .08)));
+    o.bend = down;
+    o.reach = { x: s.x + lerp(3, 8.5, down), y: lerp(GROUND - 6, GROUND - 1, down) };
+    if (!s.heard) o.shake = .18 * down * Math.sin(age * 22);
+  } else if (s.mode === 'sow') {
+    const flick = Math.sin(clamp(age / SOW) * Math.PI);
+    o.reach = { x: s.x + 4 + 2 * flick, y: GROUND - 8 - 2 * flick };
+  } else if (s.mode === 'shrug') {
+    o.shrug = clamp(age / .3);
+  } else if (s.mode === 'wait') {
+    o.hold = true;
+  }
+  const head = drawPerson(g, o);
+  if (s.mode === 'listen' && s.heard && age > .1) {
+    // Words heard: two small arcs at the ear.
+    for (let i = 0; i < 2; i++) {
+      const q = clamp((age - .1 - i * .07) / .12) * (1 - clamp((age - LISTEN + .05) / .05));
+      g.globalAlpha = q;
+      g.strokeStyle = palette.sprout;
+      g.lineWidth = .8;
+      g.beginPath();
+      g.arc(head.headX - 1, head.headY - 1, 4.2 + i * 2.2, -2.4, -1.5);
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  if (s.mode === 'shrug') {
+    const text = T.sc === 'sound' ? 'Звук есть, а слов не разобрать' : 'Слов не разобрать';
+    message(g, text, s.x + 8, GROUND - 24, clamp((age - .2) / .3), 'right');
+  }
+}
+function drawGardener(g, time, petals) {
+  const P = T.gard;
+  if (!P) return;
+  const ph = personPhase(P, time), home = HOMES.listen;
+  const start = { x: P.startX, y: GROUND - ROLL_R, s: 1 };
+  if (ph.phase === 'home') return;
+  if (ph.phase === 'fly') return flyDaisy(g, home, start, ph.p, 'gard', time);
+  if (ph.phase === 'morph' || ph.phase === 'fold') {
+    const x = ph.s ? ph.s.x : P.startX;
+    morphPerson(g, x, 'gard', time, ph.p, 1);
+    if (ph.p > .6) drawCart(g, x - 12, GROUND, 0, time, petals, (ph.p - .6) / .4);
+    return;
+  }
+  if (ph.phase === 'back') return flyDaisy(g, { x: ph.s.x, y: GROUND - ROLL_R, s: 1 }, home, ph.p, 'gard', time);
+  const s = ph.s, age = time - s.since;
+  const o = { x: s.x, ground: GROUND, dir: 1, time, hat: 'cap', cart: true, walk: s.x, moving: s.moving };
+  let carry = null;
+  if (s.mode === 'plant') {
+    const c = T.changes.find(c => c.plantAt === s.since);
+    const cartX = s.x - 12;
+    const pick = ease(clamp(age / .18)), put = ease(clamp((age - .18) / .14)), rest = ease(clamp((age - .4) / .12));
+    let hx = age < .18 ? lerp(s.x + 3, cartX + 3, pick) : lerp(cartX + 3, c.x, put);
+    let hy = age < .18 ? lerp(GROUND - 6, GROUND - 12, pick) : lerp(GROUND - 12, GROUND - 3, put) - 4 * Math.sin(Math.PI * put);
+    hx = lerp(hx, s.x + 3, rest); hy = lerp(hy, GROUND - 6, rest);
+    o.reach = { x: hx, y: hy };
+    o.bend = .35 * Math.sin(Math.PI * clamp(age / .45));
+    if (age >= .18 && age < .3) carry = { x: hx, y: hy, sp: c.sp };
+  }
+  line(g, s.x - 5, GROUND - 8, s.x - 6, GROUND - 6.5, heroColor(time), 1.6);
+  drawCart(g, s.x - 12, GROUND, s.x, time, petals);
+  drawPerson(g, o);
+  if (carry) {
+    line(g, carry.x, carry.y, carry.x, carry.y - 3, speakerHex(carry.sp), .7);
+    drawFlower(g, carry.x, carry.y - 4, 2.4, petals, speakerHex(carry.sp), 1);
+  }
+}
+
+// ---------- Window chrome inside the canvas ----------
+function message(g, text, x, y, q, align = 'left') {
+  if (q <= 0) return;
+  g.save();
+  g.globalAlpha = ease(clamp(q));
+  g.font = FONT(10);
+  g.fillStyle = palette.ink;
+  const w = g.measureText(text).width;
+  let left = align === 'right' ? x - w : x;
+  left = clamp(left, 6, W0 - 6 - w);
+  g.fillText(text, left, y);
+  g.restore();
+}
+function heroesOut(home, time) {
+  let out = 0;
+  const landed = P => P.returns ? T.end + FOLD + BACK : Infinity;
+  if (home === 'listen') {
+    const tractorLanded = T.sc === 'silence' ? Infinity : T.end + FOLD + BACK;
+    if (time < tractorLanded) out++;
+  }
+  for (const P of [T.agro, T.gard]) if (P && P.home === home && time >= P.out && time < landed(P)) out++;
+  return out;
+}
+function drawButton(g, key, time) {
+  const h = HOMES[key], top = BTN_Y - 10;
+  g.globalAlpha = 1;
+  g.strokeStyle = palette.line;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.roundRect(h.bx + .5, top + .5, h.w, 20, 6);
+  g.stroke();
+  const empty = heroesOut(key, time) > 0;
+  if (key === 'text' && T.home !== 'b') {
+    // Variant A: the text button has no daisy of its own, just lines of text.
+    for (let i = 0; i < 3; i++) line(g, h.x - 4, h.y - 3 + i * 3, h.x + (i === 2 ? 1.5 : 4), h.y - 3 + i * 3, palette.rest, 1, .8);
+  } else if (empty) {
+    g.globalAlpha = .35;
+    g.strokeStyle = palette.rest;
+    g.lineWidth = .8;
+    g.beginPath();
+    g.arc(h.x, h.y, 4.4, 0, TAU);
+    g.stroke();
+    g.globalAlpha = 1;
+  } else drawDaisyAt(g, h.x, h.y, h.s, key === 'text' ? 'agro' : 'tractor', time);
+  g.font = FONT(11);
+  g.fillStyle = palette.ink;
+  g.fillText(h.label, h.x + 10, BTN_Y + 4);
+}
+function statusText(time) {
+  const working = (P) => P && time >= P.out && time < (P.finish ?? Infinity);
+  if (time < OPEN) return '';
+  if (time < T.tractorDone) {
+    const s = Math.floor(40 * 60 * clamp((time - OPEN) / T.W));
+    return 'Считаю громкость · ' + Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0') + ' из 40:00';
+  }
+  if (T.agro && time < T.agro.finish) return 'Слушаю слова';
+  if (T.gard && working(T.gard)) return 'Разбираю голоса';
+  return 'Готово';
+}
+function render(canvas, scale, time) {
+  const dpr = devicePixelRatio || 1;
+  const w = Math.round(W0 * scale * dpr), h = Math.round(H0 * scale * dpr);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const g = canvas.getContext('2d');
+  g.setTransform(w / W0, 0, 0, h / H0, 0, 0);
+  g.clearRect(0, 0, W0, H0);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const petals = scale === 1 ? 12 : 24;
+  drawField(g, time);
+  for (const s of T.sprouts) drawSprout(g, s, time);
+  drawPlanted(g, time, petals);
+  drawSeeds(g, time);
+  drawGardener(g, time, petals);
+  drawAgronomist(g, time);
+  drawTractorScene(g, time);
+  drawButton(g, 'listen', time);
+  drawButton(g, 'text', time);
+  const status = statusText(time);
+  g.font = FONT(10.5);
+  g.fillStyle = palette.rest;
+  g.globalAlpha = 1;
+  g.fillText(status, 104, BTN_Y + 4);
+}
+
+// ---------- Page ----------
+function restyle() {
+  const theme = $('theme').value;
+  document.documentElement.dataset.theme = theme;
+  palette = PAL[theme];
+  colors = { a: decode(palette.accent), b: decode(palette.to), rest: decode(palette.rest),
+    sprout: decode(palette.sprout), speakers: palette.s.map(decode) };
+  paintAll();
+}
+function buildFrames() {
+  const box = $('frames');
+  box.textContent = '';
+  for (const [, label] of T.frames) {
+    const fig = document.createElement('figure');
+    const c = document.createElement('canvas');
+    c.setAttribute('aria-label', label);
+    const cap = document.createElement('figcaption');
+    cap.textContent = label;
+    fig.append(c, cap);
+    box.append(fig);
+  }
+}
+function paintFrames() {
+  const canvases = $('frames').querySelectorAll('canvas');
+  T.frames.forEach(([time], i) => canvases[i] && render(canvases[i], 1, time));
+}
+function paint() {
+  render($('large'), 3, clock);
+  render($('small'), 1, clock);
+  $('scrub').value = clock;
+  $('clock').textContent = clock.toFixed(1).replace('.', ',') + ' с';
+}
+function paintAll() {
+  if (!T) return;
+  paint();
+  paintFrames();
+}
+function reset(keepClock = false) {
+  T = build();
+  $('scrub').max = T.total.toFixed(2);
+  buildFrames();
+  if (!keepClock) clock = reducedMotion() ? T.total : 0;
+  clock = Math.min(clock, T.total);
+  playing = !reducedMotion() && clock < T.total;
+  $('pause').textContent = playing ? 'Пауза' : 'Играть';
+  paintAll();
+  requestTick();
+}
+function requestTick() {
+  if (raf || !playing) return;
+  last = performance.now();
+  raf = requestAnimationFrame(tick);
+}
+function tick(now) {
+  raf = 0;
+  clock += clamp((now - last) / 1000, 0, .05);
+  last = now;
+  if (clock >= T.total) { clock = T.total; playing = false; $('pause').textContent = 'Играть'; }
+  paint();
+  requestTick();
+}
+$('theme').addEventListener('change', restyle);
+for (const id of ['scenario', 'home', 'duration', 'reduced']) $(id).addEventListener('change', () => reset());
+$('restart').addEventListener('click', () => { clock = 0; reset(true); playing = !reducedMotion(); requestTick(); });
+$('pause').addEventListener('click', () => {
+  if (reducedMotion()) return;
+  if (!playing && clock >= T.total) clock = 0;
+  playing = !playing;
+  $('pause').textContent = playing ? 'Пауза' : 'Играть';
+  requestTick();
+});
+$('scrub').addEventListener('input', () => {
+  clock = Number($('scrub').value);
+  playing = false;
+  $('pause').textContent = 'Играть';
+  paint();
+});
+preferred.addEventListener('change', () => reset());
+
+// URL: ?theme=dark&scenario=sound&home=b&dur=10&t=4.5|end&reduced=1 (for snapshots).
+const params = new URLSearchParams(location.search);
+for (const [key, id] of [['theme', 'theme'], ['scenario', 'scenario'], ['home', 'home'], ['dur', 'duration']])
+  if (params.has(key)) $(id).value = params.get(key);
+$('reduced').checked = params.get('reduced') === '1' || preferred.matches;
+palette = PAL[$('theme').value];
+restyle();
+reset();
+if (params.has('t')) {
+  const v = params.get('t');
+  clock = v === 'end' ? T.total : clamp(Number(v), 0, T.total);
+  playing = false;
+  $('pause').textContent = 'Играть';
+  paint();
+}
+</script>
+</body>
+</html>
