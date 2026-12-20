@@ -198,7 +198,7 @@ public partial class SettingsWindow : Window
     private void HeaderSignEntered(object sender, MouseEventArgs e)
     {
         if (IsVisible && !leaving && !DesktopFlight.Flying && HeaderSignView.RenderTransform is not TranslateTransform)
-            ToggleHeaderSign();
+            headerMorph.SetHovered(true);
     }
 
     private void HeaderSignLeft(object sender, MouseEventArgs e) => headerMorph.Leave();

@@ -40,6 +40,18 @@ public sealed class MenuIconView : FrameworkElement
         }
     }
 
+    private double shake;
+    internal double Shake
+    {
+        get => shake;
+        set
+        {
+            if (shake == value) return;
+            shake = value;
+            InvalidateVisual();
+        }
+    }
+
     private readonly object? defaultInk;
     internal RayHover? Hover { get; private set; }
 
@@ -87,6 +99,7 @@ public sealed class MenuIconView : FrameworkElement
         var radius = Math.Min(ActualWidth, ActualHeight) / 2 / 1.3;
         if (radius <= 0) return;
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
+        if (Shake != 0) context.PushTransform(new RotateTransform(Shake, center.X, center.Y));
         var localInk = ReadLocalValue(InkProperty);
         var useRecord = Icon == MenuIcon.Record &&
             (ReferenceEquals(localInk, defaultInk) || localInk == DependencyProperty.UnsetValue);
@@ -115,6 +128,7 @@ public sealed class MenuIconView : FrameworkElement
             context.DrawLine(pen, middle - reach, middle + reach);
             if (s.Opacity < 1) context.Pop();
         }
+        if (Shake != 0) context.Pop();
     }
 
     private Brush RingInk(double angle)
