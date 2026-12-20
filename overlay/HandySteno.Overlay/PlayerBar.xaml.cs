@@ -27,6 +27,11 @@ public partial class PlayerBar : UserControl
     {
         InitializeComponent();
         Garden.Embedded = true;
+        Garden.Home = () => Glyph.IsVisible && Glyph.ActualWidth > 0
+            ? Glyph.TranslatePoint(new Point(Glyph.ActualWidth / 2, Glyph.ActualHeight / 2), Garden) : null;
+        Garden.LeftHome += Glyph.LeaveHome;
+        Garden.CameHome += Glyph.ArriveHome;
+        Garden.HomeChanged += Glyph.ShowHome;
         Garden.PlayerChanged += UpdateGardenState;
         Seek.Loaded += (_, _) => UpdateKnob();
         Seams.SizeChanged += (_, _) => DrawSeams();
@@ -99,6 +104,7 @@ public partial class PlayerBar : UserControl
             gardenCall = client.Id;
             gardenPeaks = null;
             demoGardenCursor = 0;
+            Glyph.ResetHome();
             Garden.ResetForPlayer();
         }
         if (GardenDemoPlayback.Current is { } demo && client.Id is { } id && demo.Contains(id))
@@ -180,7 +186,14 @@ public partial class PlayerBar : UserControl
 
     private void OpenVideo(object sender, RoutedEventArgs e) => listening.OpenVideo(() => DesktopFlight.ScreenBounds(VideoButton));
 
-    private void Toggle(object sender, RoutedEventArgs e) => listening.Toggle();
+    private void Toggle(object sender, RoutedEventArgs e) => TogglePlayback();
+
+    internal void TogglePlayback()
+    {
+        Glyph.ClaimButton();
+        listening.Toggle();
+        Glyph.Playing = listening.Playing;
+    }
 
     private void ChangeSpeed(object sender, RoutedEventArgs e) => listening.NextSpeed();
 

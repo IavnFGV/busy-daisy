@@ -17,7 +17,7 @@ public sealed partial class GardenStrip
             InvalidateVisual();
         }
     }
-    internal Point WaitingCenter => new(Left, Ground - 9);
+    internal Point WaitingCenter => Home?.Invoke() ?? new(Left, Ground - 9);
     internal string Status => status;
     internal bool Waiting => !started && !ready;
 
@@ -43,6 +43,7 @@ public sealed partial class GardenStrip
         opened = gardener = speakerAt = 0;
         finishAt = -1;
         toggleAt = revisedAt = editAt = extinguishAt = failedAt = -10;
+        sweepSpeakers = showSpeakers;
         selectedSign = driverPose = 0;
         status = "";
         Wake();

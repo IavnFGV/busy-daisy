@@ -80,8 +80,14 @@ public sealed partial class GardenStrip
         double wave = Unit((age - 3.48) / .52);
         double pull = Ease((age - 3.35) / .18);
         bool final = ready || !motion && !failed;
-        double sweep = motion && final ? Unit((now - toggleAt) / 1.6) : 1;
-        bool mowing = sweep < 1 && !showSpeakers;
+        double sweepAge = SweepAge(now);
+        double sweep = motion && final ? Unit(sweepAge / 1.6) : 1;
+        var home = Home?.Invoke();
+        var homeState = HomeAt(now);
+        bool inFlight = home != null && homeState.Place is GardenHomePlace.Leaving or GardenHomePlace.Returning;
+        bool leaving = inFlight && homeState.Place == GardenHomePlace.Leaving;
+        bool displaySpeakers = home != null && final && Sweeping(now) ? sweepSpeakers : showSpeakers;
+        bool mowing = !leaving && sweep < 1 && !displaySpeakers;
         double mowFrom = Left - 10, mowTo = ActualWidth + 45;
         double mowX = Mix(mowFrom, mowTo, sweep);
         var cart = new List<Brush>();
@@ -109,7 +115,7 @@ public sealed partial class GardenStrip
             if (sweep < 1 && nearestChange[i] >= 0)
             {
                 double origin = nearestChange[i];
-                double t = (now - toggleAt - origin * .8 - Math.Abs(origin - fraction) * .25) / .45;
+                double t = (sweepAge - origin * .8 - Math.Abs(origin - fraction) * .25) / .45;
                 if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
             }
             if (rise < 1)
@@ -140,8 +146,8 @@ public sealed partial class GardenStrip
             if ((!final || failed) && mark.Pieces[0].StartS > gardener) continue;
             double x = Left + mark.X;
             double f = mark.X / Span;
-            double visibility = showSpeakers ? 1 : 0;
-            if (sweep < 1 && showSpeakers) visibility = Ease((sweep - f * .7) / .3);
+            double visibility = displaySpeakers || leaving && final ? 1 : 0;
+            if (sweep < 1 && displaySpeakers) visibility = Ease((sweep - f * .7) / .3);
             if (mowing)
             {
                 // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
@@ -187,7 +193,7 @@ public sealed partial class GardenStrip
                 else visibility *= Ease((elapsed - .6) / .3);
             }
             if (visibility > 0) DrawMark(dc, displayed, x, y, visibility, now);
-            if (visibility > .5 && showSpeakers)
+            if (visibility > .5 && displaySpeakers)
             {
                 var bounds = new Rect(x - 10, y - 9, 20, 18);
                 if (IsKeyboardFocused && selectedSign == hits.Count) dc.DrawRoundedRectangle(null, Pen(Ink), bounds, 3, 3);
@@ -209,16 +215,16 @@ public sealed partial class GardenStrip
             }
             else if ((stopped && !ready) || !started)
                 WaitingDaisy(dc);
-            else if (!ready)
+            else if (!ready && !leaving)
             {
-                double intro = resume ? 1 : Ease((now - opened - .12) / .9);
+                double intro = resume ? 1 : Ease((now - opened - HomeDeparture - .12) / .9);
                 double x = X(model.Position);
                 if (intro < 1) x += 32 * Math.Sin(Math.PI * intro);
                 double theta = (x - Left) / 8.5;
                 double depth = busy || noSpeech ? -2.5 : model.Depth((int)(progress * 999));
-                if (age >= 0 && noSpeech)
-                    Tractor(dc, x, Ground, theta, -2.5, 1, false, false);
-                else if (age >= 0)
+                if (age >= 0 && noSpeech && !(home != null && age >= 1.2))
+                    Tractor(dc, x, Ground, theta, -2.5, home != null ? 1 - Ease((age - .8) / .4) : 1, false, false);
+                else if (age >= 0 && !noSpeech)
                 {
                     if (age < 3.35)
                     {
@@ -228,15 +234,30 @@ public sealed partial class GardenStrip
                         Tractor(dc, tx, gy, theta, -2.5, 1 - fold, true, age >= .25);
                         if (age < .25) Walker(dc, Mix(X(gardener), tx + 8, Ease(age / .25)), Ground, now, true, WorkSigns.Sure);
                         if (age >= .61 && age < 2.71) Water(dc, tx - 12, gy, now);
-                        if (fold > 0) Daisy(dc, Mix(tx + 10, Left, fold), gy - 9, 8, [Accent], 24);
+                        if (fold > 0)
+                        {
+                            var center = new Point(Mix(tx + 10, Left, fold), home != null ? Mix(gy - 9, Ground - 9, fold) : gy - 9);
+                            if (home != null) DrawHomeRing(dc, center, Accent);
+                            else Daisy(dc, center.X, center.Y, 8, [Accent], 24);
+                        }
                     }
                     else
                     {
-                        Daisy(dc, Left, Mix(Ground - 9, Ground + 6, pull), 7 * (1 - pull), [Accent], 24);
-                        dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3 * pull, RopeY(0) - 3, 6 * pull, 32 * pull), 3 * pull, 3 * pull);
+                        if (home == null)
+                        {
+                            Daisy(dc, Left, Mix(Ground - 9, Ground + 6, pull), 7 * (1 - pull), [Accent], 24);
+                            dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3 * pull, RopeY(0) - 3, 6 * pull, 32 * pull), 3 * pull, 3 * pull);
+                        }
+                        else if (age < 3.53)
+                        {
+                            var center = new Point(Left, Mix(Ground - 9, Ground + 6, pull));
+                            DrawHomeRing(dc, center, Accent);
+                            var tail = new Vector(Math.Sin(RaySignShape.TailAngle), -Math.Cos(RaySignShape.TailAngle)) * (8 * 1.26);
+                            Line(dc, Accent, 1, center + tail, new Point(Left, RopeY(0)));
+                        }
                     }
                 }
-                else
+                else if (age < 0)
                 {
                     Tractor(dc, x, Ground, theta, depth, intro, false, false);
                     if (intro > .05 && intro < .65)
@@ -269,12 +290,22 @@ public sealed partial class GardenStrip
                     else Daisy(dc, x - 8 * intro, Ground - 9, 8, [Accent], 24);
                 }
             }
-            if (final && !failed && sweep < 1)
+            if (final && !failed && !leaving && (sweep < 1 || home != null && sweepAge >= 1.6 && sweepAge < 1.9))
             {
-                double tx = mowing ? mowX : Left + Span * sweep;
-                Tractor(dc, tx, Ribbon, tx / 8.5, -2.5, 1, false, showSpeakers, !showSpeakers);
-                if (showSpeakers) Water(dc, tx - 12, Ribbon, now);
+                double tx = home != null || mowing ? mowX : Left + Span * sweep;
+                double reveal = home != null ? Ease(sweepAge / .18) * (1 - Ease((sweepAge - 1.6) / .3)) : 1;
+                Tractor(dc, tx, Ribbon, tx / 8.5, -2.5, reveal, false, displaySpeakers, !displaySpeakers);
+                dc.PushOpacity(reveal);
+                if (displaySpeakers) Water(dc, tx - 12, Ribbon, now);
                 else Cart(dc, tx, Ribbon, cart);
+                dc.Pop();
+            }
+            if (home is Point house && inFlight && homeState.Away)
+            {
+                Point start = final ? new(mowFrom, Ribbon - 8.5) : new(Left, Ground - 9);
+                Point end = final ? new(mowTo, Ribbon - 8.5) : noSpeech ? new(X(model.Position), Ground - 8.5) : new(Left, Ground + 6);
+                if (leaving) DrawHomeFlight(dc, house, start, homeState.Flight, 16);
+                else DrawHomeFlight(dc, end, house, homeState.Flight, final ? 80 : 24);
             }
             if (editing != null && now - editAt < 1.2)
             {
@@ -290,7 +321,7 @@ public sealed partial class GardenStrip
 
     private void WaitingDaisy(DrawingContext dc)
     {
-        Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
+        if (Home == null) Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
     }
 
     private static bool HasUnknown(GardenMark mark)

@@ -110,7 +110,11 @@ public sealed partial class GardenStrip : FrameworkElement
         {
             if (showSpeakers == value) return;
             showSpeakers = value;
-            toggleAt = Now;
+            if (Home == null || !Animate || !ready || !Sweeping(Now))
+            {
+                sweepSpeakers = value;
+                toggleAt = Home != null && !ready ? -10 : Now;
+            }
             Wake();
         }
     }
@@ -125,7 +129,7 @@ public sealed partial class GardenStrip : FrameworkElement
     public void SetPlow(double atS, double durationS)
     {
         if (!started) { started = true; opened = Now; }
-        if (busy) { status = ""; opened = Now - 2; }
+        if (busy) { status = ""; opened = Now - 2 - HomeDeparture; }
         if (model.Duration != durationS) layoutDirty = true;
         model.SetPlow(atS, durationS);
         Wake();
@@ -156,7 +160,7 @@ public sealed partial class GardenStrip : FrameworkElement
     public void Finish()
     {
         model.Finish();
-        if (!started) { started = true; opened = Now - 2; }
+        if (!started) { started = true; opened = Now - 2 - HomeDeparture; }
         Wake();
     }
 
@@ -179,6 +183,7 @@ public sealed partial class GardenStrip : FrameworkElement
         status = "";
         gardener = durationS;
         finishAt = toggleAt = revisedAt = editAt = extinguishAt = failedAt = -10;
+        sweepSpeakers = showSpeakers;
         selectedSign = 0;
         driverPose = 0;
         Wake();
@@ -187,7 +192,7 @@ public sealed partial class GardenStrip : FrameworkElement
     public void SetQueue(int place)
     {
         status = place switch { 0 => "", 1 => "В очереди первая", 2 => "В очереди вторая", 3 => "В очереди третья", 4 => "В очереди четвёртая", 5 => "В очереди пятая", _ => $"Место в очереди — {place}" };
-        if (place == 0 && busy) { model.Continue(); opened = Now - 2; }
+        if (place == 0 && busy) { model.Continue(); opened = Now - 2 - HomeDeparture; }
         Wake();
     }
 
@@ -219,7 +224,9 @@ public sealed partial class GardenStrip : FrameworkElement
             if (!failed && !busy) gardener = model.Position;
             ready = model.Finished || failed;
             model.ClearResume();
-            finishAt = -10;
+            finishAt = toggleAt = -10;
+            sweepSpeakers = showSpeakers;
+            UpdateHome();
             Tick(false);
             InvalidateVisual();
         }
@@ -229,6 +236,7 @@ public sealed partial class GardenStrip : FrameworkElement
     private void Wake()
     {
         PlayerChanged?.Invoke();
+        UpdateHome();
         if (!Animate) { MotionChanged(); return; }
         InvalidateVisual();
         Tick(IsLoaded);
@@ -253,7 +261,7 @@ public sealed partial class GardenStrip : FrameworkElement
         bool moving = false;
         if (started && !ready && !busy && !stopped)
         {
-            bool opening = !resume && now - opened < 1.28;
+            bool opening = !resume && now - opened < 1.28 + HomeDeparture;
             model.ClearResume();
             moving = opening || now - extinguishAt < .45 || model.Advance(dt, true);
             if (!opening)
@@ -274,7 +282,7 @@ public sealed partial class GardenStrip : FrameworkElement
             if (model.Finished && now - extinguishAt >= .45 && !moving)
             {
                 if (finishAt < 0) finishAt = now;
-                ready = now - finishAt >= (noSpeech ? 1.2 : 4.1);
+                ready = now - finishAt >= FinishDuration;
                 moving = !ready;
             }
             moving |= !model.Finished && now - speakerAt < 1.25;
@@ -282,7 +290,14 @@ public sealed partial class GardenStrip : FrameworkElement
         if (failed && !ready) { ready = now - failedAt >= .45; moving |= !ready; }
         if (now - revisedAt >= 1.2) { oldMarks.Clear(); changedSet.Clear(); }
         if (now - editAt >= 1.2) editing = null;
-        moving |= now - toggleAt < 1.6 || now - revisedAt < 1.2 || now - editAt < 1.2 || now - extinguishAt < .45;
+        if (Home != null && ready && !failed && !Sweeping(now) && sweepSpeakers != showSpeakers)
+        {
+            UpdateHome();
+            sweepSpeakers = showSpeakers;
+            toggleAt = now;
+        }
+        moving |= Sweeping(now) || now - revisedAt < 1.2 || now - editAt < 1.2 || now - extinguishAt < .45;
+        UpdateHome();
         InvalidateVisual();
         Tick(moving);
     }

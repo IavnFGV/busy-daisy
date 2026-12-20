@@ -809,7 +809,7 @@ public partial class MinutesWindow : Window
         switch (e.Key)
         {
             case Key.Space:
-                listening.Toggle();
+                Player.TogglePlayback();
                 return true;
             case Key.Left or Key.Right:
                 listening.Nudge(e.Key == Key.Left ? -1 : 1);
