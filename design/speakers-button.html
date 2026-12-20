@@ -1,0 +1,980 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Кнопка «Кто говорит» · Стенограф</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf8; --raised: #fff; --ink: #171513;
+  --muted: #635d57; --line: #dedad5; --accent: #2b46c4;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1d1c1b; --raised: #272625; --ink: #f6f3ef;
+  --muted: #b3aba3; --line: #47433f; --accent: #9db0ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px; background: var(--paper); color: var(--ink);
+  font: 15px "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+main { max-width: 1260px; margin: auto; }
+h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+h2 { font-size: 17px; font-weight: 600; margin: 30px 0 10px; }
+p.lead { margin: 0 0 18px; color: var(--muted); max-width: 900px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; margin-bottom: 14px; }
+label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+select, button {
+  font: inherit; font-size: 15px; height: 36px; border-radius: 9px;
+  padding: 0 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink);
+}
+button { background: var(--accent); color: var(--paper); border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.check { display: flex; align-items: center; min-height: 36px; gap: 6px; }
+input { accent-color: var(--accent); }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(600px, 1fr)); gap: 18px; }
+.card { background: var(--raised); border-radius: 14px; padding: 14px 15px; }
+.card h3 { margin: 0 0 4px; font-size: 15px; font-weight: 600; }
+.card p { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
+.themes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.pane { display: flex; align-items: center; gap: 14px; padding: 10px; border-radius: 9px; }
+.pane.light { background: #fbfaf8; }
+.pane.dark { background: #1d1c1b; }
+.pane canvas { display: block; flex: none; }
+.slot { border-radius: 9px; display: grid; place-items: center; width: 44px; height: 44px; flex: none; cursor: default; }
+.pane.light .slot:hover, .pane.light .slot:focus-visible { background: #dedad5; }
+.pane.dark .slot:hover, .pane.dark .slot:focus-visible { background: #47433f; }
+.sizes { font-size: 11px; color: var(--muted); margin-top: 6px; }
+.preview { overflow-x: auto; }
+.window { width: max-content; border-radius: 14px; overflow: hidden; background: var(--raised); }
+#scene { display: block; }
+#status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 25px 10px; height: 30px; font-size: 11px; color: var(--muted); }
+#time { width: 420px; }
+.notes { font-size: 13px; color: var(--muted); max-width: 900px; }
+.notes li { margin: 4px 0; }
+</style>
+</head>
+<body>
+<main>
+<h1 data-part="head">Кнопка «Кто говорит»</h1>
+<p class="lead" data-part="head">Задача #162. В плеере рядом с «Слушать» — кнопка, которая разбирает, кто говорит в показанной записи. Значок из лучей: двое передают друг другу ромашку, как микрофон, хвостик ромашки — ручка. Эта кнопка — дом садовника. Все имена и звуки выдуманы.</p>
+
+<div class="controls">
+  <label>Тема страницы и сценки<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Лучей в значке<select id="rays"><option value="24">24 (кольца в размере 32)</option><option value="48" selected>48 (как значки меню)</option></select></label>
+  <label>Цвет<select id="tint"><option value="palette" selected>Перелив палитры</option><option value="speakers">Цвета собеседников</option></select></label>
+  <label>При наведении<select id="hover"><option value="pass" selected>Ромашка перелетает (идея автора)</option><option value="rule">Общее правило: сборка в ромашку</option></select></label>
+  <label class="check"><input id="playall" type="checkbox">Играть все значки</label>
+  <label class="check"><input id="reduced" type="checkbox">Анимации Windows выключены</label>
+</div>
+
+<h2 data-part="icons">1. Значок: четыре варианта</h2>
+<div class="cards" id="cards" data-part="icons"></div>
+<p class="sizes" data-part="icons">В каждой полосе: значок 32 в кнопке 44 (наведите мышь — фон кнопки и анимация), затем 64 и 128 для разглядывания.</p>
+
+<h2 data-part="scene">2. Сценка в плеере</h2>
+<div class="controls">
+  <label>Сцена<select id="scene-kind">
+    <option value="ready" selected>Готовая запись: нажали «Кто говорит»</option>
+    <option value="new">Новая запись: садовник из своей кнопки</option>
+    <option value="split">Новая запись: как сейчас, ромашка раздваивается</option>
+  </select></label>
+  <label>Значок<select id="variant"></select></label>
+  <label>Из кнопки улетает<select id="depart">
+    <option value="whole" selected>Весь знак, кнопка пустеет (как «Слушать»)</option>
+    <option value="mic">Только ромашка, двое ждут с пустыми руками</option>
+  </select></label>
+  <label>Конец новой записи<select id="back">
+    <option value="each" selected>Каждый сразу в свою кнопку</option>
+    <option value="together">Вместе к началу, там расходятся</option>
+  </select></label>
+  <label>Подпись у кнопки<select id="label"><option value="0" selected>Нет, только подсказка</option><option value="1">«Кто говорит» (от 420 px)</option></select></label>
+  <label>Ширина окна<select id="width"><option value="372">372 px</option><option value="420" selected>420 px</option><option value="900">900 px</option></select></label>
+  <button id="restart">Заново</button>
+</div>
+<div class="controls"><label>Кадр<input id="time" type="range" min="0" max="12" step=".01" value="0"></label></div>
+<h3 style="font-size:13px;font-weight:500;color:var(--muted);margin:10px 0 6px">Увеличение ×2</h3>
+<div class="preview" id="large-wrap"><canvas id="large" aria-label="Плеер записи, увеличение"></canvas></div>
+<h3 style="font-size:13px;font-weight:500;color:var(--muted);margin:14px 0 6px">Настоящий размер</h3>
+<div class="preview"><div class="window">
+  <canvas id="scene" aria-label="Плеер записи"></canvas>
+  <div id="status"><span id="status-text"></span><span>☑ Собеседники</span></div>
+</div></div>
+
+<h2 data-part="notes">Что решить</h2>
+<ul class="notes" data-part="notes">
+  <li>Какой из четырёх значков. Вариант «Человечки» в 24 лучах распадается в пунктир; в 48 лучах читается лучше, но лучи становятся точками.</li>
+  <li>Цвет: общий перелив палитры, как у остальных знаков, или цвета первых двух собеседников (тогда ромашка в полёте перекрашивается).</li>
+  <li>Что улетает из кнопки: весь знак (кнопка пустеет, как «Слушать», и сразу видно, что разбор идёт) или только ромашка (двое остаются с пустыми руками). Во втором случае ромашка растёт в полёте: из 8 лучей становится 24, это второе исключение из правила «лучи не появляются из ниоткуда», как детали трактора.</li>
+  <li>Конец новой записи: каждый сразу летит в свою кнопку или они едут вместе с поливом к началу шкалы и там расходятся.</li>
+  <li>Подпись «Кто говорит» у кнопки или только подсказка «Разобрать, кто говорит». В 372 px подпись не помещается.</li>
+</ul>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, N = 24, TAIL = TAU * 15 / N;
+const PAL = {
+  light: { accent: '#2b46c4', to: '#00808c', rest: '#635d57', ink: '#171513', line: '#dedad5', raised: '#fff', paper: '#fbfaf8', s: ['#2b46c4', '#00808c', '#b53700', '#7a3db8'] },
+  dark: { accent: '#9db0ff', to: '#63d6d6', rest: '#b3aba3', ink: '#f6f3ef', line: '#47433f', raised: '#272625', paper: '#1d1c1b', s: ['#9db0ff', '#63d6d6', '#ff8a5c', '#c59bff'] }
+};
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
+const turn = (a, b) => ((b - a + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
+const ray = (x, y, a, h, w) => ({ x, y, a, h, w });
+const radial = (x, y, a, inner, outer, w) => {
+  const m = (inner + outer) / 2;
+  return ray(x + Math.sin(a) * m, y - Math.cos(a) * m, a - Math.PI / 2, (outer - inner) / 2, w);
+};
+const fly = (a, b, p, bow = 0) => ray(
+  lerp(a.x, b.x, p), lerp(a.y, b.y, p) - bow * 4 * p * (1 - p),
+  a.a + turn(a.a, b.a) * p, lerp(a.h, b.h, p), lerp(a.w, b.w, p));
+const decode = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+  .map(v => v <= 10 ? v / (255 * 12.92) : ((v / 255 + .055) / 1.055) ** 2.4);
+const encode = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+const ink = c => 'rgb(' + c.map(encode).join(',') + ')';
+const mixC = (a, b, p) => a.map((v, i) => lerp(v, b[i], p));
+const mixHex = (a, b, p) => ink(mixC(decode(a), decode(b), clamp(p)));
+const rayProgress = (p, i, n = N) => ease(clamp((p - .52 * i / (n - 1)) / .48));
+const reduced = () => $('reduced').checked || matchMedia('(prefers-reduced-motion: reduce)').matches;
+const query = new URLSearchParams(location.search);
+
+function strokeRay(g, r, color, alpha = 1) {
+  if (r.h <= 0 && r.w <= 0) return;
+  const dx = r.h * Math.cos(r.a), dy = r.h * Math.sin(r.a);
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = r.w;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(r.x - dx, r.y - dy);
+  g.lineTo(r.x + dx + .001, r.y + dy);
+  g.stroke();
+  g.globalAlpha = 1;
+}
+function daisyRays(x, y, theta = 0, scale = 1, n = N) {
+  return Array.from({ length: n }, (_, i) => {
+    const local = TAIL + TAU * i / n;
+    const peak = crest(local);
+    return radial(x, y, local + theta, (4.9 - .3 * peak) * scale, (6.6 + 1.35 * peak) * scale, 1.1 * Math.max(scale, .8));
+  });
+}
+const daisyTail = (x, y, theta = 0, scale = 1) => radial(x, y, TAIL + theta, 9.5 * scale, 12 * scale, 1.4 * Math.max(scale, .8));
+
+// ---------- The icon: contours in a box from -1 to 1, cut into rays along their length ----------
+const circlePts = (cx, cy, r, a0 = 0, a1 = TAU, n = 40) =>
+  Array.from({ length: n + 1 }, (_, i) => { const a = lerp(a0, a1, i / n); return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+const quadPts = (a, c, b, n = 20) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = i / n, u = 1 - t;
+  return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]];
+});
+const linePts = (a, b) => [a, b];
+function smoothPts(points, n = 8) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(points.length - 1, i + 2)];
+    for (let j = 0; j < n; j++) {
+      const t = j / n, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(k => .5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)));
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+function pathLength(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return cum;
+}
+function pointAt(pts, cum, d) {
+  let i = 1;
+  while (i < pts.length - 1 && cum[i] < d) i++;
+  const t = clamp((d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1));
+  return [lerp(pts[i - 1][0], pts[i][0], t), lerp(pts[i - 1][1], pts[i][1], t)];
+}
+// Every contour gets rays in proportion to its length; a ray is a dash with room for its round caps.
+function cut(shapes, count, width) {
+  const cums = shapes.map(s => pathLength(s.pts));
+  const lengths = cums.map(c => c[c.length - 1]);
+  const fixed = shapes.reduce((a, s) => a + (s.fixed || 0), 0);
+  const free = lengths.reduce((a, l, i) => a + (shapes[i].fixed ? 0 : l), 0);
+  const counts = shapes.map((s, i) => s.fixed || Math.max(2, Math.round((count - fixed) * lengths[i] / free)));
+  let total = counts.reduce((a, b) => a + b, 0);
+  while (total !== count) {
+    let best = -1, score = total < count ? -Infinity : Infinity;
+    shapes.forEach((s, i) => {
+      if (s.fixed) return;
+      const k = lengths[i] / counts[i];
+      if (total < count ? k > score : (counts[i] > 2 && k < score)) { score = k; best = i; }
+    });
+    counts[best] += total < count ? 1 : -1;
+    total += total < count ? 1 : -1;
+  }
+  const out = [];
+  shapes.forEach((s, i) => {
+    const k = counts[i], L = lengths[i];
+    for (let j = 0; j < k; j++) {
+      const a = pointAt(s.pts, cums[i], L * j / k), b = pointAt(s.pts, cums[i], L * (j + 1) / k);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      out.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, a: Math.atan2(b[1] - a[1], b[0] - a[0]),
+        h: Math.max(.004, (len - width - .025) / 2), w: width, who: s.who });
+    }
+  });
+  return out;
+}
+// Cap and visor of the gardener: the same head as in plough.html.
+function capPts(hx, hy, r, dir) {
+  const k = r / 2.6;
+  return [
+    { pts: quadPts([hx - 2.8 * k, hy - 1.5 * k], [hx, hy - 4.7 * k], [hx + 2.8 * k, hy - 1.5 * k]) },
+    { pts: linePts([hx - dir * 2.8 * k, hy - 1.5 * k], [hx + dir * 4.5 * k, hy - 1.5 * k]) }
+  ];
+}
+const VARIANTS = [
+  {
+    name: 'Двое по плечи',
+    about: 'Голова и плечи, как значок «люди». Ромашка у рта говорящего, хвостик-ручка уходит к плечу. Проще всех читается в 32.',
+    mic: { x: -.2, y: -.16, r: .17, handle: .26, lift: .42 },
+    people(p) {
+      return [-1, 1].flatMap(s => [
+        { who: s, pts: circlePts(s * .6, -.36, .2) },
+        { who: s, pts: circlePts(s * .6, .88, .37, Math.PI, TAU, 30) }
+      ]);
+    }
+  },
+  {
+    name: 'Головы в кепках',
+    about: 'Только головы в кепке садовника, козырьком друг к другу. Ромашка крупная, её видно лучше всего.',
+    mic: { x: -.1, y: .24, r: .22, handle: .3, lift: .55 },
+    people(p) {
+      return [-1, 1].flatMap(s => [
+        { who: s, pts: circlePts(s * .64, -.02, .26) },
+        ...capPts(s * .64, -.02, .26, -s).map(c => ({ ...c, who: s }))
+      ]);
+    }
+  },
+  {
+    name: 'Человечки, как садовник',
+    about: 'Две фигурки во весь рост в стиле садовника и тракториста. Тот, у кого ромашка, держит её рукой, второй тянется навстречу.',
+    mic: { x: -.1, y: -.42, r: .16, handle: .24, lift: .35 },
+    people(p, tailEnd) {
+      return [-1, 1].flatMap(s => {
+        const x = s * .66, dir = -s, head = -.5, k = .11;
+        const hold = s < 0 ? clamp(1 - p * 2.2) : clamp((p - .55) * 2.2);
+        const reachMid = s < 0 ? ease(clamp(1 - Math.abs(p - .25) * 4)) : ease(clamp(1 - Math.abs(p - .75) * 4));
+        const rest = [x + dir * .22, .12];
+        const hand = [lerp(lerp(rest[0], x + dir * .32, reachMid), tailEnd[0], ease(hold)), lerp(lerp(rest[1], -.12, reachMid), tailEnd[1], ease(hold))];
+        const ground = .92;
+        return [
+          { who: s, pts: circlePts(x, head, .2) },
+          ...capPts(x, head, .2, dir).map(c => ({ ...c, who: s })),
+          { who: s, pts: linePts([x, ground - 9.5 * k], [x, ground - 5.6 * k]) },
+          { who: s, pts: [[x - .22, ground], [x - .08, ground - 2.6 * k], [x, ground - 5.6 * k], [x + .08, ground - 2.6 * k], [x + .22, ground]] },
+          { who: s, pts: linePts([x, ground - 9 * k], [x - dir * .22, .12]) },
+          { who: s, pts: quadPts([x, ground - 9 * k], [lerp(x, hand[0], .5), lerp(ground - 9 * k, hand[1], .5) + .05], hand, 8) }
+        ];
+      });
+    }
+  },
+  {
+    name: 'Профили лицом к лицу',
+    about: 'Два профиля: лоб, нос, губы, подбородок. Ромашка между ртами, как в разговоре. Нос и губы тонут в лучах: в 32 профили читаются как два овала.',
+    mic: { x: -.03, y: .1, r: .14, handle: .2, lift: .5 },
+    people(p) {
+      const face = [[-.74, .56], [-.8, .28], [-.94, .02], [-.92, -.34], [-.74, -.58], [-.5, -.64], [-.34, -.5], [-.31, -.32]];
+      return [-1, 1].flatMap(s => {
+        const m = ([x, y]) => [s < 0 ? x : -x, y];
+        // Sharp nose, lips and chin: straight strokes, so they survive the cut into rays.
+        const front = [[-.31, -.32], [-.1, -.1], [-.27, -.05], [-.22, .04], [-.29, .08], [-.23, .14], [-.3, .27], [-.46, .32], [-.46, .56]];
+        return [{ who: s, pts: smoothPts(face.map(m), 6) }, { who: s, pts: front.map(m) }, { who: s, fixed: 1, pts: linePts([s * .5, -.3], [s * .46, -.3]) }];
+      });
+    }
+  }
+];
+// The mic is the daisy: its rays and its tail; p moves it from the left person (0) to the right one (1).
+function micAt(v, p) {
+  const m = VARIANTS[v].mic;
+  const q = ease(p);
+  return { x: lerp(m.x, -m.x, q), y: lerp(m.y, m.y, q) - m.lift * 4 * q * (1 - q), theta: -Math.PI / 2 * q, r: m.r, handle: m.handle };
+}
+function micRays(mc, count, width) {
+  const rays = Array.from({ length: count }, (_, i) => {
+    const local = TAIL + TAU * i / count;
+    const peak = crest(local);
+    const r = radial(mc.x, mc.y, local + mc.theta, mc.r * (.42 - .05 * peak), mc.r * (.82 + .3 * peak), width * .9);
+    r.who = 0;
+    return r;
+  });
+  const tail = radial(mc.x, mc.y, TAIL + mc.theta, mc.r * 1.3, mc.r * 1.3 + mc.handle, width * 1.1);
+  tail.who = 0;
+  return { rays, tail };
+}
+// Rays of the icon in pixels; the mic rays come first, the tail is separate.
+function iconAt(v, p, n, cx, cy, size) {
+  const width = n > 24 ? .075 : .1;
+  const mc = micAt(v, p);
+  const micCount = n > 24 ? 12 : 8;
+  const mic = micRays(mc, micCount, width);
+  const t = mic.tail, tipD = t.h;
+  const tailEnd = [t.x + Math.cos(t.a) * tipD, t.y + Math.sin(t.a) * tipD];
+  const people = cut(VARIANTS[v].people(p, tailEnd), n - micCount, width);
+  const k = size / 2;
+  const px = r => ({ x: cx + r.x * k, y: cy + r.y * k, a: r.a, h: r.h * k, w: r.w * k, who: r.who, u: r.x });
+  return { rays: [...mic.rays, ...people].map(px), tail: px(mic.tail), micCount, p };
+}
+function iconColors(icon, pal) {
+  const tint = $('tint').value;
+  const a = pal.accent, b = pal.to;
+  const pick = r => tint === 'speakers'
+    ? (r.who < 0 ? pal.s[0] : r.who > 0 ? pal.s[1] : mixHex(pal.s[0], pal.s[1], icon.p))
+    : mixHex(a, b, (clamp(r.u, -1, 1) + 1) / 2);
+  return { rays: icon.rays.map(pick), tail: pick(icon.tail) };
+}
+// Rays sorted by angle from the tail, so that folding into the daisy takes the shortest way.
+function foldOrder(icon, cx, cy) {
+  const key = r => (((Math.atan2(r.x - cx, -(r.y - cy)) - TAIL) % TAU) + TAU) % TAU;
+  return icon.rays.map((r, i) => i).sort((i, j) => key(icon.rays[i]) - key(icon.rays[j]));
+}
+function rotateRays(rays, cx, cy, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return rays.map(r => ({ ...r, x: cx + (r.x - cx) * c - (r.y - cy) * s, y: cy + (r.x - cx) * s + (r.y - cy) * c, a: r.a + angle }));
+}
+const shakeAngle = age => age < 0 || age > .4 ? 0 : (6 * Math.PI / 180) * Math.exp(-age * 7) * Math.sin(age * TAU * 6.5);
+function drawIcon(g, icon, pal, alpha = 1) {
+  const c = iconColors(icon, pal);
+  icon.rays.forEach((r, i) => strokeRay(g, r, c.rays[i], alpha));
+  strokeRay(g, icon.tail, c.tail, alpha);
+}
+// The icon folded part way into a daisy centred at (cx, cy).
+function drawIconFold(g, icon, pal, fold, cx, cy, scale, phase = 0, theta = 0) {
+  const c = iconColors(icon, pal);
+  const order = foldOrder(icon, cx, cy);
+  const n = icon.rays.length;
+  const daisy = daisyRays(cx, cy, theta, scale, n);
+  const A = decode(pal.accent), B = decode(pal.to);
+  order.forEach((idx, k) => {
+    const q = rayProgress(fold, k, n);
+    const target = ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * k / n + phase)));
+    strokeRay(g, fly(icon.rays[idx], daisy[k], q, 2), q > .5 ? target : c.rays[idx]);
+  });
+  strokeRay(g, fly(icon.tail, daisyTail(cx, cy, theta, scale), ease(fold), 2), c.tail);
+}
+
+// ---------- Gallery ----------
+const SIZES = [32, 64, 128];
+const instances = [];
+function makeCanvas(css) {
+  const c = document.createElement('canvas');
+  const dpr = window.devicePixelRatio || 1;
+  c.width = Math.round(css * dpr); c.height = Math.round(css * dpr);
+  c.style.width = css + 'px'; c.style.height = css + 'px';
+  return c;
+}
+function buildGallery() {
+  const root = $('cards');
+  VARIANTS.forEach((v, vi) => {
+    const card = document.createElement('section');
+    card.className = 'card';
+    card.innerHTML = `<h3>${vi + 1}. ${v.name}</h3><p>${v.about}</p><div class="themes"></div>`;
+    const themes = card.querySelector('.themes');
+    for (const theme of ['light', 'dark']) {
+      const pane = document.createElement('div');
+      pane.className = 'pane ' + theme;
+      for (const size of SIZES) {
+        const box = size === 32 ? 44 : size;
+        const canvas = makeCanvas(box);
+        const holder = size === 32 ? Object.assign(document.createElement('div'), { className: 'slot', tabIndex: 0, title: 'Разобрать, кто говорит' }) : canvas;
+        if (size === 32) holder.append(canvas);
+        pane.append(holder);
+        const inst = { canvas, v: vi, size, box, theme, hovered: false, since: 0, leave: null };
+        const on = () => { if (!inst.hovered) { inst.hovered = true; inst.since = performance.now() / 1000; inst.leave = null; } };
+        const off = () => { if (inst.hovered) { inst.hovered = false; inst.leave = { at: performance.now() / 1000, from: inst.last }; } };
+        holder.addEventListener('mouseenter', on); holder.addEventListener('mouseleave', off);
+        holder.addEventListener('focus', on); holder.addEventListener('blur', off);
+        instances.push(inst);
+      }
+      themes.append(pane);
+    }
+    root.append(card);
+    $('variant').append(new Option(`${vi + 1}. ${v.name}`, vi));
+  });
+}
+// One hover cycle. «pass»: the daisy flies over and back, the receiver shakes. «rule»: the common cycle of ray icons.
+function hoverFrame(inst, age) {
+  const n = Number($('rays').value), c = inst.box / 2;
+  if ($('hover').value === 'pass') {
+    const T = 3.2, t = age % T;
+    const p = t < .6 ? ease(t / .6) : t < 1.6 ? 1 : t < 2.2 ? 1 - ease((t - 1.6) / .6) : 0;
+    const shake = shakeAngle(t - .6) + shakeAngle(t - 2.2);
+    const icon = iconAt(inst.v, p, n, c, c, inst.size);
+    icon.rays = rotateRays(icon.rays, c, c, shake);
+    icon.tail = rotateRays([icon.tail], c, c, shake)[0];
+    return { icon };
+  }
+  const T = 4.6, t = age % T;
+  const fold = t < .6 ? ease(t / .6) : t < 3 ? 1 : t < 3.6 ? 1 - ease((t - 3) / .6) : 0;
+  const spin = t >= .6 && t < 3 ? TAU * ease((t - .6) / 2.4) : 0;
+  const shake = shakeAngle(t - 3.6);
+  return { icon: iconAt(inst.v, 0, n, c, c, inst.size), fold, spin, shake };
+}
+function drawInstance(inst, now) {
+  const g = inst.canvas.getContext('2d');
+  const dpr = inst.canvas.width / inst.box;
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  g.clearRect(0, 0, inst.box, inst.box);
+  const pal = PAL[inst.theme];
+  const n = Number($('rays').value), c = inst.box / 2;
+  const frozen = query.has('p') ? Number(query.get('p')) : null;
+  const playing = !reduced() && (inst.hovered || $('playall').checked);
+  let frame;
+  if (frozen !== null) frame = { icon: iconAt(inst.v, frozen, n, c, c, inst.size) };
+  else if (playing) frame = hoverFrame(inst, now - inst.since);
+  else frame = { icon: iconAt(inst.v, 0, n, c, c, inst.size) };
+  if (frame.fold) {
+    g.save(); g.translate(c, c); g.rotate(frame.shake || 0); g.translate(-c, -c);
+    drawIconFold(g, frame.icon, pal, frame.fold, c, c, inst.size / 28, 0, frame.spin);
+    g.restore();
+  } else {
+    g.save(); g.translate(c, c); g.rotate(frame.shake || 0); g.translate(-c, -c);
+    // Back to the resting form from the current frame when the pointer leaves.
+    if (inst.leave && !playing && frozen === null && inst.leave.from) {
+      const q = ease(clamp((now - inst.leave.at) / .6));
+      const from = inst.leave.from, rest = frame.icon;
+      const blend = { ...rest, rays: rest.rays.map((r, i) => ({ ...r, ...fly(from.rays[i], r, q) })), tail: fly(from.tail, rest.tail, q), p: lerp(from.p, 0, q) };
+      blend.tail.who = 0; blend.tail.u = rest.tail.u;
+      drawIcon(g, blend, pal);
+      if (q >= 1) inst.leave = null;
+    } else drawIcon(g, frame.icon, pal);
+    g.restore();
+  }
+  inst.last = frame.fold ? null : frame.icon;
+}
+
+// ---------- Scene: the player bar with the garden ----------
+let W = 420, H = 176;
+const TOP = 44, GROUND = TOP + 88, ROLL_R = 8.5, LEFT = 25;
+const RIGHT = () => W - 25, SPAN = () => RIGHT() - LEFT;
+const PLAY = { x: 12 + 22, y: 22 };
+const WHO = { x: 12 + 44 + 2 + 54 + 6 + 2 + 22, y: 22 };
+const WORK = 6;
+let sceneT = 0, playingScene = true, lastNow = 0;
+const SEGMENTS = [[0, .17, 1], [.17, .3, 2], [.3, .5, 1], [.5, .58, 3], [.58, .77, 2], [.77, .84, 0], [.84, 1, 1]];
+const speakerOf = f => (SEGMENTS.find(([a, b]) => f >= a && f < b) || SEGMENTS[SEGMENTS.length - 1])[2];
+const loud = x => {
+  const f = (x - LEFT) / SPAN();
+  const seg = SEGMENTS.findIndex(([a, b]) => f >= a && f < b);
+  const edge = SEGMENTS.some(([a]) => Math.abs(f - a) < .006 && a > 0);
+  const v = .45 + .3 * Math.sin(x * .9) * Math.sin(x * .23 + seg) + .2 * Math.sin(x * 2.7 + 1.3);
+  return edge ? .05 : clamp(v * (seg === 5 ? .6 : 1), .04, 1);
+};
+const pal = () => PAL[$('theme').value];
+const tractorColor = (phase) => mixHex(pal().accent, pal().to, .5 + .5 * Math.sin(phase));
+const label = () => $('label').value === '1' && W >= 420;
+// lift < 0: come home from below, under the row of times, not over it.
+const flight = (A, B, p, lift) => {
+  const low = lift < 0;
+  const cx = low ? lerp(B.x, A.x, .3) : (A.x + B.x) / 2, cy = low ? B.y - lift : Math.min(A.y, B.y) - lift, u = 1 - p;
+  return { x: u * u * A.x + 2 * u * p * cx + p * p * B.x, y: u * u * A.y + 2 * u * p * cy + p * p * B.y };
+};
+function drawDaisy(g, x, y, theta, phase, alpha = 1) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to);
+  daisyRays(x, y, theta).forEach((r, i) => strokeRay(g, r, ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * i / N + phase))), alpha));
+  strokeRay(g, daisyTail(x, y, theta), tractorColor(phase), alpha);
+}
+// Play button: the six rays of the fan fold into the daisy (fan and DrawFold from PlayGlyph.cs).
+function drawPlay(g, fold, phase) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to);
+  const fan = i => ({ x: 12 + 13.5 + 3.45 * i, y: 22, a: Math.PI / 2, h: 10.5 - 1.85 * i, w: 2.45 });
+  if (fold <= 0) { for (let i = 0; i < 6; i++) strokeRay(g, fan(i), P.accent); return; }
+  const daisy = daisyRays(PLAY.x, PLAY.y);
+  for (let i = 0; i < N; i++) {
+    const f = fan(Math.min(5, Math.floor(i / 4)));
+    const from = { x: f.x, y: 22 + f.h * (-.75 + .5 * (i % 4)), a: Math.PI / 2, h: f.h / 4, w: 2.45 };
+    const q = rayProgress(fold, i);
+    strokeRay(g, fly(from, daisy[i], q, 2), q > .5 ? ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * i / N + phase))) : P.accent);
+  }
+  const t = daisyTail(PLAY.x, PLAY.y);
+  strokeRay(g, { ...t, h: t.h * ease(fold) }, tractorColor(phase));
+}
+function drawTopRow(g, s) {
+  const P = pal();
+  g.font = '13px "Segoe UI Variable", "Segoe UI", sans-serif';
+  g.textBaseline = 'middle';
+  if (s.whoHover) { g.fillStyle = P.line; roundRect(g, WHO.x - 22, 0, 44 + (label() ? 80 : 0), 44, 9); }
+  if (s.playFold !== null) drawPlay(g, s.playFold, s.phase);
+  g.fillStyle = P.ink;
+  g.fillText('Слушать', 58, 22);
+  let x = WHO.x + 22 + 2;
+  if (label()) { g.fillText('Кто говорит', x, 22); x += 78; }
+  g.fillStyle = P.ink;
+  g.textAlign = 'center';
+  g.fillText(s.now, x + 8 + 20, 22);
+  g.fillText('40:00', W - 12 - 58 - 8 - 20, 22);
+  g.fillText('1×', W - 12 - 29, 22);
+  g.textAlign = 'left';
+}
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.fill();
+}
+// The who-speaks button: the icon at home, folding, empty, or with empty hands.
+function drawWhoButton(g, s) {
+  const P = pal(), v = Number($('variant').value);
+  const icon = iconAt(v, 0, N, WHO.x, WHO.y, 32);
+  const shake = s.shake || 0;
+  g.save(); g.translate(WHO.x, WHO.y); g.rotate(shake); g.translate(-WHO.x, -WHO.y);
+  if (s.whoHome === 'home') drawIcon(g, s.whoIcon || icon, P);
+  else if (s.whoHome === 'fold') drawIconFold(g, icon, P, s.whoFold, WHO.x, WHO.y, 1, s.phase);
+  else if (s.whoHome === 'hands') {
+    const people = { ...icon, rays: icon.rays.slice(icon.micCount), tail: { ...icon.tail, h: 0, w: 0 } };
+    drawIcon(g, people, P);
+  }
+  g.restore();
+}
+// The mic leaves the hand and grows into a daisy (only in the «mic» departure).
+function drawMicGrow(g, grow, at, phase) {
+  const v = Number($('variant').value), P = pal();
+  const icon = iconAt(v, 0, N, WHO.x, WHO.y, 32);
+  const c = iconColors(icon, P);
+  const mic = icon.rays.slice(0, icon.micCount);
+  const daisy = daisyRays(at.x, at.y, 0);
+  const A = decode(P.accent), B = decode(P.to);
+  const step = N / icon.micCount;
+  for (let i = 0; i < N; i++) {
+    const color = ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * i / N + phase)));
+    if (i % step === 0) {
+      const q = rayProgress(grow, i);
+      strokeRay(g, fly(mic[i / step], daisy[i], q, 1), q > .5 ? color : c.rays[i / step]);
+    } else {
+      const q = ease(clamp((grow - .3) / .7));
+      strokeRay(g, { ...daisy[i], h: daisy[i].h * q, w: daisy[i].w * Math.max(q, .01) }, color, q);
+    }
+  }
+  strokeRay(g, fly(icon.tail, daisyTail(at.x, at.y), ease(grow), 1), c.tail);
+}
+
+// Tractor and gardener: the same outlines as plough.html, without the plough details that do not matter here.
+function outline(g, d, length, progress, color, width = 1.8) {
+  if (progress <= 0) return;
+  g.save();
+  g.globalAlpha = ease(clamp(progress));
+  g.strokeStyle = color; g.lineWidth = width; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (progress < 1) g.setLineDash([length * ease(progress), 1000]);
+  g.stroke(new Path2D(d));
+  g.restore();
+}
+const RIM = Array.from({ length: 12 }, (_, i) => i), HUB = [20, 21, 22, 23];
+const SPOKES = Array.from({ length: N }, (_, i) => i).filter(i => !RIM.includes(i) && !HUB.includes(i));
+function wheelRays(x, y, theta) {
+  return Array.from({ length: N }, (_, i) => {
+    const rim = RIM.indexOf(i);
+    if (rim >= 0) { const a = TAIL + TAU * rim / 12 + theta; return ray(x + Math.sin(a) * 7.6, y - Math.cos(a) * 7.6, a, 1.55, 1.4); }
+    const hub = HUB.indexOf(i);
+    if (hub >= 0) { const a = theta + TAU * hub / 4; return ray(x + Math.sin(a) * 1.15, y - Math.cos(a) * 1.15, a, 1.05, 1); }
+    return radial(x, y, TAIL + TAU * SPOKES.indexOf(i) / 8 + theta, 2.1, 6.65, 1.15);
+  });
+}
+function drawWheelDaisy(g, x, y, theta, morph, phase) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to);
+  const d = daisyRays(x, y, theta), w = wheelRays(x, y, theta);
+  d.forEach((r, i) => strokeRay(g, fly(r, w[i], rayProgress(morph, i), 2.5), ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * i / N + phase)))));
+}
+function drawTractor(g, x, theta, depth, reveal, phase, facing = 1, plough = true) {
+  const color = tractorColor(phase);
+  const part = start => clamp((reveal - start) / .2);
+  g.save();
+  g.translate(x, GROUND); g.scale(facing, 1);
+  outline(g, 'M -10 -10 Q -10 -19 0 -19 Q 8 -19 10 -11', 32, part(0), color, 1.6);
+  outline(g, 'M -6 -19 V -27 Q -6 -29 -3 -29 H 6 Q 9 -29 9 -26 V -17', 32, part(0), color);
+  outline(g, 'M -10 -29 Q 1 -31 12 -29', 23, part(0), color, 2);
+  outline(g, 'M 7 -26 V -20', 6, part(0), color, 1.6);
+  outline(g, 'M 10 -17 H 18 Q 23 -17 23 -12 V -7 H 10', 36, part(.2), color);
+  outline(g, 'M 15 -17 V -23 Q 15 -25 17 -25 H 18', 11, part(.6), color, 1.7);
+  // Driver: shoulders and a head with a cap.
+  outline(g, 'M -2 -19.5 Q -1.6 -21.5 1 -21.5 Q 3.6 -21.5 4 -19.5', 8, part(.3), color, 1.3);
+  outline(g, 'M 3 -24 A 2 2 0 1 1 -1 -24 A 2 2 0 1 1 3 -24 M -1.1 -25.1 Q 1 -27.5 3.1 -25.1 M -1.1 -25.1 H 4.4', 20, part(.3), color, 1.2);
+  outline(g, `M 24 -5 A 5 5 0 1 1 14 -5 A 5 5 0 1 1 24 -5`, 32, part(.4), color, 1.7);
+  if (plough) {
+    const d = lerp(-2.5, 12, depth);
+    outline(g, `M -7 -10 L -12 -8 L -15 -11`, 11, part(.8), color, 1.6);
+    outline(g, `M -12 -8 L -16 ${d} M -15 ${d - 1} Q -14 ${d + 3} -19 ${d + 3}`, 26, part(.8), color, 1.6);
+  }
+  g.restore();
+}
+function cartWidth() { return 15; }
+function drawCart(g, x, ground, petals, reveal, phase) {
+  const width = cartWidth(), color = tractorColor(phase), P = pal();
+  outline(g, `M ${x - width / 2} ${ground - 10} h ${width} l -1 5 h ${2 - width} Z`, width * 2 + 10, reveal, color, 1.6);
+  for (const side of [-1, 1]) outline(g, `M ${x + side * (width / 2 - 3) + 1.5} ${ground - 2.3} a 1.5 1.5 0 1 1 -3 0 a 1.5 1.5 0 1 1 3 0`, 10, reveal, color, 1.2);
+  for (let i = 0; i < 3; i++) {
+    const fx = x + (i - 1) * 3.6;
+    if (reveal <= 0) continue;
+    strokeRay(g, ray(fx, ground - 11.5, Math.PI / 2, 1.5, .7), P.s[i], reveal);
+    drawFlower(g, fx, ground - 14, 2.1, petals, P.s[i], reveal, reveal);
+  }
+}
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1) {
+  if (q <= 0) return;
+  for (let i = 0; i < petals; i++) {
+    const a = TAIL + TAU * i / petals, peak = crest(a);
+    strokeRay(g, radial(x, y, a, r * (.59 - .035 * peak) * q, r * (.78 + .155 * peak) * q, r * .13 * q + .25), color, alpha);
+  }
+  g.globalAlpha = alpha * q; g.fillStyle = color;
+  g.beginPath(); g.arc(x, y, r * .16 * q + .3, 0, TAU); g.fill(); g.globalAlpha = 1;
+}
+const segmentRay = (x1, y1, x2, y2, width = 1.6) => ray((x1 + x2) / 2, (y1 + y2) / 2, Math.atan2(y2 - y1, x2 - x1), Math.hypot(x2 - x1, y2 - y1) / 2, width);
+function gardenerHeadRays(x, y, d) {
+  const segments = [[-2.8, -1.5, 0, -3.1], [0, -3.1, 2.8, -1.5], [-2.8, -1.5, 4.5, -1.5], [0, 2.6, 0, 4.2], [0, 4.2, 0, 6.4],
+    [-1, 3.4, -3.2, 5.4], [-3.2, 5.4, -5, 4.4], [1, 3.4, 2.5, 5], [2.5, 5, 2.8, 7],
+    [0, 6.4, -.4, 8.9], [-.4, 8.9, -1.6, 11.4], [-1.6, 11.4, -.2, 11.4], [0, 6.4, 1.4, 8.9], [1.4, 8.9, 1.6, 11.4], [1.6, 11.4, 3, 11.4]];
+  const head = Array.from({ length: 9 }, (_, i) => { const a = i * TAU / 9; return ray(x + 2.6 * Math.cos(a), y + 2.6 * Math.sin(a), a + Math.PI / 2, .92, 1.6); });
+  return [...head, ...segments.map(([a, b, c, e]) => segmentRay(x + d * a, y + b, x + d * c, y + e))];
+}
+// Daisy (0) to gardener (1), as drawGardenerMorph in plough.html.
+function drawGardenerMorph(g, x, ground, dir, progress, phase) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to), S2 = decode(P.s[2]);
+  const head = gardenerHeadRays(x, ground - 12.4, dir);
+  const rays = daisyRays(x, ground - ROLL_R).map((r, i) => fly(r, head[i], rayProgress(progress, i), 2));
+  const tc = decode(tractorColor(phase));
+  rays.forEach((r, i) => {
+    const a = .5 + .5 * Math.sin(TAIL + TAU * i / N + phase);
+    strokeRay(g, r, ink(mixC(mixC(A, B, a), tc, rayProgress(progress, i))));
+  });
+  const hitch = segmentRay(x - dir * 5, ground - 8, x - dir * 10, ground - 6);
+  strokeRay(g, fly(daisyTail(x, ground - ROLL_R), hitch, ease(progress), 2), tractorColor(phase));
+  drawCart(g, x - dir * 17.5, ground, 8, clamp((progress - .6) / .4), phase);
+}
+function drawWalker(g, x, ground, dir, walk, moving, phase, reach = null, cart = true, sitting = false) {
+  const color = tractorColor(phase);
+  const step = 3.2, cycle = walk / (2 * step), ph = cycle * TAU, gait = moving ? 1 : 0;
+  const bob = -.7 * gait * Math.abs(Math.sin(ph));
+  const headY = -12.4 + bob;
+  g.save(); g.translate(x, ground); g.scale(dir, 1);
+  if (!sitting) for (const offset of [0, .5]) {
+    const p = ((cycle + offset) % 1 + 1) % 1;
+    const footX = lerp(offset ? -1.6 : 1.6, p < .5 ? step * (.5 - 2 * p) : step * (2 * p - 1.5), gait);
+    const lift = p >= .5 ? gait * 2.8 * Math.sin((p - .5) * TAU) : 0;
+    outline(g, `M 0 ${-6 + bob} L ${footX * .55 + .5} ${-3.5 - lift * .5} L ${footX} ${-1 - lift} h 1.4`, 10, 1, color, 1.6);
+  }
+  outline(g, `M 0 ${-9.5 + bob} L 0 ${-6 + bob}`, 10, 1, color);
+  outline(g, `M -1 ${-9 + bob} L -3.2 ${-7 + bob} L -5 -8`, 7, 1, color, 1.6);
+  const fx = reach ? (reach.x - x) * dir : 2.8 + gait * 2 * Math.sin(ph), fy = reach ? reach.y - ground : -5.4;
+  outline(g, `M 1 ${-9 + bob} Q 3 ${-7 + bob} ${fx} ${fy}`, 12, 1, color, 1.6);
+  g.translate(0, headY); g.rotate(.12);
+  outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0', 17, 1, color, 1.6);
+  outline(g, 'M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 M -2.8 -1.5 H 4.5', 15, 1, color, 1.6);
+  g.restore();
+  if (cart) {
+    const cx = x - dir * 17.5;
+    outline(g, `M ${x - dir * 5} ${ground - 8} L ${cx + dir * 7.5} ${ground - 6}`, 8, 1, color, 1.6);
+    drawCart(g, cx, ground, 8, 1, phase);
+  }
+}
+// Signs and grass. Speaker 0 is «not clear»: a pot with seedlings.
+function signs() { return SEGMENTS.map(([a, , sp]) => ({ x: LEFT + SPAN() * a + 4, sp })); }
+function drawSign(g, s, q) {
+  if (q <= 0) return;
+  const P = pal(), top = GROUND - 17;
+  if (s.sp === 0) {
+    g.globalAlpha = q; g.strokeStyle = P.rest; g.lineWidth = 1.2;
+    g.beginPath(); g.moveTo(s.x - 5, top + 5); g.lineTo(s.x + 5, top + 5); g.lineTo(s.x + 4, top + 11); g.lineTo(s.x - 4, top + 11); g.closePath(); g.stroke();
+    g.globalAlpha = 1;
+    [0, 1, 2].forEach(i => drawFlower(g, s.x + (i - 1) * 3.4, top + 2, 2, 7, P.s[i], q));
+    return;
+  }
+  const color = P.s[s.sp - 1];
+  strokeRay(g, segmentRay(s.x, GROUND - 1, s.x, lerp(GROUND - 1, top + 3, q), .8), color, q);
+  drawFlower(g, s.x, lerp(GROUND - 3, top, q), 4.2, 8, color, q);
+}
+function drawGrass(g, s) {
+  const P = pal();
+  for (let x = LEFT; x <= RIGHT(); x += 2) {
+    const v = loud(x), f = (x - LEFT) / SPAN();
+    if (s.pitsTo !== null && x > s.pitsTo) continue;
+    const sp = speakerOf(f);
+    const colored = s.colorTo !== null && x < s.colorTo;
+    const color = colored ? (sp ? P.s[sp - 1] : P.rest) : P.rest;
+    const wave = s.waveAt === null ? 1 : ease(clamp((s.waveAt - f * .6) / .35));
+    const y1 = lerp(GROUND + 1, TOP + 99 - v * 9, wave), y2 = lerp(GROUND + 1 + v * 12, TOP + 99 + v * 9, wave);
+    g.globalAlpha = colored ? .9 : .6; g.strokeStyle = color; g.lineWidth = 1.4; g.lineCap = 'round';
+    g.beginPath(); g.moveTo(x, y1); g.lineTo(x, y2); g.stroke();
+  }
+  g.globalAlpha = 1;
+  // Seek line and played part, as in PlayerBar.
+  g.fillStyle = P.line; g.globalAlpha = .7; g.fillRect(LEFT, TOP + 98, SPAN(), 1); g.globalAlpha = 1;
+}
+
+// The whole scene as a pure function of time, so a frame can be picked or shot.
+function sceneLength() {
+  const kind = $('scene-kind').value;
+  if (kind === 'ready') return 10.8;
+  return 2.1 + WORK + ($('back').value === 'together' ? 5.6 : 3.4);
+}
+const FOLD_T = .4, FLY_T = .8, MORPH_T = .45;
+function departure(t, start, at) {
+  // Leaving the who button: phase 1 fold (or mic grows), phase 2 flight. Returns null when done.
+  const mode = $('depart').value;
+  const a = t - start;
+  if (a < 0) return { home: 'home' };
+  const target = mode === 'mic' ? { x: WHO.x - 4, y: WHO.y - 14 } : WHO;
+  if (a < FOLD_T) return mode === 'mic' ? { home: 'hands', grow: a / FOLD_T, at: target } : { home: 'fold', fold: a / FOLD_T };
+  if (a < FOLD_T + FLY_T) {
+    const q = ease((a - FOLD_T) / FLY_T);
+    return { home: mode === 'mic' ? 'hands' : 'empty', daisy: flight(target, at, q, 26), theta: -q * TAU * .25 };
+  }
+  return { home: mode === 'mic' ? 'hands' : 'empty', gone: true };
+}
+function arrival(t, start, from) {
+  const mode = $('depart').value;
+  const a = t - start;
+  const target = mode === 'mic' ? { x: WHO.x - 4, y: WHO.y - 14 } : WHO;
+  if (a < 0) return null;
+  if (a < FLY_T + .1) {
+    const q = ease(a / (FLY_T + .1));
+    return { home: mode === 'mic' ? 'hands' : 'empty', daisy: flight(from, target, q, -34), theta: -(1 - q) * TAU * .25 };
+  }
+  const b = a - FLY_T - .1;
+  if (b < FOLD_T) return mode === 'mic' ? { home: 'hands', grow: 1 - b / FOLD_T, at: target } : { home: 'fold', fold: 1 - b / FOLD_T };
+  return { home: 'home', shake: shakeAngle(b - FOLD_T) };
+}
+function render(t) {
+  for (const c of [$('scene'), $('large')]) {
+    const scale = c.id === 'large' ? 2 : 1, dpr = window.devicePixelRatio || 1;
+    const g = c.getContext('2d');
+    g.setTransform(scale * dpr, 0, 0, scale * dpr, 0, 0);
+    g.fillStyle = pal().raised; g.fillRect(0, 0, W, H);
+    paintScene(g, t);
+  }
+}
+function paintScene(g, t) {
+  const kind = $('scene-kind').value, back = $('back').value;
+  const phase = t * .8;
+  const s = { playFold: 0, phase, now: '0:00', whoHover: false, pitsTo: null, colorTo: null, waveAt: null };
+  let who = { home: 'home' }, status = '';
+  const G0 = { x: LEFT + 8, y: GROUND - ROLL_R };
+  const draws = [];
+  if (kind === 'ready') {
+    s.whoHover = t < .3;
+    const dep = departure(t, .3, G0);
+    who = dep;
+    const tWalk = .3 + FOLD_T + FLY_T + MORPH_T, tEnd = tWalk + WORK;
+    const gx = lerp(LEFT + 8, RIGHT() - 4, clamp((t - tWalk) / WORK));
+    s.colorTo = t < tWalk ? LEFT : gx - 17;
+    if (t >= tEnd + .1) s.colorTo = RIGHT() + 2;
+    draws.push(() => signs().forEach(sg => drawSign(g, sg, t < tWalk ? 0 : ease(clamp((gx - 20 - sg.x) / 8)))));
+    if (dep.daisy) draws.push(() => drawDaisy(g, dep.daisy.x, dep.daisy.y, dep.theta, phase));
+    if (dep.grow !== undefined) draws.push(() => drawMicGrow(g, dep.grow, dep.at, phase));
+    if (t >= tWalk - MORPH_T && t < tWalk) draws.push(() => drawGardenerMorph(g, G0.x, GROUND, 1, ease((t - tWalk + MORPH_T) / MORPH_T), phase));
+    else if (t >= tWalk && t < tEnd) {
+      draws.push(() => drawWalker(g, gx, GROUND, 1, gx - LEFT, true, phase));
+    } else if (t >= tEnd && t < tEnd + MORPH_T) draws.push(() => drawGardenerMorph(g, RIGHT() - 4, GROUND, 1, 1 - ease((t - tEnd) / MORPH_T), phase));
+    if (t >= tEnd + MORPH_T) {
+      const arr = arrival(t, tEnd + MORPH_T, { x: RIGHT() - 4, y: GROUND - ROLL_R });
+      who = arr;
+      if (arr.daisy) draws.push(() => drawDaisy(g, arr.daisy.x, arr.daisy.y, arr.theta, phase));
+      if (arr.grow !== undefined) draws.push(() => drawMicGrow(g, arr.grow, arr.at, phase));
+    }
+    status = t < .3 ? 'Наведите и нажмите «Кто говорит»' : t < tEnd + MORPH_T ? 'Разбираемся, кто говорит' : 'Готово: трое собеседников';
+    s.now = '0:00';
+  } else {
+    // New recording: the tractor from «Слушать», the gardener from its own button or from the split.
+    const split = kind === 'split';
+    const T0 = { x: LEFT + 50, y: GROUND - ROLL_R };
+    const playFold = clamp(t / .3), playFly = clamp((t - .3) / .7);
+    const playTarget = split ? G0 : T0;
+    let tractorX = T0.x, build = 0, wheel = 0, tractorShown = false, playDaisy = null;
+    const tBuild = split ? 1.3 : 1.0;
+    if (t < .3) s.playFold = playFold;
+    else s.playFold = null;
+    if (t >= .3 && t < 1.0) playDaisy = flight(PLAY, playTarget, ease(playFly), 24);
+    if (split && t >= 1.0 && t < 1.3) {
+      const q = ease((t - 1.0) / .3);
+      playDaisy = { x: lerp(G0.x, T0.x, q), y: G0.y };
+    }
+    const tWork = 2.1, tEnd = tWork + WORK;
+    if (t >= tBuild) { tractorShown = true; build = clamp((t - tBuild) / .55); wheel = build; }
+    tractorX = lerp(T0.x, RIGHT(), clamp((t - tWork) / WORK));
+    // Gardener.
+    let gMorph = null, gWalk = null, gDaisy = null;
+    if (split) {
+      if (t >= 1.0 && t < 1.3) gDaisy = { x: G0.x, y: G0.y, alpha: ease((t - 1.0) / .3) };
+      if (t >= 1.3 && t < 1.3 + MORPH_T) gMorph = ease((t - 1.3) / MORPH_T);
+      who = { home: 'home' };
+    } else {
+      const dep = departure(t, .3, G0);
+      who = dep;
+      if (dep.daisy) gDaisy = { ...dep.daisy, theta: dep.theta };
+      if (dep.grow !== undefined) draws.push(() => drawMicGrow(g, dep.grow, dep.at, phase));
+      const tm = .3 + FOLD_T + FLY_T;
+      if (t >= tm && t < tm + MORPH_T) gMorph = ease((t - tm) / MORPH_T);
+    }
+    const gx = t < tWork ? G0.x : Math.min(tractorX - 42, lerp(G0.x, RIGHT() - 20, clamp((t - tWork) / (WORK + .5))));
+    const morphDone = split ? 1.3 + MORPH_T : .3 + FOLD_T + FLY_T + MORPH_T;
+    if (t >= morphDone && t < tEnd + .5) gWalk = { x: Math.max(gx, G0.x), moving: t >= tWork };
+    s.pitsTo = tractorShown && t >= tWork ? tractorX - 16 : LEFT - 2;
+    if (t >= tEnd) s.pitsTo = null;
+    s.colorTo = gWalk ? gWalk.x - 17 : (t >= tEnd ? RIGHT() + 2 : LEFT);
+    if (t >= tEnd + .2) s.waveAt = (t - tEnd - .2) / .9;
+    const gxNow = gWalk ? gWalk.x : G0.x;
+    draws.push(() => signs().forEach(sg => drawSign(g, sg, t < tWork ? 0 : (t >= tEnd + .5 ? 1 : ease(clamp((gxNow - 20 - sg.x) / 8))))));
+    // Endings.
+    let tractorMelt = 0, tractorFacing = 1, tractorGround = GROUND, ride = null;
+    if (back === 'each' || split) {
+      if (t >= tEnd) tractorMelt = clamp((t - tEnd) / .3);
+      const wheelBack = clamp((t - tEnd - .3) / .4);
+      if (t >= tEnd + .7) {
+        tractorShown = false;
+        const q = clamp((t - tEnd - .7) / .9);
+        if (q < 1) playDaisy = flight({ x: RIGHT(), y: GROUND - ROLL_R }, PLAY, ease(q), -34);
+        else s.playFold = 1 - clamp((t - tEnd - 1.6) / .3);
+      } else if (tractorShown) wheel = 1 - wheelBack;
+      if (!split) {
+        const tg = tEnd + .5;
+        if (t >= tg && t < tg + MORPH_T) { gWalk = null; gMorph = 1 - ease((t - tg) / MORPH_T); }
+        if (t >= tg + MORPH_T) {
+          gWalk = null;
+          const arr = arrival(t, tg + MORPH_T, { x: RIGHT() - 20, y: GROUND - ROLL_R });
+          who = arr;
+          if (arr.daisy) gDaisy = { ...arr.daisy, theta: arr.theta };
+          if (arr.grow !== undefined) draws.push(() => drawMicGrow(g, arr.grow, arr.at, phase));
+        }
+      } else if (t >= tEnd + .5) {
+        // As now: the gardener folds and flies after the tractor into «Слушать».
+        const tg = tEnd + .5;
+        gWalk = null;
+        if (t < tg + MORPH_T) gMorph = 1 - ease((t - tg) / MORPH_T);
+        else {
+          const q = clamp((t - tg - MORPH_T) / .9);
+          if (q < 1) gDaisy = { ...flight({ x: RIGHT() - 20, y: GROUND - ROLL_R }, PLAY, ease(q), -34), theta: 0 };
+        }
+      }
+      if (gMorph !== null) {
+        const gxM = t >= tEnd ? RIGHT() - 20 : G0.x;
+        draws.push(() => drawGardenerMorph(g, gxM, GROUND, 1, gMorph, phase));
+        gMorph = null;
+      }
+    } else {
+      // Together: the gardener climbs into the cart, the tractor turns and drives back along the ribbon.
+      const tTurn = tEnd + .5, tDrive = tTurn + .3, tHome = tDrive + 1.8;
+      if (t >= tTurn && t < tDrive) { tractorFacing = lerp(1, -1, ease((t - tTurn) / .3)); gWalk = null; }
+      if (t >= tDrive && t < tHome) {
+        tractorFacing = -1; gWalk = null;
+        tractorX = lerp(RIGHT(), LEFT + 30, ease((t - tDrive) / 1.8));
+        tractorGround = GROUND - 25 * ease(clamp((t - tDrive) / .3));
+      } else if (t >= tHome) { tractorFacing = -1; tractorX = LEFT + 30; tractorGround = GROUND - 25; gWalk = null; }
+      if (t >= tTurn) ride = true;
+      if (t >= tHome) tractorMelt = clamp((t - tHome) / .3);
+      if (t >= tHome + .3) wheel = 1 - clamp((t - tHome - .3) / .4);
+      if (t >= tHome + .7) {
+        tractorShown = false; ride = false;
+        const q = clamp((t - tHome - .7) / .8);
+        const startP = { x: LEFT + 30, y: GROUND - 25 - ROLL_R };
+        if (q < 1) playDaisy = flight(startP, PLAY, ease(q), 22);
+        else s.playFold = 1 - clamp((t - tHome - 1.5) / .3);
+        const arr = arrival(t, tHome + .7, { x: LEFT + 30 + 32, y: GROUND - 25 - ROLL_R });
+        if (arr) { who = arr; if (arr.daisy) gDaisy = { ...arr.daisy, theta: arr.theta }; if (arr.grow !== undefined) draws.push(() => drawMicGrow(g, arr.grow, arr.at, phase)); }
+      }
+      if (ride && t >= tHome + .3 && t < tHome + .7) {
+        // The rider folds back into a daisy above the cart.
+        const q = ease((t - tHome - .3) / .4);
+        draws.push(() => drawDaisy(g, LEFT + 30 + 32, GROUND - 25 - ROLL_R, 0, phase, q));
+        ride = 'fold';
+      }
+    }
+    // Draw.
+    if (tractorShown) draws.push(() => {
+      const melt = 1 - tractorMelt;
+      const ground = tractorGround;
+      g.save();
+      g.translate(0, ground - GROUND);
+      if (build < 1 || melt < 1 || tractorFacing !== 1) {
+        g.save(); g.translate(tractorX, 0); g.scale(Math.abs(tractorFacing) < .05 ? .05 : tractorFacing, 1); g.translate(-tractorX, 0);
+        drawTractor(g, tractorX, 0, 0, Math.min(build, melt), phase, 1, tractorFacing === 1 && !ride);
+        g.restore();
+      } else drawTractor(g, tractorX, 0, loud(Math.max(LEFT, tractorX - 16)), 1, phase);
+      if (ride === true) {
+        const cartX = tractorX - tractorFacing * 22;
+        outline(g, `M ${tractorX - tractorFacing * 10} ${GROUND - 8} L ${cartX + tractorFacing * 7.5} ${GROUND - 6}`, 8, 1, tractorColor(phase), 1.6);
+        drawCart(g, cartX, GROUND, 8, 1, phase);
+        drawWalker(g, cartX, GROUND - 9, tractorFacing < 0 ? -1 : 1, 0, false, phase, null, false, true);
+      }
+      drawWheelDaisy(g, tractorX, GROUND - ROLL_R, -tractorX / ROLL_R * tractorFacing, wheel, phase);
+      g.restore();
+    });
+    if (gMorph !== null) draws.push(() => drawGardenerMorph(g, G0.x, GROUND, 1, gMorph, phase));
+    if (gWalk) draws.push(() => drawWalker(g, gWalk.x, GROUND, 1, gWalk.x - LEFT, gWalk.moving, phase));
+    if (gDaisy) draws.push(() => drawDaisy(g, gDaisy.x, gDaisy.y, gDaisy.theta || 0, phase, gDaisy.alpha ?? 1));
+    if (playDaisy) draws.push(() => drawDaisy(g, playDaisy.x, playDaisy.y, 0, phase));
+    status = t < tEnd ? 'Запись идёт · считаю громкость и разбираюсь, кто говорит' : 'Запись сохранена';
+  }
+  s.shake = who.shake || 0;
+  s.whoHome = who.home === 'fold' ? 'fold' : who.home;
+  s.whoFold = who.fold;
+  drawGrass(g, s);
+  drawTopRow(g, s);
+  drawWhoButton(g, s);
+  draws.forEach(d => d());
+  $('status-text').textContent = status;
+}
+
+// ---------- Wiring ----------
+function sizeScene() {
+  W = Number($('width').value);
+  const dpr = window.devicePixelRatio || 1;
+  for (const c of [$('scene'), $('large')]) {
+    const scale = c.id === 'large' ? 2 : 1;
+    c.width = W * scale * dpr; c.height = H * scale * dpr;
+    c.style.width = W * scale + 'px'; c.style.height = H * scale + 'px';
+  }
+  document.querySelector('.window').style.width = W + 'px';
+  $('time').max = sceneLength();
+}
+function restyle() {
+  document.documentElement.dataset.theme = $('theme').value;
+  render(sceneT);
+}
+function loop(nowMs) {
+  const now = nowMs / 1000;
+  const dt = lastNow ? Math.min(now - lastNow, .1) : 0;
+  lastNow = now;
+  instances.forEach(inst => drawInstance(inst, now));
+  if (playingScene && !query.has('t')) {
+    sceneT += reduced() ? 0 : dt;
+    if (reduced()) sceneT = sceneLength();
+    if (sceneT > sceneLength() + 1.2) sceneT = 0;
+    $('time').value = sceneT;
+  }
+  render(Math.min(sceneT, sceneLength()));
+  requestAnimationFrame(loop);
+}
+buildGallery();
+if (query.has('only')) {
+  const keep = query.get('only') === 'scene' ? ['large-wrap'] : ['cards'];
+  for (const el of document.querySelectorAll('main > *')) if (!keep.includes(el.id)) el.style.display = 'none';
+  document.body.style.padding = '8px';
+}
+for (const [key, id] of [['theme', 'theme'], ['scene', 'scene-kind'], ['v', 'variant'], ['depart', 'depart'], ['back', 'back'], ['label', 'label'], ['w', 'width'], ['rays', 'rays'], ['tint', 'tint'], ['hover', 'hover']]) {
+  if (query.has(key)) $(id).value = query.get(key);
+}
+if (query.has('play')) $('playall').checked = true;
+if (query.has('t')) { sceneT = Number(query.get('t')); playingScene = false; }
+sizeScene();
+restyle();
+$('theme').addEventListener('change', restyle);
+for (const id of ['width', 'scene-kind', 'back']) $(id).addEventListener('change', () => { sizeScene(); sceneT = 0; playingScene = true; });
+$('restart').addEventListener('click', () => { sceneT = 0; playingScene = true; });
+$('time').addEventListener('input', () => { sceneT = Number($('time').value); playingScene = false; });
+// A click on the who-speaks button in the scene starts the ready-recording scene.
+$('scene').addEventListener('click', e => {
+  const r = $('scene').getBoundingClientRect();
+  if (Math.abs(e.clientX - r.left - WHO.x) < 22 && e.clientY - r.top < 44) { $('scene-kind').value = 'ready'; sizeScene(); sceneT = 0; playingScene = true; }
+});
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
