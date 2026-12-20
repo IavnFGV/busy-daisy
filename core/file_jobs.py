@@ -55,10 +55,11 @@ class Slot:
 
 
 class FileJobs:
-    def __init__(self, settings, lock, report, start=None, observe=None):
+    def __init__(self, settings, lock, report, start=None, observe=None, before_start=None):
         self.settings, self.lock, self.report = settings, lock, report
         self.start = Workers() if start is None else start
         self.observe = observe
+        self.before_start = before_start
         self.slots = []
         self.previous = None
         self.pending = []
@@ -197,6 +198,8 @@ class FileJobs:
             with self.lock:
                 if not self.ready(slot):
                     return
+                if self.before_start is not None:
+                    self.before_start()
                 slot.starting = True
             process = self.start(slot.folder, settings)
         except Exception:
