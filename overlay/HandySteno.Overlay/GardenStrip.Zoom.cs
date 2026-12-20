@@ -1,3 +1,4 @@
+using System.Windows.Controls.Primitives;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Documents;
@@ -97,6 +98,20 @@ public sealed partial class GardenStrip
         zoomOwner = null;
     }
 
+    // The loupe is outside the strip, so its signs show their words in a tooltip opened by hand.
+    private ToolTip? loupeTip;
+
+    private void ShowLoupeTip(GardenMark? mark)
+    {
+        if (mark == null) { if (loupeTip != null) loupeTip.IsOpen = false; return; }
+        loupeTip ??= new ToolTip { Placement = PlacementMode.Mouse, PlacementTarget = this };
+        var label = Label(mark);
+        if (loupeTip.IsOpen && Equals(loupeTip.Content, label)) return;
+        loupeTip.IsOpen = false;
+        loupeTip.Content = label;
+        loupeTip.IsOpen = true;
+    }
+
     private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
     private bool OnLoupe(Point p) => !Fish && CurrentZoom != null && LoupeBounds.Contains(p);
     private bool Ctrl => (Keyboard.Modifiers & ModifierKeys.Control) != 0;
@@ -126,9 +141,11 @@ public sealed partial class GardenStrip
         {
             enteredLoupe = true;
             cursorTime = TimeAt(p);
+            ShowLoupeTip(loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark);
             RefreshZoom();
             return;
         }
+        ShowLoupeTip(null);
         if (enteredLoupe && !OnLoupe(p))
         {
             ResetZoom();
@@ -275,6 +292,7 @@ public sealed partial class GardenStrip
 
     internal void ResetZoom()
     {
+        ShowLoupeTip(null);
         if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
         if (zoomCenter == null && zoomPicture == null) return;
         zoomCenter = null;
