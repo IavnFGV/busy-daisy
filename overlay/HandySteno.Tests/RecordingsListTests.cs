@@ -71,6 +71,21 @@ public sealed class RecordingsListTests
     }
 
     [Fact]
+    public async Task ReadsLoudnessProgressAndResetsBetweenSessions()
+    {
+        const string opened = """{"type":"session_started","session":{"id":"a","utterances":[],"loudness":[0.1,0],"loudness_ready":0.5}}""";
+        const string updated = """{"type":"session","session":{"loudness":[0.1,0.9],"loudness_ready":1}}""";
+        var partial = await After(opened);
+        Assert.Equal(0.5, partial.LoudnessReady);
+        Assert.Equal([0.1, 0], partial.Loudness);
+        var complete = await After(opened, updated);
+        Assert.Equal(1, complete.LoudnessReady);
+        Assert.Equal([0.1, 0.9], complete.Loudness);
+        var older = await After(opened, """{"type":"session_started","session":{"id":"b","utterances":[]}}""");
+        Assert.Equal(1, older.LoudnessReady);
+    }
+
+    [Fact]
     public async Task ImportsSeveralFilesAndReadsEachAnswer()
     {
         var core = new Answering("""

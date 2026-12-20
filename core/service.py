@@ -162,9 +162,14 @@ class CallService:
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
                              delete_project_with_calls=self.delete_project_with_calls, open_project=self.open_project,
                              import_vd=self.import_vd, decline_vd=self.decline_vd)
-        self.media_jobs = MediaJobs(self.lock, self.media_ready) if recordings else None
-        self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
-                                  observe=self.refresh_file) if file_settings and recordings else None
+        with self.lock:
+            self.file_jobs = None
+            self.media_jobs = MediaJobs(self.lock, self.media_ready, progress=self.media_progress,
+                                        blocked=self.file_processing) if recordings else None
+            self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
+                                      before_start=self.media_jobs.defer) if file_settings and recordings else None
+            if self.media_jobs is not None:
+                self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
         self.tidy_thread = None
         if recordings is not None:
@@ -383,6 +388,8 @@ class CallService:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
             self.send(type='recordings', recordings=state)
+            if changed:
+                self.enqueue_missing_media()
         return changed
 
     def keep_sound(self, days=None):
@@ -487,11 +494,37 @@ class CallService:
 
     # Saved calls
 
+    def file_processing(self):
+        return bool(self.file_jobs and (self.file_jobs.slots or self.file_jobs.pending))
+
+    def enqueue_missing_media(self):
+        root = self.recordings.folder
+        running = self.session.folder if self.active else None
+        # Projects reference recordings in the same root; the ungrouped list includes their members.
+        with suppress(OSError):
+            for call in list_calls(root):
+                folder = root / call['id']
+                if folder == running or call['away']:
+                    continue
+                file = call.get('file')
+                if call['from_file']:
+                    if not file or file['stage'] != 'done' or not file['source']['path']:
+                        continue
+                elif not call['sound']:
+                    continue
+                if not read_media(folder)['loudness']:
+                    self.media_jobs.enqueue(folder)
+
+    def media_progress(self, folder, **data):
+        with self.lock:
+            if self.session is not None and self.session.folder == folder and not self.active:
+                self.update(self.session, **data)
+
     def media_ready(self, folder):
         data = read_media(folder)
         with self.lock:
             if self.session is not None and self.session.folder == folder and not self.active:
-                self.update(self.session, **data)
+                self.update(self.session, **data, loudness_ready=1 if data['loudness'] else 0)
             self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames']))
             shown = self.session
         if isinstance(shown, ProjectSession) and any(item['id'] == folder.name for item in shown.view['items']):
@@ -698,8 +731,9 @@ class CallService:
             raise CommandError('unavailable', 'Папка Video Descriptor не найдена.')
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', 'Записи Video Descriptor уже переносятся.')
+        moved = []
         try:
-            report = vd_import.run(self.vd_workspace, self.recordings.folder)
+            report = vd_import.run(self.vd_workspace, self.recordings.folder, on_moved=moved.append)
         except Busy:
             raise CommandError('busy', 'Записи Video Descriptor уже переносит другая копия программы.') from None
         except ValueError as error:
@@ -707,6 +741,8 @@ class CallService:
         except (*FILE_STORAGE, KeyError, TypeError) as error:
             raise CommandError('storage', f'Не удалось перенести записи ({type(error).__name__}).') from error
         finally:
+            for folder in moved:
+                self.media_jobs.enqueue(folder)
             self.importing.release()
         self.publish_vd()
         return dict(changed=bool(report['moved'] or report['projects']), report=report)
@@ -1097,6 +1133,8 @@ class CallService:
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
             self.state['session'].update(session_info)
             self.state['session'].update(read_media(folder))
+            if not self.state['session']['loudness'] and not self.state['session']['read_only']:
+                self.state['session']['loudness_ready'] = 0
             if session.file:
                 job = next((job for job in self.state['file_jobs'] if job['call'] == call), None)
                 if job and session.file['stage'] != 'done':

@@ -62,6 +62,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<RecordingFrame>? Frames { get; private set; }
     /// <summary>Peaks of sound from 0 to 1 along the whole recording, for the strip of the player. Null when unknown.</summary>
     public IReadOnlyList<double>? Loudness { get; private set; }
+    public double LoudnessReady { get; private set; } = 1;
     public TimeSpan Elapsed { get; private set; }
     public double Lag { get; private set; }
     public string SpeakersState { get; private set; } = "off";
@@ -473,6 +474,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         File = null; // Only a recording from a file has it.
         Items = [];
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
+        LoudnessReady = 1;
         ReadSession(session);
         if (Project)
         {
@@ -502,6 +504,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Items = [];
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
+        LoudnessReady = 1;
     }
 
     private void ReadSession(JsonElement session)
@@ -532,6 +535,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "items": Items = field.Value.Deserialize<SavedCall[]>(Json) ?? []; break;
                 case "frames": Frames = field.Value.Deserialize<RecordingFrame[]?>(Json); break;
                 case "loudness": Loudness = field.Value.Deserialize<double[]?>(Json); break;
+                case "loudness_ready": LoudnessReady = field.Value.GetDouble(); break;
                 case "drafts":
                     foreach (var draft in field.Value.EnumerateObject())
                         SetDraft(draft.Name, draft.Value.GetString()!);

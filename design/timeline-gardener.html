@@ -1,0 +1,641 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Садовник разбирает голоса · Стенограф</title>
+<style>
+:root{color-scheme:light;--page:light-dark(#f0ede8,#141312);--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--on-accent:light-dark(#fff,#0c1433)}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+html,body{margin:0}
+body{min-height:100vh;padding:34px 20px 56px;background:var(--page);color:var(--ink);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.wrap{max-width:940px;margin:auto}
+h1{margin:0 0 6px;font-size:clamp(22px,3.2vw,30px);line-height:1.2}
+.lead{max-width:660px;margin:0 0 22px;color:var(--muted);font-size:14px}
+.window{width:900px;max-width:100%;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 14px 40px #0002}
+.titlebar{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.titlebar span{font-weight:400;color:var(--muted)}
+.stage{position:relative}
+canvas{display:block;width:100%;height:140px;touch-action:none}
+.tip{position:absolute;z-index:2;transform:translate(-50%,-100%);padding:5px 9px;border:1px solid var(--line);border-radius:8px;background:var(--raised);box-shadow:0 6px 18px #0003;color:var(--ink);font-size:12.5px;line-height:1.3;white-space:nowrap;pointer-events:none}
+.player{display:flex;flex-wrap:wrap;align-items:center;gap:10px 14px;padding:10px 14px;border-top:1px solid var(--line)}
+.primary{min-height:38px;padding:0 15px;border:0;border-radius:9px;background:var(--accent);color:var(--on-accent);font:inherit;font-weight:600;cursor:pointer}
+.primary:hover{filter:brightness(.94)}
+#now{min-width:92px;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.grow{flex:1}
+label{display:inline-flex;align-items:center;gap:7px;color:var(--muted);font-size:13px}
+output{color:var(--ink);font-variant-numeric:tabular-nums}
+input[type=range]{width:118px;accent-color:var(--accent)}
+select{min-height:32px;padding:0 6px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--ink);font:inherit;font-size:13px}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.note{margin:12px 2px 0;color:var(--muted);font-size:13px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Садовник разбирает голоса</h1>
+  <p class="lead">Второй проход по записи: садовник идёт по таймлайну и высаживает знаки там, где меняется говорящий. Наведите мышь на знак, чтобы прочитать подсказку.</p>
+  <div class="window">
+    <div class="titlebar">Запись · Созвон с клиентом, 40:00 <span>3 собеседника</span></div>
+    <div class="stage">
+      <canvas id="scene" aria-label="Таймлайн записи и грядка со знаками разбора"></canvas>
+      <div class="tip" id="tip" role="tooltip" hidden></div>
+    </div>
+    <div class="player">
+      <button class="primary" id="play" type="button">Проиграть разбор</button>
+      <time id="now">0:00 из 40:00</time>
+      <div class="grow"></div>
+      <label>Разбор за <output id="secs">25</output> с
+        <input id="speed" type="range" min="10" max="60" step="5" value="25" aria-label="Сколько секунд идёт разбор">
+      </label>
+      <label>Тема
+        <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select>
+      </label>
+    </div>
+  </div>
+  <p class="note">Ромашка — голос узнан. Крупнее с вспышкой — голос встречен впервые. Бутон — слабое совпадение. Пустой горшочек — непонятно, кто говорит. Две ромашки — говорят одновременно. Флажок — поправлено вручную.</p>
+</div>
+<script>
+const $ = id => document.getElementById(id);
+const root = document.documentElement;
+const canvas = $('scene'), tip = $('tip');
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+
+const TAU = Math.PI * 2, TOTAL = 40 * 60;
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+
+// Change points: 25 speaker turns, 3 weak guesses, 2 unknown, 1 overlap, 1 manual fix.
+const EVENTS = [
+  { t: 9, kind: 'new', speaker: 1 },
+  { t: 98, kind: 'new', speaker: 2 },
+  { t: 195, kind: 'flower', speaker: 1 },
+  { t: 283, kind: 'flower', speaker: 2 },
+  { t: 379, kind: 'new', speaker: 3 },
+  { t: 466, kind: 'flower', speaker: 1 },
+  { t: 557, kind: 'bud', speaker: 3 },
+  { t: 648, kind: 'flower', speaker: 3 },
+  { t: 737, kind: 'flower', speaker: 1 },
+  { t: 831, kind: 'flower', speaker: 2 },
+  { t: 921, kind: 'pot' },
+  { t: 1012, kind: 'flower', speaker: 3 },
+  { t: 1104, kind: 'duo', speaker: 1, other: 3 },
+  { t: 1194, kind: 'flower', speaker: 2 },
+  { t: 1287, kind: 'bud', speaker: 1 },
+  { t: 1376, kind: 'flower', speaker: 3 },
+  { t: 1470, kind: 'flower', speaker: 1 },
+  { t: 1559, kind: 'manual', speaker: 2 },
+  { t: 1652, kind: 'flower', speaker: 3 },
+  { t: 1741, kind: 'pot' },
+  { t: 1834, kind: 'flower', speaker: 1 },
+  { t: 1925, kind: 'bud', speaker: 2 },
+  { t: 2018, kind: 'flower', speaker: 3 },
+  { t: 2108, kind: 'flower', speaker: 2 },
+  { t: 2201, kind: 'flower', speaker: 1 }
+].map(e => ({ ...e, planted: false, grow: 0, flash: 0 }));
+
+const PAL = {
+  light: { s: ['#2b46c4', '#00808c', '#b53700'], rest: '#635d57', accent: '#2b46c4' },
+  dark: { s: ['#9db0ff', '#63d6d6', '#ff8a5c'], rest: '#b3aba3', accent: '#9db0ff' }
+};
+let theme = 'light';
+const palette = () => PAL[theme];
+
+const geo = { pad: 26, span: 800, w: 900, groundY: 58, stripTop: 72, stripH: 44 };
+const xOf = t => geo.pad + geo.span * clamp(t / TOTAL);
+
+function frame() {
+  const w = canvas.clientWidth || 900, h = canvas.clientHeight || 140, r = devicePixelRatio || 1;
+  const W = Math.round(w * r), H = Math.round(h * r);
+  if (canvas.width !== W) canvas.width = W;
+  if (canvas.height !== H) canvas.height = H;
+  const g = canvas.getContext('2d');
+  g.setTransform(W / w, 0, 0, H / h, 0, 0);
+  g.clearRect(0, 0, w, h);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  return { g, w, h };
+}
+
+function stroke(g, x1, y1, x2, y2, color, alpha = 1, width = 2) {
+  if (alpha <= 0) return;
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.stroke();
+}
+
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1) {
+  if (q <= 0) return;
+  const inner = 2.1 + 1.7 * q, outer = inner + Math.max(0, r - inner) * q;
+  for (let i = 0; i < petals; i++) {
+    const a = -Math.PI / 2 + TAU * i / petals, c = Math.cos(a), s = Math.sin(a);
+    stroke(g, x + c * inner, y + s * inner, x + c * outer, y + s * outer, color, alpha, 1.9);
+  }
+  g.globalAlpha = alpha * q;
+  g.strokeStyle = color;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.arc(x, y, 1.3 + q, 0, TAU);
+  g.stroke();
+}
+
+// A closed bud: a drop made of three short rays.
+function drawBud(g, x, y, color, q) {
+  const w = 3.9 * q, h = 10.5 * q;
+  stroke(g, x - w, y, x, y - h, color, 1, 1.9);
+  stroke(g, x + w, y, x, y - h, color, 1, 1.9);
+  stroke(g, x - w, y - 0.3, x + w, y - 0.3, color, 1, 1.7);
+}
+
+function drawPot(g, x, y0, wTop, wBot, h, color, alpha = 1) {
+  if (h <= 0.4) return;
+  const top = y0 - h;
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(x - wTop / 2, top);
+  g.lineTo(x + wTop / 2, top);
+  g.lineTo(x + wBot / 2, y0);
+  g.lineTo(x - wBot / 2, y0);
+  g.closePath();
+  g.stroke();
+  stroke(g, x - wTop / 2 + 1, top + 2, x + wTop / 2 - 1, top + 2, color, alpha * 0.65, 1.3);
+}
+
+function drawFlag(g, x, y, color, q) {
+  stroke(g, x, y + 9, x, y - 12, palette().rest, 0.9, 1.4);
+  if (q <= 0) return;
+  g.globalAlpha = q;
+  g.strokeStyle = color;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(x, y - 12);
+  g.lineTo(x + 8, y - 8.6);
+  g.lineTo(x, y - 5.2);
+  g.stroke();
+}
+
+function drawSign(g, e, x, y0, P) {
+  const p = e.grow;
+  if (p <= 0) return;
+  const col = e.speaker ? P.s[e.speaker - 1] : P.rest;
+
+  if (e.kind === 'pot') {
+    drawPot(g, x, y0, 13, 8.6, 11 * ease(clamp(p / 0.55)), P.rest, 0.95);
+    return;
+  }
+
+  if (e.kind === 'duo') {
+    const ph = 9 * ease(clamp(p / 0.35));
+    drawPot(g, x, y0, 15, 10, ph, P.rest, 0.95);
+    const q = clamp((p - 0.3) / 0.7);
+    if (q > 0) {
+      const top = y0 - ph;
+      stroke(g, x - 2.2, top, x - 5, top - 13, P.rest, 0.9, 1.5);
+      stroke(g, x + 2.2, top, x + 5, top - 13, P.rest, 0.9, 1.5);
+      drawFlower(g, x - 5, top - 13, 6, 8, P.s[e.speaker - 1], q);
+      drawFlower(g, x + 5, top - 13, 6, 8, P.s[e.other - 1], q);
+    }
+    return;
+  }
+
+  const stem = (22 + 3 * (e.t % 7) / 7) * ease(clamp(p / 0.42));
+  if (stem > 0.5) stroke(g, x, y0, x, y0 - stem, P.rest, 0.85, 1.7);
+  const q = clamp((p - 0.36) / 0.64);
+  if (q <= 0) return;
+  const hy = y0 - stem;
+
+  if (e.kind === 'bud') {
+    drawBud(g, x, hy, col, q);
+    return;
+  }
+
+  const fresh = e.kind === 'new';
+  drawFlower(g, x, hy, fresh ? 8.8 : 7.6, fresh ? 11 : 9, col, q);
+  if (e.kind === 'manual') drawFlag(g, x + 8, hy, col, q);
+  if (fresh && e.flash > 0) {
+    g.globalAlpha = e.flash * 0.55;
+    g.strokeStyle = col;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(x, hy, 10 + 15 * (1 - e.flash), 0, TAU);
+    g.stroke();
+  }
+}
+
+// Stick figure in the ray style: circle head, line body, watering can, walking legs.
+function drawGardener(g, x, y0, phase, amount, bend, color) {
+  const a = bend * 1.05;
+  const swing = Math.sin(phase) * amount * (1 - bend * 0.8);
+  const hip = { x: x + bend * 3, y: y0 - 17 };
+  const sh = { x: hip.x + Math.sin(a) * 13, y: hip.y - Math.cos(a) * 13 };
+  const head = { x: sh.x + Math.sin(a) * 8, y: sh.y - Math.cos(a) * 8 };
+
+  g.strokeStyle = color;
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+
+  const feet = [
+    { x: x - 2 + 6 * swing, y: y0 - Math.max(0, swing) * 2.4 },
+    { x: x + 2 - 6 * swing, y: y0 - Math.max(0, -swing) * 2.4 }
+  ];
+  const legs = feet.map(f => ({ f, kx: (hip.x + f.x) / 2 + 1.6, ky: (hip.y + f.y) / 2 }));
+  const leg = (l, alpha) => {
+    g.globalAlpha = alpha;
+    g.lineWidth = 1.9;
+    g.beginPath();
+    g.moveTo(hip.x, hip.y);
+    g.lineTo(l.kx, l.ky);
+    g.lineTo(l.f.x, l.f.y);
+    g.stroke();
+  };
+  leg(legs[0], 0.55);
+  leg(legs[1], 1);
+
+  stroke(g, hip.x, hip.y, sh.x, sh.y, color, 1, 2);
+
+  const backHand = { x: sh.x - 5 - 4 * swing, y: sh.y + 9 };
+  g.globalAlpha = 0.55;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(sh.x, sh.y + 1);
+  g.lineTo((sh.x + backHand.x) / 2 - 1, (sh.y + backHand.y) / 2);
+  g.lineTo(backHand.x, backHand.y);
+  g.stroke();
+
+  const walkHand = { x: sh.x + 5 + 4 * swing, y: sh.y + 9 };
+  const plantHand = { x: x + 11, y: y0 - 4 };
+  const hand = { x: lerp(walkHand.x, plantHand.x, bend), y: lerp(walkHand.y, plantHand.y, bend) };
+  g.globalAlpha = 1;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(sh.x, sh.y + 1);
+  g.lineTo((sh.x + hand.x) / 2 + 2, (sh.y + hand.y) / 2);
+  g.lineTo(hand.x, hand.y);
+  g.stroke();
+
+  stroke(g, sh.x, sh.y, head.x, head.y, color, 1, 1.9);
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(head.x, head.y, 3.7, 0, TAU);
+  g.lineWidth = 1.9;
+  g.stroke();
+
+  // Watering can, tipped toward the ground while planting.
+  g.save();
+  g.translate(hand.x + 4, hand.y - 1);
+  g.rotate(bend * 0.85);
+  g.globalAlpha = 0.9;
+  g.lineWidth = 1.4;
+  g.beginPath();
+  g.moveTo(-3.4, -3);
+  g.lineTo(3, -3);
+  g.lineTo(3.8, 2.6);
+  g.lineTo(-4.2, 2.6);
+  g.closePath();
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-3.6, -1.4);
+  g.lineTo(-8.5, -5.4);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-9.4, -6.4);
+  g.lineTo(-7.8, -4.2);
+  g.stroke();
+  g.beginPath();
+  g.arc(3.1, -0.2, 2.6, -Math.PI / 2, Math.PI / 2);
+  g.stroke();
+  g.restore();
+}
+
+const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const vnoise = x => { const i = Math.floor(x), f = x - i; return lerp(hash(i), hash(i + 1), ease(f)); };
+
+// Invented loudness: smooth noise, quieter around every speaker change.
+function loud(t) {
+  const v = 0.22 + 0.62 * (0.62 * vnoise(t / 8.5) + 0.38 * vnoise(t / 2.3 + 11));
+  let dip = 1;
+  for (const e of EVENTS) {
+    const d = Math.abs(t - e.t);
+    if (d < 5) dip = Math.min(dip, 0.18 + 0.82 * ease(clamp(d / 5)));
+  }
+  return clamp(v * dip, 0.05, 1);
+}
+
+const segmentAt = t => {
+  let s = null;
+  for (const e of EVENTS) if (e.t <= t) s = e;
+  return s;
+};
+
+let bars = [], barsSpan = 0;
+function buildBars(span) {
+  const n = Math.max(80, Math.round(span / 3));
+  bars = Array.from({ length: n }, (_, i) => {
+    const t = (i + 0.5) / n * TOTAL, seg = segmentAt(t);
+    let sp = 0;
+    if (seg && seg.kind !== 'pot') sp = seg.kind === 'duo' ? (i % 2 ? seg.other : seg.speaker) : seg.speaker;
+    return { t, h: loud(t), sp };
+  });
+  barsSpan = span;
+}
+
+let hits = [];
+function render() {
+  const { g, w, h } = frame();
+  const pad = Math.round(clamp(w * 0.03, 18, 30));
+  const groundY = h - 68, stripTop = h - 54, stripH = 44;
+  geo.pad = pad;
+  geo.span = Math.max(40, w - pad * 2);
+  geo.w = w;
+  geo.groundY = groundY;
+  geo.stripTop = stripTop;
+  geo.stripH = stripH;
+  const P = palette();
+  if (Math.abs(geo.span - barsSpan) > 0.5) buildBars(geo.span);
+
+  const left = pad, right = w - pad, mid = stripTop + stripH / 2;
+
+  g.globalAlpha = 0.07;
+  g.fillStyle = P.rest;
+  g.fillRect(left, groundY - 42, geo.span, 42);
+
+  g.globalAlpha = 0.3;
+  g.strokeStyle = P.rest;
+  g.lineWidth = 1;
+  g.beginPath();
+  g.moveTo(left, groundY + 0.5);
+  g.lineTo(right, groundY + 0.5);
+  g.stroke();
+
+  const n = bars.length;
+  const bw = Math.max(1.3, Math.min(3, geo.span / n * 0.66));
+  const paths = { rest: [], unk: [], 1: [], 2: [], 3: [] };
+  for (let i = 0; i < n; i++) {
+    const b = bars[i];
+    const x = left + geo.span * (i + 0.5) / n;
+    const hh = Math.max(1.6, b.h * stripH * 0.96);
+    const played = b.t <= reveal + 1e-6;
+    const key = !played ? 'rest' : b.sp ? b.sp : 'unk';
+    paths[key].push([x, mid - hh / 2, mid + hh / 2]);
+  }
+  g.lineCap = 'round';
+  g.lineWidth = bw;
+  for (const key of ['rest', 'unk', '1', '2', '3']) {
+    const list = paths[key];
+    if (!list.length) continue;
+    g.beginPath();
+    for (const [x, y1, y2] of list) {
+      g.moveTo(x, y1);
+      g.lineTo(x, y2);
+    }
+    g.globalAlpha = key === 'rest' ? 0.3 : key === 'unk' ? 0.6 : 0.95;
+    g.strokeStyle = key === 'rest' || key === 'unk' ? P.rest : P.s[+key - 1];
+    g.stroke();
+  }
+
+  const px = xOf(reveal);
+  g.globalAlpha = 0.85;
+  g.strokeStyle = P.accent;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(px, groundY - 46);
+  g.lineTo(px, stripTop + stripH + 1);
+  g.stroke();
+  g.globalAlpha = 1;
+  g.fillStyle = P.accent;
+  g.beginPath();
+  g.arc(px, stripTop + stripH + 2, 3, 0, TAU);
+  g.fill();
+
+  hits = [];
+  for (const e of EVENTS) {
+    if (e.grow <= 0) continue;
+    const x = xOf(e.t);
+    drawSign(g, e, x, groundY, P);
+    hits.push({ x, e });
+  }
+
+  if (!reduced.matches) {
+    const gx = allPlanted() && gtime >= TOTAL ? xOf(TOTAL) + exitX : xOf(gtime);
+    if (gx < w + 24) drawGardener(g, gx, groundY, walkPhase, walkAmt, bend, P.rest);
+  }
+
+  const sec = Math.floor(reveal), text = clockText(sec) + ' из 40:00';
+  if ($('now').textContent !== text) $('now').textContent = text;
+}
+
+const clockText = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+let playing = false, finished = false;
+let clock = 0, reveal = 0, gtime = 0, exitX = 0;
+let duration = 25, rate = TOTAL / duration;
+let pauseLen = 0.22, plantPause = 0, bend = 0;
+let walkPhase = 0, walkAmt = 0, moving = false;
+let last = 0, raf = 0;
+
+const allPlanted = () => EVENTS.every(e => e.planted);
+
+// The analysis arrives in chunks: quick jump, then a short hold.
+const STEPS = 20;
+function stairs(p) {
+  const s = clamp(p) * STEPS, i = Math.floor(s), f = s - i;
+  return Math.min(1, (i + ease(clamp(f / 0.5))) / STEPS);
+}
+
+function plant(e) {
+  e.planted = true;
+  e.grow = 0;
+  e.flash = e.kind === 'new' ? 1 : 0;
+  plantPause = pauseLen;
+}
+
+// The gardener walks at a limited speed, so a jump of the analysis never teleports him.
+function walk(dt) {
+  if (plantPause > 0) {
+    plantPause = Math.max(0, plantPause - dt);
+    moving = false;
+    return;
+  }
+  const next = EVENTS.find(e => !e.planted);
+  if (!next) {
+    if (gtime < TOTAL) {
+      gtime = Math.min(TOTAL, gtime + Math.max(rate * 2, 80) * dt);
+      moving = true;
+    } else {
+      exitX += 600 * dt;
+      moving = true;
+    }
+    return;
+  }
+  const lag = Math.max(0, reveal - gtime);
+  const speed = rate * (1.7 + 2.4 * clamp(lag / 170));
+  const d = Math.min(reveal, next.t) - gtime;
+  if (d > 1e-4) {
+    gtime += Math.min(d, speed * dt);
+    moving = true;
+  } else {
+    moving = false;
+  }
+  if (reveal >= next.t - 1e-6 && gtime >= next.t - 1e-4) plant(next);
+}
+
+function step(dt) {
+  if (!playing) return;
+  clock = Math.min(duration, clock + dt);
+  reveal = TOTAL * stairs(clock / duration);
+  const quiet = reduced.matches;
+
+  for (const e of EVENTS) {
+    if (quiet) {
+      if (!e.planted && reveal >= e.t) { e.planted = true; e.grow = 1; }
+      if (e.grow < 1) e.grow = 1;
+      continue;
+    }
+    if (e.planted && e.grow < 1) e.grow = Math.min(1, e.grow + dt / 0.4);
+    if (e.flash > 0) e.flash = Math.max(0, e.flash - dt / 0.9);
+  }
+
+  if (quiet) {
+    gtime = TOTAL;
+    if (clock >= duration) finish();
+    return;
+  }
+
+  walk(dt);
+  walkPhase += dt * (moving ? 9.5 : 0);
+  walkAmt = lerp(walkAmt, moving ? 1 : 0, 1 - Math.exp(-dt * 9));
+  bend = plantPause > 0 ? Math.sin(Math.PI * (1 - plantPause / pauseLen)) : Math.max(0, bend - dt * 7);
+
+  if (clock >= duration && allPlanted() && exitX > geo.w + 60) finish();
+}
+
+function setLabel() {
+  $('play').textContent = finished ? 'Повторить разбор'
+    : playing ? 'Пауза'
+    : clock > 0 ? 'Продолжить разбор'
+    : 'Проиграть разбор';
+}
+
+function start() {
+  clock = 0; reveal = 0; gtime = 0; exitX = 0;
+  plantPause = 0; bend = 0; walkPhase = 0; walkAmt = 0; moving = false;
+  for (const e of EVENTS) { e.planted = false; e.grow = 0; e.flash = 0; }
+  finished = false;
+  playing = true;
+  last = performance.now();
+  setLabel();
+  draw();
+}
+
+function finish() {
+  playing = false;
+  finished = true;
+  setLabel();
+}
+
+function tick(now) {
+  raf = 0;
+  const dt = clamp((now - last) / 1000, 0, 0.05);
+  last = now;
+  step(dt);
+  render();
+  if (playing) raf = requestAnimationFrame(tick);
+}
+
+function draw() {
+  if (raf) return;
+  last = performance.now();
+  raf = requestAnimationFrame(tick);
+}
+
+$('play').onclick = () => {
+  if (finished) return start();
+  if (playing) {
+    playing = false;
+    setLabel();
+    return draw();
+  }
+  playing = true;
+  last = performance.now();
+  setLabel();
+  draw();
+};
+
+$('speed').oninput = e => {
+  const v = +e.target.value, p = clock / duration;
+  duration = v;
+  rate = TOTAL / duration;
+  clock = p * duration;
+  pauseLen = clamp(duration * 0.009, 0.06, 0.28);
+  $('secs').textContent = v;
+  draw();
+};
+
+$('theme').onchange = e => {
+  theme = e.target.value;
+  root.dataset.theme = theme;
+  draw();
+};
+
+function tipText(e) {
+  if (e.kind === 'bud') return `Похоже на собеседника ${e.speaker} — проверьте`;
+  if (e.kind === 'pot') return 'Не понятно, кто говорит — отметьте вручную';
+  if (e.kind === 'duo') return 'Говорят двое одновременно';
+  if (e.kind === 'manual') return 'Отмечено вручную';
+  return `Собеседник ${e.speaker}`;
+}
+
+function hideTip() {
+  tip.hidden = true;
+}
+
+canvas.addEventListener('pointermove', e => {
+  const r = canvas.getBoundingClientRect();
+  const mx = e.clientX - r.left, my = e.clientY - r.top;
+  let best = null, bd = 1e9;
+  for (const h of hits) {
+    const d = Math.abs(mx - h.x);
+    if (d > 15 || d >= bd) continue;
+    if (my < geo.groundY - 46 || my > geo.groundY + 4) continue;
+    best = h;
+    bd = d;
+  }
+  if (!best) return hideTip();
+  tip.textContent = tipText(best.e);
+  tip.hidden = false;
+  tip.style.left = clamp(best.x, 110, geo.w - 110) + 'px';
+  tip.style.top = (geo.groundY - 40) + 'px';
+});
+
+canvas.addEventListener('pointerleave', hideTip);
+
+document.addEventListener('keydown', e => {
+  if (e.altKey || e.ctrlKey || e.metaKey || e.defaultPrevented) return;
+  if (e.target.closest && e.target.closest('input,select,button,textarea')) return;
+  if (e.code === 'Space') {
+    e.preventDefault();
+    $('play').click();
+  }
+});
+
+reduced.addEventListener('change', () => {
+  for (const e of EVENTS) if (e.planted) e.grow = 1;
+  draw();
+});
+
+new ResizeObserver(draw).observe(canvas);
+window.addEventListener('resize', draw);
+pauseLen = clamp(duration * 0.009, 0.06, 0.28);
+render();
+setLabel();
+</script>
+</body>
+</html>

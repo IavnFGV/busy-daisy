@@ -3,9 +3,11 @@
 from collections import Counter
 from contextlib import ExitStack
 import json
+from itertools import zip_longest
 import math
 from pathlib import Path
 import sys
+import time
 
 import numpy as np
 
@@ -89,18 +91,38 @@ def refresh_parts(folder, rows, duration):
     return data
 
 
-def envelope(paths, duration):
+def envelope(paths, duration, progress=None):
     peaks = np.zeros(POINTS, dtype=np.float32)
-    if duration <= 0:
+    if duration <= 0 or not paths:
+        if progress:
+            progress([], 1)
         return []
-    for path in paths:
-        offset = 0
-        with open_sound(path) as (_, blocks):
-            for block in blocks:
-                bins = np.minimum(POINTS - 1, ((np.arange(len(block)) + offset) * POINTS / (duration * RATE)).astype(np.int64))
+    total = duration * RATE
+    offsets = [0] * len(paths)
+    last = time.monotonic()
+
+    def values():
+        return [round(float(value), 5) for value in np.minimum(peaks, 1)]
+
+    with ExitStack() as stack:
+        tracks = [stack.enter_context(open_sound(path))[1] for path in paths]
+        for blocks in zip_longest(*tracks):
+            for i, block in enumerate(blocks):
+                if block is None:
+                    offsets[i] = max(offsets[i], total)
+                    continue
+                bins = np.minimum(POINTS - 1, ((np.arange(len(block)) + offsets[i]) * POINTS / total).astype(np.int64))
                 np.maximum.at(peaks, bins, np.abs(block.astype(np.float32)) / 32768)
-                offset += len(block)
-    return [round(float(value), 5) for value in np.minimum(peaks, 1)] if paths else []
+                offsets[i] += len(block)
+            if progress and time.monotonic() - last >= .25:
+                # Only completed bins shared by all tracks are published.
+                count = min(POINTS - 1, int(min(offsets) * POINTS / total))
+                progress(values()[:count] + [0.0] * (POINTS - count), count / POINTS)
+                last = time.monotonic()
+    result = values()
+    if progress:
+        progress(result, 1)
+    return result
 
 
 def video_frames(folder, path, duration):
@@ -139,7 +161,7 @@ def video_frames(folder, path, duration):
     return result
 
 
-def build_media(folder):
+def build_media(folder, progress=None):
     from archive import PastSession, files, is_away
     from file_transcription import imported
     from recording_info import read_info
@@ -167,7 +189,7 @@ def build_media(folder):
                 paths = [folder / name for name in ('mic.wav', 'system.wav') if (folder / name).exists()]
                 for path in paths:
                     local_attributes(path, strict=True)
-            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration), frames=[])
+            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration, progress), frames=[])
             if read_info(folder)['kind'] == 'video' and paths:
                 data['frames'] = video_frames(folder, paths[0], duration)
             write_media(folder, data)
@@ -177,7 +199,8 @@ def build_media(folder):
 if __name__ == '__main__':
     request = json.loads(sys.stdin.readline())
     try:
-        code = build_media(Path(request['folder']))
+        code = build_media(Path(request['folder']), lambda values, ready: print(
+            json.dumps(dict(loudness=values, loudness_ready=ready)), flush=True))
     except Exception:
         code = 1
     sys.exit(code)

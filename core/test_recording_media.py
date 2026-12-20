@@ -60,6 +60,25 @@ class MediaTests(unittest.TestCase):
         self.assertGreater(min(values), .5)
         self.assertEqual(values, envelope([two], 2))
 
+    def test_envelope_reports_completed_prefix_on_both_tracks(self):
+        one, two = self.folder / 'mic.wav', self.folder / 'system.wav'
+        write_media(one, seconds=1, rate=16000)
+        write_media(two, seconds=2, rate=16000)
+        updates = []
+        with patch('recording_media.time.monotonic', side_effect=range(100)):
+            result = envelope([one, two], 2, lambda values, ready: updates.append((values, ready)))
+        self.assertEqual(result, envelope([one, two], 2))
+        self.assertEqual(result, envelope([two], 2))
+        self.assertGreater(len(updates), 1)
+        self.assertEqual(updates[-1], (result, 1))
+        previous = 0
+        for values, ready in updates:
+            self.assertGreaterEqual(ready, previous)
+            count = round(ready * len(result))
+            self.assertEqual(values[:count], result[:count])
+            self.assertEqual(values[count:], [0.0] * (len(result) - count))
+            previous = ready
+
     def test_video_frames_are_relative_small_jpegs_with_cover_and_times(self):
         path = self.root / 'Пример.mp4'
         write_media(path, 'aac', 'mpeg4', seconds=2)
@@ -138,7 +157,8 @@ class MediaTests(unittest.TestCase):
         try:
             service.snapshot()
             service.open_call(self.folder.name)
-            self.assertTrue(mirror.wait(lambda m: len(m.state['session']['loudness']) == 1000, timeout=10))
+            self.assertTrue(mirror.wait(lambda m: m.call_updates and m.state['session'].get('loudness_ready') == 1, timeout=10))
+            self.assertEqual(len(mirror.state['session']['loudness']), 1000)
             self.assertEqual(mirror.call_updates[-1]['call'], self.folder.name)
             before = (self.folder / 'media.json').stat().st_mtime_ns
             service.open_call(self.folder.name)
@@ -146,6 +166,111 @@ class MediaTests(unittest.TestCase):
             self.assertEqual((self.folder / 'media.json').stat().st_mtime_ns, before)
         finally:
             service.close()
+
+    def test_startup_builds_video_preview_without_opening_recording(self):
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        source = self.root / 'video.mp4'
+        write_media(source, 'aac', 'mpeg4', seconds=2)
+        create_import(self.folder, identify(str(source)))
+        data = imported(self.folder)
+        data.update(stage='done', total=2, position=32000)
+        with store(self.folder) as db:
+            checkpoint(db, data)
+        write_info(self.folder, dict(kind='video', title='Video', marked=False))
+        write_transcript(self.folder, [])
+        mirror = Mirror()
+        service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
+        try:
+            self.assertTrue(mirror.wait(lambda m: m.call_updates, timeout=10))
+            self.assertEqual(mirror.call_updates[-1]['call'], self.folder.name)
+            self.assertTrue(mirror.call_updates[-1]['frames'])
+            self.assertTrue(read_media(self.folder)['loudness'])
+        finally:
+            service.close()
+
+    def test_startup_and_folder_change_queue_only_eligible_calls_newest_first(self):
+        from service import CallService
+        from settings import Recordings
+        from projects import Projects
+
+        def call(day, parent=self.root):
+            folder = parent / f'202612{day}-120000-123456789'
+            folder.mkdir()
+            write_media(folder / 'mic.wav', seconds=1, rate=16000)
+            write_transcript(folder, [])
+            return folder
+
+        older, newer, cached, cloud = [call(day) for day in (10, 11, 12, 13)]
+        self.assertEqual(build_media(cached), 0)
+        silent = call(14)
+        (silent / 'mic.wav').unlink()
+        source = self.root / 'unfinished.wav'
+        write_media(source)
+        create_import(self.folder, identify(str(source)))
+        projects = Projects(self.root)
+        with projects.change() as data:
+            projects.create(data, [older.name, newer.name], 'Project')
+        other = self.root / 'other'
+        other.mkdir()
+        switched = call(15, other)
+        from archive import files
+        from file_audio import AWAY
+
+        # Simulate a cloud placeholder by its metadata, without touching OneDrive.
+        def cloud_files(folder):
+            info = files(folder)
+            if folder == cloud:
+                info['mic.wav'] = Mock(st_size=info['mic.wav'].st_size, st_file_attributes=AWAY)
+            return info
+
+        with patch.object(MediaJobs, 'watch'), patch('archive.files', cloud_files), patch('media_jobs.files', cloud_files):
+            service = CallService(Mock(), Mock(), Mock(), recordings=Recordings(self.root, self.root / 'settings.json'))
+            try:
+                self.assertEqual(service.media_jobs.pending, [newer, older])
+                service.enqueue_missing_media()
+                service.media_jobs.enqueue(cloud)
+                self.assertEqual(service.media_jobs.pending, [newer, older])
+                service.set_recordings(str(other))
+                self.assertIn(switched, service.media_jobs.pending)
+            finally:
+                service.close()
+
+    def test_cloud_import_source_is_skipped_until_locally_available(self):
+        from file_audio import MediaError
+        from service import CallService
+        from settings import Recordings
+
+        source = self.root / 'cloud.mp4'
+        write_media(source, 'aac', 'mpeg4', seconds=1)
+        create_import(self.folder, identify(str(source)))
+        data = imported(self.folder)
+        data.update(stage='done', total=1, position=16000)
+        with store(self.folder) as db:
+            checkpoint(db, data)
+        write_transcript(self.folder, [])
+        with patch.object(MediaJobs, 'watch'), patch('file_transcription.identify',
+                side_effect=MediaError('offline', 'Cloud only')):
+            service = CallService(Mock(), Mock(), Mock(), recordings=Recordings(self.root, self.root / 'settings.json'))
+            try:
+                jobs = service.media_jobs
+                jobs.start = Mock()
+                service.enqueue_missing_media()
+                jobs.enqueue(self.folder)
+                jobs.tick()
+                self.assertEqual(jobs.pending, [])
+                jobs.start.assert_not_called()
+                with patch('file_transcription.identify', wraps=identify):
+                    service.enqueue_missing_media()
+                    self.assertEqual(jobs.pending, [self.folder])
+                # The file can become cloud-only again between enqueue and processing.
+                jobs.tick()
+                jobs.start.assert_not_called()
+                self.assertEqual(jobs.pending, [])
+            finally:
+                service.close()
 
     def test_partial_import_never_starts_decode(self):
         source = self.root / 'unfinished.wav'
@@ -156,8 +281,77 @@ class MediaTests(unittest.TestCase):
             decode.assert_not_called()
         self.assertFalse((self.folder / 'media.json').exists())
 
+    def test_running_worker_updates_only_the_open_recording(self):
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        write_transcript(self.folder, [])
+        mirror = Mirror()
+        with patch.object(MediaJobs, 'watch'):
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
+        try:
+            service.snapshot()
+            service.open_call(self.folder.name)
+            process = Mock()
+            process.poll.return_value = None
+            process.progress = dict(loudness=[.5] * 500 + [0.] * 500, loudness_ready=.5)
+            service.media_jobs.start = Mock(return_value=process)
+            service.media_jobs.tick()
+            service.media_jobs.tick()
+            self.assertEqual(mirror.state['session']['loudness_ready'], .5)
+            self.assertEqual(mirror.state['session']['loudness'], process.progress['loudness'])
+            service.media_progress(self.root / 'other', loudness=[], loudness_ready=0)
+            self.assertEqual(mirror.state['session']['loudness_ready'], .5)
+            self.assertFalse((self.folder / 'media.json').exists())
+        finally:
+            service.close()
+
 
 class SchedulingTests(unittest.TestCase):
+    def test_file_processing_preempts_media_and_defers_restart(self):
+        from file_jobs import FileJobs
+        from service import CallService
+        from settings import Recordings
+
+        with workspace_temp() as root, patch.object(MediaJobs, 'watch'), patch.object(FileJobs, 'watch'):
+            folder = root / '20261218-120000-123456789'
+            folder.mkdir()
+            write_media(folder / 'mic.wav', seconds=1, rate=16000)
+            write_transcript(folder, [])
+            source = root / 'file.wav'
+            write_media(source)
+            service = CallService(Mock(), Mock(), Mock(), recordings=Recordings(root, root / 'settings.json'),
+                                  file_settings=Mock())
+            try:
+                jobs = service.media_jobs
+                process = Mock()
+                process.poll.return_value = None
+                jobs.start = Mock(return_value=process)
+                jobs.tick()
+                jobs.start.assert_called_once_with(folder)
+                result = service.import_file(str(source))
+                file_process = Mock()
+                file_process.poll.return_value = None
+                service.file_jobs.start = Mock(return_value=file_process)
+                service.file_jobs.tick()
+                process.kill.assert_called_once()
+                file_process.send.assert_called_once()
+                self.assertEqual(jobs.pending, [folder])
+                jobs.tick()
+                jobs.start.assert_called_once()
+                imported_folder = root / result['call']
+                data = imported(imported_folder)
+                data['stage'] = 'done'
+                with store(imported_folder) as db:
+                    checkpoint(db, data)
+                file_process.poll.return_value = 0
+                service.file_jobs.tick()
+                jobs.tick()
+                self.assertEqual(jobs.start.call_count, 2)
+            finally:
+                service.close()
+
     def test_live_call_kills_work_and_defers_restart_until_saved(self):
         with workspace_temp() as folder, patch.object(MediaJobs, 'watch'):
             process = Mock()

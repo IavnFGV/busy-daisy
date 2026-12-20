@@ -168,6 +168,22 @@ class VdImportTests(unittest.TestCase):
         self.assertTrue(service.rename_speaker(2, 'Студент'))  # Our own record now: it can be corrected.
         self.assertEqual(self.files(), self.before)
 
+    def test_import_queues_each_record_and_waits_during_live_call(self):
+        with patch('media_jobs.MediaJobs.watch'):
+            service, _ = self.service()
+        jobs = service.media_jobs
+        with jobs.live_start():
+            result = service.import_vd()
+            self.assertEqual(result['report']['moved'], 2)
+            expected = set(vd_import.read_ledger(self.recordings)['records'].values())
+            self.assertEqual({folder.name for folder in jobs.pending}, expected)
+            self.assertEqual(len(jobs.pending), 2)
+            jobs.tick()
+            self.assertIsNone(jobs.process)
+            self.assertEqual(len(jobs.pending), 2)
+            service.import_vd()
+            self.assertEqual(len(jobs.pending), 2)
+
     def test_decline_and_no_vd(self):
         service, mirror = self.service()
         service.decline_vd()

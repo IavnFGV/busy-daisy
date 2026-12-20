@@ -1,0 +1,719 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Подсчёт громкости · Стенограф</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24)}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box}
+.top,main{max-width:940px;margin:auto;padding-inline:20px}
+.top{display:block;padding-block:28px 20px}
+.top h1{font-size:clamp(26px,4vw,36px);line-height:1.15}
+.tools,.scene-head{display:flex;align-items:center;flex-wrap:wrap;gap:8px 14px}
+.tools{margin-top:16px}
+label{display:inline-flex;align-items:center;gap:8px;color:var(--muted);font-size:13px}
+button,select{min-height:36px;border-radius:9px;font:inherit;color:var(--ink)}
+button{border:0;background:none;padding:0 10px;cursor:pointer}
+button:hover,button[aria-pressed=true]{background:var(--line)}
+.primary{min-height:44px;background:var(--accent);color:var(--on-accent);font-weight:600;padding-inline:14px}
+.primary:hover{background:var(--accent);filter:brightness(.93)}
+button:disabled{opacity:.55;cursor:default}
+select{border:1px solid var(--line);background:var(--raised);padding:0 8px}
+.tools input[type=range]{width:136px;accent-color:var(--accent);cursor:pointer}
+output{min-width:34px;color:var(--ink);font-weight:600;font-variant-numeric:tabular-nums}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+main{padding-bottom:44px}
+.scene-head{justify-content:space-between;margin-bottom:8px}
+h2{margin:0;font-size:17px;font-weight:600}
+.scene-head p{margin:2px 0 0;color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.legend{display:flex;align-items:center;flex-wrap:wrap;gap:12px;color:var(--muted);font-size:13px}
+.speaker-tag{display:inline-flex;align-items:center;gap:6px}
+.dot{width:8px;height:8px;border-radius:50%;flex:none}
+.window{min-height:300px;display:flex;flex-direction:column;position:relative;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:var(--surface);box-shadow:0 14px 40px #0002;color:var(--ink);font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+.titlebar{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);font-size:13px;font-weight:600}
+.titlebar span:last-child{color:var(--muted);font-weight:400;font-variant-numeric:tabular-nums}
+.dialogue{flex:1;padding:16px 18px 20px;display:grid;align-content:start;gap:12px}
+.line{display:grid;grid-template-columns:138px 44px minmax(0,1fr);align-items:baseline;gap:8px;margin:0;font-size:14px;line-height:20px}
+.who{display:inline-flex;align-items:center;gap:7px;font-weight:600;white-space:nowrap}
+.stamp{min-height:24px;padding:0 6px;border-radius:6px;color:var(--muted);font-size:12px;font-variant-numeric:tabular-nums;justify-self:start}
+.rays{position:absolute;inset:0;width:100%;height:100%;pointer-events:none}
+.player{margin-top:auto;display:grid;grid-template-columns:auto 40px minmax(0,1fr) 40px;gap:8px;align-items:center;height:64px;padding:0 12px;border-top:1px solid var(--line)}
+.play{height:44px;display:flex;align-items:center;gap:2px;padding:0 6px 0 0;text-align:left;font-size:13px}
+.play canvas{width:44px;height:44px}
+.play span{width:54px}
+time{position:relative;text-align:center;background:var(--surface);color:var(--muted);font-size:13px;font-variant-numeric:tabular-nums}
+.track{position:relative;height:60px}
+.track input{position:absolute;inset:0;width:100%;height:100%;margin:0;opacity:0;cursor:ew-resize;touch-action:none}
+.track input:disabled{cursor:default}
+.track:has(:focus-visible)::after{content:"";position:absolute;left:var(--thumb);top:50%;width:26px;height:38px;transform:translate(-50%,-50%);border:1px solid var(--accent);border-radius:7px;pointer-events:none}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+@media (max-width:600px){
+  .line{grid-template-columns:1fr auto}
+  .line span:last-child{grid-column:1/-1}
+}
+</style>
+</head>
+<body>
+<header class="top">
+  <h1>Подсчёт полосы громкости</h1>
+  <div class="tools" role="group" aria-label="Управление макетом">
+    <button class="primary" id="replay" type="button">Проиграть подсчёт</button>
+    <label for="duration">Скорость подсчёта
+      <input id="duration" type="range" min="10" max="60" step="1" value="16">
+      <output id="duration-out" for="duration">16 с</output>
+    </label>
+    <label for="theme">Тема
+      <select id="theme">
+        <option value="light">Светлая</option>
+        <option value="dark">Тёмная</option>
+      </select>
+    </label>
+  </div>
+</header>
+<main>
+  <article aria-labelledby="scene-title">
+    <header class="scene-head">
+      <div>
+        <h2 id="scene-title">Ромашка слушает дорожку</h2>
+        <p id="status">Идёт подсчёт громкости…</p>
+      </div>
+      <div class="legend" aria-label="Собеседники на полосе">
+        <span class="speaker-tag"><i class="dot" style="background:var(--sp0)"></i>Я</span>
+        <span class="speaker-tag"><i class="dot" style="background:var(--sp1)"></i>Собеседник 1</span>
+        <span class="speaker-tag"><i class="dot" style="background:var(--sp2)"></i>Собеседник 2</span>
+      </div>
+    </header>
+    <div class="window" id="win" role="group" aria-label="Окно записи">
+      <div class="titlebar">
+        <span>Запись · Разбор учебного видео</span>
+        <span id="progress-label">Подсчёт громкости</span>
+      </div>
+      <div class="dialogue" aria-label="Фрагмент разговора">
+        <p class="line">
+          <span class="who"><i class="dot" style="background:var(--sp0)"></i>Я</span>
+          <button class="stamp" type="button" data-seek="48">0:48</button>
+          <span>Проверим длинную запись лекции: сначала текст уже готов, а огибающая громкости ещё досчитывается.</span>
+        </p>
+        <p class="line">
+          <span class="who"><i class="dot" style="background:var(--sp1)"></i>Собеседник 1</span>
+          <button class="stamp" type="button" data-seek="810">13:30</button>
+          <span>Пока данных нет, пустая линия сбивает с толку — пусть ромашка катится и оставляет за собой штрихи.</span>
+        </p>
+        <p class="line">
+          <span class="who"><i class="dot" style="background:var(--sp2)"></i>Собеседник 2</span>
+          <button class="stamp" type="button" data-seek="1640">27:20</button>
+          <span>А в самом конце она соберётся в палочку ползунка и вернётся к началу записи.</span>
+        </p>
+      </div>
+      <canvas class="rays" id="rays" aria-hidden="true"></canvas>
+      <div class="player" aria-label="Плеер">
+        <button class="play" id="play" type="button" disabled>
+          <canvas id="play-icon" aria-hidden="true"></canvas><span>Слушать</span>
+        </button>
+        <time class="now" id="now" aria-label="Текущее время">0:00</time>
+        <div class="track" id="track">
+          <input id="seek" type="range" min="0" max="2304" step="any" value="0" disabled aria-label="Место записи" aria-describedby="shortcuts">
+        </div>
+        <time aria-label="Длительность записи">38:24</time>
+      </div>
+    </div>
+  </article>
+</main>
+<p class="sr" id="shortcuts">Пробел запускает или ставит на паузу. Стрелки влево и вправо перематывают на пять секунд.</p>
+<script>
+const TAU=2*Math.PI, LOGO=24, COUNT=120, TAIL=TAU*15/LOGO;
+const GROW=.30, FOLD=.60, REWIND=.68, GLYPH=.35, TOTAL=2304, ROLL_R=16;
+const clamp=(x,lo=0,hi=1)=>Math.max(lo,Math.min(hi,x));
+const lerp=(a,b,p)=>a+(b-a)*p;
+const ease=p=>p*p*(3-2*p);
+const easeOut=p=>1-(1-p)**3;
+const easeInOut=p=>p<.5?4*p*p*p:1-(-2*p+2)**3/2;
+const crest=a=>(.5+.5*Math.cos(3*a))**1.3;
+const turn=(a,b)=>(b-a+9*Math.PI/2)%Math.PI-Math.PI/2;
+const ray=(x,y,a,h,w)=>({x,y,a,h,w});
+const ends=({x,y,a,h})=>{
+  const dx=h*Math.cos(a), dy=h*Math.sin(a);
+  return [[x-dx,y-dy],[x+dx,y+dy]];
+};
+function fly(a,b,p,bow=0){
+  return ray(lerp(a.x,b.x,p),lerp(a.y,b.y,p)-bow*4*p*(1-p),
+    a.a+turn(a.a,b.a)*p,lerp(a.h,b.h,p),lerp(a.w,b.w,p));
+}
+function radial(x,y,a,inner,outer,w){
+  const mid=(inner+outer)/2;
+  return ray(x+Math.sin(a)*mid,y-Math.cos(a)*mid,a-Math.PI/2,(outer-inner)/2,w);
+}
+
+// Ray-built play/pause glyph from player-rays.html.
+function along(n,points){
+  const edges=points.slice(1).map(([x,y],i)=>{
+    const [a,b]=points[i], d=Math.hypot(x-a,y-b);
+    return {x:a,y:b,a:Math.atan2(y-b,x-a),d};
+  });
+  const step=edges.reduce((sum,e)=>sum+e.d,0)/n;
+  return Array.from({length:n},(_,i)=>{
+    let s=(i+.5)*step;
+    for(const e of edges){
+      if(s<=e.d)return ray(e.x+Math.cos(e.a)*s,e.y+Math.sin(e.a)*s,e.a,step*.29,1.8);
+      s-=e.d;
+    }
+  });
+}
+const triangle=[[13,11],[34,22],[13,33],[13,11]];
+const contour=along(14,triangle).sort((a,b)=>a.x-b.x);
+const byAngle=x=>(a,b)=>Math.atan2(a.y-22,a.x-x)-Math.atan2(b.y-22,b.x-x);
+const capsule=x=>along(7,[[x-2.7,12],[x+2.7,12],[x+2.7,32],[x-2.7,32],[x-2.7,12]]).sort(byAngle(x));
+const playGlyph=[[...contour.slice(0,7).sort(byAngle(14)),...contour.slice(7).sort(byAngle(24))],[...capsule(15),...capsule(29)]];
+function glyphAt(p){
+  const [from,to]=playGlyph;
+  return from.map((a,i)=>fly(a,to[i],ease(p),i%2?3:-3));
+}
+
+// Synthetic multi-speaker loudness: conversational turns + layered sines + deterministic noise.
+function seeded(seed){
+  let t=seed>>>0;
+  return ()=>{
+    t+=0x6D2B79F5;
+    let r=Math.imul(t^t>>>15,1|t);
+    r^=r+Math.imul(r^r>>>7,61|r);
+    return ((r^r>>>14)>>>0)/4294967296;
+  };
+}
+const turns=[
+  [.00,.08,0,.85],[.09,.19,1,.95],[.20,.26,0,.72],[.27,.39,2,1.00],
+  [.40,.45,1,.78],[.46,.55,0,.92],[.56,.63,2,.82],[.64,.75,1,.98],
+  [.76,.82,0,.76],[.83,.92,2,.94],[.93,1.0,0,.88]
+];
+function speakerAt(u){
+  for(const [a,b,sp,energy] of turns){
+    if(u>=a&&u<=b){
+      const local=(u-a)/Math.max(1e-4,b-a);
+      const arch=Math.sin(Math.PI*clamp(local))**.32;
+      return {sp,arch,energy};
+    }
+  }
+  return {sp:-1,arch:0,energy:0};
+}
+function buildBars(){
+  const rand=seeded(20261220);
+  return Array.from({length:COUNT},(_,i)=>{
+    const u=(i+.5)/COUNT;
+    const {sp,arch,energy}=speakerAt(u);
+    if(sp<0){
+      return {u,sp:-1,level:.04+.03*rand(),h:1.2+.5*rand()};
+    }
+    const sines=.52+.24*Math.sin(u*173+1.1)+.17*Math.sin(u*289-.7)+.11*Math.cos(u*97+2.4);
+    const breath=1-.55*Math.max(0,Math.sin(u*61+sp*1.9))**6;
+    const noise=.72+.56*(rand()-.5);
+    const level=clamp(arch*energy*sines*breath*noise,.08,1);
+    return {u,sp,level,h:2.1+13.4*level};
+  });
+}
+const bars=buildBars();
+function sampleLoudness(u){
+  const idx=clamp(u*COUNT-.5,0,COUNT-1);
+  const i0=Math.floor(idx), i1=Math.min(COUNT-1,i0+1), f=idx-i0;
+  const base=lerp(bars[i0].level,bars[i1].level,f);
+  const syllable=.82+.18*Math.sin(u*740);
+  const sp=bars[Math.round(idx)].sp;
+  return {level:sp<0?0:clamp(base*syllable),sp};
+}
+
+// Critically damped 2nd-order pursuit so velocity never steps when chunks jump.
+function smoothDamp(current,target,vel,smoothTime,maxSpeed,dt){
+  const omega=2/Math.max(.001,smoothTime);
+  const x=omega*dt;
+  const exp=1/(1+x+.48*x*x+.235*x*x*x);
+  let change=current-target;
+  const maxChange=maxSpeed*smoothTime;
+  change=clamp(change,-maxChange,maxChange);
+  const tempTarget=current-change;
+  const temp=(vel+omega*change)*dt;
+  let nextVel=(vel-omega*temp)*exp;
+  let nextPos=tempTarget+(change+temp)*exp;
+  if(nextPos<current){nextPos=current;nextVel=0}
+  if(nextPos>target){nextPos=target;nextVel=0}
+  return [nextPos,nextVel];
+}
+
+const $=id=>document.getElementById(id), root=document.documentElement;
+const query=new URLSearchParams(location.search), reduced=matchMedia('(prefers-reduced-motion: reduce)');
+const decode=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)).map(v=>v<=10?v/(255*12.92):((v/255+.055)/1.055)**2.4);
+const encode=v=>Math.round(255*(v<=.0031308?12.92*v:1.055*v**(1/2.4)-.055));
+const mix=(a,b,p)=>a.map((v,i)=>lerp(v,b[i],p));
+const ink=c=>'rgb('+c.map(encode).join(',')+')';
+const clock=s=>Math.floor(s/60)+':'+String(Math.floor(s%60)).padStart(2,'0');
+
+const themeColors={
+  light:{
+    accent:'#2b46c4',to:'#00808c',on:'#ffffff',paper:'#fbfaf8',rest:'#635d57',
+    speakers:['#2b46c4','#c84b11','#007d73']
+  },
+  dark:{
+    accent:'#9db0ff',to:'#63d6d6',on:'#0c1433',paper:'#1d1c1b',rest:'#b3aba3',
+    speakers:['#9db0ff','#ff8b57','#5fd6c5']
+  }
+};
+
+let colors, durationSec=16;
+let phase='listening', phaseTime=0, clockTime=0;
+let budget=0, computedPos=0, nextChunkIn=0, chunkRand=seeded(77);
+let daisyPos=0, daisyVel=0, prevTrailU=-1, listenPulse=0, foldSnap=null;
+let playPos=0, playing=false, glyph=0, breath=0, hoverThumb=false, drag=false;
+let bornAt=new Float64Array(COUNT).fill(-1);
+let pending=0, lastNow=performance.now();
+
+function trailUFor(pos){
+  // Keep bars behind the daisy's left rim while rolling, catching up to 1.0 at the right edge.
+  const spanGuess=Math.max(240,$('track').clientWidth-20);
+  const rim=14.5*(1-clamp((pos-.94)/.06))/spanGuess;
+  return pos-rim;
+}
+
+function plantBarsUpTo(trailU,t0,t1){
+  for(let i=0;i<COUNT;i++){
+    if(bornAt[i]>=0)continue;
+    const u=bars[i].u;
+    if(u<=trailU){
+      const frac=trailU>prevTrailU?clamp((u-prevTrailU)/(trailU-prevTrailU)):1;
+      bornAt[i]=lerp(t0,t1,frac);
+    }
+  }
+  prevTrailU=Math.max(prevTrailU,trailU);
+}
+
+function startListening(){
+  clockTime=0;
+  phase='listening';
+  phaseTime=0;
+  budget=0;
+  computedPos=0;
+  chunkRand=seeded((Date.now()&0xffff)||77);
+  nextChunkIn=.06;
+  daisyPos=0;
+  daisyVel=0;
+  prevTrailU=-.1;
+  listenPulse=0;
+  foldSnap=null;
+  playPos=0;
+  playing=false;
+  glyph=0;
+  breath=0;
+  bornAt.fill(-1);
+  lastNow=performance.now();
+  refresh();
+}
+
+function snapshotDaisy(l){
+  const endX=l.start+l.span, cy=l.y;
+  const theta=l.span/ROLL_R;
+  const {sp}=sampleLoudness(1);
+  const pulse=listenPulse;
+  const r=10.6+1.15*pulse;
+  const listenWave=clockTime*11;
+  const ring=Array.from({length:LOGO},(_,i)=>{
+    const aLocal=TAIL+TAU*(i/LOGO);
+    const a=aLocal+theta;
+    const ear=.5+.5*Math.cos(2*a-listenWave);
+    const h0=1.45+.75*crest(aLocal)+pulse*(.38+.50*ear);
+    return {...radial(endX,cy,a,r-h0,r+h0,1.35),a0:aLocal,aWorld:a,order:i/LOGO};
+  });
+  const tail=radial(endX,cy,TAIL+theta,r+2.5+.4*pulse,r+5.1+.7*pulse,1.65);
+  return {ring,tail,pulse,sp};
+}
+
+function advance(now){
+  const dt=Math.min(.08,Math.max(0,(now-lastNow)/1000));
+  lastNow=now;
+  if(dt===0)return;
+  const t0=clockTime;
+  clockTime+=dt;
+
+  if(phase==='listening'){
+    budget=clamp(budget+dt/durationSec);
+    nextChunkIn-=dt;
+    if(nextChunkIn<=0&&computedPos<1){
+      const lead=budget/.94;
+      const jitter=(chunkRand()-.35)*.016;
+      computedPos=budget>=.94?1:clamp(Math.max(computedPos,lead+jitter),0,1);
+      // Mix steady small packets with occasional chunk stalls like real media decoding.
+      const scale=clamp(Math.sqrt(durationSec/16),.8,1.8);
+      const stall=chunkRand()<.28;
+      nextChunkIn=(stall?.55+.55*chunkRand():.10+.14*chunkRand())*scale;
+    }
+    if(budget>=.94)computedPos=1;
+
+    if(reduced.matches){
+      daisyPos=computedPos;
+      daisyVel=0;
+      for(let i=0;i<COUNT;i++){
+        if(bars[i].u<=computedPos&&bornAt[i]<0)bornAt[i]=clockTime-GROW;
+      }
+      if(computedPos>=1){
+        bornAt.fill(clockTime-GROW);
+        phase='ready';
+        playPos=0;
+      }
+    }else{
+      const smoothTime=clamp(durationSec*.028,.34,.75);
+      const maxSpeed=(1/durationSec)*2.35;
+      [daisyPos,daisyVel]=smoothDamp(daisyPos,computedPos,daisyVel,smoothTime,maxSpeed,dt);
+      if(computedPos>=1&&1-daisyPos<.045){
+        const minEnd=Math.max(.036,.38/durationSec);
+        if(daisyVel<minEnd){
+          daisyVel=minEnd;
+          daisyPos=clamp(daisyPos+daisyVel*dt);
+        }
+      }
+      plantBarsUpTo(trailUFor(daisyPos),t0,clockTime);
+
+      const {level}=sampleLoudness(daisyPos);
+      const moving=clamp(daisyVel*durationSec*1.5,.10,1);
+      const targetPulse=level*moving;
+      const rate=targetPulse>listenPulse?22:9;
+      listenPulse=lerp(listenPulse,targetPulse,1-Math.exp(-rate*dt));
+
+      if(computedPos>=1&&daisyPos>=.9995){
+        daisyPos=1;
+        plantBarsUpTo(1.01,t0,clockTime);
+        phase='folding';
+        phaseTime=0;
+        foldSnap=null;
+      }
+    }
+  }else if(phase==='folding'){
+    if(reduced.matches){
+      phase='ready';
+      playPos=0;
+    }else{
+      phaseTime+=dt;
+      listenPulse=lerp(listenPulse,0,1-Math.exp(-10*dt));
+      if(phaseTime>=FOLD){
+        phase='rewinding';
+        phaseTime=0;
+        playPos=1;
+      }
+    }
+  }else if(phase==='rewinding'){
+    if(reduced.matches){
+      phase='ready';
+      playPos=0;
+    }else{
+      phaseTime+=dt;
+      const q=easeInOut(clamp(phaseTime/REWIND));
+      playPos=1-q;
+      if(phaseTime>=REWIND){
+        playPos=0;
+        phase='ready';
+      }
+    }
+  }else if(phase==='ready'){
+    if(playing&&!drag){
+      playPos=clamp(playPos+dt/TOTAL);
+      if(!reduced.matches)breath=Math.min(1,breath+dt*5);
+      if(playPos===1)playing=false;
+    }
+  }
+  glyph=reduced.matches?+playing:clamp(glyph+(playing?dt:-dt)/GLYPH);
+}
+
+function canvasFrame(canvas){
+  const w=canvas.clientWidth, h=canvas.clientHeight, r=devicePixelRatio||1;
+  const width=Math.round(w*r), height=Math.round(h*r);
+  if(canvas.width!==width)canvas.width=width;
+  if(canvas.height!==height)canvas.height=height;
+  const g=canvas.getContext('2d');
+  g.setTransform(width/w,0,0,height/h,0,0);
+  g.clearRect(0,0,w,h);
+  g.lineCap='round';
+  return {g,w,h};
+}
+function stroke(g,r,color,alpha=1,width=r.w){
+  if(alpha<=0||width<=0)return;
+  const [a,b]=ends(r);
+  g.globalAlpha=alpha;
+  g.strokeStyle=color;
+  g.lineWidth=width;
+  g.beginPath();
+  g.moveTo(...a);
+  g.lineTo(...b);
+  g.stroke();
+}
+
+function trackLayout(){
+  const winBox=$('win').getBoundingClientRect();
+  const box=$('track').getBoundingClientRect();
+  const start=box.left-winBox.left+10;
+  const span=Math.max(1,box.width-20);
+  const y=box.top-winBox.top+box.height/2;
+  return {start,span,y,thin:Math.min(2.3,span/COUNT*.48)};
+}
+
+function updateControls(){
+  const ready=phase==='ready';
+  const playBtn=$('play'), seekEl=$('seek');
+  playBtn.disabled=!ready;
+  playBtn.querySelector('span').textContent=playing?'Пауза':'Слушать';
+  seekEl.disabled=!ready;
+  for(const btn of document.querySelectorAll('.stamp'))btn.disabled=!ready;
+
+  const shownPos=ready?playPos:0;
+  const second=Math.floor(shownPos*TOTAL), time=clock(second);
+  if($('now').textContent!==time){
+    $('now').textContent=time;
+    seekEl.setAttribute('aria-valuetext',`${Math.floor(second/60)} мин ${second%60} с из 38 мин 24 с`);
+  }
+  seekEl.value=shownPos*TOTAL;
+
+  if(phase==='listening'){
+    const pct=Math.round((reduced.matches?computedPos:daisyPos)*100);
+    $('status').textContent=reduced.matches
+      ?`Полоса громкости заполняется без анимации · ${pct} %`
+      :`Ромашка слушает дорожку и рисует громкость · ${pct} %`;
+    $('progress-label').textContent=`Подсчёт громкости · ${pct} %`;
+  }else if(phase==='folding'){
+    $('status').textContent='Подсчёт закончен — ромашка сворачивается в ползунок…';
+    $('progress-label').textContent='Готово';
+  }else if(phase==='rewinding'){
+    $('status').textContent='Ползунок возвращается в начало записи…';
+    $('progress-label').textContent='Готово';
+  }else{
+    $('status').textContent='Полоса громкости готова — можно слушать и перематывать';
+    $('progress-label').textContent='Полоса громкости готова';
+  }
+}
+
+function render(){
+  updateControls();
+  const {g}=canvasFrame($('rays'));
+  const l=trackLayout();
+  const endX=l.start+l.span;
+  $('track').style.setProperty('--thumb',10+l.span*playPos+'px');
+
+  // 1. Pale thin empty baseline ahead of the daisy / unpainted region.
+  const daisyX=l.start+l.span*daisyPos;
+  let lineStart=endX;
+  if(phase==='listening'){
+    lineStart=reduced.matches?l.start+l.span*computedPos:Math.min(endX,daisyX+15.5);
+  }
+  if(endX-lineStart>1){
+    g.globalAlpha=.23;
+    g.strokeStyle=ink(colors.rest);
+    g.lineWidth=1.3;
+    g.beginPath();
+    g.moveTo(lineStart,l.y);
+    g.lineTo(endX,l.y);
+    g.stroke();
+  }
+
+  // 2. Volume strip bars (grow from zero over 0.30 s behind the daisy).
+  for(let i=0;i<COUNT;i++){
+    const born=bornAt[i];
+    if(born<0)continue;
+    const bar=bars[i];
+    const gRaw=reduced.matches?1:clamp((clockTime-born)/GROW);
+    if(gRaw<=0)continue;
+    const grow=reduced.matches?1:easeOut(gRaw);
+    const x=l.start+l.span*bar.u;
+
+    let extra=0;
+    if(phase==='ready'&&playing&&breath>0){
+      const syllable=.5+.3*Math.sin(playPos*TOTAL*8.9+bar.u*30)+.2*Math.sin(playPos*TOTAL*15.3-bar.u*20);
+      extra=2.8*breath*syllable*(1-ease(clamp(Math.abs(bar.u-playPos)*16)));
+    }
+    const h=Math.max(.7,(bar.h+extra)*grow);
+    const w=l.thin*(reduced.matches?1:clamp(gRaw/.24));
+
+    const spRgb=bar.sp<0?colors.rest:colors.sp[bar.sp];
+    let alpha=bar.sp<0?.36:.92;
+    let rgb=spRgb;
+    if(phase==='rewinding'||phase==='ready'){
+      const passed=ease(clamp((playPos-bar.u)*COUNT+.5));
+      if(bar.sp>=0){
+        alpha=lerp(.64,1,passed);
+        rgb=mix(mix(spRgb,colors.rest,.14),spRgb,passed);
+      }else{
+        alpha=lerp(.28,.45,passed);
+      }
+    }
+    alpha*=reduced.matches?1:clamp(gRaw/.16);
+    stroke(g,ray(x,l.y,Math.PI/2,h,w),ink(rgb),alpha,w);
+  }
+
+  // 3. Rolling & listening daisy (~28 px), folding stick (0.6 s), or slider thumb.
+  if(phase==='listening'&&!reduced.matches){
+    const theta=(daisyPos*l.span)/ROLL_R;
+    const {sp}=sampleLoudness(daisyPos);
+    const voiceTint=sp>=0?colors.sp[sp]:colors.a;
+    const r=10.6+1.15*listenPulse;
+    const listenWave=clockTime*11;
+    for(let i=0;i<LOGO;i++){
+      const aLocal=TAIL+TAU*(i/LOGO);
+      const a=aLocal+theta;
+      const ear=.5+.5*Math.cos(2*a-listenWave);
+      const h0=1.45+.75*crest(aLocal)+listenPulse*(.38+.50*ear);
+      const baseLogo=mix(colors.a,colors.b,.5+.5*Math.sin(aLocal));
+      const col=ink(mix(baseLogo,voiceTint,.38*listenPulse));
+      stroke(g,radial(daisyX,l.y,a,r-h0,r+h0,1.35),col,1);
+    }
+    const tailRay=radial(daisyX,l.y,TAIL+theta,r+2.5+.4*listenPulse,r+5.1+.7*listenPulse,1.65);
+    stroke(g,tailRay,ink(mix(colors.a,voiceTint,.45*listenPulse)),1);
+  }else if(phase==='folding'&&!reduced.matches){
+    if(!foldSnap)foldSnap=snapshotDaisy(l);
+    const p=clamp(phaseTime/FOLD);
+    const voiceTint=foldSnap.sp>=0?colors.sp[foldSnap.sp]:colors.a;
+    const destStick=ray(endX,l.y,Math.PI/2,15,8.5);
+    const tailNow=fly(foldSnap.tail,destStick,ease(p));
+    const haloAlpha=ease(clamp((p-.34)/.66));
+    stroke(g,tailNow,colors.paper,haloAlpha,tailNow.w+4);
+
+    for(const item of foldSnap.ring){
+      const step=ease(clamp((p-.18*item.order)/.72));
+      const target=ray(endX,l.y-Math.cos(item.aWorld)*9.5,Math.PI/2,4.5,5.0);
+      const q=fly(item,target,step);
+      const startRgb=mix(mix(colors.a,colors.b,.5+.5*Math.sin(item.a0)),voiceTint,.38*foldSnap.pulse);
+      const col=ink(mix(startRgb,colors.a,step));
+      const fade=1-ease(clamp((p-.72)/.26));
+      stroke(g,q,col,fade);
+    }
+    const tailStartRgb=mix(colors.a,voiceTint,.45*foldSnap.pulse);
+    stroke(g,tailNow,ink(mix(tailStartRgb,colors.a,ease(p))),1);
+  }else if(phase==='rewinding'||phase==='ready'){
+    const x=l.start+l.span*playPos;
+    const stick=ray(x,l.y,Math.PI/2,15,8.5);
+    const growHover=hoverThumb&&phase==='ready'?1.8:0;
+    stroke(g,stick,colors.paper,1,stick.w+4+growHover);
+    stroke(g,stick,ink(colors.a),1,stick.w+growHover);
+  }
+
+  // 4. Play button icon rays.
+  const icon=canvasFrame($('play-icon')).g;
+  for(const r of glyphAt(glyph))stroke(icon,r,colors.accent);
+}
+
+function barsStillGrowing(){
+  if(reduced.matches)return false;
+  for(let i=0;i<COUNT;i++){
+    if(bornAt[i]>=0&&clockTime-bornAt[i]<GROW+.04)return true;
+  }
+  return false;
+}
+
+function refresh(){
+  render();
+  const active=phase!=='ready'||barsStillGrowing()||glyph!==+playing||(playing&&!drag);
+  if(active&&!pending)pending=requestAnimationFrame(frame);
+  if(!active&&pending){cancelAnimationFrame(pending);pending=0}
+}
+function frame(now){
+  pending=0;
+  advance(now);
+  refresh();
+}
+function change(action){
+  advance(performance.now());
+  action();
+  if(reduced.matches){glyph=+playing;breath=0}
+  refresh();
+}
+
+function restyle(){
+  const mode=$('theme').value==='dark'?'dark':'light';
+  const c=themeColors[mode];
+  root.dataset.theme=mode;
+  root.style.setProperty('--accent',c.accent);
+  root.style.setProperty('--on-accent',c.on);
+  c.speakers.forEach((hex,i)=>root.style.setProperty(`--sp${i}`,hex));
+  colors={
+    accent:c.accent,
+    paper:c.paper,
+    a:decode(c.accent),
+    b:decode(c.to),
+    rest:decode(c.rest),
+    sp:c.speakers.map(decode)
+  };
+  render();
+}
+
+function togglePlay(){
+  if(phase!=='ready')return;
+  change(()=>{
+    if(!playing&&playPos===1){playPos=0;breath=0}
+    playing=!playing;
+  });
+}
+function seekTo(seconds){
+  if(phase!=='ready')return;
+  change(()=>{
+    playPos=clamp(seconds/TOTAL);
+    if(!playing)breath=0;
+  });
+}
+
+$('replay').onclick=()=>startListening();
+$('duration').oninput=()=>{
+  durationSec=+$('duration').value;
+  $('duration-out').textContent=durationSec+' с';
+};
+$('theme').onchange=restyle;
+$('play').onclick=togglePlay;
+
+for(const btn of document.querySelectorAll('.stamp')){
+  btn.onclick=()=>seekTo(+btn.dataset.seek);
+}
+
+const seekEl=$('seek'), trackEl=$('track');
+const pointerSeconds=e=>{
+  const box=trackEl.getBoundingClientRect();
+  return (e.clientX-box.left-10)/Math.max(1,box.width-20)*TOTAL;
+};
+seekEl.oninput=()=>seekTo(+seekEl.value);
+seekEl.onpointerdown=e=>{
+  if(phase!=='ready'||!e.isPrimary||e.button!==0||drag)return;
+  e.preventDefault();
+  seekEl.focus({preventScroll:true});
+  seekEl.setPointerCapture(e.pointerId);
+  change(()=>{drag=true;playPos=clamp(pointerSeconds(e)/TOTAL);if(!playing)breath=0});
+};
+seekEl.onpointermove=e=>{
+  if(phase!=='ready')return;
+  if(drag&&seekEl.hasPointerCapture(e.pointerId))seekTo(pointerSeconds(e));
+  const hover=Math.abs((pointerSeconds(e)/TOTAL-playPos)*(trackEl.clientWidth-20))<=13;
+  if(hover!==hoverThumb){hoverThumb=hover;render()}
+};
+seekEl.onpointerup=e=>{if(drag&&seekEl.hasPointerCapture(e.pointerId))seekTo(pointerSeconds(e))};
+seekEl.onpointerleave=()=>{if(hoverThumb){hoverThumb=false;render()}};
+seekEl.onlostpointercapture=()=>{if(drag)change(()=>{drag=false})};
+
+document.addEventListener('keydown',e=>{
+  if(e.target.matches('select,input[id=duration]')||e.altKey||e.ctrlKey||e.metaKey||e.defaultPrevented)return;
+  if(phase!=='ready')return;
+  if(e.code==='Space'&&!e.target.matches('button')){
+    e.preventDefault();
+    if(!e.repeat)togglePlay();
+  }
+  if(e.key==='ArrowLeft'||e.key==='ArrowRight'){
+    e.preventDefault();
+    seekTo(playPos*TOTAL+(e.key==='ArrowLeft'?-5:5));
+  }
+});
+
+if(['light','dark'].includes(query.get('theme')))$('theme').value=query.get('theme');
+if(query.has('duration')&&Number.isFinite(+query.get('duration'))){
+  const d=clamp(Math.round(+query.get('duration')),10,60);
+  $('duration').value=d;
+  durationSec=d;
+  $('duration-out').textContent=d+' с';
+}
+reduced.addEventListener('change',()=>change(()=>{}));
+new ResizeObserver(render).observe($('win'));
+window.addEventListener('resize',render);
+
+restyle();
+startListening();
+</script>
+</body>
+</html>
