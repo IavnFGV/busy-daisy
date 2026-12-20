@@ -664,9 +664,15 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(jobs.last['state'], 'waiting')
         self.assertEqual(jobs.folder.name, items[0]['call'])
         self.assertEqual(len(jobs.pending), 2)
+        interrupted = [item for item in self.events.work_updates
+                       if item['job'] == 'text' and item['call'] == items[0]['call'] and item['state'] == 'skipped']
+        self.assertEqual([item['reason'] for item in interrupted], ['busy'])
         jobs.live = False
         jobs.tick()
         self.assertEqual([entry.args[0].name for entry in jobs.start.call_args_list], [items[0]['call']] * 2)
+        restarted = [item for item in self.events.work_updates
+                     if item['job'] == 'text' and item['call'] == items[0]['call'] and item['state'] == 'working']
+        self.assertEqual([item['seq'] for item in restarted], [2, 2])
 
     def test_corrupt_checkpoint_does_not_block_queue_or_new_imports(self):
         service, jobs = self.manual_queue()
@@ -706,6 +712,8 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(after['error'], self.events.state['file_job']['error'])
         self.assertIn('27', after['error']['message'])
         self.assertEqual({**after, 'error': None}, before)
+        text_work = [item for item in self.events.work_updates if item['job'] == 'text' and item['call'] == folder.name]
+        self.assertEqual((text_work[-1]['state'], text_work[-1]['reason']), ('failed', 'error'))
         self.assertTrue(service.command('list_calls', {}))
         self.assertEqual(self.events.state['calls'][0]['file']['state'], 'failed')
         self.assertEqual(self.events.state['calls'][0]['file']['error'], after['error'])
@@ -1082,7 +1090,7 @@ os._exit(0)
         replies = []
         serve_files([json.dumps(dict(id=i, folder=str(folder), settings={})) for i, folder in enumerate(folders)], replies.append,
                     loaded=Loaded(models, lambda _: None))
-        self.assertEqual(replies, [dict(id=i, code=0) for i in range(3)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=i, code=0) for i in range(3)])
         self.assertEqual(len(loads), 1)
         expected = load_utterances(reference / 'session.json')
         for folder in folders:
@@ -1104,7 +1112,7 @@ os._exit(0)
         with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
             serve_files([json.dumps(dict(id=i, folder=str(folder), settings=dict(diarization_models='x')))
                          for i, folder in enumerate(folders)], replies.append, loaded=loaded)
-        self.assertEqual(replies, [dict(id=i, code=0) for i in range(2)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=i, code=0) for i in range(2)])
         self.assertEqual(len(made), 2)
         self.assertEqual(imported(folders[1])['error']['code'], 'speakers')
 
@@ -1187,7 +1195,7 @@ os._exit(0)
                 finally:
                     release.set()
                 task.result(timeout=10)
-        self.assertEqual(sorted(replies, key=lambda reply: reply['id']),
+        self.assertEqual(sorted((reply for reply in replies if 'id' in reply), key=lambda reply: reply['id']),
                          [dict(id=i, code=0) for i in range(3)])
         for folder, reference in zip(folders, references):
             self.assertEqual(load_utterances(folder / 'session.json'),
@@ -1205,7 +1213,7 @@ os._exit(0)
         requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
                     for i, folder in enumerate((first, second), 1)]
         serve_files(requests, replies.append, work=work, loaded=Loaded(lambda _: (Speech(), Words())))
-        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=1), dict(id=2, code=0)])
         self.assertEqual(imported(first)['stage'], 'speakers')
         self.assertEqual(imported(second)['stage'], 'done')
 
@@ -1226,7 +1234,7 @@ os._exit(0)
         requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
                     for i, folder in enumerate((first, second), 1)]
         serve_files(requests, replies.append, work=work, loaded=loaded)
-        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=1), dict(id=2, code=0)])
 
     def test_pipeline_replies_out_of_order_when_speech_fails(self):
         first, second = [self.make_import() for _ in range(2)]
@@ -1245,6 +1253,8 @@ os._exit(0)
             return transcribe(folder, settings, speech_only=speech_only, **models)
 
         def reply(result):
+            if 'id' not in result:
+                return
             replies.append(result)
             if result['id'] == 2:
                 failure.set()
@@ -1341,7 +1351,7 @@ os._exit(0)
             finally:
                 release.set()
             task.result(timeout=10)
-        self.assertEqual(replies, [dict(id=1, code=0), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=0), dict(id=2, code=0)])
         with recording_lock(second) as free:
             self.assertTrue(free)
 
@@ -1611,6 +1621,16 @@ os._exit(ft.run_worker())
         rows = [load_utterances(self.root / item['call'] / 'session.json') for item in items]
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(rows[0], rows[2])
+        for item, transcript in zip(items, rows):
+            messages = [work for work in self.events.work_updates
+                        if work['call'] == item['call'] and work['job'] == 'text']
+            self.assertTrue(any(message['state'] == 'working' for message in messages))
+            self.assertEqual(messages[-1]['state'], 'done')
+            self.assertEqual([piece for message in messages for piece in message.get('add', {}).get('text', [])],
+                             [dict(start_s=row['start'], end_s=row['end']) for row in transcript])
+            for message in messages:
+                if 'add' in message:
+                    self.assertEqual(set(message['add']), {'text'})
         worker = workers.parked
         self.assertEqual(worker.pid, int(pids[0]))
         workers.idle_s = 0
