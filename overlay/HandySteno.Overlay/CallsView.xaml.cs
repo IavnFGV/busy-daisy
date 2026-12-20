@@ -745,6 +745,7 @@ public partial class CallsView : UserControl
                     Add("Открыть в новом окне", () => list.run(() => list.OpenSeparate(id, sign)), !call.Missing, "Ctrl+Enter");
                 Line();
                 Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
+                Add("Разобрать, кто говорит", () => list.run(() => list.client.FindSpeakersAsync(id)), !call.Missing && !list.client.Busy);
                 if (file != null && FileText.Action(file) is var next && next != FileAction.None)
                     Add(StepName(next, file), () => FileBar.Do(next, id, list.client, list.files, list.run, list));
                 if (file != null && FileText.Action(file) != FileAction.Find && FileText.CanFind(file))

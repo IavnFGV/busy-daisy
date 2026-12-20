@@ -743,6 +743,13 @@ public partial class MinutesWindow : Window
     private void MoreMenu(object sender, RoutedEventArgs e)
     {
         var menu = ContextMenus.ForButton(MoreButton);
+        if (client.Id is { } id && !client.Busy)
+        {
+            // The core walks the voices of the ready recording; pieces come to the garden of the player.
+            var speakers = new MenuItem { Header = "Разобрать, кто говорит" };
+            speakers.Click += (_, _) => Run(() => client.FindSpeakersAsync(id));
+            menu.Items.Add(speakers);
+        }
         var remove = new MenuItem { Header = "Удалить запись" };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
