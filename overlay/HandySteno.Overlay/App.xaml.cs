@@ -48,6 +48,12 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
         };
         // The page that checks the signs of rays needs neither the core nor a call.
+        if (e.Args.Contains("--garden"))
+        {
+            var shots = Array.IndexOf(e.Args, "--shots") is var gardenAt and >= 0 && gardenAt + 1 < e.Args.Length ? e.Args[gardenAt + 1] : null;
+            new GardenDemo(shots).Show();
+            return;
+        }
         if (e.Args.Contains("--rays"))
         {
             var shots = Array.IndexOf(e.Args, "--shots") is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
