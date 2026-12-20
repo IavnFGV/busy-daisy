@@ -10,7 +10,7 @@ namespace HandySteno.Overlay;
 internal sealed class GardenDemo : Window
 {
     private readonly StackPanel page = new() { Margin = new Thickness(12) };
-    private readonly ComboBox scenario = new() { ItemsSource = new[] { "Обычная запись", "Тесные голоса", "Семь собеседников", "Тишина", "Звонок прервал работу", "Файл в облаке", "Ошибка" }, SelectedIndex = 0 };
+    private readonly ComboBox scenario = new() { ItemsSource = new[] { "Обычная запись", "Тесные голоса", "Семь собеседников", "Тишина", "Звонок прервал работу", "Файл в облаке", "Ошибка", "Готовая запись" }, SelectedIndex = 0 };
     private readonly CheckBox speakers = new() { Content = "Собеседники", IsChecked = true };
     private readonly ContentControl host = new();
     private GardenStrip strip = new();
@@ -79,6 +79,12 @@ internal sealed class GardenDemo : Window
         strip = new GardenStrip { ShowSpeakers = speakers.IsChecked == true };
         host.Content = strip;
         const double duration = 240;
+        if (mode == 7)
+        {
+            strip.ShowReady(Enumerable.Range(0, 1000).Select(i => .1 + .6 * Math.Abs(Math.Sin(i * .12))).ToArray(),
+                [new WorkSpeakerPiece(0, 30, 1, null, WorkSigns.Sure), new WorkSpeakerPiece(30, 90, 7, null, WorkSigns.Sure)], duration);
+            return;
+        }
         strip.SetQueue(2);
         await Task.Delay(250, token);
         if (mode == 5) { strip.Stop("skipped", "offline"); return; }

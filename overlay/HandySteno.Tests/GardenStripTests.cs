@@ -1,4 +1,4 @@
-﻿using HandySteno.Client;
+using HandySteno.Client;
 using HandySteno.Overlay;
 using Xunit;
 
@@ -70,5 +70,53 @@ public class GardenStripTests
         model.SetPlow(at, 100);
         model.Advance(0, false);
         Assert.Equal(expected, model.DriverPose);
+    }
+    [Fact]
+    public void FirstLoudnessStartsAndFinishWithoutPlowIsPossible()
+    {
+        var model = new GardenModel();
+        model.AddLoudness(0, new double[1000]);
+        Assert.True(model.Started);
+        model.Finish();
+        Assert.True(model.Finished);
+        Assert.False(model.Advance(0, false));
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(.5)]
+    [InlineData(1)]
+    public void WaveFullyRaisesEveryBlade(double fraction)
+    {
+        Assert.Equal(1, GardenModel.WaveRise(1, fraction), 10);
+    }
+
+    [Fact]
+    public void FailureReportsUnfinishedStageAndResumeIsConsumed()
+    {
+        var model = new GardenModel();
+        Assert.Equal("Отложено", model.Stop("skipped", "other"));
+        model.Stop("skipped", "busy");
+        Assert.True(model.Busy);
+        model.SetPlow(0, 100);
+        Assert.True(model.Resume);
+        Assert.False(model.Busy);
+        model.ClearResume();
+        Assert.False(model.Resume);
+        Assert.Equal("Громкость посчитать не удалось", model.Stop("failed", "error"));
+        Assert.True(model.Failed);
+        model.AddLoudness(0, new double[1000]);
+        Assert.Equal("Голоса разобрать не удалось", model.Stop("failed", "error"));
+    }
+    [Fact]
+    public void ReadyUsesRecordingDurationIncludingTrailingSilence()
+    {
+        var model = GardenModel.Ready(new double[1000], [new WorkSpeakerPiece(0, 10, 1, null, WorkSigns.Sure)], 120);
+        Assert.Equal(120, model.Duration);
+        Assert.Equal(120, model.Position);
+        Assert.True(model.Finished);
+        Assert.False(model.Resume);
+        Assert.False(model.Busy);
+        Assert.False(model.Failed);
     }
 }

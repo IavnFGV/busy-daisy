@@ -13,10 +13,15 @@ internal sealed class GardenModel
     public double Position { get; private set; }
     public int Received { get; private set; }
     public bool Finished { get; private set; }
+    public bool Started { get; private set; }
+    public bool Failed { get; private set; }
+    public bool Busy { get; private set; }
+    public bool Resume { get; private set; }
     public double Limit => Math.Min(At, Duration * Received / Count);
 
     public void AddLoudness(int from, IReadOnlyList<double> values)
     {
+        Started |= values.Count > 0;
         for (int i = 0; i < values.Count; i++)
         {
             int index = from + i;
@@ -28,8 +33,10 @@ internal sealed class GardenModel
 
     public void SetPlow(double at, double duration)
     {
+        Started = true;
+        Continue();
         Duration = Math.Max(0, duration);
-        At = Math.Clamp(at, 0, Duration);
+        At = Finished ? Duration : Math.Clamp(at, 0, Duration);
         Position = Math.Min(Position, Limit);
     }
 
@@ -91,5 +98,49 @@ internal sealed class GardenModel
         return changed;
     }
 
-    public void Finish() => Finished = true;
+    public static GardenModel Ready(IReadOnlyList<double> loudness, IReadOnlyList<WorkSpeakerPiece> speakers, double duration)
+    {
+        var model = new GardenModel();
+        model.AddLoudness(0, loudness);
+        model.AddSpeakers(speakers);
+        model.SetPlow(duration, duration);
+        model.Advance(0, false);
+        model.Finish();
+        return model;
+    }
+
+    public void Finish()
+    {
+        Finished = true;
+        At = Duration;
+    }
+
+    public void Continue()
+    {
+        Resume |= Busy;
+        Busy = false;
+    }
+
+    public void ClearResume() => Resume = false;
+
+    public string Stop(string state, string? reason)
+    {
+        Busy = state == "skipped" && reason == "busy";
+        Failed = state == "failed";
+        return reason switch
+        {
+            "busy" => "Ждёт: идёт звонок",
+            "offline" => "Файл в облаке — откройте его, чтобы скачать",
+            "missing" => "Исходного файла нет",
+            _ when Failed && Received < Count => "Громкость посчитать не удалось",
+            _ when Failed => "Голоса разобрать не удалось",
+            _ => "Отложено"
+        };
+    }
+
+    public static double WaveRise(double wave, double fraction)
+    {
+        double p = Math.Clamp((wave * 1.2 - fraction) * 5, 0, 1);
+        return p * p * (3 - 2 * p);
+    }
 }

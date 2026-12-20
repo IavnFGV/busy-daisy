@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using HandySteno.Client;
@@ -14,9 +15,25 @@ public sealed partial class GardenStrip : FrameworkElement
     private double lastFrame, opened, finishAt = -1, toggleAt = -10, revisedAt = -10, speakerAt;
     private double gardener, editAt = -10;
     private GardenMark? editing;
-    private bool ticking, started, ready, showSpeakers = true, busy, stopped, noSpeech, resume;
+    private bool ticking, started, ready, showSpeakers = true, stopped, noSpeech, subscribed;
+    private bool busy => model.Busy;
+    private bool resume => model.Resume;
+    private bool failed => model.Failed;
+    private double failedAt = -10, extinguishAt = -10;
+    private int driverPose;
+    private int selectedSign;
+    private ContextMenu? signMenu;
+    private double pieceEnd;
+    private int[] speakers = [];
+    private IReadOnlyList<GardenMark> marks = [];
+    private WorkSpeakerPiece?[] barPieces = [];
+    private double cachedSpan = -1;
+    private double[] nearestChange = [];
+    private bool layoutDirty = true;
+    private HashSet<WorkSpeakerPiece> changedSet = [];
+    private Dictionary<double, GardenMark> oldMarks = new();
     private string status = "";
-    private IReadOnlyList<WorkSpeakerPiece> changed = [];
+
     private readonly List<(GardenMark Mark, Rect Bounds)> hits = [];
     private readonly Dictionary<double, double> planted = new();
     private const double Ground = 96, Ribbon = 75, Left = 13;
@@ -31,14 +48,22 @@ public sealed partial class GardenStrip : FrameworkElement
     {
         MinHeight = 132;
         ClipToBounds = true;
+        Focusable = true;
+        KeyboardNavigation.SetIsTabStop(this, true);
+        GotKeyboardFocus += (_, _) => InvalidateVisual();
+        LostKeyboardFocus += (_, _) => InvalidateVisual();
         Loaded += (_, _) =>
         {
+            if (subscribed) return;
+            subscribed = true;
             RayMotion.Current.Changed += MotionChanged;
             if (Application.Current is App app) app.ThemeChanged += InvalidateVisual;
             MotionChanged();
         };
         Unloaded += (_, _) =>
         {
+            if (!subscribed) return;
+            subscribed = false;
             RayMotion.Current.Changed -= MotionChanged;
             if (Application.Current is App app) app.ThemeChanged -= InvalidateVisual;
             Tick(false);
@@ -47,10 +72,34 @@ public sealed partial class GardenStrip : FrameworkElement
         {
             var mark = Hit(e.GetPosition(this));
             ToolTip = mark == null ? null : Label(mark);
-            Cursor = mark == null ? Cursors.Arrow : Cursors.Hand;
+            Cursor = Cursors.Arrow;
         };
-        MouseLeftButtonUp += (_, e) => OpenMenu(e.GetPosition(this));
-        MouseRightButtonUp += (_, e) => OpenMenu(e.GetPosition(this));
+        MouseRightButtonUp += (_, e) =>
+        {
+            var point = e.GetPosition(this);
+            if (Hit(point) is not { } mark) return;
+            Focus();
+            selectedSign = hits.FindIndex(h => h.Mark == mark);
+            OpenMenu(point);
+            e.Handled = true;
+        };
+        KeyDown += (_, e) =>
+        {
+            if (e.Key == Key.Escape && signMenu?.IsOpen == true) { signMenu.IsOpen = false; e.Handled = true; return; }
+            if (hits.Count == 0) return;
+            if (e.Key is Key.Left or Key.Up or Key.Right or Key.Down)
+            {
+                selectedSign = Math.Clamp(selectedSign + (e.Key is Key.Left or Key.Up ? -1 : 1), 0, hits.Count - 1);
+                InvalidateVisual();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Enter || e.Key == Key.Apps || e.Key == Key.F10 && Keyboard.Modifiers.HasFlag(ModifierKeys.Shift))
+            {
+                var bounds = hits[Math.Clamp(selectedSign, 0, hits.Count - 1)].Bounds;
+                OpenMenu(new Point(bounds.X + bounds.Width / 2, bounds.Y + bounds.Height / 2));
+                e.Handled = true;
+            }
+        };
     }
 
     public bool ShowSpeakers
@@ -68,13 +117,15 @@ public sealed partial class GardenStrip : FrameworkElement
     public void AddLoudness(int from, IReadOnlyList<double> values)
     {
         model.AddLoudness(from, values);
+        if (!started && model.Started) { started = true; opened = Now; }
         Wake();
     }
 
     public void SetPlow(double atS, double durationS)
     {
         if (!started) { started = true; opened = Now; }
-        if (busy) { busy = false; status = ""; resume = true; }
+        if (busy) { status = ""; opened = Now - 2; }
+        if (model.Duration != durationS) layoutDirty = true;
         model.SetPlow(atS, durationS);
         Wake();
     }
@@ -82,13 +133,19 @@ public sealed partial class GardenStrip : FrameworkElement
     public void AddSpeakers(IReadOnlyList<WorkSpeakerPiece> pieces)
     {
         model.AddSpeakers(pieces);
+        RefreshPieces();
         speakerAt = Now;
         Wake();
     }
 
     public void Revise(IReadOnlyList<WorkSpeakerPiece> final)
     {
-        changed = model.Revise(final);
+        EnsureLayout();
+        oldMarks = new();
+        foreach (var mark in marks)
+            foreach (var piece in mark.Pieces) oldMarks[piece.StartS] = mark;
+        changedSet = new(model.Revise(final));
+        RefreshPieces();
         revisedAt = Now;
         Wake();
     }
@@ -96,6 +153,7 @@ public sealed partial class GardenStrip : FrameworkElement
     public void Finish()
     {
         model.Finish();
+        if (!started) { started = true; opened = Now - 2; }
         Wake();
     }
 
@@ -106,34 +164,35 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void ShowReady(IReadOnlyList<double> loudness, IReadOnlyList<WorkSpeakerPiece> speakers, double durationS)
     {
-        model = new GardenModel();
+        model = GardenModel.Ready(loudness, speakers, durationS);
         planted.Clear();
-        model.AddLoudness(0, loudness);
-        model.AddSpeakers(speakers);
-        model.SetPlow(durationS, durationS);
-        model.Advance(0, false);
-        model.Finish();
         started = ready = true;
-        busy = stopped = noSpeech = false;
+        stopped = noSpeech = false;
+        editing = null;
+        changedSet.Clear();
+        oldMarks.Clear();
+        RefreshPieces();
         status = "";
         gardener = durationS;
-        finishAt = toggleAt = revisedAt = editAt = -10;
+        finishAt = toggleAt = revisedAt = editAt = extinguishAt = failedAt = -10;
+        selectedSign = 0;
+        driverPose = 0;
         Wake();
     }
 
     public void SetQueue(int place)
     {
         status = place switch { 0 => "", 1 => "В очереди первая", 2 => "В очереди вторая", 3 => "В очереди третья", _ => $"Место в очереди — {place}" };
-        if (place == 0 && busy) { busy = false; resume = true; }
+        if (place == 0 && busy) { model.Continue(); opened = Now - 2; }
         Wake();
     }
 
     public void ShowNoSpeech(string reason)
     {
-        noSpeech = true;
+        noSpeech = reason == "silence";
         status = reason switch
         {
-            "silence" => "Речи не найдено: в записи тишина",
+            "silence" => "Звука нет",
             "sound" => "Звук есть, но речи не найдено",
             _ => "Речи не найдено"
         };
@@ -142,16 +201,9 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void Stop(string state, string? reason)
     {
-        busy = state == "skipped" && reason == "busy";
+        status = model.Stop(state, reason);
         stopped = !busy;
-        if (state == "failed") { ready = true; gardener = model.Position; }
-        status = reason switch
-        {
-            "busy" => "Ждёт: идёт звонок",
-            "offline" => "Файл в облаке — откройте его, чтобы скачать",
-            "missing" => "Исходного файла нет",
-            _ => "Громкость посчитать не удалось. Голоса разобрать не удалось"
-        };
+        if (failed) { failedAt = Now; layoutDirty = true; }
         Wake();
     }
 
@@ -159,9 +211,10 @@ public sealed partial class GardenStrip : FrameworkElement
     {
         if (!Animate)
         {
-            model.Advance(0, false);
-            gardener = model.Position;
-            ready = model.Finished || stopped && status.StartsWith("Громкость");
+            if (!failed && !busy) model.Advance(0, false);
+            if (!failed && !busy) gardener = model.Position;
+            ready = model.Finished || failed;
+            model.ClearResume();
             finishAt = -10;
             Tick(false);
             InvalidateVisual();
@@ -196,17 +249,24 @@ public sealed partial class GardenStrip : FrameworkElement
         if (started && !ready && !busy && !stopped)
         {
             bool opening = !resume && now - opened < 1.28;
-            moving = opening || model.Advance(dt, true);
+            model.ClearResume();
+            moving = opening || now - extinguishAt < .45 || model.Advance(dt, true);
             if (!opening)
             {
-                double target = Math.Min(model.Position, model.Pieces.Select(p => p.EndS).DefaultIfEmpty(0).Max());
+                double target = Math.Min(model.Position, pieceEnd);
                 gardener = Math.Min(target, gardener + model.Duration * dt * .4);
                 moving |= gardener < target;
-                foreach (var piece in model.Pieces.Where(p => p.StartS <= gardener))
-                    planted.TryAdd(piece.StartS, now);
-                moving |= planted.Values.Any(at => now - at < .19);
+                foreach (var piece in model.Pieces)
+                    if (piece.StartS <= gardener)
+                    {
+                        planted.TryAdd(piece.StartS, now);
+                        moving |= now - planted[piece.StartS] < .19;
+                    }
+                int pose = model.DriverPose;
+                if (driverPose == 2 && pose != 2) extinguishAt = now;
+                driverPose = pose;
             }
-            if (model.Finished && !moving)
+            if (model.Finished && now - extinguishAt >= .45 && !moving)
             {
                 if (finishAt < 0) finishAt = now;
                 ready = now - finishAt >= (noSpeech ? 1.2 : 4.1);
@@ -214,32 +274,59 @@ public sealed partial class GardenStrip : FrameworkElement
             }
             moving |= !model.Finished && now - speakerAt < 1.25;
         }
-        moving |= now - toggleAt < 1.6 || now - revisedAt < .65 || now - editAt < 1.2;
+        if (failed && !ready) { ready = now - failedAt >= .45; moving |= !ready; }
+        if (now - revisedAt >= 1.2) { oldMarks.Clear(); changedSet.Clear(); }
+        if (now - editAt >= 1.2) editing = null;
+        moving |= now - toggleAt < 1.6 || now - revisedAt < 1.2 || now - editAt < 1.2 || now - extinguishAt < .45;
         InvalidateVisual();
         Tick(moving);
     }
 
     private GardenMark? Hit(Point point) => hits.LastOrDefault(h => h.Bounds.Contains(point)).Mark;
-    private static string Label(GardenMark mark)
+    private static string Label(GardenMark mark) => mark.Label;
+
+    private int[] Speakers => speakers;
+
+    private void RefreshPieces()
     {
-        var names = string.Join(", ", mark.Speakers.Select(s => $"Собеседник {s}"));
-        return mark.Sign switch
-        {
-            WorkSigns.Unknown => "Не понятно, кто говорит",
-            WorkSigns.Weak => $"Похоже: {names}",
-            WorkSigns.Overlap => $"Говорят вместе: {names}",
-            WorkSigns.Manual => $"Назначен вручную: {names}",
-            _ => names
-        };
+        layoutDirty = true;
+        pieceEnd = model.Pieces.Select(p => p.EndS).DefaultIfEmpty(0).Max();
+        speakers = model.Pieces.SelectMany(p => p.Speakers ?? (p.Speaker is int s ? new[] { s } : [])).Distinct().Order().ToArray();
     }
 
-    private int[] Speakers => model.Pieces.SelectMany(p => p.Speakers ?? (p.Speaker is int s ? new[] { s } : [])).Distinct().Order().ToArray();
+    private void EnsureLayout()
+    {
+        if (!layoutDirty && cachedSpan == Span) return;
+        layoutDirty = false;
+        cachedSpan = Span;
+        marks = GardenLayout.Place(failed ? model.Pieces.Where(p => p.StartS <= gardener).ToArray() : model.Pieces, model.Duration, Span, 19);
+        int bars = Math.Max(1, (int)(Span / 2));
+        barPieces = new WorkSpeakerPiece?[bars];
+        nearestChange = new double[bars];
+        for (int i = 0; i < bars; i++)
+        {
+            double time = (i + .5) / bars * model.Duration;
+            barPieces[i] = model.Pieces.LastOrDefault(p => p.StartS <= time && p.EndS >= time);
+            double fraction = (i + .5) / bars;
+            nearestChange[i] = marks.Count == 0 ? -1 : marks.MinBy(m => Math.Abs(m.X / Span - fraction))!.X / Span;
+        }
+    }
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new GardenPeer(this);
+
+    private sealed class GardenPeer(GardenStrip owner) : FrameworkElementAutomationPeer(owner)
+    {
+        protected override string GetNameCore() => "Грядка записи";
+        protected override string GetHelpTextCore() => owner.status.Length > 0 ? owner.status : owner.ready ? "Готово" : "Фоновая работа над записью";
+    }
 
     private void OpenMenu(Point point)
     {
         var mark = Hit(point);
         if (mark == null) return;
         var menu = ContextMenus.Create(this, position: point);
+        signMenu = menu;
+        menu.Closed += (_, _) => { signMenu = null; Focus(); };
         foreach (var piece in mark.Pieces)
         {
             var target = mark.Pieces.Count == 1 ? null : new MenuItem { Header = TimeSpan.FromSeconds(piece.StartS).ToString(@"mm\:ss") };

@@ -7,19 +7,57 @@ namespace HandySteno.Overlay;
 
 public sealed partial class GardenStrip
 {
-    private Brush Ink => (Brush)FindResource("Ink");
-    private Brush Muted => (Brush)FindResource("Muted");
-    private Brush Accent => (Brush)FindResource("Accent");
+    private Brush Ink = Brushes.Black, Muted = Brushes.Gray, Accent = Brushes.Black;
+    private readonly Dictionary<int, Brush> speakerColors = new();
+    private readonly Dictionary<string, Brush> palette = new();
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Dictionary<double, Pen>> Pens = new();
+    private static readonly Geometry TractorBody = FrozenShape("M-10,-10 Q-10,-19 0,-19 Q8,-19 10,-11 M-6,-19 V-27 Q-6,-29 -3,-29 H6 Q9,-29 9,-26 V-17 M-10,-29 Q1,-31 12,-29 M7,-26 V-20 M10,-17 H18 Q23,-17 23,-12 V-7 H10 M20,-14 V-10 M15,-17 V-23 Q15,-25 17,-25 H18");
+    private static readonly Geometry MowerBody = FrozenShape("M23,-7 L29,-3 H35 M23,-3 H35 M23,-3 V0 M26,-3 V0 M29,-3 V0 M32,-3 V0 M35,-3 V0");
+    private static readonly Geometry PlowBody = FrozenShape("M0,0 L-5,2 L-8,-1 M-5,2 L-8,18 M-5,13 Q-4,17 -8,18 L-4,14");
+    private static readonly Geometry SureFace = FrozenShape("M-1,-12 Q1,-10 2,-12");
+    private static readonly Geometry WeakFace = FrozenShape("M-1,-11 Q1,-13 2,-11");
+    private static readonly Geometry ListeningFace = FrozenShape("M-1,-12 H2");
+    private Brush ColorFor(int? speaker) => speaker is int id && speakerColors.TryGetValue(id, out var brush) ? brush : Muted;
+    private void ReadTheme()
+    {
+        Ink = (Brush)FindResource("Ink");
+        Muted = (Brush)FindResource("Muted");
+        Accent = (Brush)FindResource("Accent");
+        palette.Clear();
+        speakerColors.Clear();
+        palette["Ink"] = Ink;
+        palette["Muted"] = Muted;
+        foreach (int id in Speakers)
+        {
+            string key = SpeakerBrush.Key(id);
+            if (!palette.TryGetValue(key, out var brush)) palette[key] = brush = (Brush)FindResource(key);
+            speakerColors[id] = brush;
+        }
+    }
     private static double Unit(double x) => Math.Clamp(x, 0, 1);
     private static double Ease(double x) { x = Unit(x); return x * x * (3 - 2 * x); }
     private static double Mix(double a, double b, double p) => a + (b - a) * p;
-    private static Pen Pen(Brush brush, double width = 1) => new(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+    private static Pen Pen(Brush brush, double width = 1)
+    {
+        var cache = Pens.GetOrCreateValue(brush);
+        if (!cache.TryGetValue(width, out var pen))
+        {
+            pen = new Pen(brush, width) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round, LineJoin = PenLineJoin.Round };
+            if (pen.CanFreeze) pen.Freeze();
+            cache[width] = pen;
+        }
+        return pen;
+    }
     private static void Line(DrawingContext dc, Brush brush, double width, params Point[] points)
     {
         for (int i = 1; i < points.Length; i++) dc.DrawLine(Pen(brush, width), points[i - 1], points[i]);
     }
-    private static void Path(DrawingContext dc, Brush brush, double width, string data) =>
-        dc.DrawGeometry(null, Pen(brush, width), Geometry.Parse(data));
+    private static Geometry FrozenShape(string data)
+    {
+        var geometry = Geometry.Parse(data);
+        geometry.Freeze();
+        return geometry;
+    }
     private void Text(DrawingContext dc, string text, double x, double y, double size, Brush? brush = null)
     {
         var label = new FormattedText(text, CultureInfo.GetCultureInfo("ru-RU"), FlowDirection.LeftToRight,
@@ -33,19 +71,22 @@ public sealed partial class GardenStrip
         base.OnRender(dc);
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         hits.Clear();
+        EnsureLayout();
+        ReadTheme();
         var now = Now;
         bool motion = Animate;
         double age = finishAt >= 0 ? now - finishAt : -1;
         double returnProgress = Ease((age - .61) / 2.1);
-        double wave = Unit((age - 3.35) / .65);
-        bool final = ready || !motion;
+        double wave = Unit((age - 3.48) / .52);
+        double pull = Ease((age - 3.35) / .18);
+        bool final = ready || !motion && !failed;
         double sweep = motion && final ? Unit((now - toggleAt) / 1.6) : 1;
         double progress = model.Duration > 0 ? model.Position / model.Duration : 0;
         double ribbonProgress = final ? 1 : returnProgress;
-        var marks = GardenLayout.Place(model.Pieces.Where(p => final || p.StartS <= gardener).ToArray(),
-            model.Duration, Span, 19);
-        Line(dc, Muted, .6, new(Left, Ground), new(Left + Span, Ground));
-        int bars = Math.Max(1, (int)(Span / 2));
+        double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((wave * 1.2 - fraction) * 5)), 2);
+        int bars = barPieces.Length;
+        for (int i = 0; i < bars; i++)
+            dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, RopeY((double)(i + 1) / bars)));
         for (int i = 0; i < bars; i++)
         {
             double fraction = (i + .5) / bars;
@@ -53,15 +94,21 @@ public sealed partial class GardenStrip
             if (fraction > progress || index >= model.Received) continue;
             double x = Left + Span * fraction;
             double height = model.Peak(index) * 20;
-            var piece = model.Pieces.LastOrDefault(p => p.StartS <= fraction * model.Duration && p.EndS >= fraction * model.Duration);
-            Brush brush = SpeakerBrush.Find(piece?.Speaker);
-            double rise = stopped ? 0 : final ? 1 : Ease((wave - fraction) * 5);
-            double baseY = Mix(Ground, Ground + 13, rise);
-            double shake = sweep < 1 ? Math.Sin((sweep - fraction) * 35) * Math.Max(0, 1 - Math.Abs(sweep - fraction) * 6) : 0;
+            var piece = barPieces[i];
+            Brush brush = piece != null && piece.StartS <= gardener ? ColorFor(piece.Speaker ?? (piece.Speakers is { Length: > 0 } ? piece.Speakers[0] : null)) : Muted;
+            double rise = stopped ? 0 : final ? 1 : GardenModel.WaveRise(wave, fraction);
+            double baseY = Mix(RopeY(fraction), Ground + 13, rise);
+            double shake = 0;
+            if (sweep < 1 && nearestChange[i] >= 0)
+            {
+                double origin = nearestChange[i];
+                double t = (now - toggleAt - origin * .8 - Math.Abs(origin - fraction) * .25) / .45;
+                if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
+            }
             if (rise < 1)
             {
                 double crest = motion && now - revisedAt < .65 ? Math.Max(0, 1 - Math.Abs((now - revisedAt) / .65 - fraction) * 5) : 0;
-                Line(dc, brush, 1.5, new(x, Ground), new(x, Ground + model.Depth(index) * (1 - rise) + 2 * crest));
+                Line(dc, brush, 1.5, new(x, RopeY(fraction)), new(x, RopeY(fraction) + model.Depth(index) * (1 - rise) + 2 * crest));
             }
             if (rise > 0)
             {
@@ -69,7 +116,7 @@ public sealed partial class GardenStrip
                 if (tip < .6) dc.DrawEllipse(brush, null, new(x, baseY), .65, .65);
                 else
                 {
-                    double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + shake, -1, 1);
+                    double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + Math.Tan(shake) * tip, -1, 1);
                     var blade = new StreamGeometry();
                     using (var ctx = blade.Open())
                     {
@@ -83,6 +130,7 @@ public sealed partial class GardenStrip
 
         foreach (var mark in marks)
         {
+            if ((!final || failed) && mark.Pieces[0].StartS > gardener) continue;
             double x = Left + mark.X;
             double f = mark.X / Span;
             double visibility = showSpeakers ? 1 : 0;
@@ -90,13 +138,21 @@ public sealed partial class GardenStrip
             if (!final && !busy && age < 0 && planted.TryGetValue(mark.Pieces[0].StartS, out double plantedAt))
                 visibility *= Ease((now - plantedAt) / .15);
             if (visibility <= 0) continue;
-            double growth = final ? 1 : Ease((ribbonProgress - (1 - f)) * 8);
+            double growth = final && !failed ? 1 : Ease((ribbonProgress - (1 - f)) * 8);
             double y = Mix(Ground - 10, Ribbon - mark.Level * 16, growth);
             y = Mix(Ground, y, visibility);
-            if (motion && now - revisedAt < .65 && mark.Pieces.Any(p => changed.Contains(p)))
-                y += 6 * Math.Sin(Math.PI * Unit((now - revisedAt) / .65));
             var displayed = mark;
-            if (motion && editing != null && editing.Pieces.Any(p => mark.Pieces.Any(q => q.StartS == p.StartS)) && now - editAt < 1.2)
+            bool replant = false;
+            foreach (var piece in mark.Pieces) replant |= changedSet.Contains(piece);
+            if (motion && replant && now - revisedAt < 1.2)
+            {
+                double t = now - revisedAt;
+                if (t < .35 && oldMarks.TryGetValue(mark.Pieces[0].StartS, out var old)) displayed = old;
+                visibility *= t < .35 ? 1 - Ease(t / .35) : Ease((t - .55) / .35);
+                y = Mix(Ground, y, visibility);
+                Walker(dc, x - 7, Ground, now, false, WorkSigns.Sure);
+            }
+            if (motion && editing != null && SamePlace(editing, mark) && now - editAt < 1.2)
             {
                 double elapsed = now - editAt;
                 if (elapsed < .6)
@@ -108,13 +164,24 @@ public sealed partial class GardenStrip
                 else visibility *= Ease((elapsed - .6) / .3);
             }
             if (visibility > 0) DrawMark(dc, displayed, x, y, visibility, now);
-            if (final && visibility > .5) hits.Add((mark, new Rect(x - 10, y - 9, 20, 18)));
+            if (visibility > .5 && showSpeakers)
+            {
+                var bounds = new Rect(x - 10, y - 9, 20, 18);
+                if (IsKeyboardFocused && selectedSign == hits.Count) dc.DrawRoundedRectangle(null, Pen(Ink), bounds, 3, 3);
+                hits.Add((mark, bounds));
+            }
         }
 
         if (!motion && (!started || stopped && !ready)) Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
         if (motion)
         {
-            if ((stopped && !ready) || !started)
+            if (failed && !ready)
+            {
+                dc.PushOpacity(1 - Ease((now - failedAt) / .45));
+                Tractor(dc, X(model.Position), Ground, 0, 0, 1, false, false);
+                dc.Pop();
+            }
+            else if ((stopped && !ready) || !started)
                 Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
             else if (!ready)
             {
@@ -139,21 +206,36 @@ public sealed partial class GardenStrip
                     }
                     else
                     {
-                        Daisy(dc, Left, Mix(Ground - 9, Ground + 6, wave), 7 * (1 - wave), [Accent], 24);
-                        dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3 * wave, Ground - 3, 6 * wave, 32 * wave), 3 * wave, 3 * wave);
+                        Daisy(dc, Left, Mix(Ground - 9, Ground + 6, pull), 7 * (1 - pull), [Accent], 24);
+                        dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3 * pull, RopeY(0) - 3, 6 * pull, 32 * pull), 3 * pull, 3 * pull);
                     }
                 }
                 else
                 {
                     Tractor(dc, x, Ground, theta, depth, intro, false, false);
+                    if (intro > .05 && intro < .65)
+                    {
+                        double split = Ease(intro / .65);
+                        Daisy(dc, Mix(x, x - 12, split), Ground - 9, 8 * (1 - split), [Accent], 12);
+                        Line(dc, Accent, 1, new(x - 6, Ground - 4), new(x - 6 - 9 * split, Ground - 5));
+                    }
                     if (intro > .2)
                     {
-                        var emotion = model.Pieces.LastOrDefault(p => p.StartS <= gardener)?.Sign;
+                        string? emotion = null;
+                        foreach (var piece in model.Pieces)
+                            if (piece.StartS <= gardener) emotion = piece.Sign; else break;
                         double gx = X(gardener);
+                        if (busy)
+                        {
+                            double last = 0;
+                            foreach (var piece in model.Pieces)
+                                if (piece.StartS <= gardener) last = piece.StartS; else break;
+                            gx = X(last);
+                        }
                         if (intro < .85)
                         {
                             dc.PushOpacity(Ease((intro - .2) / .65));
-                            Walker(dc, gx, Ground, now, false, emotion);
+                            Walker(dc, Mix(x, gx, intro), Ground, now, false, emotion);
                             dc.Pop();
                         }
                         else Walker(dc, gx, Ground, now, !busy && now - speakerAt < .8, emotion);
@@ -161,7 +243,7 @@ public sealed partial class GardenStrip
                     else Daisy(dc, x - 8 * intro, Ground - 9, 8, [Accent], 24);
                 }
             }
-            if (final && sweep < 1)
+            if (final && !failed && sweep < 1)
             {
                 double tx = Left + Span * sweep;
                 Tractor(dc, tx, Ribbon, tx / 8.5, -2.5, 1, false, showSpeakers, !showSpeakers);
@@ -174,9 +256,24 @@ public sealed partial class GardenStrip
                 Walker(dc, Mix(gx < ActualWidth / 2 ? -25 : ActualWidth + 25, gx, Ease(Math.Min(p * 4, (1 - p) * 4))), Ground, now, p < .3 || p > .75, WorkSigns.Sure);
             }
         }
-        if (final && model.Received > 0)
+        if (final && !failed && model.Received > 0)
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
         if (status.Length > 0) Text(dc, status, Left, 2, 11);
+    }
+
+    private static bool HasUnknown(GardenMark mark)
+    {
+        foreach (var piece in mark.Pieces)
+            if (piece.Sign == WorkSigns.Unknown || piece.Speaker == null && (piece.Speakers == null || piece.Speakers.Length == 0)) return true;
+        return false;
+    }
+
+    private static bool SamePlace(GardenMark a, GardenMark b)
+    {
+        foreach (var p in a.Pieces)
+            foreach (var q in b.Pieces)
+                if (p.StartS == q.StartS) return true;
+        return false;
     }
 
     private static void Daisy(DrawingContext dc, double x, double y, double radius, IReadOnlyList<Brush> colors, int count)
@@ -186,7 +283,7 @@ public sealed partial class GardenStrip
         {
             double a = i * Math.Tau / count;
             double r = radius * (.86 + .14 * Math.Cos(a * 3));
-            Line(dc, colors[i % colors.Count], Math.Max(.65, radius / 7),
+            Line(dc, colors[i % colors.Count], Math.Round(Math.Max(.65, radius / 7), 1),
                 new(x + Math.Cos(a) * radius * .57, y + Math.Sin(a) * radius * .57),
                 new(x + Math.Cos(a) * r, y + Math.Sin(a) * r));
         }
@@ -194,7 +291,9 @@ public sealed partial class GardenStrip
 
     private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, double now)
     {
-        var colors = mark.Speakers.Select(s => SpeakerBrush.Find(s)).DefaultIfEmpty(Muted).ToArray();
+        var colors = new Brush[Math.Max(1, mark.Speakers.Count)];
+        colors[0] = Muted;
+        for (int i = 0; i < mark.Speakers.Count; i++) colors[i] = ColorFor(mark.Speakers[i]);
         Line(dc, colors[0], .8, new(x, Ground), new(x, y));
         if (mark.Sign == WorkSigns.Unknown)
         {
@@ -203,7 +302,7 @@ public sealed partial class GardenStrip
             dc.DrawRectangle(null, Pen(Muted), new Rect(x - count * 1.8, y + 1, count * 3.6, 4));
             for (int i = 0; i < count; i++)
             {
-                var brush = people.Length == 0 ? Muted : SpeakerBrush.Find(people[(i + (people.Length > 5 ? (int)(now * 2) : 0)) % people.Length]);
+                var brush = people.Length == 0 ? Muted : ColorFor(people[(i + (people.Length > 5 ? (int)(now * 2) : 0)) % people.Length]);
                 Daisy(dc, x + (i - (count - 1) / 2.0) * 3.6, y, 2.1 * visibility, [brush], 8);
             }
         }
@@ -214,6 +313,17 @@ public sealed partial class GardenStrip
         else
         {
             Daisy(dc, x, y, 5 * visibility, colors, 12);
+            if (mark.Sign == WorkSigns.Overlap && HasUnknown(mark)) dc.DrawEllipse(Muted, null, new(x, y), 1.4, 1.4);
+            foreach (int id in mark.Speakers)
+                if (Math.Abs(id) > 6)
+                {
+                    int count = 1 + (Math.Abs(id) - 7) / 6 % 5;
+                    for (int i = 0; i < count; i++)
+                    {
+                        double angle = i * Math.Tau / count;
+                        dc.DrawEllipse(Ink, null, new(x + Math.Cos(angle) * (count == 1 ? 0 : 1.7), y + Math.Sin(angle) * (count == 1 ? 0 : 1.7)), .65, .65);
+                    }
+                }
             if (mark.Sign == WorkSigns.Weak) Text(dc, "?", x + 5, y - 9, 9);
         }
     }
@@ -223,7 +333,7 @@ public sealed partial class GardenStrip
         dc.PushTransform(new TranslateTransform(x, ground));
         if (reverse) dc.PushTransform(new ScaleTransform(-1, 1));
         dc.PushOpacity(reveal);
-        Path(dc, Accent, 1.6, "M-10,-10 Q-10,-19 0,-19 Q8,-19 10,-11 M-6,-19 V-27 Q-6,-29 -3,-29 H6 Q9,-29 9,-26 V-17 M-10,-29 Q1,-31 12,-29 M7,-26 V-20 M10,-17 H18 Q23,-17 23,-12 V-7 H10 M20,-14 V-10 M15,-17 V-23 Q15,-25 17,-25 H18");
+        dc.DrawGeometry(null, Pen(Accent, 1.6), TractorBody);
         dc.DrawEllipse(null, Pen(Accent, 1.3), new(19, -5), 4.5, 4.5);
         for (int i = 0; i < 4; i++)
         {
@@ -233,12 +343,12 @@ public sealed partial class GardenStrip
         double d = Math.Clamp(depth, -2.5, 12);
         double phi = Math.PI - Math.Asin(Math.Clamp((10 + d) / Math.Sqrt(388), -1, 1)) - Math.Atan2(18, -8);
         if (mower)
-            Path(dc, Accent, 1.4, "M23,-7 L29,-3 H35 M23,-3 H35 M23,-3 V0 M26,-3 V0 M29,-3 V0 M32,-3 V0 M35,-3 V0");
+            dc.DrawGeometry(null, Pen(Accent, 1.4), MowerBody);
         else
         {
             dc.PushTransform(new TranslateTransform(-7, -10));
             dc.PushTransform(new RotateTransform(phi * 180 / Math.PI));
-            Path(dc, Accent, 1.5, "M0,0 L-5,2 L-8,-1 M-5,2 L-8,18 M-5,13 Q-4,17 -8,18 L-4,14");
+            dc.DrawGeometry(null, Pen(Accent, 1.5), PlowBody);
             dc.Pop(); dc.Pop();
         }
         int pose = model.DriverPose;
@@ -247,10 +357,12 @@ public sealed partial class GardenStrip
         Line(dc, Ink, 1.1, new(hx - 3, -25), new(hx + 4, -25));
         Line(dc, Ink, 1.1, new(hx - 3, -17), new(hx, -21), new(hx + 4, -17));
         if (noSpeech) Line(dc, Ink, 1, new(hx - 9, -23), new(hx - 6, -19), new(hx, -21), new(hx + 6, -19), new(hx + 9, -23));
-        if (pose == 2 && !noSpeech)
+        if ((pose == 2 || Now - extinguishAt < .45) && !noSpeech)
         {
-            Line(dc, Muted, .8, new(hx + 1, -22), new(hx + 5, -23));
-            dc.DrawEllipse(Accent, null, new(hx + 5, -23), .7, .7);
+            double extinguish = pose == 2 ? 0 : Ease((Now - extinguishAt) / .45);
+            Line(dc, Muted, .8, new(hx + 1, -22), new(hx + 5, -23 + 9 * extinguish));
+            dc.PushOpacity(1 - extinguish);
+            dc.DrawEllipse(Accent, null, new(hx + 5, -23 + 9 * extinguish), .7, .7);
             for (int i = 0; i < 3; i++)
             {
                 double p = ((busy ? lastFrame : Now) + i * .4) % 1.2 / 1.2;
@@ -259,6 +371,7 @@ public sealed partial class GardenStrip
                 dc.Pop();
             }
         }
+        if ((pose == 2 || Now - extinguishAt < .45) && !noSpeech) dc.Pop();
         if (passenger)
         {
             dc.DrawEllipse(null, Pen(Ink), new(-4, -24), 2.6, 2.6);
@@ -266,7 +379,7 @@ public sealed partial class GardenStrip
             Line(dc, Accent, 1, new(-13, -5), new(-8, -8));
             dc.DrawEllipse(null, Pen(Accent), new(-24, -2), 1.7, 1.7);
             dc.DrawEllipse(null, Pen(Accent), new(-16, -2), 1.7, 1.7);
-            for (int i = 0; i < 3; i++) Daisy(dc, -24 + i * 4, -8, 2, [SpeakerBrush.Find(i + 1)], 8);
+            DrawBoxFlowers(dc, -24, -8);
         }
         dc.Pop();
         for (int i = 0; i < 24; i++)
@@ -293,9 +406,9 @@ public sealed partial class GardenStrip
     {
         double step = moving ? Math.Sin(now * 18) * 3 : 0;
         dc.PushTransform(new TranslateTransform(x, ground));
-        dc.DrawEllipse(null, Pen(Ink, 1.2), new(0, -13), 3.5, 3.8);
+        dc.DrawEllipse(null, Pen(Ink, 1.2), new(0, moving ? -13 : -12), 3.5, 3.8);
         dc.DrawEllipse(Ink, null, new(1.2, -14), .55, .55);
-        Path(dc, Ink, .8, emotion == WorkSigns.Sure ? "M-1,-12 Q1,-10 2,-12" : "M-1,-12 H2");
+        dc.DrawGeometry(null, Pen(Ink, .8), emotion == WorkSigns.Sure ? SureFace : emotion == WorkSigns.Weak ? WeakFace : ListeningFace);
         Line(dc, Accent, 1.4, new(0, -9), new(0, -4), new(-2 - step, 0));
         Line(dc, Accent, 1.4, new(0, -4), new(2 + step, 0));
         Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(3, -7), new(4, moving ? -5 : -11));
@@ -303,7 +416,7 @@ public sealed partial class GardenStrip
         dc.DrawEllipse(null, Pen(Accent), new(-20, -1), 1.5, 1.5);
         dc.DrawEllipse(null, Pen(Accent), new(-12, -1), 1.5, 1.5);
         Line(dc, Accent, 1, new(-10, -5), new(-8, -5));
-        for (int i = 0; i < 3; i++) Daisy(dc, -21 + i * 4, -7, 2, [SpeakerBrush.Find(i + 1)], 8);
+        DrawBoxFlowers(dc, -21, -7);
         if (!moving && !busy) Text(dc, "…", 4, -25, 10);
         else if (emotion == WorkSigns.Weak) Text(dc, "?", 4, -25, 10);
         else if (emotion == WorkSigns.Unknown)
@@ -317,6 +430,13 @@ public sealed partial class GardenStrip
             }
         }
         dc.Pop();
+    }
+
+    private void DrawBoxFlowers(DrawingContext dc, double x, double y)
+    {
+        int count = Math.Min(5, Speakers.Length);
+        for (int i = 0; i < count; i++)
+            Daisy(dc, x + i * 10.0 / Math.Max(1, count - 1), y, 1.6, [ColorFor(Speakers[(i + (Speakers.Length > 5 ? (int)(Now * 2) : 0)) % Speakers.Length])], 8);
     }
 
     private void Water(DrawingContext dc, double x, double ground, double now)

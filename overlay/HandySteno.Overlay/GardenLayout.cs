@@ -9,7 +9,28 @@ namespace HandySteno.Overlay;
 /// <param name="Speakers">Speakers it shows, in order; empty for unknown.</param>
 /// <param name="Pieces">Pieces it stands for; more than one when signs were merged.</param>
 public sealed record GardenMark(
-    double X, int Level, string Sign, IReadOnlyList<int> Speakers, IReadOnlyList<WorkSpeakerPiece> Pieces);
+    double X, int Level, string Sign, IReadOnlyList<int> Speakers, IReadOnlyList<WorkSpeakerPiece> Pieces)
+{
+    public bool HasUnknown => Pieces.Any(p => p.Sign == WorkSigns.Unknown || (p.Speaker == null && (p.Speakers == null || p.Speakers.Length == 0)));
+
+    public string Label
+    {
+        get
+        {
+            var names = Speakers.Select(s => $"Собеседник {s}").ToList();
+            if (HasUnknown) names.Add("не понятно, кто говорит");
+            string list = string.Join(", ", names);
+            return Sign switch
+            {
+                WorkSigns.Unknown => "Не понятно, кто говорит",
+                WorkSigns.Weak => $"Похоже: {list}",
+                WorkSigns.Overlap when names.Count >= 2 => $"Говорят вместе: {list}",
+                WorkSigns.Manual => $"Назначен вручную: {list}",
+                _ => list.Length > 0 ? list : "Не понятно, кто говорит"
+            };
+        }
+    }
+}
 
 /// <summary>Places speaker signs on the ribbon above the loudness scale. Pure, no WPF.</summary>
 public static class GardenLayout

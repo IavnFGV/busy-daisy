@@ -84,4 +84,12 @@ public sealed class GardenLayoutTests
         }
         Assert.Equal(pieces.Length, marks.Sum(m => m.Pieces.Count));
     }
+    [Fact]
+    public void MergeKeepsUnknownInLabel()
+    {
+        var marks = GardenLayout.Place(new[] { One(0, 1), One(1, 2), One(2, 3), One(3, 4), One(4, null, WorkSigns.Unknown) }, 1000, 420, Sign);
+        Assert.True(marks[0].HasUnknown);
+        Assert.Contains("Собеседник 1", marks[0].Label);
+        Assert.Contains("не понятно", marks[0].Label);
+    }
 }
