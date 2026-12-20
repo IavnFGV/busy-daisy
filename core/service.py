@@ -29,6 +29,7 @@ from segment import RATE
 from recording_info import read_info, write_info
 from recording_media import read_media, refresh_parts
 from media_jobs import MediaJobs
+from work import Work
 from projects import Projects, ProjectError, ProjectSession
 from session import recording_lock, recover_recordings
 import vd_import
@@ -111,6 +112,7 @@ class CallService:
         self.mic_check = MicCheck(self.microphone_log)
         self.switching = threading.Lock()
         self.publish = publish
+        self.work = Work(self.send)
         self.lock = threading.RLock()
         self.connections = connections or Connections()
         self.desk = Desk(self.lock)
@@ -141,7 +143,7 @@ class CallService:
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
-        self.commands = dict(start=self.start, set_recordings=self.set_recordings,
+        self.commands = dict(work_snapshot=self.work_snapshot, start=self.start, set_recordings=self.set_recordings,
                              keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
@@ -165,7 +167,7 @@ class CallService:
         with self.lock:
             self.file_jobs = None
             self.media_jobs = MediaJobs(self.lock, self.media_ready, progress=self.media_progress,
-                                        blocked=self.file_processing) if recordings else None
+                                        blocked=self.file_processing, work=self.work) if recordings else None
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
                                       before_start=self.media_jobs.defer) if file_settings and recordings else None
             if self.media_jobs is not None:
@@ -183,10 +185,16 @@ class CallService:
 
     def snapshot(self):
         """Give a newly connected interface everything it needs."""
-        with self.lock:
+        with self.lock, self.work.lock:
             session = self.state['session']
             self.send(type='snapshot', state={
-                **self.state, 'session': session and {**session, 'utterances': list(self.utterances.values())}})
+                **self.state, 'work': self.work.snapshot(), 'session': session and {**session, 'utterances': list(self.utterances.values())}})
+
+    def work_snapshot(self, call=None):
+        with self.lock, self.work.lock:
+            for item in self.work.snapshot(call):
+                self.send(type='work', work=item)
+        return True
 
     def update(self, session, **fields):
         with self.lock:
@@ -504,11 +512,14 @@ class CallService:
         with suppress(OSError):
             for call in list_calls(root):
                 folder = root / call['id']
-                if folder == running or call['away']:
+                if folder == running:
+                    continue
+                if call['away']:
+                    self.media_jobs.enqueue(folder)
                     continue
                 file = call.get('file')
                 if call['from_file']:
-                    if not file or file['stage'] != 'done' or not file['source']['path']:
+                    if not file or file['stage'] != 'done':
                         continue
                 elif not call['sound']:
                     continue

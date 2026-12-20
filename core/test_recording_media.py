@@ -106,6 +106,46 @@ class MediaTests(unittest.TestCase):
         self.assertEqual(summary['parts'], cached['parts'])
         self.assertNotIn('loudness', summary)
 
+    def test_work_chunks_match_media_cache(self):
+        from work import Work
+
+        source = self.root / 'video.mp4'
+        write_media(source, 'aac', 'mpeg4', seconds=2)
+        create_import(self.folder, identify(str(source)))
+        write_info(self.folder, dict(kind='video', title='Video', marked=False))
+        data = imported(self.folder)
+        data.update(stage='done', total=2, position=32000)
+        with store(self.folder) as db:
+            checkpoint(db, data)
+        write_transcript(self.folder, [])
+        messages = []
+        work = Work(lambda **message: messages.append(message['work']), clock=lambda: 0)
+        for job in ('loudness', 'frames'):
+            work.queued(self.folder.name, job, 1, 2)
+            work.started(self.folder.name, job)
+        snapshots = []
+
+        def publish(job, **pieces):
+            work.add(self.folder.name, job, **pieces)
+            if not snapshots:
+                snapshots.extend(work.snapshot())
+                messages.clear()
+
+        self.assertEqual(build_media(self.folder, work=publish), 0)
+        for job in ('loudness', 'frames'):
+            work.finish(self.folder.name, job, 'done')
+        loudness, frames = [], []
+        for message in snapshots + messages:
+            add = message.get('add', {})
+            if 'loudness' in add:
+                self.assertEqual(add['loudness']['from'], len(loudness))
+                loudness.extend(add['loudness']['values'])
+            frames.extend(add.get('frames', []))
+        cached = read_media(self.folder)
+        self.assertEqual(loudness, cached['loudness'])
+        self.assertTrue(frames[0]['cover'])
+        self.assertEqual(sorted(frames, key=lambda frame: frame['file']), cached['frames'])
+
     def test_import_video_cache_survives_speaker_edit(self):
         source = self.root / 'video.mp4'
         write_media(source, 'aac', 'mpeg4', seconds=2)

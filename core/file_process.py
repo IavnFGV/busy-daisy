@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from queue import SimpleQueue
 import time
 
 from pipes import write_all
@@ -71,6 +72,7 @@ class Worker(subprocess.Popen):
         self.gate = b'1'
         self.results = {}
         self.progress = None
+        self.work = SimpleQueue()
         self.replies_done = threading.Event()
         self.next_id = 0
         self.request = self.ask(folder, settings)
@@ -100,10 +102,25 @@ class Worker(subprocess.Popen):
                     reply = json.loads(line)
                     if 'loudness_ready' in reply:
                         self.progress = reply
+                    elif 'work' in reply:
+                        piece = reply['work']
+                        if 'loudness' in piece:
+                            self.media_progress(piece['loudness'])
+                        self.work.put(piece)
                     else:
                         self.results[reply['id']] = reply['code']
         finally:
             self.replies_done.set()
+
+    def media_progress(self, piece):
+        from recording_media import POINTS
+
+        # Keep the legacy session prefix without sending it from the child.
+        values = list(self.progress['loudness']) if self.progress else [0.] * POINTS
+        start = piece['from']
+        end = start + len(piece['values'])
+        values[start:end] = piece['values']
+        self.progress = dict(loudness=values, loudness_ready=end / POINTS)
 
     def exit_after_replies(self):
         return self.poll() if self.replies_done.is_set() else None
