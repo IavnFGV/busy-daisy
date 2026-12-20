@@ -27,6 +27,7 @@ public sealed partial class GardenStrip : FrameworkElement
     private int[] speakers = [];
     private IReadOnlyList<GardenMark> marks = [];
     private WorkSpeakerPiece?[] barPieces = [];
+    private int?[] barVoices = [];
     private double cachedSpan = -1;
     private double[] nearestChange = [];
     private bool layoutDirty = true;
@@ -132,6 +133,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void AddSpeakers(IReadOnlyList<WorkSpeakerPiece> pieces)
     {
+        ReadyVoice = null;
         model.AddSpeakers(pieces);
         RefreshPieces();
         speakerAt = Now;
@@ -140,6 +142,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void Revise(IReadOnlyList<WorkSpeakerPiece> final)
     {
+        ReadyVoice = null;
         EnsureLayout();
         oldMarks = new();
         foreach (var mark in marks)
@@ -164,6 +167,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void ShowReady(IReadOnlyList<double> loudness, IReadOnlyList<WorkSpeakerPiece> speakers, double durationS)
     {
+        ReadyVoice = null;
         model = GardenModel.Ready(loudness, speakers, durationS);
         planted.Clear();
         started = ready = true;
@@ -224,6 +228,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private void Wake()
     {
+        PlayerChanged?.Invoke();
         if (!Animate) { MotionChanged(); return; }
         InvalidateVisual();
         Tick(IsLoaded);
@@ -303,10 +308,12 @@ public sealed partial class GardenStrip : FrameworkElement
         int bars = Math.Max(1, (int)(Span / 2));
         barPieces = new WorkSpeakerPiece?[bars];
         nearestChange = new double[bars];
+        barVoices = new int?[bars];
         for (int i = 0; i < bars; i++)
         {
             double time = (i + .5) / bars * model.Duration;
             barPieces[i] = model.Pieces.LastOrDefault(p => p.StartS <= time && p.EndS >= time);
+            barVoices[i] = ReadyVoice?.Invoke(time);
             double fraction = (i + .5) / bars;
             nearestChange[i] = marks.Count == 0 ? -1 : marks.MinBy(m => Math.Abs(m.X / Span - fraction))!.X / Span;
         }

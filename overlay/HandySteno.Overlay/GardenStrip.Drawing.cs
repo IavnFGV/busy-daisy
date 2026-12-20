@@ -95,7 +95,10 @@ public sealed partial class GardenStrip
             double x = Left + Span * fraction;
             double height = model.Peak(index) * 20;
             var piece = barPieces[i];
-            Brush brush = piece != null && piece.StartS <= gardener ? ColorFor(piece.Speaker ?? (piece.Speakers is { Length: > 0 } ? piece.Speakers[0] : null)) : Muted;
+            Brush brush = final && ReadyVoice != null ? ColorFor(barVoices[i])
+                : piece != null && piece.StartS <= gardener
+                    ? ColorFor(piece.Speaker ?? (piece.Speakers is { Length: > 0 } ? piece.Speakers[0] : null))
+                    : Muted;
             double rise = stopped ? 0 : final ? 1 : GardenModel.WaveRise(wave, fraction);
             double baseY = Mix(RopeY(fraction), Ground + 13, rise);
             double shake = 0;
@@ -172,17 +175,20 @@ public sealed partial class GardenStrip
             }
         }
 
-        if (!motion && (!started || stopped && !ready)) Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
+        if (!motion && (!started || stopped && !ready)) WaitingDaisy(dc);
         if (motion)
         {
             if (failed && !ready)
             {
                 dc.PushOpacity(1 - Ease((now - failedAt) / .45));
+                var (ink, accent) = (Ink, Accent);
+                Ink = Accent = Muted;
                 Tractor(dc, X(model.Position), Ground, 0, 0, 1, false, false);
+                (Ink, Accent) = (ink, accent);
                 dc.Pop();
             }
             else if ((stopped && !ready) || !started)
-                Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
+                WaitingDaisy(dc);
             else if (!ready)
             {
                 double intro = resume ? 1 : Ease((now - opened - .12) / .9);
@@ -256,9 +262,14 @@ public sealed partial class GardenStrip
                 Walker(dc, Mix(gx < ActualWidth / 2 ? -25 : ActualWidth + 25, gx, Ease(Math.Min(p * 4, (1 - p) * 4))), Ground, now, p < .3 || p > .75, WorkSigns.Sure);
             }
         }
-        if (final && !failed && model.Received > 0)
+        if (!Embedded && final && !failed && model.Received > 0)
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
-        if (status.Length > 0) Text(dc, status, Left, 2, 11);
+        if (!Embedded && status.Length > 0) Text(dc, status, Left, 2, 11);
+    }
+
+    private void WaitingDaisy(DrawingContext dc)
+    {
+        Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
     }
 
     private static bool HasUnknown(GardenMark mark)

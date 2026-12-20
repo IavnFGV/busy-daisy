@@ -19,7 +19,7 @@
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
-                                                    <Border Height="4" CornerRadius="2" Background="{DynamicResource Accent}"/>
+                                                    <Border Height="4" Margin="13,0,0,0" CornerRadius="2" Background="{DynamicResource Accent}"/>
                                                 </Grid>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
@@ -30,7 +30,7 @@
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
-                                                    <Border Height="4" CornerRadius="2" Background="{DynamicResource Line}"/>
+                                                    <Border Height="4" Margin="0,0,13,0" CornerRadius="2" Background="{DynamicResource Line}"/>
                                                 </Grid>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
@@ -71,34 +71,39 @@
         </Style>
     </UserControl.Resources>
     <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
-        <DockPanel>
-            <TextBlock x:Name="Silence" DockPanel.Dock="Top" Visibility="Collapsed" Margin="4,6,4,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
-            <DockPanel Height="64">
+        <StackPanel>
+            <DockPanel>
                 <Button x:Name="VideoButton" DockPanel.Dock="Right" Content="Видео" Click="OpenVideo" FontSize="13" Visibility="Collapsed"/>
-                <Grid>
-            <DockPanel x:Name="Controls">
-                <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
-                        HorizontalContentAlignment="Left" ToolTip="Пробел">
-                    <StackPanel Orientation="Horizontal">
-                        <local:PlayGlyph x:Name="Glyph" Width="44" Height="44" Margin="0,0,2,0"/>
-                        <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
-                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Текущее время"/>
-                <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>
-                <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
-                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
-                <Grid VerticalAlignment="Center">
-                    <Canvas x:Name="Waveform" IsHitTestVisible="False"/>
-                    <Slider x:Name="Seek" Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
-                            ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
-                    <Canvas x:Name="Seams" IsHitTestVisible="False"/>
-                </Grid>
+                <DockPanel x:Name="Controls" LastChildFill="False">
+                    <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
+                            HorizontalContentAlignment="Left" ToolTip="Пробел">
+                        <StackPanel Orientation="Horizontal">
+                            <local:PlayGlyph x:Name="Glyph" Width="44" Height="44" Margin="0,0,2,0"/>
+                            <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Текущее время"/>
+                    <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>
+                    <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
+                </DockPanel>
             </DockPanel>
-                </Grid>
+            <!-- Ground + 13 - 10 = 99: the middle of a full grass blade. -->
+            <Grid Height="132">
+                <local:GardenStrip x:Name="GardenView" Focusable="True"/>
+                <Slider x:Name="Seek" Height="44" VerticalAlignment="Top" Margin="0,77,0,0"
+                        Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
+                        ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
+                <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
+            </Grid>
+            <DockPanel Margin="13,0,13,6" MinHeight="20">
+                <CheckBox x:Name="SpeakersCheck" DockPanel.Dock="Right" Margin="8,0,0,0"
+                          VerticalAlignment="Center" FontSize="11" Content="Собеседники" IsChecked="True"
+                          Checked="ToggleSpeakers" Unchecked="ToggleSpeakers"/>
+                <TextBlock x:Name="Silence" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="11"
+                           Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
-        </DockPanel>
+        </StackPanel>
     </Border>
 </UserControl>

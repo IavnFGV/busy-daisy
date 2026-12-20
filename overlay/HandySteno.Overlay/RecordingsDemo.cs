@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -125,6 +125,14 @@ internal sealed partial class RecordingsDemo
         for (var i = 0; i < 80 && Application.Current.Windows.OfType<MinutesWindow>().Count() > 1; i++) await Task.Delay(100);
         CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Отдельное окно закрыто, дубликатов нет");
 
+        window.CallsPage.OpenRow("20000000-planerka");
+        await Task.Delay(350);
+        CheckReading(!window.Flight.Unrolling, "Без громкости разворота нет");
+        await FinishPlayerFlight();
+        CheckReading(client.Id == "20000000-planerka" && window.Player.IsVisible && window.Player.Garden.Waiting, "Ромашка ждёт громкость");
+        shot("record-garden-waiting");
+        window.Open(calls: true);
+        await Task.Delay(350);
         var animations = RayMotion.Current.Windows;
         RayMotion.Current.Windows = false;
         try
@@ -149,6 +157,7 @@ internal sealed partial class RecordingsDemo
         shot("project-list");
         window.CallsPage.OpenRow("project-demo-lecture");
         await Task.Delay(900);
+        await FinishPlayerFlight();
         shot("project-open");
         window.FindConversation("карт");
         await Task.Delay(350);
@@ -226,6 +235,7 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1000);
         shot("open-flight");
         await Task.Delay(1200);
+        await FinishPlayerFlight();
         shot("record");
         Note("Распознано и открыто");
         window.FindConversation("подъем");
@@ -241,9 +251,14 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(350);
         window.CallsPage.OpenRow("20000000-zvuk");
         await Task.Delay(1500);
+        await FinishPlayerFlight();
         CheckPlayerKeys();
         await Task.Delay(200);
         shot("record-player");
+        window.Player.SpeakersCheck.IsChecked = false;
+        CheckReading(!window.Player.Garden.ShowSpeakers, "Галочка скрывает знаки");
+        window.Player.SpeakersCheck.IsChecked = true;
+        CheckReading(window.Player.Garden.ShowSpeakers, "Галочка возвращает знаки");
 
         // From the list straight into the player.
         foreach (var turn in new[] { 1, 2 })
@@ -254,6 +269,7 @@ internal sealed partial class RecordingsDemo
             await Task.Delay(420);
             shot($"list-flight-{turn}");
             await Task.Delay(1400);
+            await FinishPlayerFlight();
             Note($"Из списка в плеер, {turn}");
         }
         shot("record-list");
@@ -459,7 +475,7 @@ internal sealed partial class RecordingsDemo
             } : Array.Empty<object>(),
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
-            frames = call["frames"], loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
+            frames = call["frames"], loudness = id == "20000000-planerka" ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
         };
     }
 
@@ -497,6 +513,12 @@ internal sealed partial class RecordingsDemo
         }
         core.Say(new { type = "file_jobs", file_jobs = Jobs() });
         return answers.ToArray();
+    }
+
+    private async Task FinishPlayerFlight()
+    {
+        await window.Flight.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+        await Task.Delay(100);
     }
 
     private void Save(string name, Window? target = null) =>

@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
@@ -14,11 +15,22 @@ public partial class PlayerBar : UserControl
     private bool placing, dragging;
     private int? voice = -1;
     private bool videoButton = true;
+    private string? gardenCall;
+    private IReadOnlyList<double>? gardenPeaks;
+    private WorkSpeakerPiece[] gardenSpeakers = [];
+    private double gardenLength;
+
+    public GardenStrip Garden => GardenView;
 
     public PlayerBar()
     {
         InitializeComponent();
-        Seams.SizeChanged += (_, _) => { DrawSeams(); DrawWaveform(); };
+        Garden.Embedded = true;
+        Garden.PlayerChanged += UpdateGardenState;
+        Seek.Loaded += (_, _) => UpdateKnob();
+        Seams.SizeChanged += (_, _) => DrawSeams();
+        Seek.PreviewMouseRightButtonDown += ForwardGardenRight;
+        Seek.PreviewMouseRightButtonUp += ForwardGardenRight;
         IsVisibleChanged += (_, _) =>
         {
             if (listening != null) Draw();
@@ -44,15 +56,14 @@ public partial class PlayerBar : UserControl
         if (!IsVisible) return;
         var choice = listening.Choice;
         VideoButton.Visibility = videoButton && listening.HasVideo ? Visibility.Visible : Visibility.Collapsed;
-        Silence.Text = choice.Message ?? "";
-        Silence.Visibility = choice.Playable ? Visibility.Collapsed : Visibility.Visible;
+        UpdateGardenState();
         Controls.Visibility = Visibility.Visible;
         PlayButton.IsEnabled = choice.Playable;
         SpeedButton.IsEnabled = choice.Playable;
         PlayButton.ToolTip = choice.Message ?? "Пробел";
         ToolTipService.SetShowOnDisabled(PlayButton, true);
         DrawSeams();
-        DrawWaveform();
+        DrawGarden();
         var playing = listening.Playing;
         PlayText.Text = playing ? "Пауза" : "Слушать";
         Glyph.Playing = playing;
@@ -79,25 +90,51 @@ public partial class PlayerBar : UserControl
         }
     }
 
-    private void DrawWaveform()
+    private void DrawGarden()
     {
-        Waveform.Children.Clear();
-        if (client == null || listening.Length <= 0 || Waveform.ActualWidth <= 26) return;
-        var width = Waveform.ActualWidth - 26;
-        var count = Math.Max(1, (int)(width / 4));
-        var peaks = client.Loudness;
-        for (var i = 0; i < count; i++)
+        if (gardenCall != client.Id || gardenPeaks != null && !PlayerPlan.PlaysUnroll(client.Loudness))
         {
-            var fraction = (i + .5) / count;
-            var speaker = PlayerPlan.Voice(client.Feed, fraction * listening.Length);
-            var peak = peaks is { Count: > 0 } ? Math.Clamp(peaks[(int)(fraction * peaks.Count)], 0, 1) : 0;
-            var height = 3 + peak * 29;
-            var bar = new System.Windows.Shapes.Rectangle { Width = 2, Height = height, RadiusX = 1, RadiusY = 1 };
-            bar.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, speaker == null ? "Muted" : SpeakerBrush.Key(speaker));
-            Canvas.SetLeft(bar, 13 + fraction * width - 1);
-            Canvas.SetTop(bar, (Waveform.ActualHeight - height) / 2);
-            Waveform.Children.Add(bar);
+            gardenCall = client.Id;
+            gardenPeaks = null;
+            Garden.ResetForPlayer();
         }
+        if (client.Loudness is not { Count: > 0 } peaks) return;
+        var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
+        if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
+        gardenPeaks = peaks;
+        gardenLength = listening.Length;
+        gardenSpeakers = speakers;
+        var feed = client.Feed.ToArray();
+        Garden.ShowReady(peaks.Count == GardenModel.Count ? peaks : Enumerable.Range(0, GardenModel.Count)
+            .Select(i => peaks[(int)((i + .5) / GardenModel.Count * peaks.Count)]).ToArray(), speakers, gardenLength);
+        Garden.ReadyVoice = position => PlayerPlan.Voice(feed, position);
+    }
+
+    private void ToggleSpeakers(object sender, RoutedEventArgs e)
+    {
+        if (GardenView != null) Garden.ShowSpeakers = SpeakersCheck.IsChecked == true;
+    }
+
+    private void ForwardGardenRight(object sender, MouseButtonEventArgs e)
+    {
+        var routed = new MouseButtonEventArgs(e.MouseDevice, e.Timestamp, e.ChangedButton)
+        {
+            RoutedEvent = e.RoutedEvent == PreviewMouseRightButtonDownEvent ? MouseRightButtonDownEvent : MouseRightButtonUpEvent,
+            Source = Garden
+        };
+        Garden.RaiseEvent(routed);
+        e.Handled = routed.Handled;
+    }
+
+    private void UpdateGardenState()
+    {
+        Silence.Text = Garden.Status.Length > 0 ? Garden.Status : listening?.Choice.Message ?? "";
+        UpdateKnob();
+    }
+
+    private void UpdateKnob()
+    {
+        if (Knob is { } knob) knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
     }
 
     private void Place()
@@ -115,6 +152,7 @@ public partial class PlayerBar : UserControl
             Seek.Value = position;
             placing = false;
         }
+        UpdateKnob();
         AutomationProperties.SetItemStatus(Seek, CallTime.Format(position));
         var now = PlayerPlan.Voice(client.Feed, position);
         if (now != voice)
