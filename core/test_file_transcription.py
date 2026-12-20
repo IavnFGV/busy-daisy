@@ -75,7 +75,8 @@ class FileTranscriptionTests(unittest.TestCase):
         self.folder = self.enterContext(workspace_temp())
         self.root = self.folder / 'archive'
         self.path = self.folder / 'Тест.wav'
-        soundfile.write(self.path, np.ones(39 * RATE, dtype=np.int16), RATE)
+        # Above the silence peak, or a new file is finished without recognition.
+        soundfile.write(self.path, np.full(39 * RATE, 1000, dtype=np.int16), RATE)
         self.settings = dict(diarization_models=True)
         self.events = Mirror()
         self.calls = Recordings(self.root, self.folder / 'settings.json')

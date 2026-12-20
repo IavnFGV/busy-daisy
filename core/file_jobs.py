@@ -10,12 +10,13 @@ import subprocess
 import threading
 from queue import Empty, SimpleQueue
 
-from archive import NAME
-from file_audio import MediaError, identify, local_attributes, match, media_kind
+from archive import NAME, no_speech
+from file_audio import MediaError, hold_source, identify, local_attributes, match, media_kind, open_sound
 from file_process import Job, Workers
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
 from recording_info import write_info
-from session import new_recording_folder, recording_lock
+from segment import RATE
+from session import new_recording_folder, recording_lock, write_transcript
 
 
 STORAGE = (OSError, sqlite3.Error)
@@ -236,6 +237,10 @@ class FileJobs:
                 if self.before_start is not None:
                     if not self.before_start(None if slot.folder in self.voices else slot.folder):
                         return
+                    if (slot.folder not in self.voices and data['stage'] == 'loading' and
+                            not data['position'] and no_speech(slot.folder, ready=True) == 'silence'):
+                        self.finish_silence(slot, data)
+                        return
                 slot.starting = True
             process = self.start(slot.folder, settings)
         except Exception:
@@ -274,6 +279,18 @@ class FileJobs:
                     else:
                         self.publish(slot, 'running', data)
                     self.positions()
+
+    def finish_silence(self, slot, data):
+        with recording_lock(slot.folder) as free:
+            if not free or imported(slot.folder) != data:
+                return
+            with hold_source(data['source']), open_sound(data['source']['path']) as (duration, _):
+                position = round(duration * RATE)
+                write_transcript(slot.folder, [])
+                data = dict(data, stage='done', total=duration, position=position, done=position, error=None)
+                with store(slot.folder) as db:
+                    checkpoint(db, data)
+        self.finish(slot, 'done', data)
 
     def reap(self, slot, result):
         process = slot.process
