@@ -100,11 +100,9 @@ let canvasWidth = 420, RIGHT = canvasWidth - 40, SPAN = RIGHT - LEFT;
 const SAMPLES = 1000, BAR_STEP = 2, BAR_WIDTH = 1.5, HOLD = .12, SPLIT = .23, MORPH = .4, BUILD = .55, MELT = .3, REWIND = .45;
 const FOLD = HOLD + MORPH + BUILD;
 const GARDENER_MORPH = .45, BOARD = .25, EXIT = .18;
-const LIFT = .18, TURN = .18, RETURN_TRAVEL = 1.55, DROP = .25, GROW = .4;
-const DRIVE_START = BOARD + LIFT + TURN, DRIVE_END = DRIVE_START + RETURN_TRAVEL;
-const WATER_GROW = .15, WATER_DROPS = 6;
-const DESCEND_END = DRIVE_END + DROP + LIFT + EXIT;
-const FOLD_END = DESCEND_END + GARDENER_MORPH, MERGE_END = FOLD_END + .25;
+const LIFT = .18, TURN = .18, RETURN_TRAVEL = 2.1, DROP = .25, GROW = .4;
+const DRIVE_START = BOARD + LIFT + TURN;
+const WATER_TILT = .15, WET_TIME = .8;
 const RIBBON = GROUND - 21;
 const OPEN_SETTLE = .25, OPEN_GROW = .23, OPEN_SEPARATION = 90;
 const VOICE_FOLD = HOLD + SPLIT + OPEN_GROW + GARDENER_MORPH + OPEN_SETTLE;
@@ -517,7 +515,7 @@ function reset() {
     stage: 'opening', age: 0, work: 0, nextBatch: .25,
     target: 0, position: 0, depth: 0, plowVelocity: 0, colorPhase: 0, clock: 0,
     smoke: [], smokeTimer: .35, clods: [], clodTimer: .18,
-    flowerVisibility: $('speakers').checked ? 1 : 0, signTransitions: new Map(), speakerSweep: null, speakerCount: Number($('speaker-count').value), signRows: new Map(), gardenQueue: [], garden: null
+    flowerVisibility: $('speakers').checked ? 1 : 0, signTransitions: new Map(), speakerSweep: null, wetTrail: [], speakerCount: Number($('speaker-count').value), signRows: new Map(), gardenQueue: [], garden: null
   };
   updateLegend();
   if ($('reduced').checked || preferred.matches) completeNow();
@@ -692,7 +690,7 @@ function step(dt) {
   } else if (s.stage === 'lifting' && s.age >= .35) setStage(s.voices ? 'waiting' : 'melting');
   else if (s.stage === 'melting' && s.age >= MELT) setStage(s.voices ? 'waiting' : 'rewinding');
   else if (s.stage === 'waiting' && s.voices.final) setStage('returning');
-  else if (s.stage === 'returning' && s.age >= MERGE_END) setStage('handle');
+  else if (s.stage === 'returning' && s.age >= wateringRoute().mergeEnd) setStage('handle');
   else if (s.stage === 'rewinding' && s.age >= REWIND) setStage('unfolding');
   else if (s.stage === 'unfolding' && s.age >= MORPH) setStage('handle');
   else if (s.stage === 'handle' && s.age >= HANDLE_TIME) setStage('shake');
@@ -774,7 +772,8 @@ function drawBars(g) {
   const gaps = visibleChanges().map(e => ({ x: xFor(e.start_s), gap: signToggle(e).gap }));
   const opening = $('speakers').checked;
   const waves = reducedMotion() ? [] : [...state.signTransitions.values()].flatMap(t =>
-    t.sources.map(start => ({ x: xFor(start), at: t.at + (t.sweep ? .12 * t.target : opening ? .25 : 0), opening: t.target ?? Number(opening) })));
+    t.sources.map(start => ({ x: xFor(start), at: t.at + (t.sweep ? 0 : opening ? .25 : 0), opening: t.target ?? Number(opening) })));
+  const wetEvents = waterEvents();
   for (const [i, b] of state.bars.entries()) {
     if (b.age < 0) continue;
     const growth = 1 - (1 - clamp(b.age / .25)) ** 3;
@@ -799,6 +798,11 @@ function drawBars(g) {
         * decay * Math.sin(TAU * 2.5 * p) * Math.min(1, (1 - p) / .9) ** 2;
       if (Math.abs(swing) > Math.abs(shake)) shake = swing;
     }
+    for (const event of wetEvents) {
+      const distance = b.x - event.x;
+      const bend = Math.sign(distance) * .28 * clamp(1 - Math.abs(distance) / 9) * wetStrength(event.since);
+      if (Math.abs(bend) > Math.abs(shake)) shake = bend;
+    }
     g.save();
     g.translate(b.x, ropeY(b.x));
     g.rotate(angle);
@@ -807,7 +811,10 @@ function drawBars(g) {
     } else {
       const rise = height * q;
       const down = lerp(depth, height * .18, q);
+      g.save();
+      g.rotate(shake);
       strokeRay(g, ray(0, down / 2, Math.PI / 2, Math.max(0, down / 2 - .4), 1.25), color, lerp(1, .25, q));
+      g.restore();
       if (rise > 0) {
         const p = clamp((ropePhase(b.x) - .5) * 2);
         const sway = .65 * Math.sin(TAU * p * 2) * (1 - p);
@@ -988,44 +995,39 @@ function stepSpeakerSweep(dt) {
   const sweep = state.speakerSweep;
   if (!sweep) return;
   const { direction, position, velocity } = sweep;
-  const remaining = direction > 0 ? 1 - position : position;
-  const speed = direction * Math.min(.65, Math.sqrt(2 * 12 * remaining));
-  sweep.velocity += clamp(speed - velocity, -12 * dt, 12 * dt);
-  sweep.position = clamp(position + (velocity + sweep.velocity) * dt / 2);
   sweep.facing += clamp(direction - sweep.facing, -10 * dt, 10 * dt);
+  const target = direction > 0 ? 1 - sweep.initial : sweep.initial;
+  const rows = visibleChanges().filter(e => state.signTransitions.get(e.start_s)?.target !== target);
+  const end = direction > 0 ? 1 : 0;
+  if (target) {
+    sweep.velocity = direction * .65;
+    sweep.position = clamp(position + sweep.velocity * dt);
+  } else {
+    const remaining = Math.max(0, direction * (end - position));
+    const speed = direction * Math.min(.65, Math.sqrt(2 * 12 * remaining));
+    sweep.velocity += clamp(speed - velocity, -12 * dt, 12 * dt);
+    sweep.position = clamp(position + (velocity + sweep.velocity) * dt / 2);
+    if (direction * (sweep.position - end) >= 0 || remaining < .0001) sweep.position = end;
+  }
   const a = sweepX(position), b = sweepX(sweep.position);
   if (a !== b) {
-    const target = b > a ? 1 - sweep.initial : sweep.initial;
-    for (const e of visibleChanges()) {
+    if (target) state.wetTrail.push({ a: position, b: sweep.position, at: state.clock, duration: Math.abs(sweep.position - position) / .65 });
+    for (const e of rows) {
       const x = xFor(e.start_s);
       if (x < Math.min(a, b) || x > Math.max(a, b)) continue;
-      if (state.signTransitions.get(e.start_s)?.target === target) continue;
-      state.signTransitions.set(e.start_s, {
-        from: signToggle(e), at: state.clock, target, sweep: true,
-        sources: (e.merged ?? [e]).map(row => row.start_s)
-      });
+      const at = state.clock - dt * (1 - (x - a) / (b - a));
+      state.signTransitions.set(e.start_s, { from: signToggle(e), at, target, sweep: true,
+        sources: (e.merged ?? [e]).map(row => row.start_s) });
     }
   }
   if (sweep.position === (direction > 0 ? 1 : 0)) state.speakerSweep = null;
 }
 function drawSpeakerSweep(g) {
   const sweep = state.speakerSweep;
-  const color = $('theme').value === 'dark' ? '#7cc0ff' : '#3a8fd6';
-  for (const [start, t] of state.signTransitions) {
-    if (!t.sweep || !t.target || !t.sources.length) continue;
-    const x = xFor(start), age = state.clock - t.at;
-    for (let i = 0; i < 4; i++) {
-      const p = (age - i * .018) / .16;
-      if (p < 0 || p >= 1) continue;
-      const dx = (i - 1.5) * 2 * p;
-      const y = lerp(RIBBON - 9, GROUND - 1, p * p);
-      stroke(g, x + dx, y, x + dx + .5, y + 1.8, color, 1 - p, .9);
-    }
-  }
-  g.globalAlpha = 1;
   if (!sweep) return;
   const x = sweepX(sweep.position);
   const facing = Math.abs(sweep.facing) < .05 ? .05 : sweep.facing;
+  const tilt = 1;
   g.save();
   g.translate(x, RIBBON);
   g.scale(.75, .75);
@@ -1034,12 +1036,13 @@ function drawSpeakerSweep(g) {
   if (sweep.target) {
     g.translate(x - 9 * facing, RIBBON - 22);
     g.scale(facing, 1);
-    outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11 M 0 5 L 5 5', 38, 1, tractorColor(), 1.6);
-    g.translate(5, 5);
-    g.rotate(.25);
-    outline(g, 'M -2 -2 H 4 Q 5 -2 5 -1 V 3 H -2 Z M -2 -1 C -7 -3 -7 4 -2 3 M 0 -2 Q 1 -6 4 -2 M 5 1 L 8 -1 L 9 0', 33, 1, tractorColor(), 1.2);
+    outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11', 38, 1, tractorColor(), 1.6);
+    drawWateringCan(g, tilt);
   }
   g.restore();
+  if (sweep.target) {
+    drawStream(g, canSpout(x, RIBBON, facing, tilt, .75), x, state.clock);
+  }
 }
 function signWidth(e) {
   if (e.sign === 'unknown') return boxWidth(state.speakerCount) + 1;
@@ -1318,7 +1321,7 @@ function finalSignGeometry(e) {
   const x = xFor(e.start_s);
   const toggle = signToggle(e);
   const { growth: visibility } = toggle;
-  const age = state.stage === 'returning' ? state.age - waterTime(e) - WATER_GROW : GROW;
+  const age = state.stage === 'returning' ? state.age - waterTime(e) : GROW;
   const growth = easeOut(clamp(age / GROW));
   const root = ropeY(x);
   const y = lerp(root, lerp(GROUND - 10, signRowY(e), growth), toggle.height ?? visibility) - (toggle.lift ?? 0);
@@ -1612,94 +1615,114 @@ function drawGardenSign(g, garden, petals) {
   }
 }
 function wateringRoute() {
-  const rows = state.voices.final.filter((e, i, all) => isChange(all, i)).reverse();
-  const stops = [];
-  for (const e of rows) {
-    const x = xFor(e.start_s);
-    const previous = stops.at(-1);
-    if (previous && previous.right - x <= 10) {
-      previous.rows.push(e);
-      previous.x = (previous.right + x) / 2;
-    } else stops.push({ x, right: x, rows: [e] });
-  }
-  const start = RIGHT + 2, end = LEFT + 7.5;
-  const dwell = Math.min(.15, RETURN_TRAVEL * .64 / stops.length);
-  const travel = RETURN_TRAVEL - dwell * stops.length;
-  const knots = [{ time: DRIVE_START, x: start }];
-  let time = DRIVE_START, x = start;
-  for (const stop of stops) {
-    time += travel * (x - stop.x) / (start - end);
-    stop.at = time;
-    knots.push({ time, x: stop.x });
-    time += dwell;
-    knots.push({ time, x: stop.x });
-    x = stop.x;
-  }
-  knots.push({ time: DRIVE_END, x: end });
-  return { stops, knots, dwell };
+  const start = RIGHT + 2, end = LEFT;
+  const driveEnd = DRIVE_START + RETURN_TRAVEL;
+  const descendEnd = driveEnd + DROP + LIFT + EXIT;
+  const foldEnd = descendEnd + GARDENER_MORPH;
+  return { start, end, driveEnd, descendEnd, foldEnd, mergeEnd: foldEnd + .25 };
 }
 function returnNozzle(age, route) {
-  const { knots } = route;
-  for (let i = 1; i < knots.length; i++) {
-    const a = knots[i - 1], b = knots[i];
-    if (age <= b.time) return lerp(a.x, b.x, ease(clamp((age - a.time) / (b.time - a.time))));
-  }
-  return knots.at(-1).x;
+  return lerp(route.start, route.end, clamp((age - DRIVE_START) / RETURN_TRAVEL));
 }
 function waterTime(e) {
   const row = (e.merged ?? [e]).at(-1);
   const route = wateringRoute();
-  const stop = route.stops.find(s => s.rows.includes(row));
-  return stop.at + .025;
+  return DRIVE_START + RETURN_TRAVEL * (route.start - xFor(row.start_s)) / (route.start - route.end);
 }
-function watered(e) { return state.age >= waterTime(e) + WATER_GROW; }
+function watered(e) { return state.age >= waterTime(e); }
 function wateringTilt(age, route) {
-  let tilt = 0;
-  for (const stop of route.stops) {
-    const since = age - stop.at;
-    tilt = Math.max(tilt, ease(clamp(since / .025)) *
-      (1 - ease(clamp((since - route.dwell + .025) / .025))));
-  }
-  return tilt;
+  return ease(clamp((age - DRIVE_START + WATER_TILT) / WATER_TILT)) *
+    (1 - ease(clamp((age - route.driveEnd) / WATER_TILT)));
 }
-function drawWater(g, route, age) {
+function drawWateringCan(g, tilt) {
+  const hand = lerp(5, 11, tilt);
+  outline(g, `M 0 5 L ${hand * .55} 3 L ${hand} 5`, 16, 1, tractorColor(), 1.6);
+  g.save();
+  g.translate(hand, 5);
+  g.rotate(tilt * 40 * Math.PI / 180);
   const color = $('theme').value === 'dark' ? '#7cc0ff' : '#3a8fd6';
-  for (const stop of route.stops) {
-    const since = age - stop.at;
-    for (const e of stop.rows) {
-      const x = xFor(e.start_s);
-      for (let i = 0; i < WATER_DROPS; i++) {
-        const emitted = stop.at + .025 + i * (route.dwell - .05) / (WATER_DROPS - 1);
-        const p = (age - emitted) / DROP;
-        if (p < 0 || p >= 1) continue;
-        const originX = returnNozzle(emitted, route);
-        const originY = RIBBON - 15;
-        const bow = -3 * 4 * p * (1 - p);
-        const dropX = lerp(originX, x, p) + bow;
-        const y = lerp(originY, GROUND - 1, p * p);
-        const angle = Math.atan2(2 * (GROUND - 1 - originY) * p, x - originX - 12 * (1 - 2 * p));
-        stroke(g, dropX, y, dropX + 2 * Math.cos(angle), y + 2 * Math.sin(angle), color, .95, 1.15);
-      }
-      const splash = since - .025 - DROP;
-      const lastHit = route.dwell - .05;
-      if (splash >= 0 && splash < lastHit + .6) {
-        const wet = clamp(splash / .08) * (1 - clamp((splash - lastHit) / .6));
-        g.fillStyle = color;
-        g.globalAlpha = .23 * wet;
-        g.beginPath();
-        g.ellipse(x, GROUND, 4, 1.4, 0, 0, TAU);
-        g.fill();
-      }
-      for (let i = 0; i < 3; i++) {
-        const p = (splash - i * .055) / .25;
-        if (p < 0 || p >= 1) continue;
-        const dx = (i === 1 ? 1 : -1) * (3 + i) * p;
-        const y = GROUND - 1 - (3 + i % 2) * 4 * p * (1 - p);
-        stroke(g, x + dx, y, x + dx + (dx < 0 ? -1 : 1), y - .5, color, 1 - p, 1);
-      }
+  outline(g, 'M -3 -3 H 4 Q 6 -3 6 -1 V 4 H -3 Z M -3 -2 C -10 -4 -10 5 -3 4 M -1 -3 Q 1 -8 4 -3 M 6 1 L 12 -1 L 13 0 M 13 -1 V 1', 49, 1, color, 1.65);
+  g.restore();
+}
+function canSpout(x, ground, facing, tilt, scale = 1) {
+  const angle = tilt * 40 * Math.PI / 180;
+  return { x: x + scale * facing * (-9 + lerp(5, 11, tilt) + 13 * Math.cos(angle)),
+    y: ground + scale * (-17 + 13 * Math.sin(angle)) };
+}
+function drawStream(g, origin, x, since) {
+  const color = $('theme').value === 'dark' ? '#7cc0ff' : '#3a8fd6';
+  const point = p => ({ x: lerp(origin.x, x, p) + 3 * Math.sin(Math.PI * p),
+    y: lerp(origin.y, GROUND - .5, p * p) });
+  g.save();
+  g.strokeStyle = color;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(origin.x, origin.y);
+  for (let i = 1; i <= 20; i++) {
+    const pos = point(i / 20);
+    g.lineTo(pos.x, pos.y);
+  }
+  g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const p = (since * 4 + i / 4) % 1;
+    const a = point(p), b = point(Math.min(1, p + .075));
+    stroke(g, a.x, a.y, b.x, b.y, '#e3f5ff', .9, .65);
+  }
+  for (let i = 0; i < 4; i++) {
+    const p = (since * 8 + i / 4) % 1;
+    const a = point(.82 + .18 * p);
+    stroke(g, a.x + (i - 1.5) * 1.1 * p, a.y, a.x + (i - 1.5) * 1.5 * p, a.y + 1, color, 1 - p, .85);
+  }
+  for (let i = 0; i < 5; i++) {
+    const p = (since / .22 + i / 5) % 1;
+    const dx = (i % 2 ? 1 : -1) * (2 + i * .65) * p;
+    const y = GROUND - .5 - (2 + i % 3) * 4 * p * (1 - p);
+    stroke(g, x + dx, y, x + dx + Math.sign(dx), y - .5, color, 1 - p, .9);
+  }
+  g.restore();
+}
+function wetStrength(since) {
+  return since < 0 ? 0 : 1 - clamp(since / WET_TIME);
+}
+function drawWetGround(g, x, since) {
+  const wet = wetStrength(since);
+  if (wet <= 0) return;
+  g.save();
+  g.fillStyle = $('theme').value === 'dark' ? '#101b26' : '#355467';
+  g.globalAlpha = .45 * wet;
+  g.beginPath();
+  g.ellipse(x, GROUND, 2, 1.3, 0, 0, TAU);
+  g.fill();
+  g.restore();
+}
+function waterEvents() {
+  const events = new Map();
+  function addTrail(a, b, since, duration) {
+    if (a === b) return;
+    const left = Math.max(LEFT, Math.min(a, b));
+    const right = Math.min(RIGHT, Math.max(a, b));
+    for (let x = LEFT + 2 * Math.ceil((left - LEFT) / 2); x <= right; x += 2) {
+      const age = since + duration * (1 - (x - a) / (b - a));
+      if (age >= 0 && age < WET_TIME) events.set(x, { x, since: age });
     }
   }
-  g.globalAlpha = 1;
+  if (state.stage === 'returning' && state.age >= DRIVE_START) {
+    const route = wateringRoute();
+    const elapsed = clamp(state.age - DRIVE_START, 0, RETURN_TRAVEL);
+    const recent = Math.max(0, state.age - DRIVE_START - WET_TIME);
+    if (recent <= elapsed) {
+      addTrail(returnNozzle(DRIVE_START + recent, route), returnNozzle(DRIVE_START + elapsed, route),
+        state.age - DRIVE_START - elapsed, elapsed - recent);
+    }
+  }
+  for (const { a, b, at, duration } of state.wetTrail) {
+    addTrail(sweepX(a), sweepX(b), state.clock - at, duration);
+  }
+  return [...events.values()];
+}
+function drawWater(g, route, age, tx, ground, facing) {
+  if (age < DRIVE_START || age > route.driveEnd) return;
+  drawStream(g, canSpout(tx, ground, facing, 1), returnNozzle(age, route), age - DRIVE_START);
 }
 function drawVoices(g, petals) {
   const v = state.voices;
@@ -1714,10 +1737,10 @@ function drawVoices(g, petals) {
     const left = sweep && sweep.initial ? edge : LEFT;
     const right = sweep && !sweep.initial ? edge : RIGHT;
     stroke(g, left, RIBBON, right, RIBBON, palette.rest, .35 * (sweep ? 1 : visibility) * opacity, .65);
-    if (returning && state.age < DESCEND_END) {
+    if (returning && state.age < wateringRoute().descendEnd) {
       g.save();
       g.setLineDash([2, 3]);
-      const fade = opacity * (1 - ease(clamp((state.age - DRIVE_END) / (DROP + LIFT))));
+      const fade = opacity * (1 - ease(clamp((state.age - wateringRoute().driveEnd) / (DROP + LIFT))));
       stroke(g, LEFT, RIBBON, RIGHT, RIBBON, getComputedStyle(document.documentElement).getPropertyValue('--line').trim(), fade, 1);
       g.restore();
       g.globalAlpha = 1;
@@ -1766,6 +1789,7 @@ function render(canvas, scale) {
   const s = state;
   drawGround(g);
   drawBars(g);
+  for (const event of waterEvents()) drawWetGround(g, event.x, event.since);
   drawVoices(g, scale === 1 ? 12 : 24);
   if (s.garden) drawGardener(g, s.garden, scale === 1 ? 12 : 24);
   drawSmoke(g);
@@ -1798,16 +1822,16 @@ function render(canvas, scale) {
     const turn = ease(clamp((age-BOARD-LIFT)/TURN));
     const route = wateringRoute();
     const nozzle = returnNozzle(age, route);
-    const drive = clamp((route.knots[0].x - nozzle) / (route.knots[0].x - route.knots.at(-1).x));
-    const down = ease(clamp((age-DRIVE_END-DROP)/LIFT));
-    const exit = ease(clamp((age-DRIVE_END-DROP-LIFT)/EXIT));
+    const drive = clamp((route.start - nozzle) / (route.start - route.end));
+    const down = ease(clamp((age-route.driveEnd-DROP)/LIFT));
+    const exit = ease(clamp((age-route.driveEnd-DROP-LIFT)/EXIT));
     const facing = Math.cos(Math.PI*turn);
     const ground = lerp(lerp(GROUND,RIBBON,lift),GROUND,down);
-    const tx = lerp(wheelX(), nozzle + 5, turn);
+    const tx = lerp(wheelX(), nozzle + 12, turn);
     const gx = lerp(RIGHT,tx-9*facing,board);
-    const fold = clamp((age-DESCEND_END)/GARDENER_MORPH);
-    const merge = clamp((age-FOLD_END)/.25);
-    if (age < DESCEND_END) {
+    const fold = clamp((age-route.descendEnd)/GARDENER_MORPH);
+    const merge = clamp((age-route.foldEnd)/.25);
+    if (age < route.descendEnd) {
       drawReturningTractor(g,tx,ground,(wheelX()-tx)/ROLL_R,facing,1,1,ease(clamp((board-.4)/.6)));
       const passengerX = tx-9*facing;
       const headY = ground-22;
@@ -1818,14 +1842,10 @@ function render(canvas, scale) {
         g.save();
         g.translate(passengerX,headY);
         g.scale(facing,1);
-        outline(g,'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11 M 0 5 L 5 5',38,1,tractorColor(),1.6);
-        if (age >= DRIVE_START - TURN && age <= DRIVE_END + DROP) {
+        outline(g,'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11',38,1,tractorColor(),1.6);
+        if (age >= DRIVE_START - TURN && age <= route.driveEnd + DROP) {
           const tilt = wateringTilt(age, route);
-          g.save();
-          g.translate(5, 5);
-          g.rotate(lerp(-.6, .25, tilt));
-          outline(g,'M -2 -2 H 4 Q 5 -2 5 -1 V 3 H -2 Z M -2 -1 C -7 -3 -7 4 -2 3 M 0 -2 Q 1 -6 4 -2 M 5 1 L 8 -1 L 9 0',33,1,tractorColor(),1.2);
-          g.restore();
+          drawWateringCan(g, tilt);
         }
         g.restore();
       }
@@ -1843,7 +1863,7 @@ function render(canvas, scale) {
       const split = 1-ease(clamp((merge-.5)*2));
       drawSplit(g,lerp(LEFT,startX,split),lerp(LEFT,LEFT-3,split),wheelY(),split,1-ease(clamp(merge*2)));
     }
-    if (age >= DRIVE_START) drawWater(g, route, age);
+    if (age >= DRIVE_START) drawWater(g, route, age, tx, ground, facing);
     return;
   }
   switch (s.stage) {
@@ -2072,6 +2092,7 @@ function tick(now) {
   else state.clock += dt;
   stepGarden();
   stepSpeakerSweep(dt);
+  state.wetTrail = state.wetTrail.filter(event => state.clock - event.at < WET_TIME);
   const target = $('speakers').checked ? 1 : 0;
   const v = state.flowerVisibility;
   state.flowerVisibility = reducedMotion() ? target : clamp(v + (target ? dt / .5 : -dt / .4));
@@ -2080,9 +2101,9 @@ function tick(now) {
   const waiting = !reducedMotion() && target && state.voices?.final?.some(e => e.sign === 'unknown');
   const moving = !reducedMotion() && [...state.signRows.values()].some(row => row.from !== row.to && state.clock - row.at < ROW_TIME);
   const toggleTime = Math.max(target ? .7 : .55, (target ? .25 : 0) + GRASS_SHAKE + GRASS_RADIUS * GRASS_DELAY);
-  const toggleMoving = [...state.signTransitions.values()].some(t => state.clock - t.at < (t.sweep ? .12 + GRASS_SHAKE + GRASS_RADIUS * GRASS_DELAY : toggleTime));
+  const toggleMoving = [...state.signTransitions.values()].some(t => state.clock - t.at < (t.sweep ? Math.max(WET_TIME, SIGN_GROW, SIGN_CUT) : toggleTime));
   if (!toggleMoving && !state.speakerSweep) state.signTransitions.clear();
-  if (state.stage !== 'done' || state.flowerVisibility !== target || editing || waiting || moving || toggleMoving || state.speakerSweep) raf = requestAnimationFrame(tick);
+  if (state.stage !== 'done' || state.flowerVisibility !== target || editing || waiting || moving || toggleMoving || state.speakerSweep || state.wetTrail.length) raf = requestAnimationFrame(tick);
 }
 
 function resizePlot() {
