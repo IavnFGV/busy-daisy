@@ -164,7 +164,7 @@ public sealed class RaySign : FrameworkElement
         motion.Advance(now);
         if (headerBloom?.Moving == true)
         {
-            headerBloom.Advance(Math.Min(.05, now - bloomAt));
+            headerBloom.Advance(now - bloomAt);
             bloomAt = now;
         }
         ticker.Count();

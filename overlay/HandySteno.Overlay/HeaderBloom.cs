@@ -14,14 +14,15 @@ internal static class HeaderBloom
     public static HeaderBloomKind Next(HeaderBloomKind kind) => (HeaderBloomKind)(((int)kind + 1) % 4);
 
     /// <summary>Rays past the ring fly off; <paramref name="sources"/> gets the ring ray each came from, to keep its color.</summary>
-    public static RayStroke[] Frame(HeaderBloomKind kind, double p, double time, double life, double? phase = null, List<int>? sources = null)
+    public static RayStroke[] Frame(HeaderBloomKind kind, double p, double time, double life, double? phase = null, List<int>? sources = null,
+        double? budProgress = null)
     {
         var home = RaySignShape.Ring(Bars);
         if (p == 0) return home;
         var target = kind switch
         {
             HeaderBloomKind.Flower => Flower(time, life, sources),
-            HeaderBloomKind.Bud => Bud(p, time, life),
+            HeaderBloomKind.Bud => Bud(budProgress ?? p, time, life),
             HeaderBloomKind.Wave => Wave(phase ?? Math.Tau * time / 2.4 * life, life),
             _ => Wind(time, life)
         };
@@ -162,78 +163,92 @@ internal static class HeaderBloom
 
 internal sealed class HeaderBloomMotion
 {
+    private const double Transition = .6;
+    private static double Duration(HeaderBloomKind kind) => kind == HeaderBloomKind.Flower ? 2 : 2 * SignLife.Lap;
     private HeaderBloomKind next = HeaderBloomKind.Flower;
     private HeaderBloomKind kind;
     private bool hovered;
-    private double p, life, time, phase, phaseFrom, phaseHome, from, elapsed;
-    private RayStroke[]? interrupted;
-    private int[] interruptedSources = [];
+    private double time;
+    private RayStroke[]? previous;
+    private int[] previousSources = [];
     private readonly List<int> sources = [];
+    private double progressFrom;
 
-    /// <summary>For each ray past the ring in the last frame, the ring ray it came from.</summary>
     public IReadOnlyList<int> Sources => sources;
-    private double crossfade;
+    public bool Moving => hovered || previous != null;
+    public double Progress => RaySignShape.Mix(progressFrom, hovered ? 1 : 0, Blend);
+    internal HeaderBloomKind Kind => kind;
+    private double Blend => RaySignShape.Smooth(time / Transition);
 
-    public bool Moving => hovered || p > 0;
-    public double Progress => p;
-    public void Enter()
+    public void Enter(bool allowed = true)
     {
+        if (!allowed) { Reset(); return; }
         if (hovered) return;
-        interrupted = p > 0 ? Frame() : null;
-        interruptedSources = [.. sources];
-        crossfade = 0;
+        BeginNext();
+        hovered = true;
+    }
+
+    private void Capture()
+    {
+        var progress = Progress;
+        previous = Frame();
+        previousSources = [.. sources];
+        progressFrom = progress;
+        time = 0;
+    }
+
+    private void BeginNext()
+    {
+        Capture();
         kind = next;
         next = HeaderBloom.Next(next);
-        time = phase = 0;
-        SetHovered(true);
     }
 
-    public void Leave() => SetHovered(false);
-
-    private void SetHovered(bool value)
+    public void Leave()
     {
-        if (hovered == value) return;
-        hovered = value;
-        from = p;
-        elapsed = 0;
-        phaseFrom = phase;
-        phaseHome = Math.Round(phase / Math.Tau) * Math.Tau;
+        if (!hovered) return;
+        Capture();
+        hovered = false;
     }
 
-    public void Advance(double seconds)
+    public void Advance(double seconds, bool allowed = true)
     {
-        elapsed += seconds;
-        var progress = RaySignShape.Smooth(elapsed / .6);
-        p = RaySignShape.Mix(from, hovered ? 1 : 0, progress);
-        life = Math.Clamp(life + seconds / .2 * (hovered ? 1 : -1), 0, 1);
-        var strength = RaySignShape.Smooth(life);
-        if (hovered && p >= .999 || !hovered && p > 0) time += seconds * strength;
-        if (hovered) phase += seconds * strength * Math.Tau / 2.4;
-        else phase = RaySignShape.Mix(phaseFrom, phaseHome, progress);
-        crossfade += seconds;
-        if (crossfade >= .6) interrupted = null;
+        if (!allowed) { Reset(); return; }
+        seconds = Math.Max(0, seconds);
+        while (hovered && time + seconds >= Duration(kind))
+        {
+            seconds -= Duration(kind) - time;
+            time = Duration(kind);
+            BeginNext();
+        }
+        time += seconds;
+        if (time >= Transition) previous = null;
         if (!Moving) Reset();
     }
 
     public RayStroke[] Frame()
     {
         sources.Clear();
-        var rays = HeaderBloom.Frame(kind, p, time, RaySignShape.Smooth(life), phase, sources);
-        if (interrupted == null || p == 0) return rays;
-        sources.AddRange(interruptedSources);
-        var blend = RaySignShape.Smooth(crossfade / .6);
+        var rays = hovered
+            ? HeaderBloom.Frame(kind, 1, time, 1, sources: sources, budProgress: Blend)
+            : RaySignShape.Ring(RaySignShape.LogoBars);
+        if (previous == null || Blend >= 1) return rays;
+        var blend = Blend;
         var count = RaySignShape.LogoBars + 1;
         for (var i = 0; i < count; i++)
-            rays[i] = RaySignShape.Blend(interrupted[i], rays[i], blend);
+            rays[i] = RaySignShape.Blend(previous[i], rays[i], blend);
         for (var i = count; i < rays.Length; i++)
             rays[i] = rays[i] with { Opacity = rays[i].Opacity * blend };
-        return [.. rays, .. interrupted.Skip(count).Select(r => r with { Opacity = r.Opacity * (1 - blend) })];
+        sources.AddRange(previousSources);
+        return [.. rays, .. previous.Skip(count).Select(r => r with { Opacity = r.Opacity * (1 - blend) })];
     }
 
     public void Reset()
     {
         hovered = false;
-        interrupted = null;
-        p = life = time = phase = from = elapsed = crossfade = 0;
+        previous = null;
+        previousSources = [];
+        sources.Clear();
+        time = progressFrom = 0;
     }
 }

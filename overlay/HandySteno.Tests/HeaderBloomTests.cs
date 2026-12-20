@@ -57,4 +57,47 @@ public class HeaderBloomTests
             Assert.Equal(RaySignShape.Ring(RaySignShape.LogoBars), motion.Frame());
         }
     }
+
+    [Fact]
+    public void HeldHoverChangesAfterTwoPetalsAndThenTwoLaps()
+    {
+        var motion = new HeaderBloomMotion();
+        motion.Enter();
+        motion.Advance(1.9);
+        Assert.Equal(HeaderBloomKind.Flower, motion.Kind);
+        motion.Advance(.7);
+        Assert.Equal(HeaderBloomKind.Bud, motion.Kind);
+        motion.Advance(4.2);
+        Assert.Equal(HeaderBloomKind.Wave, motion.Kind);
+        motion.Advance(.6);
+        Assert.Equal(HeaderBloom.Frame(HeaderBloomKind.Wave, 1, .6, 1), motion.Frame());
+        motion.Advance(4.8);
+        Assert.Equal(HeaderBloomKind.Wind, motion.Kind);
+        motion.Leave();
+        motion.Advance(.6);
+        Assert.False(motion.Moving);
+        motion.Enter();
+        Assert.Equal(HeaderBloomKind.Flower, motion.Kind);
+    }
+
+    [Fact]
+    public void InterruptedTransitionReturnsToRingAndDisabledMotionStaysThere()
+    {
+        var motion = new HeaderBloomMotion();
+        motion.Enter(false);
+        motion.Advance(10, false);
+        Assert.False(motion.Moving);
+        motion.Enter();
+        motion.Advance(2.3);
+        var frame = motion.Frame();
+        motion.Leave();
+        Assert.Equal(frame, motion.Frame());
+        motion.Advance(.6);
+        Assert.Equal(RaySignShape.Ring(RaySignShape.LogoBars), motion.Frame());
+        motion.Enter();
+        motion.Advance(.2);
+        motion.Advance(0, false);
+        Assert.False(motion.Moving);
+        Assert.Equal(RaySignShape.Ring(RaySignShape.LogoBars), motion.Frame());
+    }
 }

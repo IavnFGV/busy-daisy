@@ -1,5 +1,6 @@
 ﻿using System.Diagnostics;
 using System.Windows;
+using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 
 namespace HandySteno.Overlay;
@@ -10,9 +11,9 @@ internal sealed class RayHover
     private readonly FrameworkElement? owner;
     private readonly Stopwatch clock = new();
     private readonly RayTicker ticker;
-    private SignMorph morph;
-    private SignLife life;
-    private bool hovered;
+    private SignHoverFrame frame, from;
+    private bool hovered, pressed;
+    private bool Header => owner == null;
     private bool WaveAllowed => Allowed && RayMotion.Current.Allows(RayRole.Wave);
     private bool Allowed => RayMotion.Current.Allows(RayRole.Morph);
 
@@ -20,7 +21,7 @@ internal sealed class RayHover
     {
         this.icon = icon;
         this.owner = owner;
-        morph = Rest;
+        frame = from = SignHoverFrame.Rest(Header);
         ticker = new RayTicker(() => CompositionTarget.Rendering += Frame,
             () => CompositionTarget.Rendering -= Frame);
         icon.IsVisibleChanged += (_, _) => VisibleChanged();
@@ -30,11 +31,10 @@ internal sealed class RayHover
             owner.MouseLeave += (_, _) => Refresh();
             owner.IsKeyboardFocusWithinChanged += (_, _) => Refresh();
             owner.IsEnabledChanged += (_, _) => Refresh();
+            owner.AddHandler(ButtonBase.ClickEvent, new RoutedEventHandler((_, _) => Press()), true);
         }
         VisibleChanged();
     }
-
-    private SignMorph Rest => owner == null ? SignMorph.Daisy : SignMorph.Icon;
 
     private void VisibleChanged()
     {
@@ -50,67 +50,58 @@ internal sealed class RayHover
     private void Refresh()
     {
         if (!icon.IsVisible || !Allowed) Reset();
-        else
-        {
-            if (owner != null)
-                SetHovered(owner.IsEnabled && owner.IsMouseOver, owner.IsEnabled && owner.IsKeyboardFocusWithin);
-            Draw();
-        }
+        else if (owner != null)
+            SetHovered(owner.IsEnabled && owner.IsMouseOver, owner.IsEnabled && owner.IsKeyboardFocusWithin);
+        else Draw();
     }
 
     internal void SetHovered(bool mouse, bool focused = false)
     {
-        hovered = mouse;
-        Start(morph.Hover(mouse || focused, Allowed));
+        if (!mouse && !focused) pressed = false;
+        SetActive((mouse || focused) && !pressed);
     }
 
-    internal void Toggle()
+    internal void Toggle() => SetActive(!hovered);
+    internal void Leave() => SetActive(false);
+
+    private void Press()
     {
-        hovered = true;
-        Start(morph.Toggle(Allowed));
+        pressed = true;
+        Leave();
     }
 
-    internal void Leave()
+    private void SetActive(bool active)
     {
-        hovered = false;
+        if (!Allowed) { Reset(); return; }
+        if (hovered == active) return;
+        hovered = active;
+        from = frame;
+        clock.Restart();
         Draw();
     }
 
     internal void Reset()
     {
-        hovered = false;
-        life = default;
-        Start(Rest);
-    }
-
-    private void Start(SignMorph next)
-    {
-        morph = next;
-        clock.Restart();
+        hovered = pressed = false;
+        frame = from = SignHoverFrame.Rest(Header);
+        clock.Reset();
         Draw();
     }
 
     private void Frame(object? sender, EventArgs e)
     {
+        if (!Allowed) { Reset(); return; }
         var seconds = clock.Elapsed.TotalSeconds;
-        clock.Restart();
-        if (!Allowed)
-        {
-            Reset();
-            return;
-        }
-
-        life = life.Advance(seconds, morph, hovered, WaveAllowed);
-        morph = morph.Advance(seconds);
+        frame = hovered ? from.Enter(seconds, Header, Allowed, WaveAllowed) : from.Return(seconds, Header, Allowed);
         Draw();
     }
 
     private void Draw()
     {
-        if (!WaveAllowed) life = default;
-        icon.Morph = morph.Value;
-        icon.Live = life;
-        if (!ticker.Running) clock.Restart();
-        ticker.Want(morph.Moving || WaveAllowed && (hovered || life.Strength > 0));
+        if (!WaveAllowed) frame = frame with { Life = default };
+        icon.Morph = frame.Morph;
+        icon.Live = frame.Life;
+        icon.Shake = frame.Shake;
+        ticker.Want(hovered || frame != SignHoverFrame.Rest(Header));
     }
 }

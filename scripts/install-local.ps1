@@ -2,7 +2,8 @@
 # Default (fast, under a minute): rebuilds the window, replaces app\ and core\*.py, starts the program again.
 # -Full: builds a trial installer and installs it silently, as an update does: for changes of libraries, models or the installer.
 # -SkipBuild with -Full: installs the last dist\ installer again.
-param([switch]$Full, [switch]$SkipBuild)
+# -As 0.13.0-build.0019: pretend to be that release, to try the update to the newer one with one button.
+param([switch]$Full, [switch]$SkipBuild, [string]$As)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
@@ -48,7 +49,10 @@ if ($Full) {
     if ($code) { throw "Установщик вернул $code. Журнал: dist\install-local.log" }
 }
 else {
-    $version = ([xml](Get-Content "$root\overlay\Directory.Build.props")).Project.PropertyGroup.VersionPrefix
+    # The number of the last release: without it the program counts as built by hand and cannot update itself,
+    # with it the next release is newer and installs with one button, as for everyone.
+    $tag = git -C $root describe --tags --abbrev=0 --match 'v*-build.*' 2>$null
+    $version = if ($As) { $As } elseif ($tag) { $tag.TrimStart('v') } else { ([xml](Get-Content "$root\overlay\Directory.Build.props")).Project.PropertyGroup.VersionPrefix }
     $out = "$root\dist\local-app"
     # Built while the program still runs: it is closed only for the copy.
     dotnet publish "$root\overlay\HandySteno.Overlay" -c Release -r win-x64 --self-contained -o $out -nologo -v q `
