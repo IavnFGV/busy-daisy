@@ -1,0 +1,1112 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ромашка рисует превью видео в списке записей</title>
+<style>
+:root {
+  --bg: #efeee9;
+  --surface: #faf9f7;
+  --tint: #e9e9f5;
+  --ink: #1c1c1c;
+  --muted: #6b6b72;
+  --line: #e2e0dc;
+  --frame-bg: #f3f2ee;
+  --frame-border: #d5d2cb;
+  --frame-border-done: rgba(28, 28, 28, 0.12);
+  --accent: #2b3fc9;
+  --accent-hover: #2233a8;
+  --on-accent: #ffffff;
+  --speaker2: #1b8a6b;
+  --ray-idle: #c9c7c2;
+  --dot-idle: #3a3a40;
+  --halo: rgba(250, 249, 247, 0.78);
+  --badge-bg: rgba(250, 249, 247, 0.9);
+  --badge-ring: rgba(28, 28, 28, 0.1);
+  --shadow: 0 2px 10px rgba(0, 0, 0, 0.06);
+}
+
+[data-theme="dark"] {
+  --bg: #141418;
+  --surface: #1e1e24;
+  --tint: #292b3d;
+  --ink: #f0eff5;
+  --muted: #9898a4;
+  --line: #31313b;
+  --frame-bg: #25252e;
+  --frame-border: #3b3b48;
+  --frame-border-done: rgba(255, 255, 255, 0.13);
+  --accent: #7387ff;
+  --accent-hover: #8798ff;
+  --on-accent: #111320;
+  --speaker2: #36c99e;
+  --ray-idle: #4a4a57;
+  --dot-idle: #9a9aa6;
+  --halo: rgba(30, 30, 36, 0.78);
+  --badge-bg: rgba(24, 24, 31, 0.88);
+  --badge-ring: rgba(255, 255, 255, 0.14);
+  --shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+}
+
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  padding: 28px;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px "Segoe UI Variable Text", "Segoe UI", sans-serif;
+  transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+.wrap {
+  max-width: 760px;
+  margin: 0 auto;
+}
+
+.top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+}
+
+h1 {
+  font-size: 20px;
+  margin: 0 0 6px;
+}
+
+p.lead {
+  color: var(--muted);
+  margin: 0;
+  max-width: 520px;
+  line-height: 1.45;
+  font-size: 14px;
+}
+
+.controls {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: none;
+}
+
+button {
+  font: inherit;
+  font-size: 14px;
+  border-radius: 8px;
+  cursor: pointer;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  padding: 7px 13px;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  transition: background-color 0.15s ease, border-color 0.15s ease;
+}
+
+button:hover {
+  background: var(--tint);
+}
+
+button.primary {
+  background: var(--accent);
+  border-color: transparent;
+  color: var(--on-accent);
+  font-weight: 600;
+}
+
+button.primary:hover {
+  background: var(--accent-hover);
+}
+
+button:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.pane {
+  background: var(--surface);
+  border-radius: 12px;
+  padding: 14px 10px 12px;
+  box-shadow: var(--shadow);
+  transition: background-color 0.2s ease;
+}
+
+.filters {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  margin: 0 6px 8px;
+  font-size: 14px;
+  color: var(--muted);
+}
+
+.chip {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 9px;
+  user-select: none;
+}
+
+.chip.on {
+  background: var(--tint);
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.day {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 6px 8px 6px;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 7px 8px;
+  border-radius: 9px;
+  margin-bottom: 2px;
+  min-height: 72px;
+  transition: background-color 0.12s ease;
+}
+
+.row:hover {
+  background: var(--tint);
+}
+
+.preview {
+  width: 104px;
+  height: 58px;
+  flex: none;
+  position: relative;
+}
+
+.preview.video {
+  border-radius: 7px;
+  overflow: hidden;
+  background: var(--frame-bg);
+}
+
+.preview.video::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: 7px;
+  border: 1px solid var(--frame-border);
+  pointer-events: none;
+  transition: border-color 0.35s ease;
+}
+
+.preview.video.done::after {
+  border-color: var(--frame-border-done);
+}
+
+.preview canvas {
+  display: block;
+  width: 104px;
+  height: 58px;
+}
+
+.words {
+  flex: 1;
+  min-width: 0;
+}
+
+.title {
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.meta {
+  font-size: 13px;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.state {
+  font-size: 13px;
+  color: var(--muted);
+  text-align: right;
+  white-space: nowrap;
+}
+
+.state b {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.acts {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  width: 34px;
+  flex: none;
+  opacity: 0;
+  transition: opacity 0.12s ease;
+}
+
+.row:hover .acts {
+  opacity: 1;
+}
+
+.acts svg {
+  display: block;
+}
+
+.note {
+  font-size: 13px;
+  color: var(--muted);
+  margin: 12px 8px 2px;
+  line-height: 1.45;
+}
+
+.note b {
+  color: var(--ink);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  body, .pane, .row, button, .preview.video::after, .acts {
+    transition: none;
+  }
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div class="top">
+    <div>
+      <h1>Превью видео в списке записей</h1>
+      <p class="lead">Пока кадр считается в фоне, ромашка рисует набросок штрихами цветов будущего кадра, затем картинка проявляется и ромашка садится в угол. У звуковой записи лучи слушают на месте.</p>
+    </div>
+    <div class="controls">
+      <button type="button" class="primary" id="playBtn">Проиграть</button>
+      <button type="button" id="themeBtn" aria-label="Переключить тему">Тёмная тема</button>
+    </div>
+  </div>
+
+  <div class="pane">
+    <div class="filters">
+      <span class="chip on">Все</span>
+      <span class="chip">Звонки</span>
+      <span class="chip">Видео</span>
+      <span class="chip">Звук</span>
+      <span class="chip">Проекты</span>
+    </div>
+    <div class="day">Сегодня</div>
+    <div id="list"></div>
+    <div class="note">
+      <b>По очереди:</b> ждущие строки держат бледную неподвижную ромашку в центре. У видео кадр проявляется поверх наброска за 0,6 с, а ромашка уменьшается и уходит в правый нижний угол.
+    </div>
+  </div>
+</div>
+
+<script>
+const W = 104, H = 58;
+const REVEAL_MS = 600;
+const AUDIO_SETTLE_MS = 450;
+const NS = 'http://www.w3.org/2000/svg';
+
+const ITEMS = [
+  {
+    title: 'Лекция 3. Как читать карту',
+    meta: '10:05, видео, 33 минуты',
+    kind: 'video',
+    scene: 'lecture',
+    calcMs: 2500,
+    doneText: 'Протокол',
+    primaryRays: 19,
+    seed: 17,
+    waypoints: [
+      [15, 13], [38, 12], [15, 27], [63, 13], [16, 44],
+      [89, 14], [39, 45], [90, 29], [60, 45], [90, 43], [75, 39]
+    ]
+  },
+  {
+    title: 'Разбор новой витрины',
+    meta: '14:20, видео, 48 минут',
+    kind: 'video',
+    scene: 'showcase',
+    calcMs: 3600,
+    doneText: 'Протокол',
+    primaryRays: 13,
+    seed: 43,
+    waypoints: [
+      [15, 18], [32, 12], [15, 33], [56, 13], [18, 45],
+      [84, 13], [36, 45], [90, 24], [56, 45], [90, 42], [74, 38]
+    ]
+  },
+  {
+    title: 'Выставка, вопросы',
+    meta: '23:21, звук, 12 минут',
+    kind: 'audio',
+    calcMs: 2300,
+    doneText: '',
+    primaryRays: 14,
+    seed: 71
+  },
+  {
+    title: 'Выставка, осмотр площадки',
+    meta: '23:21, видео, 12 минут',
+    kind: 'video',
+    scene: 'gallery',
+    calcMs: 3100,
+    doneText: 'Протокол',
+    primaryRays: 16,
+    seed: 97,
+    waypoints: [
+      [16, 13], [44, 13], [15, 29], [69, 13], [17, 44],
+      [90, 16], [42, 45], [90, 32], [64, 45], [89, 43], [76, 40]
+    ]
+  }
+];
+
+const reduceQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+const darkQuery = window.matchMedia('(prefers-color-scheme: dark)');
+
+let theme = darkQuery.matches ? 'dark' : 'light';
+let palette = {};
+let dpr = Math.max(2, Math.min(3, window.devicePixelRatio || 1));
+
+function applyTheme(next) {
+  theme = next;
+  document.documentElement.dataset.theme = theme;
+  document.getElementById('themeBtn').textContent = theme === 'dark' ? 'Светлая тема' : 'Тёмная тема';
+  const cs = getComputedStyle(document.documentElement);
+  const pick = (name) => cs.getPropertyValue(name).trim();
+  palette = {
+    frameBg: pick('--frame-bg'),
+    accent: pick('--accent'),
+    speaker2: pick('--speaker2'),
+    rayIdle: pick('--ray-idle'),
+    dotIdle: pick('--dot-idle'),
+    halo: pick('--halo'),
+    badgeBg: pick('--badge-bg'),
+    badgeRing: pick('--badge-ring')
+  };
+  document.querySelectorAll('.dots').forEach((svg) => {
+    const circles = svg.querySelectorAll('circle');
+    circles.forEach((c, i) => c.setAttribute('fill', i === 2 ? palette.accent : palette.dotIdle));
+  });
+  renderAll(performance.now());
+}
+
+function mulberry32(a) {
+  return function() {
+    a |= 0; a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function lerp(a, b, t) { return a + (b - a) * t; }
+function clamp(v, lo, hi) { return v < lo ? lo : v > hi ? hi : v; }
+function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
+function easeInOutQuad(t) { return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2; }
+
+function parseHexColor(hex) {
+  const h = hex.replace('#', '');
+  const n = parseInt(h.length === 3 ? h.split('').map((c) => c + c).join('') : h, 16);
+  return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+}
+
+function mixCssHex(c1, c2, t) {
+  const a = parseHexColor(c1), b = parseHexColor(c2);
+  return `rgb(${Math.round(lerp(a[0], b[0], t))},${Math.round(lerp(a[1], b[1], t))},${Math.round(lerp(a[2], b[2], t))})`;
+}
+
+// Build a rounded zigzag polyline parameterized with gentle corner deceleration.
+function buildZigzagPath(pts) {
+  const dense = [];
+  const cornerR = 5.5;
+  for (let i = 0; i < pts.length; i++) {
+    if (i === 0 || i === pts.length - 1) {
+      dense.push({ x: pts[i][0], y: pts[i][1], turn: 0.4 });
+      continue;
+    }
+    const prev = pts[i - 1], cur = pts[i], next = pts[i + 1];
+    const vx1 = prev[0] - cur[0], vy1 = prev[1] - cur[1];
+    const vx2 = next[0] - cur[0], vy2 = next[1] - cur[1];
+    const len1 = Math.hypot(vx1, vy1), len2 = Math.hypot(vx2, vy2);
+    const r = Math.min(cornerR, len1 * 0.35, len2 * 0.35);
+    const pA = [cur[0] + (vx1 / len1) * r, cur[1] + (vy1 / len1) * r];
+    const pB = [cur[0] + (vx2 / len2) * r, cur[1] + (vy2 / len2) * r];
+    const steps = 8;
+    for (let s = 0; s <= steps; s++) {
+      const u = s / steps, inv = 1 - u;
+      dense.push({
+        x: inv * inv * pA[0] + 2 * inv * u * cur[0] + u * u * pB[0],
+        y: inv * inv * pA[1] + 2 * inv * u * cur[1] + u * u * pB[1],
+        turn: 1 - Math.abs(u - 0.5) * 1.6
+      });
+    }
+  }
+
+  const samples = [];
+  let cumWeight = 0;
+  for (let i = 0; i < dense.length - 1; i++) {
+    const a = dense[i], b = dense[i + 1];
+    const segLen = Math.hypot(b.x - a.x, b.y - a.y);
+    const sub = Math.max(1, Math.ceil(segLen / 1.4));
+    const ang = Math.atan2(b.y - a.y, b.x - a.x);
+    for (let k = 0; k < sub; k++) {
+      const u = k / sub;
+      const ds = segLen / sub;
+      const turn = lerp(a.turn, b.turn, u);
+      cumWeight += ds * (1 + turn * 0.9);
+      samples.push({ x: lerp(a.x, b.x, u), y: lerp(a.y, b.y, u), angle: ang, w: cumWeight });
+    }
+  }
+  const last = dense[dense.length - 1];
+  const prevAng = samples.length ? samples[samples.length - 1].angle : 0;
+  samples.push({ x: last.x, y: last.y, angle: prevAng, w: cumWeight });
+  for (const s of samples) s.t = cumWeight > 0 ? s.w / cumWeight : 0;
+  return samples;
+}
+
+function samplePath(samples, u) {
+  const t = clamp(u, 0, 1);
+  let lo = 0, hi = samples.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (samples[mid].t < t) lo = mid + 1;
+    else hi = mid;
+  }
+  if (lo === 0) return samples[0];
+  const a = samples[lo - 1], b = samples[lo];
+  const span = b.t - a.t || 1;
+  const f = (t - a.t) / span;
+  return { x: lerp(a.x, b.x, f), y: lerp(a.y, b.y, f), angle: b.angle };
+}
+
+function roundRectPath(ctx, x, y, w, h, r) {
+  ctx.beginPath();
+  ctx.moveTo(x + r, y);
+  ctx.arcTo(x + w, y, x + w, y + h, r);
+  ctx.arcTo(x + w, y + h, x, y + h, r);
+  ctx.arcTo(x, y + h, x, y, r);
+  ctx.arcTo(x, y, x + w, y, r);
+  ctx.closePath();
+}
+
+function drawPerson(ctx, cx, headY, headR, coatColor, skinColor, hairColor) {
+  ctx.fillStyle = coatColor;
+  ctx.beginPath();
+  ctx.ellipse(cx, headY + headR * 2.35, headR * 1.85, headR * 1.55, 0, Math.PI, 0);
+  ctx.fill();
+
+  ctx.fillStyle = skinColor;
+  ctx.beginPath();
+  ctx.arc(cx, headY, headR, 0, Math.PI * 2);
+  ctx.fill();
+
+  ctx.fillStyle = hairColor;
+  ctx.beginPath();
+  ctx.arc(cx, headY - headR * 0.14, headR * 0.98, Math.PI * 1.08, Math.PI * 1.92);
+  ctx.fill();
+}
+
+// Invented video frames: simple gradients, room geometry, boards, and circle faces.
+function paintScene(ctx, scene) {
+  if (scene === 'lecture') {
+    const wall = ctx.createLinearGradient(0, 0, W, H);
+    wall.addColorStop(0, '#eee5d6');
+    wall.addColorStop(1, '#d6c8b2');
+    ctx.fillStyle = wall;
+    ctx.fillRect(0, 0, W, H);
+
+    ctx.fillStyle = '#b99368';
+    ctx.fillRect(0, 47, W, 11);
+
+    roundRectPath(ctx, 7, 6, 61, 36, 3);
+    ctx.fillStyle = '#8f6843';
+    ctx.fill();
+
+    const board = ctx.createLinearGradient(9, 8, 66, 40);
+    board.addColorStop(0, '#276152');
+    board.addColorStop(1, '#1b453a');
+    roundRectPath(ctx, 9, 8, 57, 32, 2);
+    ctx.fillStyle = board;
+    ctx.fill();
+
+    ctx.strokeStyle = 'rgba(232, 244, 236, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.ellipse(29, 24, 14, 8, -0.2, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.ellipse(29, 24, 8, 4.4, -0.2, 0, Math.PI * 2);
+    ctx.stroke();
+
+    ctx.strokeStyle = '#f3a15f';
+    ctx.lineWidth = 1.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(16, 33);
+    ctx.quadraticCurveTo(34, 15, 56, 20);
+    ctx.stroke();
+
+    ctx.fillStyle = '#f26d5b';
+    ctx.beginPath();
+    ctx.arc(56, 20, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    drawPerson(ctx, 83, 25, 7.5, '#3348b8', '#f0c0a0', '#4a3628');
+  } else if (scene === 'showcase') {
+    const room = ctx.createLinearGradient(0, 0, W, H);
+    room.addColorStop(0, '#283252');
+    room.addColorStop(1, '#3c4b75');
+    ctx.fillStyle = room;
+    ctx.fillRect(0, 0, W, H);
+
+    roundRectPath(ctx, 8, 7, 48, 40, 3.5);
+    const glow = ctx.createLinearGradient(8, 7, 56, 47);
+    glow.addColorStop(0, '#fbd287');
+    glow.addColorStop(1, '#e38f46');
+    ctx.fillStyle = glow;
+    ctx.fill();
+
+    ctx.fillStyle = '#fff5df';
+    ctx.fillRect(14, 33, 14, 10);
+    ctx.fillRect(34, 29, 15, 14);
+
+    ctx.fillStyle = '#2d5be3';
+    ctx.beginPath();
+    ctx.arc(21, 26, 4.8, 0, Math.PI * 2);
+    ctx.fill();
+
+    ctx.fillStyle = '#d84b47';
+    roundRectPath(ctx, 37, 17, 9, 10, 2);
+    ctx.fill();
+
+    drawPerson(ctx, 71, 25, 6.8, '#1e8c70', '#efc1a2', '#2b2420');
+    drawPerson(ctx, 90, 30, 6.2, '#6957c7', '#e2b192', '#52392c');
+  } else {
+    const sky = ctx.createLinearGradient(0, 0, 0, 41);
+    sky.addColorStop(0, '#dde8f6');
+    sky.addColorStop(1, '#c6d5e8');
+    ctx.fillStyle = sky;
+    ctx.fillRect(0, 0, W, 41);
+
+    const floor = ctx.createLinearGradient(0, 41, 0, H);
+    floor.addColorStop(0, '#d7ccbe');
+    floor.addColorStop(1, '#bdb09e');
+    ctx.fillStyle = floor;
+    ctx.fillRect(0, 41, W, 17);
+
+    roundRectPath(ctx, 33, 8, 38, 29, 2.5);
+    ctx.fillStyle = '#fcfbf8';
+    ctx.fill();
+    ctx.strokeStyle = '#9aa9bd';
+    ctx.lineWidth = 1;
+    ctx.stroke();
+
+    ctx.fillStyle = '#3355d1';
+    ctx.fillRect(38, 13, 12, 9);
+    ctx.fillStyle = '#e0694a';
+    ctx.fillRect(53, 13, 13, 9);
+    ctx.fillStyle = '#269a7a';
+    ctx.fillRect(38, 25, 28, 7);
+
+    drawPerson(ctx, 18, 29, 6.7, '#cb5c43', '#f1c2a3', '#463226');
+    drawPerson(ctx, 86, 30, 6.5, '#2f47b3', '#e6b695', '#2a2730');
+  }
+}
+
+function buildSceneAssets(scene) {
+  const hi = document.createElement('canvas');
+  hi.width = W * dpr;
+  hi.height = H * dpr;
+  const hctx = hi.getContext('2d');
+  hctx.scale(dpr, dpr);
+  paintScene(hctx, scene);
+
+  const lo = document.createElement('canvas');
+  lo.width = W;
+  lo.height = H;
+  const lctx = lo.getContext('2d');
+  paintScene(lctx, scene);
+  const pixels = lctx.getImageData(0, 0, W, H).data;
+
+  return {
+    frameCanvas: hi,
+    colorAt(x, y) {
+      const ix = clamp(Math.round(x), 0, W - 1);
+      const iy = clamp(Math.round(y), 0, H - 1);
+      const idx = (iy * W + ix) * 4;
+      return [pixels[idx], pixels[idx + 1], pixels[idx + 2]];
+    }
+  };
+}
+
+// Draw the 24-ray Stenograf daisy with its bottom-left tail (scaled from 52x52 reference).
+function drawDaisy(ctx, cx, cy, size, opts) {
+  const scale = size / 52;
+  const baseR1 = 17 * scale;
+  const baseR2 = 22 * scale;
+  const rayW = Math.max(0.68, 1.6 * scale);
+  const tailR1 = 24 * scale;
+  const tailR2 = 27.3 * scale;
+  const tailW = Math.max(0.95, 2.4 * scale);
+  const rot = opts.rotation || 0;
+
+  if (opts.haloRadius) {
+    ctx.fillStyle = opts.haloColor;
+    ctx.beginPath();
+    ctx.arc(cx, cy, opts.haloRadius, 0, Math.PI * 2);
+    ctx.fill();
+    if (opts.haloRing) {
+      ctx.strokeStyle = opts.haloRing;
+      ctx.lineWidth = 0.75;
+      ctx.stroke();
+    }
+  }
+
+  ctx.lineCap = 'round';
+  for (let i = 0; i < 24; i++) {
+    const a = (Math.PI * 2 * i) / 24 + rot;
+    const pulse = opts.rayPulse ? opts.rayPulse(i) : 0;
+    const r1 = Math.max(2 * scale, baseR1 - pulse * 0.35);
+    const r2 = baseR2 + pulse;
+    const sin = Math.sin(a), cos = Math.cos(a);
+    ctx.strokeStyle = opts.rayColor(i);
+    ctx.lineWidth = rayW;
+    ctx.beginPath();
+    ctx.moveTo(cx + sin * r1, cy - cos * r1);
+    ctx.lineTo(cx + sin * r2, cy - cos * r2);
+    ctx.stroke();
+  }
+
+  const ta = 4 + (opts.tailTilt || 0);
+  const tsin = Math.sin(ta), tcos = Math.cos(ta);
+  ctx.strokeStyle = opts.tailColor;
+  ctx.lineWidth = tailW;
+  ctx.beginPath();
+  ctx.moveTo(cx + tsin * tailR1, cy - tcos * tailR1);
+  ctx.lineTo(cx + tsin * tailR2, cy - tcos * tailR2);
+  ctx.stroke();
+}
+
+const listEl = document.getElementById('list');
+const rows = ITEMS.map((item) => {
+  const rowEl = document.createElement('div');
+  rowEl.className = 'row';
+
+  const prevEl = document.createElement('div');
+  prevEl.className = `preview ${item.kind}`;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = W * dpr;
+  canvas.height = H * dpr;
+  prevEl.appendChild(canvas);
+
+  const wordsEl = document.createElement('div');
+  wordsEl.className = 'words';
+  const titleEl = document.createElement('div');
+  titleEl.className = 'title';
+  titleEl.textContent = item.title;
+  const metaEl = document.createElement('div');
+  metaEl.className = 'meta';
+  metaEl.textContent = item.meta;
+  wordsEl.append(titleEl, metaEl);
+
+  const stateEl = document.createElement('div');
+  stateEl.className = 'state';
+
+  const actsEl = document.createElement('div');
+  actsEl.className = 'acts';
+  const dotsSvg = document.createElementNS(NS, 'svg');
+  dotsSvg.setAttribute('width', '30');
+  dotsSvg.setAttribute('height', '10');
+  dotsSvg.setAttribute('class', 'dots');
+  [5, 15, 25].forEach((x) => {
+    const c = document.createElementNS(NS, 'circle');
+    c.setAttribute('cx', String(x));
+    c.setAttribute('cy', '5');
+    c.setAttribute('r', '3.3');
+    dotsSvg.appendChild(c);
+  });
+  actsEl.appendChild(dotsSvg);
+
+  rowEl.append(prevEl, wordsEl, stateEl, actsEl);
+  listEl.appendChild(rowEl);
+
+  let assets = null;
+  let path = null;
+  let sketchCanvas = null;
+  if (item.kind === 'video') {
+    assets = buildSceneAssets(item.scene);
+    path = buildZigzagPath(item.waypoints);
+    sketchCanvas = document.createElement('canvas');
+    sketchCanvas.width = W * dpr;
+    sketchCanvas.height = H * dpr;
+  }
+
+  return {
+    item,
+    prevEl,
+    canvas,
+    ctx: canvas.getContext('2d'),
+    stateEl,
+    assets,
+    path,
+    sketchCanvas,
+    sketchCtx: sketchCanvas ? sketchCanvas.getContext('2d') : null,
+    rng: mulberry32(item.seed),
+    stampedSteps: 0,
+    phase: 'waiting',
+    phaseStart: 0
+  };
+});
+
+const TOTAL_STAMPS = 195;
+
+function resetSketch(row) {
+  if (!row.sketchCtx) return;
+  row.sketchCtx.setTransform(1, 0, 0, 1, 0, 0);
+  row.sketchCtx.clearRect(0, 0, row.sketchCanvas.width, row.sketchCanvas.height);
+  row.sketchCtx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  row.rng = mulberry32(row.item.seed);
+  row.stampedSteps = 0;
+}
+
+// Stamp colored ray-strokes ("штрихи-лучи") sampled from the future video frame.
+function stampSketchUpTo(row, progress) {
+  const target = Math.floor(clamp(progress, 0, 1) * TOTAL_STAMPS);
+  const sctx = row.sketchCtx;
+  sctx.lineCap = 'round';
+
+  while (row.stampedSteps < target) {
+    row.stampedSteps++;
+    const u = row.stampedSteps / TOTAL_STAMPS;
+    const pt = samplePath(row.path, u);
+    const rng = row.rng;
+
+    for (let k = 0; k < 3; k++) {
+      const spreadA = rng() * Math.PI * 2;
+      const spreadR = 1.0 + rng() * 9.5;
+      const trailX = pt.x - Math.cos(pt.angle) * 3.2;
+      const trailY = pt.y - Math.sin(pt.angle) * 3.2;
+      const sx = clamp(trailX + Math.cos(spreadA) * spreadR, 2.5, W - 2.5);
+      const sy = clamp(trailY + Math.sin(spreadA) * spreadR * 0.88, 2.5, H - 2.5);
+      const [r, g, b] = row.assets.colorAt(sx, sy);
+
+      const hatchA = -0.46 + (rng() - 0.5) * 0.52;
+      const halfLen = 2.2 + rng() * 1.6;
+      const dx = Math.cos(hatchA) * halfLen;
+      const dy = Math.sin(hatchA) * halfLen;
+
+      sctx.strokeStyle = `rgba(${r},${g},${b},${(0.74 + rng() * 0.2).toFixed(2)})`;
+      sctx.lineWidth = 1.45 + rng() * 0.65;
+      sctx.beginPath();
+      sctx.moveTo(sx - dx, sy - dy);
+      sctx.lineTo(sx + dx, sy + dy);
+      sctx.stroke();
+    }
+  }
+}
+
+function updateRowLabel(row) {
+  if (row.phase === 'waiting') {
+    row.stateEl.textContent = 'В очереди';
+    row.prevEl.classList.remove('done');
+  } else if (row.phase === 'working' || row.phase === 'settling') {
+    const label = row.item.kind === 'video' ? 'Готовим кадр' : 'Слушаем звук';
+    row.stateEl.innerHTML = `<b>${label}</b>`;
+    row.prevEl.classList.remove('done');
+  } else {
+    row.stateEl.textContent = row.item.doneText;
+    row.prevEl.classList.add('done');
+  }
+}
+
+function speakerColor(row, i) {
+  return i < row.item.primaryRays ? palette.accent : palette.speaker2;
+}
+
+function renderVideoRow(row, now) {
+  const ctx = row.ctx;
+  const reduced = reduceQuery.matches;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+  ctx.fillStyle = palette.frameBg;
+  ctx.fillRect(0, 0, W, H);
+
+  const cornerX = W - 12.5, cornerY = H - 12.5;
+  const drawSize = 22.5, cornerSize = 16.5;
+
+  if (row.phase === 'waiting') {
+    drawDaisy(ctx, W / 2, H / 2, drawSize, {
+      rayColor: () => palette.rayIdle,
+      tailColor: palette.rayIdle
+    });
+    return;
+  }
+
+  if (row.phase === 'working') {
+    const elapsed = now - row.phaseStart;
+    if (reduced) {
+      const wake = clamp(elapsed / 300, 0, 1);
+      drawDaisy(ctx, W / 2, H / 2, drawSize, {
+        rayColor: (i) => mixCssHex(palette.rayIdle, speakerColor(row, i), wake),
+        tailColor: mixCssHex(palette.rayIdle, palette.accent, wake)
+      });
+      return;
+    }
+
+    const windupMs = 190;
+    if (elapsed < windupMs) {
+      const e = easeInOutQuad(elapsed / windupMs);
+      const startPt = row.path[0];
+      drawDaisy(ctx, lerp(W / 2, startPt.x, e), lerp(H / 2, startPt.y, e), drawSize, {
+        haloRadius: 10.6,
+        haloColor: palette.halo,
+        rayColor: () => mixCssHex(palette.rayIdle, palette.accent, e),
+        tailColor: mixCssHex(palette.rayIdle, palette.accent, e)
+      });
+      return;
+    }
+
+    const u = clamp((elapsed - windupMs) / (row.item.calcMs - windupMs), 0, 1);
+    stampSketchUpTo(row, u);
+    ctx.drawImage(row.sketchCanvas, 0, 0, W, H);
+
+    const pt = samplePath(row.path, u);
+    const [cr, cg, cb] = row.assets.colorAt(pt.x, pt.y);
+    const paintRgb = `rgb(${cr},${cg},${cb})`;
+    const waveIdx = Math.floor(u * 60) % 24;
+    const tilt = Math.cos(pt.angle) * 0.14;
+
+    drawDaisy(ctx, pt.x, pt.y, drawSize, {
+      haloRadius: 10.8,
+      haloColor: palette.halo,
+      rotation: u * 1.4,
+      tailTilt: tilt,
+      rayColor: (i) => {
+        const dist = Math.min((i - waveIdx + 24) % 24, (waveIdx - i + 24) % 24);
+        return dist <= 3 ? paintRgb : palette.accent;
+      },
+      tailColor: paintRgb
+    });
+    return;
+  }
+
+  if (row.phase === 'settling') {
+    const p = clamp((now - row.phaseStart) / REVEAL_MS, 0, 1);
+    const eImg = easeInOutQuad(p);
+    const ePos = easeOutCubic(p);
+
+    if (!reduced) {
+      stampSketchUpTo(row, 1);
+      ctx.drawImage(row.sketchCanvas, 0, 0, W, H);
+    }
+
+    ctx.save();
+    ctx.globalAlpha = eImg;
+    ctx.drawImage(row.assets.frameCanvas, 0, 0, W, H);
+    ctx.restore();
+
+    if (reduced) {
+      if (1 - eImg > 0.01) {
+        ctx.save();
+        ctx.globalAlpha = 1 - eImg;
+        drawDaisy(ctx, W / 2, H / 2, drawSize, {
+          rayColor: (i) => speakerColor(row, i),
+          tailColor: palette.accent
+        });
+        ctx.restore();
+      }
+      ctx.save();
+      ctx.globalAlpha = eImg;
+      drawDaisy(ctx, cornerX, cornerY, cornerSize, {
+        haloRadius: 9.4,
+        haloColor: palette.badgeBg,
+        haloRing: palette.badgeRing,
+        rayColor: (i) => speakerColor(row, i),
+        tailColor: palette.accent
+      });
+      ctx.restore();
+      return;
+    }
+
+    const endPt = row.path[row.path.length - 1];
+    const cx = lerp(endPt.x, cornerX, ePos);
+    const cy = lerp(endPt.y, cornerY, ePos);
+    const sz = lerp(drawSize, cornerSize, ePos);
+
+    drawDaisy(ctx, cx, cy, sz, {
+      haloRadius: lerp(10.8, 9.4, ePos),
+      haloColor: palette.badgeBg,
+      haloRing: palette.badgeRing,
+      rotation: lerp(1.4, 0, ePos),
+      rayColor: (i) => speakerColor(row, i),
+      tailColor: palette.accent
+    });
+    return;
+  }
+
+  ctx.drawImage(row.assets.frameCanvas, 0, 0, W, H);
+  drawDaisy(ctx, cornerX, cornerY, cornerSize, {
+    haloRadius: 9.4,
+    haloColor: palette.badgeBg,
+    haloRing: palette.badgeRing,
+    rayColor: (i) => speakerColor(row, i),
+    tailColor: palette.accent
+  });
+}
+
+function renderAudioRow(row, now) {
+  const ctx = row.ctx;
+  const reduced = reduceQuery.matches;
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, W, H);
+
+  const audioSize = 38;
+
+  if (row.phase === 'waiting') {
+    drawDaisy(ctx, W / 2, H / 2, audioSize, {
+      rayColor: () => palette.rayIdle,
+      tailColor: palette.rayIdle
+    });
+    return;
+  }
+
+  if (row.phase === 'working') {
+    const elapsed = now - row.phaseStart;
+    const p = clamp(elapsed / row.item.calcMs, 0, 1);
+    const wake = clamp(elapsed / 260, 0, 1);
+    const t = elapsed / 1000;
+
+    let env = 0;
+    if (!reduced) {
+      const attack = clamp(p / 0.14, 0, 1);
+      const release = clamp((1 - p) / 0.2, 0, 1);
+      const speech = 0.58 + 0.42 * Math.sin(t * 7.4) * Math.cos(t * 2.9);
+      env = attack * release * speech;
+    }
+
+    drawDaisy(ctx, W / 2, H / 2, audioSize, {
+      rayPulse: (i) => {
+        if (env <= 0) return 0;
+        const a = (Math.PI * 2 * i) / 24;
+        const wave = 0.5 + 0.3 * Math.sin(a * 3 - t * 9.2) + 0.2 * Math.cos(a * 5 + t * 6.4);
+        return env * (1.1 + 2.9 * wave);
+      },
+      rayColor: (i) => mixCssHex(palette.rayIdle, speakerColor(row, i), wake),
+      tailColor: mixCssHex(palette.rayIdle, palette.accent, wake)
+    });
+    return;
+  }
+
+  if (row.phase === 'settling') {
+    const p = clamp((now - row.phaseStart) / AUDIO_SETTLE_MS, 0, 1);
+    const residual = reduced ? 0 : (1 - easeOutCubic(p)) * 0.7;
+    const t = (now - row.phaseStart) / 1000;
+    drawDaisy(ctx, W / 2, H / 2, audioSize, {
+      rayPulse: (i) => residual * (0.5 + 0.5 * Math.sin(i * 0.8 + t * 5)),
+      rayColor: (i) => speakerColor(row, i),
+      tailColor: palette.accent
+    });
+    return;
+  }
+
+  drawDaisy(ctx, W / 2, H / 2, audioSize, {
+    rayColor: (i) => speakerColor(row, i),
+    tailColor: palette.accent
+  });
+}
+
+function renderRow(row, now) {
+  if (row.item.kind === 'video') renderVideoRow(row, now);
+  else renderAudioRow(row, now);
+}
+
+function renderAll(now) {
+  for (const row of rows) renderRow(row, now);
+}
+
+let activeIdx = -1;
+let rafId = 0;
+let startTimer = 0;
+
+function startRow(idx, now) {
+  activeIdx = idx;
+  if (idx >= rows.length) return;
+  const row = rows[idx];
+  row.phase = 'working';
+  row.phaseStart = now;
+  updateRowLabel(row);
+}
+
+function tick(now) {
+  if (activeIdx >= 0 && activeIdx < rows.length) {
+    const row = rows[activeIdx];
+    const elapsed = now - row.phaseStart;
+    if (row.phase === 'working' && elapsed >= row.item.calcMs) {
+      row.phase = 'settling';
+      row.phaseStart = now;
+      updateRowLabel(row);
+    } else if (row.phase === 'settling') {
+      const settleDur = row.item.kind === 'video' ? REVEAL_MS : AUDIO_SETTLE_MS;
+      if (elapsed >= settleDur) {
+        row.phase = 'done';
+        updateRowLabel(row);
+        renderRow(row, now);
+        startRow(activeIdx + 1, now);
+      }
+    }
+  }
+
+  renderAll(now);
+
+  if (activeIdx < rows.length) {
+    rafId = requestAnimationFrame(tick);
+  } else {
+    rafId = 0;
+  }
+}
+
+function playSequence(delayMs = 120) {
+  if (rafId) { cancelAnimationFrame(rafId); rafId = 0; }
+  if (startTimer) { clearTimeout(startTimer); startTimer = 0; }
+  activeIdx = -1;
+
+  for (const row of rows) {
+    row.phase = 'waiting';
+    row.phaseStart = 0;
+    resetSketch(row);
+    updateRowLabel(row);
+  }
+  renderAll(performance.now());
+
+  startTimer = setTimeout(() => {
+    startTimer = 0;
+    const now = performance.now();
+    startRow(0, now);
+    rafId = requestAnimationFrame(tick);
+  }, delayMs);
+}
+
+document.getElementById('playBtn').addEventListener('click', () => playSequence(60));
+document.getElementById('themeBtn').addEventListener('click', () => {
+  applyTheme(theme === 'dark' ? 'light' : 'dark');
+});
+
+reduceQuery.addEventListener('change', () => renderAll(performance.now()));
+darkQuery.addEventListener('change', (e) => applyTheme(e.matches ? 'dark' : 'light'));
+
+applyTheme(theme);
+playSequence(260);
+</script>
+</body>
+</html>
