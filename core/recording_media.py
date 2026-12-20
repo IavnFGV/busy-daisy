@@ -125,7 +125,7 @@ def envelope(paths, duration, progress=None):
     return result
 
 
-def video_frames(folder, path, duration):
+def video_frames(folder, path, duration, progress=None):
     import av
 
     targets = sorted({round(duration * .1, 6), *np.linspace(0, max(0, duration - .001), min(59, max(1, math.ceil(duration / 10)))).tolist()})
@@ -135,7 +135,8 @@ def video_frames(folder, path, duration):
             return []
         stream = container.streams.video[0]
         origin = (container.start_time or 0) / 1_000_000
-        for target in targets:
+        cover = round(duration * .1, 6)
+        for index, target in sorted(enumerate(targets), key=lambda pair: pair[1] != cover):
             container.seek(round((origin + target) / float(stream.time_base)), stream=stream, backward=True)
             chosen = None
             for frame in container.decode(stream):
@@ -152,16 +153,19 @@ def video_frames(folder, path, duration):
             encoder.width, encoder.height, encoder.pix_fmt = width, height, 'yuvj420p'
             encoder.time_base = stream.time_base
             image.pts = 0
-            name = f'frame-{len(result):02d}.jpg'
+            name = f'frame-{index:02d}.jpg'
             content = b''.join(bytes(packet) for packet in [*encoder.encode(image), *encoder.encode(None)])
             part = folder / (name + '.part')
             part.write_bytes(content)
             part.replace(folder / name)
-            result.append(dict(file=name, at_s=at_s, cover=target == round(duration * .1, 6)))
-    return result
+            frame = dict(file=name, at_s=at_s, cover=target == cover)
+            result.append(frame)
+            if progress:
+                progress(frame)
+    return sorted(result, key=lambda frame: frame['file'])
 
 
-def build_media(folder, progress=None):
+def build_media(folder, progress=None, work=None):
     from archive import PastSession, files, is_away
     from file_transcription import imported
     from recording_info import read_info
@@ -171,7 +175,7 @@ def build_media(folder, progress=None):
         if not free:
             return 2
         if any(is_away(info) for info in files(folder).values()):
-            return 1
+            return 3
         session = PastSession(folder)
         if session.file and session.file['stage'] != 'done':
             return 0
@@ -189,9 +193,24 @@ def build_media(folder, progress=None):
                 paths = [folder / name for name in ('mic.wav', 'system.wav') if (folder / name).exists()]
                 for path in paths:
                     local_attributes(path, strict=True)
-            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration, progress), frames=[])
+            if not paths and work:
+                return 4
+            sent = 0
+
+            def loudness(values, ready):
+                nonlocal sent
+                if progress:
+                    progress(values, ready)
+                count = round(len(values) * ready)
+                if work and count > sent:
+                    work('loudness', at_s=duration * ready, duration_s=duration,
+                         loudness={'from': sent, 'values': values[sent:count]})
+                sent = count
+
+            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration, loudness), frames=[])
             if read_info(folder)['kind'] == 'video' and paths:
-                data['frames'] = video_frames(folder, paths[0], duration)
+                data['frames'] = video_frames(folder, paths[0], duration, lambda frame: work(
+                    'frames', at_s=frame['at_s'], duration_s=duration, frames=[frame]) if work else None)
             write_media(folder, data)
     return 0
 
@@ -199,8 +218,10 @@ def build_media(folder, progress=None):
 if __name__ == '__main__':
     request = json.loads(sys.stdin.readline())
     try:
-        code = build_media(Path(request['folder']), lambda values, ready: print(
-            json.dumps(dict(loudness=values, loudness_ready=ready)), flush=True))
-    except Exception:
-        code = 1
+        code = build_media(Path(request['folder']), work=lambda job, **pieces: print(
+            json.dumps(dict(work=dict(job=job, **pieces))), flush=True))
+    except Exception as error:
+        code = {'offline': 3, 'missing': 4}.get(getattr(error, 'code', None), 1)
+        if isinstance(error, FileNotFoundError):
+            code = 4
     sys.exit(code)
