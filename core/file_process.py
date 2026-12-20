@@ -70,6 +70,7 @@ class Worker(subprocess.Popen):
         script = script or Path(__file__).with_name('file_transcription.py')
         self.gate = b'1'
         self.results = {}
+        self.progress = None
         self.replies_done = threading.Event()
         self.next_id = 0
         self.request = self.ask(folder, settings)
@@ -97,7 +98,10 @@ class Worker(subprocess.Popen):
             with suppress(OSError, ValueError), self.stdout:
                 for line in self.stdout:
                     reply = json.loads(line)
-                    self.results[reply['id']] = reply['code']
+                    if 'loudness_ready' in reply:
+                        self.progress = reply
+                    else:
+                        self.results[reply['id']] = reply['code']
         finally:
             self.replies_done.set()
 

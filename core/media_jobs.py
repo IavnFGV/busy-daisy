@@ -10,8 +10,9 @@ from recording_media import read_media
 
 
 class MediaJobs:
-    def __init__(self, lock, report, start=None):
+    def __init__(self, lock, report, start=None, progress=None):
         self.lock, self.report = lock, report
+        self.progress = progress
         self.start = start or (lambda folder: Worker(folder, {}, script=Path(__file__).with_name('recording_media.py')))
         self.pending = []
         self.process = self.folder = None
@@ -36,6 +37,11 @@ class MediaJobs:
             if self.process is not None:
                 result = self.process.poll()
                 if result is None:
+                    # Only a new portion goes to the window: the list is a thousand numbers.
+                    latest = self.process.progress
+                    if self.progress and latest is not None and latest is not getattr(self.process, 'sent', None):
+                        self.process.sent = latest
+                        self.progress(self.folder, **latest)
                     return
                 folder = self.folder
                 self.process.close()

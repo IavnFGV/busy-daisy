@@ -184,7 +184,7 @@ def write_record(root, record, data):
     return folder, note
 
 
-def run(workspace, root):
+def run(workspace, root, on_moved=None):
     """Moves what has not been moved yet. One unreadable record never stops the rest."""
     if overlap(workspace, root):
         raise ValueError('Папка записей совпадает с папкой Video Descriptor. Выберите другую папку записей.')
@@ -194,10 +194,10 @@ def run(workspace, root):
     with recording_lock(root / LOCK) as free:
         if not free:
             raise Busy
-        return moving(workspace, root)
+        return moving(workspace, root, on_moved)
 
 
-def moving(workspace, root):
+def moving(workspace, root, on_moved=None):
     ledger = read_ledger(root) or dict(records={}, projects={})
     for key, name in marked(root).items():
         ledger['records'].setdefault(key, name)
@@ -235,6 +235,8 @@ def moving(workspace, root):
         ledger['records'][key] = folder.name
         write_ledger(root, ledger)
         report['moved'] += 1
+        if on_moved:
+            on_moved(folder)
         if note:
             report['notes'].append(dict(title=name, reason=note))
     report['projects'] = move_projects(workspace, root, ledger, report)

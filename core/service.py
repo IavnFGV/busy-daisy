@@ -162,7 +162,7 @@ class CallService:
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
                              delete_project_with_calls=self.delete_project_with_calls, open_project=self.open_project,
                              import_vd=self.import_vd, decline_vd=self.decline_vd)
-        self.media_jobs = MediaJobs(self.lock, self.media_ready) if recordings else None
+        self.media_jobs = MediaJobs(self.lock, self.media_ready, progress=self.media_progress) if recordings else None
         self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress,
                                   observe=self.refresh_file) if file_settings and recordings else None
         self.tidying, self.closed = threading.Event(), False
@@ -487,11 +487,16 @@ class CallService:
 
     # Saved calls
 
+    def media_progress(self, folder, **data):
+        with self.lock:
+            if self.session is not None and self.session.folder == folder and not self.active:
+                self.update(self.session, **data)
+
     def media_ready(self, folder):
         data = read_media(folder)
         with self.lock:
             if self.session is not None and self.session.folder == folder and not self.active:
-                self.update(self.session, **data)
+                self.update(self.session, **data, loudness_ready=1 if data['loudness'] else 0)
             self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames']))
             shown = self.session
         if isinstance(shown, ProjectSession) and any(item['id'] == folder.name for item in shown.view['items']):
@@ -698,8 +703,9 @@ class CallService:
             raise CommandError('unavailable', 'Папка Video Descriptor не найдена.')
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', 'Записи Video Descriptor уже переносятся.')
+        moved = []
         try:
-            report = vd_import.run(self.vd_workspace, self.recordings.folder)
+            report = vd_import.run(self.vd_workspace, self.recordings.folder, on_moved=moved.append)
         except Busy:
             raise CommandError('busy', 'Записи Video Descriptor уже переносит другая копия программы.') from None
         except ValueError as error:
@@ -707,6 +713,8 @@ class CallService:
         except (*FILE_STORAGE, KeyError, TypeError) as error:
             raise CommandError('storage', f'Не удалось перенести записи ({type(error).__name__}).') from error
         finally:
+            for folder in moved:
+                self.media_jobs.enqueue(folder)
             self.importing.release()
         self.publish_vd()
         return dict(changed=bool(report['moved'] or report['projects']), report=report)
@@ -1097,6 +1105,8 @@ class CallService:
                 written_bytes=sum(session.written.values()), memory=None, device=None, minutes=None, minutes_items=[])
             self.state['session'].update(session_info)
             self.state['session'].update(read_media(folder))
+            if not self.state['session']['loudness'] and not self.state['session']['read_only']:
+                self.state['session']['loudness_ready'] = 0
             if session.file:
                 job = next((job for job in self.state['file_jobs'] if job['call'] == call), None)
                 if job and session.file['stage'] != 'done':

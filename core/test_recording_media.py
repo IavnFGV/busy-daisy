@@ -60,6 +60,25 @@ class MediaTests(unittest.TestCase):
         self.assertGreater(min(values), .5)
         self.assertEqual(values, envelope([two], 2))
 
+    def test_envelope_reports_completed_prefix_on_both_tracks(self):
+        one, two = self.folder / 'mic.wav', self.folder / 'system.wav'
+        write_media(one, seconds=1, rate=16000)
+        write_media(two, seconds=2, rate=16000)
+        updates = []
+        with patch('recording_media.time.monotonic', side_effect=range(100)):
+            result = envelope([one, two], 2, lambda values, ready: updates.append((values, ready)))
+        self.assertEqual(result, envelope([one, two], 2))
+        self.assertEqual(result, envelope([two], 2))
+        self.assertGreater(len(updates), 1)
+        self.assertEqual(updates[-1], (result, 1))
+        previous = 0
+        for values, ready in updates:
+            self.assertGreaterEqual(ready, previous)
+            count = round(ready * len(result))
+            self.assertEqual(values[:count], result[:count])
+            self.assertEqual(values[count:], [0.0] * (len(result) - count))
+            previous = ready
+
     def test_video_frames_are_relative_small_jpegs_with_cover_and_times(self):
         path = self.root / 'Пример.mp4'
         write_media(path, 'aac', 'mpeg4', seconds=2)
@@ -138,7 +157,8 @@ class MediaTests(unittest.TestCase):
         try:
             service.snapshot()
             service.open_call(self.folder.name)
-            self.assertTrue(mirror.wait(lambda m: len(m.state['session']['loudness']) == 1000, timeout=10))
+            self.assertTrue(mirror.wait(lambda m: m.call_updates and m.state['session'].get('loudness_ready') == 1, timeout=10))
+            self.assertEqual(len(mirror.state['session']['loudness']), 1000)
             self.assertEqual(mirror.call_updates[-1]['call'], self.folder.name)
             before = (self.folder / 'media.json').stat().st_mtime_ns
             service.open_call(self.folder.name)
@@ -155,6 +175,32 @@ class MediaTests(unittest.TestCase):
             self.assertEqual(build_media(self.folder), 0)
             decode.assert_not_called()
         self.assertFalse((self.folder / 'media.json').exists())
+
+    def test_running_worker_updates_only_the_open_recording(self):
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        write_transcript(self.folder, [])
+        mirror = Mirror()
+        with patch.object(MediaJobs, 'watch'):
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
+        try:
+            service.snapshot()
+            service.open_call(self.folder.name)
+            process = Mock()
+            process.poll.return_value = None
+            process.progress = dict(loudness=[.5] * 500 + [0.] * 500, loudness_ready=.5)
+            service.media_jobs.start = Mock(return_value=process)
+            service.media_jobs.tick()
+            service.media_jobs.tick()
+            self.assertEqual(mirror.state['session']['loudness_ready'], .5)
+            self.assertEqual(mirror.state['session']['loudness'], process.progress['loudness'])
+            service.media_progress(self.root / 'other', loudness=[], loudness_ready=0)
+            self.assertEqual(mirror.state['session']['loudness_ready'], .5)
+            self.assertFalse((self.folder / 'media.json').exists())
+        finally:
+            service.close()
 
 
 class SchedulingTests(unittest.TestCase):
