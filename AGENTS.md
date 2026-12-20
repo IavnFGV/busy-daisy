@@ -19,6 +19,7 @@ cd core && ..\runtime\python\python.exe -B -m unittest
 dotnet test overlay/HandySteno.Tests
 python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
 runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   нагрузочный прогон, отчёт без путей и текстов
+runtime\python\python.exe -B scripts\work_watch.py   поток фоновой работы демо-ядра (work, #157): по строке на сообщение, разрывы seq и частота
 powershell -File package.ps1     пробный установщик в dist/
 powershell -File scripts\install-local.ps1   текущее окно и ядро поверх установленного Стенографа, меньше минуты
 powershell -File scripts\install-local.ps1 -Full   то же через пробный установщик (библиотеки, модели, установщик)
