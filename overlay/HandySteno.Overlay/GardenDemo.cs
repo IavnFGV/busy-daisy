@@ -16,6 +16,10 @@ internal sealed class GardenDemo : Window
     private GardenStrip strip = new();
     private CancellationTokenSource? run;
     private readonly string? shots;
+    private bool noAnimation;
+    private readonly ComboBox widths, theme;
+    private readonly CheckBox animation;
+    private static readonly int[] ShotWidths = [372, 420, 900];
 
     public GardenDemo(string? shots)
     {
@@ -29,14 +33,14 @@ internal sealed class GardenDemo : Window
         var controls = new WrapPanel();
         var restart = new Button { Content = "Заново", Margin = new Thickness(4) };
         restart.Click += (_, _) => Restart();
-        var widths = new ComboBox { ItemsSource = new[] { 372, 420, 900 }, SelectedIndex = 1, Margin = new Thickness(4) };
+        widths = new ComboBox { ItemsSource = new[] { 372, 420, 900 }, SelectedIndex = 1, Margin = new Thickness(4) };
         widths.SelectionChanged += (_, _) => Width = (int)widths.SelectedItem;
-        var theme = new ComboBox { ItemsSource = new[] { "Светлая", "Тёмная" }, SelectedIndex = ((App)Application.Current).Dark ? 1 : 0, Margin = new Thickness(4) };
+        theme = new ComboBox { ItemsSource = new[] { "Светлая", "Тёмная" }, SelectedIndex = ((App)Application.Current).Dark ? 1 : 0, Margin = new Thickness(4) };
         theme.SelectionChanged += (_, _) => ((App)Application.Current).ChooseTheme(theme.SelectedIndex == 1 ? "dark" : "light");
         controls.Children.Add(restart);
         controls.Children.Add(widths);
         controls.Children.Add(theme);
-        var animation = new CheckBox { Content = "Анимация", IsChecked = RayMotion.Current.User, Margin = new Thickness(4) };
+        animation = new CheckBox { Content = "Анимация", IsChecked = RayMotion.Current.User, Margin = new Thickness(4) };
         animation.Click += (_, _) => RayMotion.Current.User = animation.IsChecked == true;
         controls.Children.Add(animation);
         page.Children.Add(scenario);
@@ -52,6 +56,8 @@ internal sealed class GardenDemo : Window
             else
             {
                 Directory.CreateDirectory(shots);
+                var app = (App)Application.Current;
+                string? original = app.Options.Theme;
                 for (int i = 0; i < scenario.Items.Count; i++)
                 {
                     scenario.SelectedIndex = i;
@@ -60,6 +66,21 @@ internal sealed class GardenDemo : Window
                     for (int wait = 0; strip.IsMoving && wait < 200; wait++) await Task.Delay(100);
                     Capture(i, "final");
                 }
+                // Without animation the final state must be there as soon as the data is.
+                bool user = RayMotion.Current.User;
+                RayMotion.Current.User = false;
+                animation.IsChecked = false;
+                noAnimation = true;
+                for (int i = 0; i < scenario.Items.Count; i++)
+                {
+                    scenario.SelectedIndex = i;
+                    await Play(i, CancellationToken.None);
+                    Capture(i, "final");
+                }
+                noAnimation = false;
+                RayMotion.Current.User = user;
+                animation.IsChecked = user;
+                app.ChooseTheme(original);
                 Close();
             }
         };
@@ -119,10 +140,10 @@ internal sealed class GardenDemo : Window
             {
                 strip.Stop("skipped", "busy");
                 await Task.Delay(1500, token);
-                if (shots != null) Capture(mode, "busy");
+                if (shots != null && !noAnimation) Capture(mode, "busy");
                 strip.SetPlow(duration * (step + 1) / 10, duration);
             }
-            if (shots != null && step == 7) Capture(mode, "working");
+            if (shots != null && !noAnimation && step == 7) Capture(mode, "working");
         }
         if (mode == 6)
         {
@@ -136,9 +157,32 @@ internal sealed class GardenDemo : Window
         strip.Finish();
     }
 
+    // The strip keeps time by a clock, so this synchronous loop catches one moment in every theme and width.
     private void Capture(int mode, string stage)
     {
         if (shots == null) return;
+        var app = (App)Application.Current;
+        bool dark = app.Dark;
+        double width = Width;
+        foreach (var theme in new[] { "light", "dark" })
+        {
+            this.theme.SelectedIndex = theme == "dark" ? 1 : 0;
+            foreach (int shotWidth in noAnimation ? [420] : ShotWidths)
+            {
+                widths.SelectedItem = shotWidth;
+                UpdateLayout();
+                string name = noAnimation ? $"garden-{mode}-{stage}-noanim-{theme}-{shotWidth}.png" : $"garden-{mode}-{stage}-{theme}-{shotWidth}.png";
+                if (noAnimation && strip.IsMoving) Console.Error.WriteLine($"still moving: {name}");
+                Save(name);
+            }
+        }
+        this.theme.SelectedIndex = dark ? 1 : 0;
+        widths.SelectedItem = (int)width;
+        UpdateLayout();
+    }
+
+    private void Save(string name)
+    {
         var root = (FrameworkElement)Content;
         var dpi = VisualTreeHelper.GetDpi(root);
         var bitmap = new RenderTargetBitmap((int)(root.ActualWidth * dpi.DpiScaleX), (int)(root.ActualHeight * dpi.DpiScaleY),
@@ -149,7 +193,7 @@ internal sealed class GardenDemo : Window
         bitmap.Render(root);
         var encoder = new PngBitmapEncoder();
         encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var file = File.Create(Path.Combine(shots, $"garden-{mode}-{stage}.png"));
+        using var file = File.Create(Path.Combine(shots!, name));
         encoder.Save(file);
     }
 }
