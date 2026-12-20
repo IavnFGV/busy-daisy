@@ -220,6 +220,8 @@ class OnlineDiarization:
             return speaker, best, None, False
         if best >= self.cluster_similarity:
             return speaker, best, 'tentative', True
+        if getattr(self, 'keep_guess', False):
+            return speaker, best, 'threshold', True
         return None, best, 'threshold', False
 
     def render(self, fragments):

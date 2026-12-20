@@ -90,9 +90,11 @@ class Worker(subprocess.Popen):
         threading.Thread(target=self.read, name='file worker replies', daemon=True).start()
 
     def ask(self, folder, settings):
+        settings = dict(settings)
+        find_speakers = settings.pop('find_speakers', False)
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
         self.next_id += 1
-        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings),
+        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings, find_speakers=find_speakers),
                                         default=os.fspath).encode() + b'\n'
 
     def read(self):
@@ -198,7 +200,8 @@ class Workers:
         self.spawning = False
 
     def __call__(self, folder, settings):
-        wanted = json.dumps(settings, default=os.fspath, sort_keys=True)
+        wanted = json.dumps({key: value for key, value in settings.items() if key != 'find_speakers'},
+                            default=os.fspath, sort_keys=True)
         with self.lock:
             if self.spawning:
                 return None

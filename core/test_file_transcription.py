@@ -3,6 +3,7 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import subprocess
 import sys
 import threading
@@ -19,7 +20,7 @@ from diarization import Span
 from file_audio import AWAY, identify
 from file_jobs import FileJobs, KILLED
 from file_process import Worker, Workers
-from file_transcription import (DATABASE, Loaded, checkpoint, imported, rows_of, serve_files, status, store,
+from file_transcription import (DATABASE, Loaded, checkpoint, find_speakers, imported, label, rows_of, serve_files, status, store,
                                 transcribe)
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
@@ -882,6 +883,107 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             checkpoint(db, {**imported(folder), 'voices': RATE})
         self.assertIsNotNone(status(imported(folder))['progress'])
         self.assertEqual(transcribe(folder, self.settings, diarizer=diarizer), 0)
+
+    def test_find_speakers_preserves_rows_and_revises_stream(self):
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        rows = load_utterances(folder / 'session.json')
+        rows[0]['speaker_manual'] = True
+        rows[0]['speaker_id'] = 0
+        rows[0]['speaker'] = 'Manual'
+        rows[-1]['words'] = []  # Imported VD rows have no word timings.
+        write_transcript(folder, rows)
+        pieces = []
+
+        class Revised(Speakers):
+            def recluster(self):
+                return [Span(0, 39 * RATE, 7)]
+
+        loaded = Loaded()
+        loaded.models = Mock(side_effect=AssertionError('speech recognition'))
+        loaded.diarizer = lambda _: Revised()
+        replies = []
+        serve_files([json.dumps(dict(id=1, folder=str(folder), settings={}, find_speakers=True))],
+                    replies.append, loaded=loaded)
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        pieces = [reply['work'] for reply in replies[:-1]]
+        loaded.models.assert_not_called()
+        result = load_utterances(folder / 'session.json')
+        self.assertEqual(result[0], rows[0])
+        fields = ('text', 'words', 'start', 'end', 'speech_start', 'speech_end', 'utterance_id')
+        self.assertEqual([[row[key] for key in fields] for row in result],
+                         [[row[key] for key in fields] for row in rows])
+        self.assertTrue(any(piece.get('speakers') for piece in pieces[:-1]))
+        self.assertEqual(pieces[-1]['revise']['speakers'][0]['sign'], 'manual')
+        # The revised voice is one person, numbered by first appearance.
+        revised = {piece['speaker'] for piece in pieces[-1]['revise']['speakers'][1:]}
+        self.assertEqual(len(revised), 1)
+        self.assertIsNotNone(revised.pop())
+        before = (folder / 'session.json').read_bytes()
+        self.assertEqual(find_speakers(folder, self.settings, diarizer=Mock(side_effect=RuntimeError)), 1)
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+        self.assertEqual(imported(folder)['error']['code'], 'speakers')
+
+    def test_label_revises_on_the_way_only_when_pieces_are_shown(self):
+        class Revising(Speakers):
+            revision_due = True
+            calls = 0
+
+            def recluster(self):
+                Revising.calls += 1
+                return [Span(0, self.offset, 5)]
+
+        blocks = [np.ones(RATE, dtype=np.int16)] * 4
+        rows = [dict(start=0.0, end=4.0, words=[], track='file')]
+        with patch('file_transcription.REVISE_EVERY_S', 0):
+            seen = []
+            label(rows, iter(blocks), Revising(), pieces=lambda edge, timeline: seen.append(
+                {span.speaker for span in timeline.spans}), complete=lambda timeline: [])
+            self.assertGreater(Revising.calls, 1)
+            self.assertEqual(seen[0], {5})
+            Revising.calls = 0
+            label(rows, iter(blocks), Revising(), complete=lambda timeline: [])
+            self.assertEqual(Revising.calls, 1)
+
+    def test_find_speakers_command_and_live_retry(self):
+        service, jobs = self.manual_queue()
+        service.media_jobs.closed.set()
+        service.media_jobs.thread.join(5)
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        self.assertTrue(service.open_call(folder.name))
+        first, second = Mock(), Mock()
+        for process in (first, second):
+            process.worker = process
+            process.work = SimpleQueue()
+            process.poll.return_value = None
+        first.kill.side_effect = lambda: setattr(first.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[first, second])
+        self.assertTrue(service.command('find_speakers', dict(call=folder.name)))
+        with self.assertRaises(CommandError) as error:
+            service.find_speakers(folder.name)
+        self.assertEqual(error.exception.code, 'busy')
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        self.assertTrue(any(item['state'] == 'skipped' and item['reason'] == 'busy'
+                            for item in self.events.work_updates))
+        jobs.live = False
+        jobs.tick()
+        self.assertEqual(jobs.start.call_count, 2)
+        piece = dict(start_s=0, end_s=1, speaker=1, sign='sure')
+        second.work.put(dict(call=folder.name, job='speakers', at_s=1, speakers=[piece]))
+        second.work.put(dict(call=folder.name, job='speakers', revise={'speakers': [piece]}))
+        second.poll.return_value = 0
+        jobs.tick()
+        last = [item for item in self.events.work_updates if item['job'] == 'speakers'][-1]
+        self.assertEqual(last['state'], 'done')
+        self.assertEqual(last['revise'], {'speakers': [piece]})
+        self.assertTrue(any(item['call'] == folder.name and 'parts' in item for item in self.events.call_updates))
+        self.path.unlink()
+        with self.assertRaises(CommandError) as error:
+            service.find_speakers(folder.name)
+        self.assertEqual(error.exception.code, 'unavailable')
 
     def test_interrupted_model_loading_can_resume_old_and_new_checkpoints(self):
         for stage in ('loading', 'speech'):

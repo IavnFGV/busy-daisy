@@ -158,7 +158,7 @@ class CallService:
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
-                             resume_file=self.resume_file, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
+                             resume_file=self.resume_file, find_speakers=self.find_speakers, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
                              create_project=self.create_project, rename_project=self.rename_project,
                              add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
@@ -169,7 +169,8 @@ class CallService:
             self.media_jobs = MediaJobs(self.lock, self.media_ready, progress=self.media_progress,
                                         blocked=self.file_processing, work=self.work) if recordings else None
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
-                                      before_start=self.media_jobs.defer) if file_settings and recordings else None
+                                      before_start=self.media_jobs.defer, work=self.work,
+                                      speakers_ready=self.speakers_ready) if file_settings and recordings else None
             if self.media_jobs is not None:
                 self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
@@ -655,6 +656,35 @@ class CallService:
                 return changed
             except (*FILE_STORAGE, ValueError, TypeError) as error:
                 raise CommandError('storage', 'Не удалось сохранить данные записи.') from error
+
+    def find_speakers(self, call):
+        def enqueue(action):
+            folder = self.call_folder(call)
+            with self.lock:
+                if self.active and self.session.folder == folder:
+                    raise CommandError('busy', 'Этот звонок ещё идёт.')
+                if self.media_jobs and self.media_jobs.folder == folder:
+                    self.media_jobs.defer()
+                return action(folder)
+        return self.file_action('find_speakers', enqueue)
+
+    def speakers_ready(self, folder):
+        latest = PastSession(folder)
+        rows = [part for _, parts in latest.rows() for part in parts]
+        data = refresh_parts(folder, rows, latest.clock.target()[0] / RATE)
+        self.read_sessions.pop(folder, None)
+        if self.session is not None and self.session.folder == folder and not self.active:
+            shown = self.session
+            for name in ('groups', 'results', 'labels', 'timeline', 'pins', 'assignments', 'part_ends',
+                         'named_spans', 'pending_labels', 'speaker_history', 'first_manual_id', 'next_manual_id', 'diar_state', 'file'):
+                setattr(shown, name, getattr(latest, name))
+            for key, parts in shown.rows():
+                self.publish_utterance(key, parts)
+            people, can_undo = shown.speakers()
+            self.update(shown, file=shown.file, parts=data['parts'], speakers_state=shown.diar_state,
+                        speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
+                        can_undo=can_undo)
+        self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts']))
 
     def pause_file(self, call):
         return self.file_action('pause', lambda pause: pause(self.call_folder(call)))
@@ -1588,7 +1618,8 @@ class CallService:
         session = self.session if session is None else session
         if isinstance(session, ProjectSession):
             raise CommandError('project_read_only', 'Откройте отдельную запись, чтобы исправить собеседников.')
-        if (getattr(session, 'file', None) or {}).get('stage', 'done') != 'done':
+        if (self.file_jobs and session is not None and session.folder in self.file_jobs.voices or
+                (getattr(session, 'file', None) or {}).get('stage', 'done') != 'done'):
             raise CommandError('busy', 'Сначала завершите распознавание файла. Пока текст доступен только для чтения.')
 
     def rename_speaker(self, speaker, name, session=None):
