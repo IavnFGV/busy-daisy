@@ -20,6 +20,8 @@ public partial class PlayerBar : UserControl
     private WorkSpeakerPiece[] gardenSpeakers = [];
     private double gardenLength;
     private int demoGardenCursor;
+    private readonly GardenFeed gardenFeed = new();
+    private bool gardenLive, workSubscribed;
     // The seek bar covers the garden: it shows the sign's words itself and keeps its own between.
     private object? seekTip;
     private string? signTip;
@@ -61,6 +63,8 @@ public partial class PlayerBar : UserControl
             if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
             if (listening != null) Draw();
         };
+        Loaded += (_, _) => SubscribeWork(true);
+        Unloaded += (_, _) => SubscribeWork(false);
         Seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => dragging = true));
         Seek.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
         {
@@ -75,6 +79,40 @@ public partial class PlayerBar : UserControl
         videoButton = showVideo;
         listening.Changed += Draw;
         listening.Moved += Place;
+        if (IsLoaded) SubscribeWork(true);
+    }
+
+    private void SubscribeWork(bool on)
+    {
+        if (client == null || on == workSubscribed) return;
+        workSubscribed = on;
+        if (on) client.WorkChanged += OnWork;
+        else client.WorkChanged -= OnWork;
+    }
+
+    // The stream may come from the reading thread: draw on the window's.
+    private void OnWork(object? sender, WorkUpdate update) => Dispatcher.BeginInvoke(() => ApplyWork(update));
+
+    private void ApplyWork(WorkUpdate update)
+    {
+        var calls = gardenFeed.Map(update);
+        // Projects glue several recordings on one scale; their items' work is not drawn yet.
+        if (calls.Count == 0 || client.Project || update.Work.Call != client.Id || update.Work.Call != gardenCall) return;
+        if (GardenDemoPlayback.Current?.Contains(gardenCall) == true) return;
+        gardenLive = true;
+        foreach (var c in calls)
+        {
+            switch (c.Action)
+            {
+                case GardenDemoAction.Queue: Garden.SetQueue(c.Number); break;
+                case GardenDemoAction.Loudness: Garden.AddLoudness(c.Number, c.Values!); break;
+                case GardenDemoAction.Plow: Garden.SetPlow(c.At, c.Duration); break;
+                case GardenDemoAction.Speakers: Garden.AddSpeakers(c.Pieces!); break;
+                case GardenDemoAction.Revise: Garden.Revise(c.Pieces!); break;
+                case GardenDemoAction.Finish: Garden.Finish(); break;
+                case GardenDemoAction.Stop: Garden.Stop(c.State!, c.Reason); break;
+            }
+        }
     }
 
     internal void Draw()
@@ -123,14 +161,18 @@ public partial class PlayerBar : UserControl
             gardenCall = client.Id;
             gardenPeaks = null;
             demoGardenCursor = 0;
+            gardenLive = false;
             Glyph.ResetHome();
             Garden.ResetForPlayer();
+            if (client.NoSpeech is { } reason && GardenDemoPlayback.Current?.Contains(client.Id) != true) Garden.ShowNoSpeech(reason);
         }
         if (GardenDemoPlayback.Current is { } demo && client.Id is { } id && demo.Contains(id))
         {
             demoGardenCursor = demo.Draw(Garden, id, demoGardenCursor);
             return;
         }
+        // The live scene owns the garden until the call is opened again.
+        if (gardenLive) return;
         if (client.Loudness is not { Count: > 0 } peaks) return;
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
         if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
@@ -141,6 +183,8 @@ public partial class PlayerBar : UserControl
         Garden.ShowReady(peaks.Count == GardenModel.Count ? peaks : Enumerable.Range(0, GardenModel.Count)
             .Select(i => peaks[(int)((i + .5) / GardenModel.Count * peaks.Count)]).ToArray(), speakers, gardenLength);
         Garden.ReadyVoice = position => PlayerPlan.Voice(feed, position);
+        // ShowReady clears the status; no speech stays said.
+        if (client.NoSpeech is { } noSpeech) Garden.ShowNoSpeech(noSpeech);
     }
 
     private void ToggleSpeakers(object sender, RoutedEventArgs e)
