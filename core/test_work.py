@@ -38,6 +38,17 @@ class WorkTests(unittest.TestCase):
         self.assertEqual(self.messages[-1]['state'], 'done')
         self.assertEqual(work.snapshot(), [])
 
+    def test_revise_only_in_the_final_message(self):
+        work = self.work
+        work.queued('a', 'speakers', 1, 10)
+        work.started('a', 'speakers')
+        work.add('a', 'speakers', at_s=4, speakers=[dict(start_s=0, end_s=4, speaker=1, sign='weak')])
+        final = [dict(start_s=0, end_s=4, speaker=2, sign='sure')]
+        work.finish('a', 'speakers', 'done', revise=dict(speakers=final))
+        self.assertEqual(self.messages[-1]['state'], 'done')
+        self.assertEqual(self.messages[-1]['revise'], dict(speakers=final))
+        self.assertTrue(all('revise' not in message for message in self.messages[:-1]))
+
     def test_preempt_and_missing(self):
         with workspace_temp() as folder, patch.object(MediaJobs, 'watch'):
             process = Mock()

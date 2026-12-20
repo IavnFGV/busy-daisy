@@ -342,7 +342,7 @@ def demo_work(work, root, stop):
             work.started(call, job)
         folder = root / call
         folder.mkdir(parents=True, exist_ok=True)
-        values, frames, parts = [], [], []
+        values, frames, parts, pieces = [], [], [], []
         signs = [('sure', {'speaker': 1}), ('weak', {'speaker': 2}), ('unknown', {'speaker': None}),
                  ('overlap', {'speakers': [1, 2]}), ('manual', {'speaker': 0})]
         for step in range(10 if state == 'done' else 5):
@@ -369,9 +369,20 @@ def demo_work(work, root, stop):
             if 'speakers' in kinds:
                 sign, person = signs[step % len(signs)]
                 part = dict(start_s=duration * step / 10, end_s=at, sign=sign, **person)
+                pieces.append(part)
                 parts.append([person.get('speaker'), .1])
                 work.add(call, 'speakers', at_s=at, speakers=[part])
+        final_pieces = None
+        if state == 'done' and 'speakers' in kinds:
+            final_pieces = [dict(part) for part in pieces]
+            if final_pieces:
+                # The final pass can change a sign or a speaker of a piece or two.
+                final_pieces[0]['sign'] = 'weak'
+            if len(final_pieces) > 1:
+                final_pieces[1]['speaker'] = 1
         if state == 'done':
-            write_media(folder, dict(loudness=values, frames=frames, parts=parts))
+            media_parts = [[piece.get('speaker'), .1] for piece in final_pieces] if final_pieces is not None else parts
+            write_media(folder, dict(loudness=values, frames=frames, parts=media_parts))
         for job in kinds:
-            work.finish(call, job, state, 'error' if state == 'failed' else None)
+            revise = dict(speakers=final_pieces) if job == 'speakers' and final_pieces is not None else None
+            work.finish(call, job, state, 'error' if state == 'failed' else None, revise=revise)
