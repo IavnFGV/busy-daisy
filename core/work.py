@@ -68,7 +68,7 @@ class Work:
         item['last'] = self.clock()
         self.send(type='work', work=payload)
 
-    def finish(self, call, job, state, reason=None):
+    def finish(self, call, job, state, reason=None, revise=None):
         with self.lock:
             item = self.jobs.pop((call, job), None)
             if item is None:
@@ -78,6 +78,9 @@ class Work:
             item['message']['state'] = state
             if reason is not None:
                 item['message']['reason'] = reason
+            if revise is not None:
+                # Final pieces that replace everything sent before for this job.
+                item['message']['revise'] = revise
             self.emit(item)
 
     def snapshot(self, call=None):
