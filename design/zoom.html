@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Увеличение шкалы записи</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf8; --raised: #fff; --ink: #171513;
+  --muted: #635d57; --line: #dedad5; --accent: #2b46c4;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1d1c1b; --raised: #272625; --ink: #f6f3ef;
+  --muted: #b3aba3; --line: #47433f; --accent: #9db0ff;
+}
+* { box-sizing: border-box; }
+body { margin: 0; padding: 28px; background: var(--paper); color: var(--ink); font: 15px "Segoe UI Variable", "Segoe UI", sans-serif; }
+main { max-width: 1000px; margin: auto; }
+h1 { margin: 0 0 8px; font-size: 24px; font-weight: 600; }
+p.lead { margin: 0 0 20px; color: var(--muted); max-width: 760px; }
+h2 { font-size: 15px; font-weight: 500; color: var(--muted); margin: 26px 0 8px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
+label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+select { font: inherit; font-size: 15px; height: 36px; border-radius: 9px; padding: 0 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink); }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.window { border-radius: 14px; background: var(--raised); position: relative; }
+canvas { display: block; }
+#hint { font-size: 13px; color: var(--muted); padding: 0 13px 10px; height: 26px; }
+ul { color: var(--muted); font-size: 14px; max-width: 760px; }
+kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
+</style>
+</head>
+<body>
+<main>
+<h1>Увеличение шкалы записи</h1>
+<p class="lead">Наведите мышь на шкалу. <kbd>Ctrl</kbd> + колесо — сильнее или слабее. <kbd>Ctrl</kbd> — закрепить увеличение, <kbd>Esc</kbd> — вернуть обычный вид. Щелчок — перемотка, как раньше. Запись выдуманная: 48 минут, пять собеседников, в начале тесно.</p>
+<div class="controls">
+  <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Вид увеличения<select id="mode">
+    <option value="loupe" selected>Лупа над шкалой</option>
+    <option value="fisheye">Шкала раздвигается под мышью</option>
+  </select></label>
+  <label>Ширина окна<select id="width"><option>372</option><option selected>420</option><option>900</option></select></label>
+</div>
+<h2>Плеер, настоящий размер</h2>
+<div class="window" id="win"><canvas id="c"></canvas><div id="hint"></div></div>
+<h2>Как это у других</h2>
+<ul>
+  <li>Audacity, Premiere, DaVinci: <kbd>Ctrl</kbd> + колесо приближает шкалу вокруг курсора, увеличение остаётся, пока его не сбросят.</li>
+  <li>YouTube: при наведении над шкалой окошко с кадром и временем, сама шкала не меняется.</li>
+  <li>Телефоны: точная перемотка, если увести палец вниз от шкалы.</li>
+  <li>Док macOS: место под мышью раздвигается, соседнее сжимается («рыбий глаз») — второй вариант здесь.</li>
+</ul>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TOTAL = 48 * 60, LEFT = 13, GROUND = 96, H = 132, RIBBON = GROUND - 21;
+const LOUPE_H = 74;
+const colors = { light: ['#2b46c4', '#0f8a7e', '#c2410c', '#9333ea', '#be185d'], dark: ['#9db0ff', '#5fd4c4', '#ff9a66', '#c9a2ff', '#ff86b8'] };
+let width = 420, theme = 'light', mode = 'loupe';
+let hover = null, span = 60, pinned = null, played = 600;
+
+// Invented recording: dense turns in the first minutes, then calmer.
+let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const loud = Array.from({ length: 2000 }, (_, i) => i % 97 < 3 ? .02 : .15 + .7 * Math.abs(Math.sin(i * .21) * Math.cos(i * .037)) * (.6 + .4 * rnd()));
+const turns = []; for (let t = 0, s = 0; t < TOTAL;) { turns.push({ t, s, weak: rnd() < .15 }); t += t < 300 ? 4 + rnd() * 10 : 40 + rnd() * 160; s = (s + 1 + Math.floor(rnd() * 3)) % 5; }
+
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const span0 = () => width - LEFT * 2;
+const view = () => pinned ? [pinned - span / 2, pinned + span / 2] : [0, TOTAL];
+const clampView = c => Math.min(TOTAL - span / 2, Math.max(span / 2, c));
+
+// Fisheye: time -> x with the area around the mouse stretched.
+function warp(t) {
+  const [a, b] = view(); const u = (t - a) / (b - a);
+  if (mode !== 'fisheye' || hover == null || pinned) return LEFT + span0() * u;
+  // Sarkar-Brown fisheye inside radius r: smooth, monotonic, edges stay put.
+  const h = (hover - a) / (b - a), k = Math.min(12, TOTAL / span / 4), d = u - h, r = .18;
+  if (Math.abs(d) >= r) return LEFT + span0() * u;
+  const q = Math.abs(d) / r, v = h + Math.sign(d) * r * ((k + 1) * q) / (k * q + 1);
+  return LEFT + span0() * Math.min(1, Math.max(0, v));
+}
+const xOf = t => warp(t);
+function tOf(x) { const [a, b] = view(); return a + (b - a) * Math.min(1, Math.max(0, (x - LEFT) / span0())); }
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+
+function daisy(g, x, y, r, color, n = 12) {
+  g.strokeStyle = color; g.lineCap = 'round'; g.lineWidth = Math.max(.8, r * .3);
+  for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; g.beginPath(); g.moveTo(x + Math.cos(a) * r * .45, y + Math.sin(a) * r * .45); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.stroke(); }
+}
+
+function drawScale(g, x0, x1, y, a, b, h, stepPx, place, maxLevel) {
+  const ink = css('--muted'), pal = colors[theme];
+  for (let x = x0; x <= x1; x += stepPx) {
+    const t = a + (b - a) * (x - x0) / (x1 - x0); const f = Math.min(1998, Math.max(0, t / TOTAL * 2000)), i = Math.floor(f), v = loud[i] + (loud[i + 1] - loud[i]) * (f - i);
+    const who = turns.findLast(p => p.t <= t); const c = v < .05 ? ink : pal[who ? who.s : 0];
+    g.strokeStyle = c; g.globalAlpha = t <= played ? 1 : .55; g.lineWidth = 1.3;
+    if (v < .05) { g.beginPath(); g.arc(x, y, .7, 0, 7); g.fillStyle = c; g.fill(); }
+    else { g.beginPath(); g.moveTo(x, y - v * h); g.lineTo(x, y + v * h); g.stroke(); }
+  }
+  g.globalAlpha = 1;
+  // Signs: steps up when crowded, as in GardenLayout.
+  const last = []; for (const p of turns) {
+    if (p.t < a || p.t > b) continue; const x = place(p.t); if (x < x0 || x > x1) continue;
+    let level = 0; while (level < maxLevel && last[level] != null && x - last[level] < 14) level++;
+    if (level === maxLevel) continue; last[level] = x;
+    const top = y - h - 12 - level * 14;
+    g.strokeStyle = pal[p.s]; g.lineWidth = .8; g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, top); g.stroke();
+    daisy(g, x, top, 4.5, pal[p.s]);
+    if (p.weak) { g.fillStyle = css('--ink'); g.font = '9px Segoe UI'; g.fillText('?', x + 5, top - 4); }
+  }
+}
+
+function draw() {
+  const c = $('c'), dpr = devicePixelRatio || 1, g = c.getContext('2d');
+  $('win').style.width = width + 'px';
+  c.width = width * dpr; c.height = H * dpr; c.style.width = width + 'px'; c.style.height = H + 'px';
+  g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, width, H);
+  const [a, b] = view(), line = css('--line'), ink = css('--ink'), muted = css('--muted'), accent = css('--accent');
+  // Pinned: a thin overview of the whole recording with the shown part.
+  if (pinned) {
+    g.fillStyle = line; g.fillRect(LEFT, 8, span0(), 3);
+    g.fillStyle = accent; g.fillRect(LEFT + span0() * a / TOTAL, 6, Math.max(4, span0() * span / TOTAL), 7);
+    g.fillStyle = muted; g.font = '11px Segoe UI'; g.fillText(`${fmt(a)} – ${fmt(b)}`, LEFT, 26);
+  }
+  drawScale(g, LEFT, LEFT + span0(), GROUND + 13, a, b, 12, mode === 'fisheye' && hover != null && !pinned ? 1.5 : 2.5, xOf, 4);
+  // The tip of the seek knob, under the scale.
+  const px = xOf(played); g.fillStyle = accent; g.beginPath(); g.moveTo(px - 5, H - 1); g.lineTo(px, H - 8); g.lineTo(px + 5, H - 1); g.fill();
+  if (hover != null) {
+    const hx = xOf(hover); g.strokeStyle = ink; g.globalAlpha = .5; g.lineWidth = 1; g.beginPath(); g.moveTo(hx, GROUND - 6); g.lineTo(hx, GROUND + 32); g.stroke(); g.globalAlpha = 1;
+    if (mode === 'loupe' && !pinned) {
+      const w = Math.min(width - 2 * LEFT, 300), lx = Math.min(width - LEFT - w, Math.max(LEFT, hx - w / 2)), ly = 2;
+      g.fillStyle = css('--raised'); g.strokeStyle = line; g.lineWidth = 1;
+      g.beginPath(); g.roundRect(lx, ly, w, LOUPE_H, 8); g.fill(); g.stroke();
+      // Little pointer from the loupe to the place.
+      g.beginPath(); g.moveTo(hx - 5, ly + LOUPE_H); g.lineTo(hx, ly + LOUPE_H + 6); g.lineTo(hx + 5, ly + LOUPE_H); g.fill(); g.stroke();
+      g.save(); g.beginPath(); g.rect(lx + 1, ly + 1, w - 2, LOUPE_H - 2); g.clip();
+      const la = hover - span / 2, lb = hover + span / 2;
+      drawScale(g, lx + 8, lx + w - 8, ly + 52, la, lb, 9, 3, t => lx + 8 + (w - 16) * (t - la) / (lb - la), 2);
+      g.strokeStyle = ink; g.globalAlpha = .6; g.beginPath(); g.moveTo(lx + w / 2, ly + 30); g.lineTo(lx + w / 2, ly + 64); g.stroke(); g.globalAlpha = 1;
+      g.fillStyle = muted; g.font = '11px Segoe UI';
+      g.fillText(fmt(Math.max(0, la)), lx + 8, ly + 72); const e = fmt(Math.min(TOTAL, lb)); g.fillText(e, lx + w - 8 - g.measureText(e).width, ly + 72);
+      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(hover); g.fillText(t, lx + w / 2 - g.measureText(t).width / 2, ly + 14);
+      g.restore();
+    } else {
+      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(hover); g.fillText(t, Math.min(width - LEFT - 30, Math.max(LEFT, hx - 14)), GROUND - 40 + (pinned ? 20 : 0));
+    }
+  }
+  $('hint').textContent = pinned ? 'Увеличено · колесо — сдвинуть, Ctrl + колесо — масштаб, Esc — обычный вид'
+    : hover != null ? `Ctrl — закрепить увеличение · Ctrl + колесо — ${mode === 'loupe' ? 'лупа' : 'раздвинуть'} сильнее или слабее` : 'Наведите мышь на шкалу';
+}
+
+const canvas = $('c');
+canvas.addEventListener('mousemove', e => { hover = tOf(e.offsetX); if (mode === 'fisheye' && !pinned) hover = tOf(e.offsetX); draw(); });
+canvas.addEventListener('mouseleave', () => { hover = null; draw(); });
+canvas.addEventListener('click', () => { if (hover != null) { played = hover; draw(); } });
+canvas.addEventListener('wheel', e => {
+  if (e.ctrlKey) { e.preventDefault(); span = Math.min(600, Math.max(10, span * (e.deltaY > 0 ? 1.25 : .8))); if (pinned) pinned = clampView(pinned); draw(); }
+  else if (pinned) { e.preventDefault(); pinned = clampView(pinned + span * .15 * Math.sign(e.deltaY)); draw(); }
+}, { passive: false });
+addEventListener('keydown', e => {
+  if (e.key === 'Control' && hover != null && !pinned && !e.repeat) { pinned = clampView(hover); draw(); }
+  if (e.key === 'Escape' && pinned) { pinned = null; draw(); }
+});
+$('theme').onchange = e => { theme = e.target.value; document.documentElement.dataset.theme = theme; draw(); };
+$('mode').onchange = e => { mode = e.target.value; pinned = null; draw(); };
+$('width').onchange = e => { width = +e.target.value; draw(); };
+// For shots: ?hover=95&mode=fisheye&width=900&theme=dark&pin=1
+const q = new URLSearchParams(location.search);
+if (q.get('theme')) { theme = q.get('theme'); $('theme').value = theme; document.documentElement.dataset.theme = theme; }
+if (q.get('mode')) { mode = q.get('mode'); $('mode').value = mode; }
+if (q.get('width')) { width = +q.get('width'); $('width').value = String(width); }
+if (q.get('hover')) hover = +q.get('hover');
+if (q.get('pin')) pinned = clampView(hover);
+draw();
+</script>
+</body>
+</html>
