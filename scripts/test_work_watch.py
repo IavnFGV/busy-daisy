@@ -34,12 +34,14 @@ def workspace_temp():
                 pass
 
 
-def work_line(call, job, seq, state='working', queue=0, at_s=10.0, reason=None, add=None):
+def work_line(call, job, seq, state='working', queue=0, at_s=10.0, reason=None, add=None, revise=None):
     payload = dict(call=call, job=job, seq=seq, state=state, queue=queue, at_s=at_s)
     if reason is not None:
         payload['reason'] = reason
     if add is not None:
         payload['add'] = add
+    if revise is not None:
+        payload['revise'] = revise
     return json.dumps(dict(type='work', work=payload), ensure_ascii=False)
 
 
@@ -196,6 +198,31 @@ class WorkWatchTests(unittest.TestCase):
         with patch.object(sys, 'stdin', io.StringIO(payload)):
             self.assertEqual(work_watch.main(['--file', '-'], out=stdin_out), 0)
         self.assertIn('2026-12-20_1500  loudness  done  сообщений=5  loudness=5 frames=0 speakers=0', stdin_out.getvalue())
+
+    def test_shows_revise_count_and_warns_outside_done(self):
+        out = io.StringIO()
+        watcher = work_watch.Watcher(out=out, started=0.0)
+        revise = dict(speakers=[
+            dict(start_s=0.0, end_s=1.0, speaker=0, sign='weak'),
+            dict(start_s=1.0, end_s=2.0, speaker=1, sign='sure'),
+        ])
+        watcher.feed(work_line('call-1', 'speakers', 1, state='working', add=dict(
+            speakers=[dict(start_s=0.0, end_s=1.0, speaker=0, sign='sure')],
+        )), now=0.0)
+        watcher.feed(work_line('call-1', 'speakers', 2, state='done', revise=revise), now=0.4)
+        watcher.feed(work_line('call-2', 'speakers', 1, state='working', revise=revise), now=0.8)
+        watcher.finish()
+
+        text = out.getvalue()
+        lines = text.splitlines()
+        self.assertNotIn('revise=', lines[0])
+        self.assertIn('call-1  speakers  seq=2  done', lines[1])
+        self.assertIn('revise=2', lines[1])
+        warnings = [line for line in lines if line.startswith('!')]
+        self.assertEqual(len(warnings), 1)
+        self.assertIn('call-2 speakers seq=1', warnings[0])
+        self.assertIn('revise', warnings[0])
+        self.assertIn('не в done', warnings[0])
 
     def test_find_python_prefers_local_runtime_and_falls_back(self):
         with workspace_temp() as folder:

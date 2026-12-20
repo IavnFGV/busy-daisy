@@ -161,6 +161,14 @@ class Watcher:
         reason_raw = work.get('reason')
         state_col = format_state(state_raw, reason_raw)
 
+        revise_raw = work.get('revise')
+        revise_text = ''
+        if revise_raw is not None:
+            speakers = revise_raw.get('speakers') if isinstance(revise_raw, dict) else None
+            revise_text = f'  revise={len(speakers)}' if isinstance(speakers, list) else '  revise=?'
+            if state_raw != 'done':
+                warnings.append(f'revise не в done (state={safe_code(state_raw)})')
+
         queue = work.get('queue')
         queue_text = str(queue) if is_int(queue) else '-'
 
@@ -179,7 +187,7 @@ class Watcher:
         chunks_text = ' '.join(f'{kind}={added[kind]}' for kind in KINDS)
         self.emit(
             f'{elapsed_s:7.3f} с  {call}  {job}  seq={seq_text}  {state_col}'
-            f'  queue={queue_text}  at_s={at_text}  {chunks_text}  пауза={pause}'
+            f'  queue={queue_text}  at_s={at_text}  {chunks_text}{revise_text}  пауза={pause}'
         )
         for item in warnings:
             self.emit(f'! {call} {job} seq={seq_text}: {item}')
