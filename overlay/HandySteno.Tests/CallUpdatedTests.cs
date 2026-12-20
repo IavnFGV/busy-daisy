@@ -70,6 +70,68 @@ public sealed class CallUpdatedTests
     }
 
     [Fact]
+    public async Task NoSpeechIsReadFromListAndOpenSession()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            var listing = client.ListCallsAsync();
+            channel.Lines.Writer.TryWrite("""{"type":"calls","calls":[{"id":"c1","started":"2026-12-17T10:00:00","length_s":60,"bytes":100,"sound":100,"minutes":false,"away":false,"topic":null,"words":null,"title":"Старое","kind":"audio","marked":false,"no_speech":"unknown"}]}""");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
+            try { await listing.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (CoreException) { }
+            Assert.Null(client.Broken);
+            Assert.Equal("unknown", Assert.Single(client.Calls!).NoSpeech);
+
+            channel.Lines.Writer.TryWrite("""{"type":"session_started","session":{"id":"c1","phase":"done","past":true,"no_speech":"sound","utterances":[]}}""");
+            var next = client.ListCallsAsync();
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":2,"ok":true,"changed":true}""");
+            try { await next.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (CoreException) { }
+            Assert.Equal("sound", client.NoSpeech);
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
+    public async Task CallUpdatedRefinesNoSpeechInListAndOpenSession()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            var listing = client.ListCallsAsync();
+            channel.Lines.Writer.TryWrite(Calls);
+            channel.Lines.Writer.TryWrite("""{"type":"call_updated","call_updated":{"call":"c1","no_speech":"silence"}}""");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
+            try { await listing.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (CoreException) { }
+            Assert.Null(client.Broken);
+            Assert.Equal("silence", Assert.Single(client.Calls!).NoSpeech);
+
+            channel.Lines.Writer.TryWrite("""{"type":"session_started","session":{"id":"c1","phase":"done","past":true,"no_speech":"unknown","utterances":[]}}""");
+            channel.Lines.Writer.TryWrite("""{"type":"call_updated","call_updated":{"call":"c1","no_speech":"silence"}}""");
+            var next = client.ListCallsAsync();
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":2,"ok":true,"changed":true}""");
+            try { await next.WaitAsync(TimeSpan.FromSeconds(10)); }
+            catch (CoreException) { }
+            Assert.Equal("silence", client.NoSpeech);
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
     public async Task DetachedRecordingDoesNotReplaceCurrentSession()
     {
         var channel = new Mute();
