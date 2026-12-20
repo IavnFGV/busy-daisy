@@ -316,3 +316,62 @@ def invent_vd(root):
     write(output / 'projects.json', dict(revision=1, projects=[dict(
         id='maps', title='Курс по картам', created=now, parts=[dict(video=str(media / 'переехал.mp4')), dict(video=str(sound))])]))
     return root
+
+
+def demo_work(work, root, stop):
+    """The same IDs as the invented recordings in RecordingsDemo."""
+    import av
+    from recording_media import write_media
+
+    recordings = [('20000000-lekcia', 1980, 'done'),
+                  ('20000000-planerka', 1500, 'done'),
+                  ('20000000-zametka', 240, 'failed'),
+                  ('20000000-staroe', 3960, 'skipped')]
+    jobs = [('loudness', 'frames', 'speakers'), ('loudness', 'speakers'), ('loudness',), ('loudness',)]
+    for position, ((call, duration, _), kinds) in enumerate(zip(recordings, jobs), 1):
+        for job in kinds:
+            work.queued(call, job, position, duration)
+    for index, ((call, duration, state), kinds) in enumerate(zip(recordings, jobs)):
+        for position, ((waiting, length, _), waiting_jobs) in enumerate(zip(recordings[index + 1:], jobs[index + 1:]), 1):
+            for job in waiting_jobs:
+                work.queued(waiting, job, position, length)
+        if state == 'skipped':
+            work.finish(call, 'loudness', state, 'offline')
+            continue
+        for job in kinds:
+            work.started(call, job)
+        folder = root / call
+        folder.mkdir(parents=True, exist_ok=True)
+        values, frames, parts = [], [], []
+        signs = [('sure', {'speaker': 1}), ('weak', {'speaker': 2}), ('unknown', {'speaker': None}),
+                 ('overlap', {'speakers': [1, 2]}), ('manual', {'speaker': 0})]
+        for step in range(10 if state == 'done' else 5):
+            if stop.wait(.25):
+                return
+            at = duration * (step + 1) / 10
+            chunk = [round(.1 + .7 * abs(np.sin(i * .17) * np.cos(i * .031)), 5)
+                     for i in range(step * 100, (step + 1) * 100)]
+            values.extend(chunk)
+            work.add(call, 'loudness', at_s=at, loudness={'from': step * 100, 'values': chunk})
+            if 'frames' in kinds:
+                picture = np.full((90, 160, 3), (40 + step * 15, 75, 120), dtype=np.uint8)
+                name = f'frame-{step:02d}.jpg'
+                with av.open(str(folder / name), 'w', format='mjpeg') as output:
+                    stream = output.add_stream('mjpeg', rate=1)
+                    stream.width, stream.height, stream.pix_fmt = 160, 90, 'yuvj420p'
+                    for packet in stream.encode(av.VideoFrame.from_ndarray(picture, format='rgb24')):
+                        output.mux(packet)
+                    for packet in stream.encode():
+                        output.mux(packet)
+                frame = dict(file=name, at_s=at, cover=step == 0)
+                frames.append(frame)
+                work.add(call, 'frames', at_s=at, frames=[frame])
+            if 'speakers' in kinds:
+                sign, person = signs[step % len(signs)]
+                part = dict(start_s=duration * step / 10, end_s=at, sign=sign, **person)
+                parts.append([person.get('speaker'), .1])
+                work.add(call, 'speakers', at_s=at, speakers=[part])
+        if state == 'done':
+            write_media(folder, dict(loudness=values, frames=frames, parts=parts))
+        for job in kinds:
+            work.finish(call, job, state, 'error' if state == 'failed' else None)

@@ -13,7 +13,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     private static readonly PropertyChangedEventArgs Everything = new(null);
+    private static readonly HashSet<string> KnownWorkJobs = ["loudness", "frames", "speakers"];
     private readonly Dictionary<int, TaskCompletionSource<JsonElement>> waiting = [];
+    private readonly Dictionary<(string Call, string Job), WorkJob> works = [];
+    private readonly HashSet<string> snapshotCalls = [];
+    private readonly Dictionary<int, string> snapshotRequests = [];
     private int lastRequest;
     private bool installing;
 
@@ -24,6 +28,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public event Action<FileWork>? FileLinked;
     public event Action? UpdateWorkChanged;
     public event Action<string, JsonElement>? MicrophoneLogged;
+    /// <summary>Raised for every work message with the whole work and just the pieces it added.</summary>
+    public event EventHandler<WorkUpdate>? WorkChanged;
 
     /// <summary>Loudest sample of the microphone and of the others since the last time, from 0 to 1.</summary>
     public event Action<double, double>? Metered;
@@ -48,6 +54,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public string? Folder { get; private set; }
     /// <summary>Every file of this core in the order it was given, the finished ones too.</summary>
     public IReadOnlyList<FileWork> FileJobs { get; private set; } = [];
+    /// <summary>Latest state of each background work by its call and job.</summary>
+    public IReadOnlyDictionary<(string Call, string Job), WorkJob> Works => works;
     /// <summary>The name given by the user or the file. Null for a call of this program: the design names it.</summary>
     public string? Title { get; private set; }
     /// <summary>call, video or audio. Null when the core does not say.</summary>
@@ -149,6 +157,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         foreach (var request in waiting.Values)
             request.TrySetException(new CoreException("Обработка остановилась. Перезапустите программу."));
         waiting.Clear();
+        snapshotRequests.Clear();
+        snapshotCalls.Clear();
         PropertyChanged?.Invoke(this, Everything);
     }
 
@@ -312,10 +322,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("assign_speaker", new Dictionary<string, object>
             { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["new"] = true });
 
-    private async Task<bool> Command(string command, object args) =>
-        (await Request(command, args)).GetProperty("changed").GetBoolean();
+    private async Task<bool> Command(string command, object args, string? snapshotCall = null) =>
+        (await Request(command, args, snapshotCall)).GetProperty("changed").GetBoolean();
 
-    private async Task<JsonElement> Request(string command, object args)
+    private async Task<JsonElement> Request(string command, object args, string? snapshotCall = null)
     {
         if (parent != null)
         {
@@ -340,6 +350,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             throw new CoreException("Обработка остановилась. Перезапустите программу.");
         var id = ++lastRequest;
         var reply = waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (snapshotCall != null)
+        {
+            snapshotCalls.Add(snapshotCall);
+            snapshotRequests[id] = snapshotCall;
+        }
         UpdateWorkChanged?.Invoke();
         try
         {
@@ -348,6 +363,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         catch (Exception error) when (error is IOException or InvalidOperationException)
         {
             waiting.Remove(id);
+            if (snapshotRequests.Remove(id, out var lostCall)) snapshotCalls.Remove(lostCall);
             UpdateWorkChanged?.Invoke();
             throw new CoreException("Обработка остановилась. Перезапустите программу.");
         }
@@ -369,6 +385,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
+                // Unfinished work missing from a new snapshot ended while we were away.
+                foreach (var key in works.Where(pair => pair.Value.State is "queued" or "working").Select(pair => pair.Key).ToList())
+                    works.Remove(key);
+                if (state.TryGetProperty("work", out var workList) && workList.ValueKind == JsonValueKind.Array)
+                    foreach (var entry in workList.EnumerateArray())
+                        ApplyWork(entry, full: true);
                 MinutesOptions = state.TryGetProperty("minutes_options", out var options) ? options.Deserialize<MinutesOptions?>(Json) : null;
                 FileJob = state.TryGetProperty("file_job", out var job) ? job.Deserialize<FileWork?>(Json) : null;
                 FileJobs = state.TryGetProperty("file_jobs", out var jobs) ? jobs.Deserialize<FileWork[]>(Json) ?? [] : [];
@@ -425,6 +447,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 }
                 break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
+            case "work": ApplyWork(message.GetProperty("work"), full: false); break;
             case "file_linked":
                 var link = message.GetProperty("file_linked");
                 var call = link.GetProperty("call").GetString();
@@ -448,6 +471,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         if (message.GetProperty("id") is not { ValueKind: JsonValueKind.Number } id ||
             !waiting.Remove(id.GetInt32(), out var request))
             return;
+        if (snapshotRequests.Remove(id.GetInt32(), out var snapshotCall)) snapshotCalls.Remove(snapshotCall);
         UpdateWorkChanged?.Invoke();
         try
         {
@@ -570,6 +594,110 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             if (i >= old) Feed.Insert(at + i, rows[i]);
             else if (Feed[at + i] != rows[i]) Feed[at + i] = rows[i];
         for (var i = old - 1; i >= rows.Count; i--) Feed.RemoveAt(at + i);
+    }
+
+    private void RequestWorkSnapshot(string call)
+    {
+        if (snapshotCalls.Contains(call)) return;
+        _ = SendWorkSnapshotAsync(call);
+    }
+
+    private async Task SendWorkSnapshotAsync(string call)
+    {
+        try { await Command("work_snapshot", new { call }, snapshotCall: call); }
+        catch (CoreException) { }
+    }
+
+    private void ApplyWork(JsonElement work, bool full)
+    {
+        if (work.ValueKind != JsonValueKind.Object) return;
+        if (!work.TryGetProperty("call", out var callValue) || callValue.ValueKind != JsonValueKind.String) return;
+        if (!work.TryGetProperty("job", out var jobValue) || jobValue.ValueKind != JsonValueKind.String) return;
+        var call = callValue.GetString();
+        var job = jobValue.GetString();
+        if (string.IsNullOrEmpty(call) || job is null || !KnownWorkJobs.Contains(job)) return;
+        if (!work.TryGetProperty("seq", out var seqValue) || seqValue.ValueKind != JsonValueKind.Number) return;
+        var seq = seqValue.GetInt32();
+
+        var key = (call, job);
+        works.TryGetValue(key, out var previous);
+        var replace = full || seq == 1 || (previous != null && snapshotCalls.Contains(call) && seq <= previous.Seq);
+        if (!replace && seq != (previous?.Seq ?? 0) + 1) RequestWorkSnapshot(call);
+
+        var basis = replace ? null : previous;
+        var state = OptionalString(work, "state", basis?.State ?? "") ?? "";
+        var reason = OptionalString(work, "reason", null);
+        var queue = work.TryGetProperty("queue", out var queueValue) && queueValue.ValueKind == JsonValueKind.Number
+            ? queueValue.GetInt32() : basis?.Queue ?? 0;
+        var atS = OptionalDouble(work, "at_s", basis?.AtS);
+        var durationS = OptionalDouble(work, "duration_s", basis?.DurationS);
+
+        var loudness = basis != null ? (double[])basis.Loudness.Clone() : new double[WorkJob.LoudnessLength];
+        var frames = basis != null ? basis.Frames.ToList() : [];
+        var speakers = basis != null ? basis.Speakers.ToList() : [];
+
+        int? addedLoudnessFrom = null;
+        double[] addedLoudness = [];
+        RecordingFrame[] addedFrames = [];
+        WorkSpeakerPiece[] addedSpeakers = [];
+
+        if (work.TryGetProperty("add", out var add) && add.ValueKind == JsonValueKind.Object)
+        {
+            if (add.TryGetProperty("loudness", out var loudnessAdd) && loudnessAdd.ValueKind == JsonValueKind.Object)
+            {
+                var from = loudnessAdd.TryGetProperty("from", out var fromValue) && fromValue.ValueKind == JsonValueKind.Number
+                    ? fromValue.GetInt32() : 0;
+                var values = loudnessAdd.TryGetProperty("values", out var valuesValue) && valuesValue.ValueKind == JsonValueKind.Array
+                    ? valuesValue.Deserialize<double[]>(Json) ?? [] : [];
+                addedLoudnessFrom = from;
+                addedLoudness = values;
+                if (from >= 0 && from < loudness.Length && values.Length > 0)
+                    Array.Copy(values, 0, loudness, from, Math.Min(values.Length, loudness.Length - from));
+            }
+            if (add.TryGetProperty("frames", out var framesAdd) && framesAdd.ValueKind == JsonValueKind.Array)
+            {
+                addedFrames = framesAdd.Deserialize<RecordingFrame[]>(Json) ?? [];
+                frames.AddRange(addedFrames);
+            }
+            if (add.TryGetProperty("speakers", out var speakersAdd) && speakersAdd.ValueKind == JsonValueKind.Array)
+            {
+                addedSpeakers = speakersAdd.EnumerateArray().Select(ReadSpeakerPiece).ToArray();
+                speakers.AddRange(addedSpeakers);
+            }
+        }
+
+        var updated = new WorkJob(call, job, state, reason, queue, atS, durationS, seq,
+            loudness, frames.ToArray(), speakers.ToArray());
+        works[key] = updated;
+        WorkChanged?.Invoke(this, new WorkUpdate(updated, addedLoudnessFrom, addedLoudness, addedFrames, addedSpeakers));
+    }
+
+    private static string? OptionalString(JsonElement obj, string name, string? fallback) =>
+        obj.TryGetProperty(name, out var value)
+            ? value.ValueKind == JsonValueKind.String ? value.GetString() : null
+            : fallback;
+
+    private static double? OptionalDouble(JsonElement obj, string name, double? fallback) =>
+        obj.TryGetProperty(name, out var value)
+            ? value.ValueKind == JsonValueKind.Number ? value.GetDouble() : null
+            : fallback;
+
+    private static WorkSpeakerPiece ReadSpeakerPiece(JsonElement piece)
+    {
+        if (piece.ValueKind != JsonValueKind.Object)
+            return new(0, 0, null, null, WorkSigns.Unknown);
+        var start = piece.TryGetProperty("start_s", out var startValue) && startValue.ValueKind == JsonValueKind.Number
+            ? startValue.GetDouble() : 0;
+        var end = piece.TryGetProperty("end_s", out var endValue) && endValue.ValueKind == JsonValueKind.Number
+            ? endValue.GetDouble() : 0;
+        int? speaker = piece.TryGetProperty("speaker", out var speakerValue) && speakerValue.ValueKind == JsonValueKind.Number
+            ? speakerValue.GetInt32() : null;
+        var speakers = piece.TryGetProperty("speakers", out var speakersValue) && speakersValue.ValueKind == JsonValueKind.Array
+            ? speakersValue.EnumerateArray().Where(item => item.ValueKind == JsonValueKind.Number).Select(item => item.GetInt32()).ToArray()
+            : null;
+        var sign = piece.TryGetProperty("sign", out var signValue) && signValue.ValueKind == JsonValueKind.String
+            ? WorkSigns.Normalize(signValue.GetString()) : WorkSigns.Unknown;
+        return new(start, end, speaker, speakers, sign);
     }
 
     private static T Read<T>(JsonElement parent, string name) => parent.GetProperty(name).Deserialize<T>(Json)!;

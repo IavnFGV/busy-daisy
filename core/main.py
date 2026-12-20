@@ -76,7 +76,7 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
     with ExitStack() as stack:
         if demo:
             from archive import erase
-            from demo import DEVICES, DemoConnections, DemoHeadset, DemoSession, demo_microphone, invent_vd
+            from demo import DEVICES, DemoConnections, DemoHeadset, DemoSession, demo_microphone, invent_vd, demo_work
             folder = Path(stack.enter_context(TemporaryDirectory(prefix='handy-steno-demo-')))
             recordings = Recordings(folder / 'recordings', folder / 'settings.json')
             if real_minutes:
@@ -110,6 +110,15 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
             service = CallService(lambda _: DemoSession(recordings.folder, muted=muted, talking=headset is not None, errors=demo_errors),
                                   lambda: DEVICES, publish, recordings=recordings, connections=connections,
                                   microphone=microphone, remove=demo_remove, restore=demo_restore, vd_workspace=invent_vd(folder / 'vd'))
+            import threading
+            demo_stop = threading.Event()
+            def demo_work_loop():
+                # Invented IDs: their pictures live apart so the demo list stays clean. Repeats for watching animations.
+                while not demo_stop.is_set():
+                    demo_work(service.work, folder / 'work-demo', demo_stop)
+                    demo_stop.wait(5)
+            demo_thread = threading.Thread(target=demo_work_loop, daemon=True)
+            demo_thread.start()
         else:
             recordings = Recordings(settings['own_recordings'], personal_settings())
 
@@ -125,6 +134,9 @@ def run_core(settings, demo=False, reload=None, real_minutes=False, mic_trouble=
         try:
             serve(service, output, commands)
         finally:
+            if demo:
+                demo_stop.set()
+                demo_thread.join()
             output.close()
 
 
