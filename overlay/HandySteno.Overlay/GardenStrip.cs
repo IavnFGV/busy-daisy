@@ -81,6 +81,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void AddSpeakers(IReadOnlyList<WorkSpeakerPiece> pieces)
     {
+        ReadyVoice = null;
         model.AddSpeakers(pieces);
         speakerAt = Now;
         Wake();
@@ -88,6 +89,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void Revise(IReadOnlyList<WorkSpeakerPiece> final)
     {
+        ReadyVoice = null;
         changed = model.Revise(final);
         revisedAt = Now;
         Wake();
@@ -107,6 +109,7 @@ public sealed partial class GardenStrip : FrameworkElement
     public void ShowReady(IReadOnlyList<double> loudness, IReadOnlyList<WorkSpeakerPiece> speakers, double durationS)
     {
         model = new GardenModel();
+        ReadyVoice = null;
         planted.Clear();
         model.AddLoudness(0, loudness);
         model.AddSpeakers(speakers);
@@ -171,6 +174,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private void Wake()
     {
+        PlayerChanged?.Invoke();
         if (!Animate) { MotionChanged(); return; }
         InvalidateVisual();
         Tick(IsLoaded);

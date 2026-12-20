@@ -100,7 +100,7 @@ public partial class MinutesWindow : Window
             focusHeading = true;
             Draw();
         };
-        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : p;
+        Flight.Moved += p => Player.Opacity = Flight.Unrolling ? RayUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
         liveTimer.Tick += (_, _) => app.Guard(DrawLive);
@@ -160,17 +160,22 @@ public partial class MinutesWindow : Window
 
     internal bool DetachedTrack => WindowState != WindowState.Minimized && Player.Seek.IsVisible && Track() != null;
 
+    private bool UnrollReady => PlayerPlan.PlaysUnroll(client.Loudness);
+    private Point? WaitingLanding() => Player.Garden.IsVisible ? Player.Garden.TranslatePoint(Player.Garden.WaitingCenter, Flight) : null;
+
     internal Rect? DetachedLanding()
     {
         if (!DetachedTrack) return DesktopFlight.ScreenBounds(DetachedSign);
-        var center = Flight.PointToScreen(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
+        var waiting = !UnrollReady ? WaitingLanding() : null;
+        var center = Flight.PointToScreen(waiting ?? new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
         var dpi = VisualTreeHelper.GetDpi(Flight);
-        return new Rect(center.X - 30 * dpi.DpiScaleX, center.Y - 30 * dpi.DpiScaleY, 60 * dpi.DpiScaleX, 60 * dpi.DpiScaleY);
+        var radius = waiting.HasValue ? 8 : 30;
+        return new Rect(center.X - radius * dpi.DpiScaleX, center.Y - radius * dpi.DpiScaleY, radius * 2 * dpi.DpiScaleX, radius * 2 * dpi.DpiScaleY);
     }
 
     internal async Task DetachedUnroll(bool reverse)
     {
-        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph))
+        if (!DetachedTrack || !UnrollReady || !RayMotion.Current.Allows(RayRole.Morph))
         {
             // The player was hidden for an unroll that will not come (animation turned off on the way).
             if (!reverse) Player.Opacity = 1;
@@ -185,7 +190,7 @@ public partial class MinutesWindow : Window
     /// <summary>The player as the unroll's first frame has it, drawn while the window is still unseen.</summary>
     internal void HideTrackForUnroll()
     {
-        if (DetachedTrack && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
+        if (DetachedTrack && UnrollReady && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
     }
 
     internal void PrepareDetached()
@@ -485,7 +490,7 @@ public partial class MinutesWindow : Window
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
             else if (Player.IsVisible)
                 Flight.Start(f.Center, f.Radius, client.Parts != null ? Shelf.Speakers(client.Parts) : f.State.Speakers ?? Shelf.Speakers(null),
-                    Track, Loudness, knob: KnobAt);
+                    Track, Loudness, knob: KnobAt, waiting: UnrollReady ? null : WaitingLanding);
         }, DispatcherPriority.Loaded);
     }
 
@@ -729,7 +734,7 @@ public partial class MinutesWindow : Window
             && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
         {
             // Transition 19: back the same way it came, into its row.
-            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true, KnobAt);
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true, KnobAt, waiting: UnrollReady ? null : WaitingLanding);
             await Flight.Completion;
             Player.Opacity = 1;
         }
@@ -800,7 +805,7 @@ public partial class MinutesWindow : Window
     {
         var focused = Keyboard.FocusedElement;
         if (!PlayerPlan.AcceptKeys(Keyboard.Modifiers != ModifierKeys.None,
-            focused is TextBoxBase or ComboBox or ComboBoxItem, CallPage.IsVisible, Player.IsVisible && listening.Choice.Playable)) return false;
+            focused is TextBoxBase or ComboBox or ComboBoxItem or CheckBox or GardenStrip, CallPage.IsVisible, Player.IsVisible && listening.Choice.Playable)) return false;
         switch (e.Key)
         {
             case Key.Space:

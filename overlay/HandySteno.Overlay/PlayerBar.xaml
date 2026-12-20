@@ -91,10 +91,21 @@
                 <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
                            VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
                 <Grid VerticalAlignment="Center">
-                    <Canvas x:Name="Waveform" IsHitTestVisible="False"/>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="44"/>
+                        <RowDefinition Height="20"/>
+                    </Grid.RowDefinitions>
                     <Slider x:Name="Seek" Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
                             ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
+                    <local:GardenStrip x:Name="GardenView" Panel.ZIndex="-1" Height="132" Focusable="True">
+                        <local:GardenStrip.LayoutTransform>
+                            <ScaleTransform ScaleY="0.3333333333333333"/>
+                        </local:GardenStrip.LayoutTransform>
+                    </local:GardenStrip>
                     <Canvas x:Name="Seams" IsHitTestVisible="False"/>
+                    <CheckBox x:Name="SpeakersCheck" Grid.Row="1" HorizontalAlignment="Right" Margin="0,0,13,0"
+                              VerticalAlignment="Center" FontSize="11" Content="Собеседники" IsChecked="True"
+                              Checked="ToggleSpeakers" Unchecked="ToggleSpeakers"/>
                 </Grid>
             </DockPanel>
                 </Grid>

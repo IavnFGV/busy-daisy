@@ -65,6 +65,7 @@ internal sealed partial class RecordingsDemo
         {
             ["past"] = true, ["phase"] = "done", ["read_only"] = true, ["folder"] = null,
             ["elapsed_s"] = row["duration_s"], ["utterances"] = utterances,
+            ["loudness"] = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
             ["speakers"] = new[] { new { id = 1, name = "Ведущий", count = 8 }, new { id = 2, name = "Собеседник 2", count = 4 } },
             ["minutes"] = null, ["minutes_items"] = Array.Empty<object>(),
         };
