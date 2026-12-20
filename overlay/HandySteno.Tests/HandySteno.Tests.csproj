@@ -16,6 +16,7 @@
     <Compile Include="..\HandySteno.Overlay\GardenModel.cs" Link="GardenModel.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenHomeMotion.cs" Link="GardenHomeMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenDemoStream.cs" Link="GardenDemoStream.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenFeed.cs" Link="GardenFeed.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuPlacement.cs" Link="MenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />
