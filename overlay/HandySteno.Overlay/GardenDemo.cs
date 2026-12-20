@@ -10,7 +10,7 @@ namespace HandySteno.Overlay;
 internal sealed class GardenDemo : Window
 {
     private readonly StackPanel page = new() { Margin = new Thickness(12) };
-    private readonly ComboBox scenario = new() { ItemsSource = new[] { "Обычная запись", "Тесные голоса", "Семь собеседников", "Тишина", "Звонок прервал работу", "Файл в облаке", "Ошибка", "Готовая запись" }, SelectedIndex = 0 };
+    private readonly ComboBox scenario = new() { ItemsSource = new[] { "Обычная запись", "Тесные голоса", "Семь собеседников", "Тишина", "Звонок прервал работу", "Файл в облаке", "Ошибка", "Готовая запись", "Разобрать, кто говорит" }, SelectedIndex = 0 };
     private readonly CheckBox speakers = new() { Content = "Собеседники", IsChecked = true };
     private readonly ContentControl host = new();
     private GardenStrip strip = new();
@@ -115,6 +115,28 @@ internal sealed class GardenDemo : Window
         {
             strip.ShowReady(Enumerable.Range(0, 1000).Select(i => .1 + .6 * Math.Abs(Math.Sin(i * .12))).ToArray(),
                 [new WorkSpeakerPiece(0, 30, 1, null, WorkSigns.Sure), new WorkSpeakerPiece(30, 90, 7, null, WorkSigns.Sure)], duration);
+            return;
+        }
+        if (mode == 8)
+        {
+            // A ready recording, then «Разобрать, кто говорит»: pieces come in the pace of the core, then the revise.
+            strip.ShowReady(Enumerable.Range(0, 1000).Select(i => .1 + .6 * Math.Abs(Math.Sin(i * .12))).ToArray(), [], duration);
+            await Task.Delay(800, token);
+            string[] signs = [WorkSigns.Sure, WorkSigns.Weak, WorkSigns.Unknown, WorkSigns.Overlap, WorkSigns.Manual];
+            var all = new List<WorkSpeakerPiece>();
+            for (int step = 0; step < 10; step++)
+            {
+                await Task.Delay(400, token);
+                string sign = signs[step % signs.Length];
+                var piece = new WorkSpeakerPiece(duration * step / 10, duration * (step + 1) / 10,
+                    sign is WorkSigns.Unknown or WorkSigns.Overlap ? null : step % 3 + 1, sign == WorkSigns.Overlap ? [1, 2] : null, sign);
+                all.Add(piece);
+                strip.AddSpeakers([piece]);
+                if (shots != null && !noAnimation && step == 6) Capture(mode, "working");
+            }
+            await Task.Delay(600, token);
+            all[0] = all[0] with { Sign = WorkSigns.Weak };
+            strip.Revise(all);
             return;
         }
         strip.SetQueue(2);

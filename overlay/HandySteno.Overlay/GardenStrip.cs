@@ -14,6 +14,9 @@ public sealed partial class GardenStrip : FrameworkElement
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private double lastFrame, opened, finishAt = -1, toggleAt = -10, revisedAt = -10, speakerAt;
     private double gardener, editAt = -10;
+    // A ready recording getting voices: the gardener comes from home, plants, and goes back after the revise.
+    private bool sowing;
+    private double sowAt = -10, sowDoneAt = -10, sowReturnAt = -10;
     private GardenMark? editing;
     private bool ticking, started, ready, showSpeakers = true, stopped, noSpeech, subscribed;
     private bool busy => model.Busy;
@@ -142,6 +145,14 @@ public sealed partial class GardenStrip : FrameworkElement
     public void AddSpeakers(IReadOnlyList<WorkSpeakerPiece> pieces)
     {
         ReadyVoice = null;
+        if (ready && !failed && Animate && !sowing && pieces.Count > 0)
+        {
+            sowing = true;
+            sowAt = Now;
+            sowDoneAt = sowReturnAt = -10;
+            gardener = 0;
+            planted.Clear();
+        }
         model.AddSpeakers(pieces);
         RefreshPieces();
         speakerAt = Now;
@@ -157,6 +168,7 @@ public sealed partial class GardenStrip : FrameworkElement
             foreach (var piece in mark.Pieces) oldMarks[piece.StartS] = mark;
         changedSet = new(model.Revise(final));
         RefreshPieces();
+        if (sowing) sowDoneAt = Now + 1.3;
         revisedAt = Now;
         Wake();
     }
@@ -179,6 +191,8 @@ public sealed partial class GardenStrip : FrameworkElement
         model = GardenModel.Ready(loudness, speakers, durationS);
         planted.Clear();
         started = ready = true;
+        sowing = false;
+        sowAt = sowDoneAt = sowReturnAt = -10;
         stopped = noSpeech = false;
         editing = null;
         changedSet.Clear();
@@ -293,6 +307,20 @@ public sealed partial class GardenStrip : FrameworkElement
             }
             moving |= !model.Finished && now - speakerAt < 1.25;
         }
+        if (sowing)
+        {
+            moving = true;
+            if (now - sowAt >= HomeDeparture)
+            {
+                gardener = Math.Min(pieceEnd, gardener + model.Duration * dt * .4);
+                foreach (var piece in model.Pieces)
+                    if (piece.StartS <= gardener) planted.TryAdd(piece.StartS, now);
+            }
+            // Done after the revise, or when nothing came for a while.
+            bool done = sowDoneAt > 0 ? now >= sowDoneAt : now - speakerAt > 4;
+            if (done && gardener >= pieceEnd) { sowing = false; sowReturnAt = now; }
+        }
+        moving |= now - sowReturnAt < HomeReturn + .1;
         if (failed && !ready) { ready = now - failedAt >= .45; moving |= !ready; }
         if (now - revisedAt >= 1.2) { oldMarks.Clear(); changedSet.Clear(); }
         if (now - editAt >= 1.2) editing = null;

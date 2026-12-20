@@ -45,6 +45,8 @@ public sealed partial class GardenStrip
         editing = null;
         started = ready = stopped = noSpeech = false;
         opened = gardener = speakerAt = 0;
+        sowing = false;
+        sowAt = sowDoneAt = sowReturnAt = -10;
         finishAt = -1;
         toggleAt = revisedAt = editAt = extinguishAt = failedAt = -10;
         sweepSpeakers = showSpeakers;

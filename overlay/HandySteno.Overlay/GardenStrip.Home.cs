@@ -24,6 +24,8 @@ public sealed partial class GardenStrip
 
     private GardenHomeFrame HomeAt(double now)
     {
+        if (ready && !failed && (sowing || now - sowReturnAt < HomeReturn + .05))
+            return GardenHomeMotion.At(Animate, false, now - sowAt, sowing ? -1 : now - sowReturnAt);
         if (ready && !failed && Sweeping(now))
             return GardenHomeMotion.At(Animate, false, now - toggleAt, SweepAge(now) >= 1.9 ? SweepAge(now) - 1.9 : -1);
         if (started && !ready && !stopped && !failed)

@@ -144,7 +144,7 @@ public sealed partial class GardenStrip
 
         foreach (var mark in marks)
         {
-            if ((!final || failed) && mark.Pieces[0].StartS > gardener) continue;
+            if ((!final || failed || sowing) && mark.Pieces[0].StartS > gardener) continue;
             double x = Left + mark.X;
             double f = mark.X / Span;
             double visibility = displaySpeakers || leaving && final ? 1 : 0;
@@ -165,7 +165,7 @@ public sealed partial class GardenStrip
                 }
                 visibility = 1;
             }
-            if (!final && !busy && age < 0 && planted.TryGetValue(mark.Pieces[0].StartS, out double plantedAt))
+            if ((!final && !busy && age < 0 || sowing) && planted.TryGetValue(mark.Pieces[0].StartS, out double plantedAt))
                 visibility *= Ease((now - plantedAt) / .15);
             if (visibility <= 0) continue;
             double growth = final && !failed ? 1 : Ease((ribbonProgress - (1 - f)) * 8);
@@ -301,10 +301,18 @@ public sealed partial class GardenStrip
                 else Cart(dc, tx, Ribbon, cart);
                 dc.Pop();
             }
+            bool sowFlight = final && (sowing || now - sowReturnAt < HomeReturn + .05);
+            if (sowing && now - sowAt >= HomeDeparture)
+            {
+                string? mood = null;
+                foreach (var piece in model.Pieces)
+                    if (piece.StartS <= gardener) mood = piece.Sign; else break;
+                Walker(dc, X(gardener), Ground, now, gardener < pieceEnd || now - speakerAt < .8, mood);
+            }
             if (home is Point house && inFlight && homeState.Away)
             {
-                Point start = final ? new(mowFrom, Ribbon - 8.5) : new(Left, Ground - 9);
-                Point end = final ? new(mowTo, Ribbon - 8.5) : noSpeech ? new(X(model.Position), Ground - 8.5) : new(Left, Ground + 6);
+                Point start = sowFlight ? new(Left, Ground - 9) : final ? new(mowFrom, Ribbon - 8.5) : new(Left, Ground - 9);
+                Point end = sowFlight ? new(X(gardener), Ground - 9) : final ? new(mowTo, Ribbon - 8.5) : noSpeech ? new(X(model.Position), Ground - 8.5) : new(Left, Ground + 6);
                 if (leaving) DrawHomeFlight(dc, house, start, homeState.Flight, 16);
                 else DrawHomeFlight(dc, end, house, homeState.Flight, final ? 80 : 24);
             }
