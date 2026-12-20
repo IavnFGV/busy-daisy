@@ -20,6 +20,9 @@ public partial class PlayerBar : UserControl
     private WorkSpeakerPiece[] gardenSpeakers = [];
     private double gardenLength;
     private int demoGardenCursor;
+    // The seek bar covers the garden: it shows the sign's words itself and keeps its own between.
+    private object? seekTip;
+    private string? signTip;
 
     public GardenStrip Garden => GardenView;
 
@@ -37,6 +40,9 @@ public partial class PlayerBar : UserControl
         Seams.SizeChanged += (_, _) => DrawSeams();
         Seek.PreviewMouseRightButtonDown += ForwardGardenRight;
         Seek.PreviewMouseRightButtonUp += ForwardGardenRight;
+        seekTip = Seek.ToolTip;
+        Seek.MouseMove += (_, e) => ShowSignTip(Garden.LabelAt(e.GetPosition(Garden)));
+        Seek.MouseLeave += (_, _) => ShowSignTip(null);
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
@@ -151,13 +157,23 @@ public partial class PlayerBar : UserControl
         if (Knob is { } knob) knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
     }
 
+    private void ShowSignTip(string? label)
+    {
+        if (label == signTip) return;
+        signTip = label;
+        Seek.ToolTip = label ?? seekTip;
+    }
+
     private void Place()
     {
         if (!IsVisible) return;
         var position = listening.Position;
         if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)
-            Seek.ToolTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
+        {
+            seekTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
                 (listening.Choice.Message is { } why ? $". {why}" : "");
+            if (signTip == null) Seek.ToolTip = seekTip;
+        }
         NowText.Text = CallTime.Format(dragging ? Seek.Value : position);
         if (!dragging)
         {

@@ -5,6 +5,9 @@ namespace HandySteno.Overlay;
 public sealed partial class GardenStrip
 {
     internal bool Embedded { get; set; }
+
+    /// <summary>The words of the sign under a point of the strip, for the player that covers it.</summary>
+    internal string? LabelAt(Point point) => Hit(point) is { } mark ? Label(mark) : null;
     internal event Action? PlayerChanged;
     private Func<double, int?>? readyVoice;
     internal Func<double, int?>? ReadyVoice
