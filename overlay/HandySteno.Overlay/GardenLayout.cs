@@ -23,22 +23,118 @@ public static class GardenLayout
     public static IReadOnlyList<GardenMark> Place(
         IReadOnlyList<WorkSpeakerPiece> pieces, double durationS, double width, double signWidth)
     {
-        // Stub: one level, no merging. The full rules come with GardenLayoutTests.
-        var marks = new List<GardenMark>();
-        if (durationS <= 0 || width <= 0)
-            return marks;
-        int? last = null;
+        if (pieces.Count == 0 || durationS <= 0 || width <= 0)
+            return Array.Empty<GardenMark>();
+
+        var gap = Math.Max(0, signWidth);
+        var half = gap / 2;
+        var marks = new List<Mark>();
+        WorkSpeakerPiece? previousPiece = null;
+        IReadOnlyList<int> previousSpeakers = Array.Empty<int>();
+
         foreach (var piece in pieces.OrderBy(p => p.StartS))
         {
-            var speakers = piece.Speakers is { Length: > 0 } many ? many
-                : piece.Speaker is { } one ? new[] { one } : Array.Empty<int>();
-            var key = speakers.Length == 1 ? speakers[0] : (int?)null;
-            if (key is not null && key == last && piece.Sign == WorkSigns.Sure)
-                continue;
-            last = key;
-            var x = Math.Clamp(piece.StartS / durationS * width, signWidth / 2, width - signWidth / 2);
-            marks.Add(new GardenMark(x, 0, piece.Sign, speakers, new[] { piece }));
+            var speakers = SpeakersOf(piece);
+            var sameSureRun = piece.Sign == WorkSigns.Sure
+                && previousPiece is { Sign: WorkSigns.Sure }
+                && speakers.Count == 1
+                && previousSpeakers.Count == 1
+                && speakers[0] == previousSpeakers[0];
+
+            if (sameSureRun)
+            {
+                marks[^1].Pieces.Add(piece);
+            }
+            else
+            {
+                double x;
+                var lo = half;
+                var hi = width - half;
+                if (lo > hi)
+                {
+                    x = width / 2;
+                }
+                else
+                {
+                    x = piece.StartS / durationS * width;
+                    x = Math.Min(Math.Max(x, lo), hi);
+                }
+
+                marks.Add(new Mark(x, speakers, piece));
+            }
+
+            previousPiece = piece;
+            previousSpeakers = speakers;
         }
-        return marks;
+
+        var placed = new List<Mark>();
+        var lastAtLevel = new Mark?[MaxLevel];
+        foreach (var mark in marks)
+        {
+            var level = -1;
+            for (var l = 0; l < MaxLevel; l++)
+            {
+                var other = lastAtLevel[l];
+                if (other is null || Math.Abs(mark.X - other.X) >= gap)
+                {
+                    level = l;
+                    break;
+                }
+            }
+
+            if (level >= 0)
+            {
+                mark.Level = level;
+                lastAtLevel[level] = mark;
+                placed.Add(mark);
+            }
+            else
+            {
+                Merge(lastAtLevel[0]!, mark);
+            }
+        }
+
+        return placed
+            .Select(m => new GardenMark(m.X, m.Level, m.Sign, m.Speakers, m.Pieces))
+            .ToList();
+    }
+
+    private static IReadOnlyList<int> SpeakersOf(WorkSpeakerPiece piece)
+    {
+        if (piece.Speakers is { Length: > 0 } many)
+            return many;
+        if (piece.Speaker is { } one)
+            return new[] { one };
+        return Array.Empty<int>();
+    }
+
+    private static void Merge(Mark left, Mark incoming)
+    {
+        var seen = new HashSet<int>(left.Speakers);
+        foreach (var speaker in incoming.Speakers)
+        {
+            if (seen.Add(speaker))
+                left.Speakers.Add(speaker);
+        }
+
+        left.Pieces.AddRange(incoming.Pieces);
+        left.Sign = WorkSigns.Overlap;
+    }
+
+    private sealed class Mark
+    {
+        public Mark(double x, IReadOnlyList<int> speakers, WorkSpeakerPiece piece)
+        {
+            X = x;
+            Speakers = new List<int>(speakers);
+            Pieces = new List<WorkSpeakerPiece> { piece };
+            Sign = piece.Sign;
+        }
+
+        public double X { get; }
+        public int Level { get; set; }
+        public string Sign { get; set; }
+        public List<int> Speakers { get; }
+        public List<WorkSpeakerPiece> Pieces { get; }
     }
 }
