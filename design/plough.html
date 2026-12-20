@@ -97,21 +97,22 @@ const ROW_STEP = 16, ROWS = 4, ROW_TIME = .3;
 const ROW_ROOM = (ROWS - 1) * ROW_STEP;
 const LEFT = 13, GROUND = 48 + ROW_ROOM, ROLL_R = 8.5, CANVAS_H = 84 + ROW_ROOM;
 let canvasWidth = 420, RIGHT = canvasWidth - 40, SPAN = RIGHT - LEFT;
-const SAMPLES = 1000, BAR_STEP = 2, BAR_WIDTH = 1.5, HOLD = .5, SPLIT = .4, MORPH = .9, BUILD = .85, MELT = .3, REWIND = 1.4;
+const SAMPLES = 1000, BAR_STEP = 2, BAR_WIDTH = 1.5, HOLD = .12, SPLIT = .23, MORPH = .4, BUILD = .55, MELT = .3, REWIND = .45;
 const FOLD = HOLD + MORPH + BUILD;
-const GARDENER_MORPH = .9, BOARD = .45, EXIT = .3;
-const LIFT = .32, TURN = .25, RETURN_TRAVEL = 1.55, DROP = .35, GROW = .4;
+const GARDENER_MORPH = .45, BOARD = .25, EXIT = .18;
+const LIFT = .18, TURN = .18, RETURN_TRAVEL = 1.55, DROP = .25, GROW = .4;
 const DRIVE_START = BOARD + LIFT + TURN, DRIVE_END = DRIVE_START + RETURN_TRAVEL;
 const WATER_GROW = .15, WATER_DROPS = 6;
 const DESCEND_END = DRIVE_END + DROP + LIFT + EXIT;
-const FOLD_END = DESCEND_END + GARDENER_MORPH, MERGE_END = FOLD_END + .6;
+const FOLD_END = DESCEND_END + GARDENER_MORPH, MERGE_END = FOLD_END + .25;
 const RIBBON = GROUND - 21;
-const OPEN_SETTLE = .45, OPEN_SEPARATION = 90;
-const VOICE_FOLD = HOLD + SPLIT + .4 + GARDENER_MORPH + OPEN_SETTLE;
+const OPEN_SETTLE = .25, OPEN_GROW = .23, OPEN_SEPARATION = 90;
+const VOICE_FOLD = HOLD + SPLIT + OPEN_GROW + GARDENER_MORPH + OPEN_SETTLE;
 const openingTime = () => state.voices ? VOICE_FOLD : FOLD;
-const SIGN_CUT = .35, SIGN_GROW = .4;
+const SIGN_CUT = .45, SIGN_GROW = .45;
 const GRASS_SHAKE = .45, GRASS_RADIUS = 24, GRASS_DELAY = .006, GRASS_ANGLE = Math.PI / 30;
-const SHAKE = 1.2, CREST_WIDTH = .4, SETTLE = .18, PULL = .15, FLOWER_Y = GROUND - 26;
+const SHAKE = .65, CREST_WIDTH = .4, SETTLE = .18, PULL = .15, FLOWER_Y = GROUND - 26;
+const PLANT = .15, PLANT_RECOVER = .04, HANDLE_TIME = .25;
 const SILENT = .03, SILENCE_TIME = 5, LOOK_TIME = 1.5, LOOK_COOLDOWN = 3;
 const SMOKING_TIME = 20, SMOKING_MIN = 2.4, SMOKING_COOLDOWN = 4, EXTINGUISH = .2;
 const PAL = {
@@ -358,7 +359,7 @@ function drawTractor(g, x, theta, depth, reveal, towing = 0, tailStand = false, 
     if (mower) {
       g.save();
       g.translate(x, GROUND);
-      outline(g, 'M 10 -7 L 7 -3 H -7 M -7 -3 V 0 M -3.5 -3 V 0 M 0 -3 V 0 M 3.5 -3 V 0 M 7 -3 V 0', 25, 1, color, 1.4);
+      outline(g, 'M 23 -7 L 29 -3 H 35 M 23 -3 H 29 M 23 -3 V 0 M 26 -3 V 0 M 29 -3 V 0 M 32 -3 V 0 M 35 -3 V 0', 25, 1, color, 1.4);
       g.restore();
     }
     return;
@@ -466,6 +467,7 @@ function accept(message) {
     else {
       const v = state.voices;
       if (v.thought > 0) v.nodAt = state.clock;
+      v.thought = v.dots = 0;
       v.lastPacket = state.clock;
       v.segments.push(...message.add.speakers.map(e => ({ ...e, plantedAt: null })));
     }
@@ -693,7 +695,7 @@ function step(dt) {
   else if (s.stage === 'returning' && s.age >= MERGE_END) setStage('handle');
   else if (s.stage === 'rewinding' && s.age >= REWIND) setStage('unfolding');
   else if (s.stage === 'unfolding' && s.age >= MORPH) setStage('handle');
-  else if (s.stage === 'handle' && s.age >= .32) setStage('shake');
+  else if (s.stage === 'handle' && s.age >= HANDLE_TIME) setStage('shake');
   else if (s.stage === 'shake' && s.age >= SHAKE + SETTLE) setStage('done');
 }
 
@@ -891,15 +893,19 @@ function makeVoices() {
     }));
   });
   const packets = [];
-  const gaps = [1.5, .2, .35, 1.5, 1.5, .2, 1.5];
   const sizes = [1, 2, 2, 1, 2];
-  let time = .2;
   for (let i = 0; i < rows.length;) {
     const n = packets.length;
     const batch = rows.slice(i, i + sizes[n % sizes.length]);
-    packets.push({ time, message: { job: 'speakers', state: 'working', add: { speakers: batch } } });
+    packets.push({ time: 0, message: { job: 'speakers', state: 'working', add: { speakers: batch } } });
     i += batch.length;
-    time += gaps[n % gaps.length];
+  }
+  const pause = 1.2;
+  const spacing = (Math.max(4, Number($('duration').value)) - .2 - 2 * pause) / (packets.length - 3);
+  let time = .2;
+  for (const [i, packet] of packets.entries()) {
+    packet.time = time;
+    time += i === 0 || i === 4 ? pause : spacing;
   }
   return {
     phase: 'waiting', position: 0, velocity: 0, gait: 0, facing: -1,
@@ -983,7 +989,7 @@ function stepSpeakerSweep(dt) {
   if (!sweep) return;
   const { direction, position, velocity } = sweep;
   const remaining = direction > 0 ? 1 - position : position;
-  const speed = direction * Math.min(1.35, Math.sqrt(2 * 12 * remaining));
+  const speed = direction * Math.min(.65, Math.sqrt(2 * 12 * remaining));
   sweep.velocity += clamp(speed - velocity, -12 * dt, 12 * dt);
   sweep.position = clamp(position + (velocity + sweep.velocity) * dt / 2);
   sweep.facing += clamp(direction - sweep.facing, -10 * dt, 10 * dt);
@@ -1122,8 +1128,8 @@ function stepVoices(dt) {
     const next = v.segments.find(e => e.plantedAt === null);
     const target = v.action || v.facing < 1 ? v.position : Math.min(available, next?.start_s ?? available);
     const before = v.position;
-    const speed = TOTAL / clamp(s.duration * .25, 1.6, 2.5);
-    const omega = 24;
+    const speed = TOTAL / clamp(s.duration * .15, .95, 1.8);
+    const omega = 72;
     const distance = Math.min(target - v.position, speed / omega);
     // Critically damped spring, with a bounded cruising speed.
     const offset = -distance;
@@ -1143,17 +1149,19 @@ function stepVoices(dt) {
 
     if (v.action) {
       v.action.age += dt;
-      if (v.action.age >= .3 && v.action.e.plantedAt === null) v.action.e.plantedAt = s.clock;
-      if (v.action.age >= .55) v.action = null;
+      if (v.action.age >= PLANT && v.action.e.plantedAt === null) {
+        v.action.e.plantedAt = s.clock;
+        v.emotion = { e: v.action.e, age: 0 };
+      }
+      if (v.action.age >= PLANT + PLANT_RECOVER) v.action = null;
     } else if (next && settled && next.start_s <= available && v.position >= next.start_s) {
-      if (!v.emotion && isChange(v.segments, v.segments.indexOf(next))) {
+      if (isChange(v.segments, v.segments.indexOf(next))) {
         v.action = { e: next, age: 0 };
-        v.emotion = { e: next, age: 0 };
       } else if (!isChange(v.segments, v.segments.indexOf(next))) next.plantedAt = s.clock - .35;
     }
 
-    const thinking = v.phase === 'planting' && settled && !v.action && !v.emotion && v.position === available
-      && v.packets.length > 0 && s.clock - v.lastPacket >= .6;
+    const thinking = v.phase === 'planting' && settled && !v.action && v.position === available
+      && v.packets.length > 0 && s.clock - v.lastPacket > .8;
     if (thinking && v.thought === 0) v.thoughtAt = s.clock;
     v.thought = clamp(v.thought + (thinking ? dt / .3 : -dt / .3));
     v.dots = clamp(v.dots + (thinking ? dt / .3 : -dt / .2));
@@ -1409,9 +1417,9 @@ function drawWalker(g, x, ground, direction, walk, moving, petals, action = null
   const cartX = x - direction * cartOffset();
   const width = cartWidth();
   const count = state.speakerCount;
-  const flight = action ? ease(clamp(action.age / .3)) : 0;
-  const planting = action && action.age < .3;
-  const plantingPose = action ? ease(clamp(action.age / .25)) * (1 - ease(clamp((action.age - .3) / .25))) : 0;
+  const flight = action ? ease(clamp(action.age / PLANT)) : 0;
+  const planting = action && action.age < PLANT;
+  const plantingPose = action ? ease(clamp(action.age / PLANT)) * (1 - ease(clamp((action.age - PLANT) / PLANT_RECOVER))) : 0;
   const seedX = cartX + direction * (width / 2 - 2);
   const plantX = action ? lerp(seedX, xFor(action.e.start_s), flight) : x;
   const plantY = lerp(ground - 14, ground - 3, flight) - 5 * Math.sin(Math.PI * flight);
@@ -1615,7 +1623,7 @@ function wateringRoute() {
     } else stops.push({ x, right: x, rows: [e] });
   }
   const start = RIGHT + 2, end = LEFT + 7.5;
-  const dwell = Math.min(.25, RETURN_TRAVEL * .64 / stops.length);
+  const dwell = Math.min(.15, RETURN_TRAVEL * .64 / stops.length);
   const travel = RETURN_TRAVEL - dwell * stops.length;
   const knots = [{ time: DRIVE_START, x: start }];
   let time = DRIVE_START, x = start;
@@ -1767,8 +1775,8 @@ function render(canvas, scale) {
   let theta = (x - startX) / ROLL_R;
   if (s.voices && s.stage === 'opening') {
     const split = ease(clamp((s.age - HOLD) / SPLIT));
-    const grow = ease(clamp((s.age - HOLD - SPLIT) / .4));
-    const build = clamp((s.age - HOLD - SPLIT - .4) / GARDENER_MORPH);
+    const grow = ease(clamp((s.age - HOLD - SPLIT) / OPEN_GROW));
+    const build = clamp((s.age - HOLD - SPLIT - OPEN_GROW) / GARDENER_MORPH);
     const settle = ease(clamp((s.age - VOICE_FOLD + OPEN_SETTLE) / OPEN_SETTLE));
     const gx = LEFT - 3;
     x = lerp(lerp(LEFT, gx + OPEN_SEPARATION, split), openingTractorX(), settle);
@@ -1798,7 +1806,7 @@ function render(canvas, scale) {
     const tx = lerp(wheelX(), nozzle + 5, turn);
     const gx = lerp(RIGHT,tx-9*facing,board);
     const fold = clamp((age-DESCEND_END)/GARDENER_MORPH);
-    const merge = clamp((age-FOLD_END)/.6);
+    const merge = clamp((age-FOLD_END)/.25);
     if (age < DESCEND_END) {
       drawReturningTractor(g,tx,ground,(wheelX()-tx)/ROLL_R,facing,1,1,ease(clamp((board-.4)/.6)));
       const passengerX = tx-9*facing;
@@ -1871,7 +1879,7 @@ function render(canvas, scale) {
       strokeRay(g,fly(daisyTail(x,y),plowStand(x,REST_DEPTH,1),ease(morph)),tractorColor());
       return;
     case 'handle': {
-      const p = ease(clamp(s.age / .32));
+      const p = ease(clamp(s.age / HANDLE_TIME));
       const knob = handle();
       drawDaisy(g, daisyRays(LEFT, y).map(r => fly(r, knob, p)), s.colorPhase, 1-p);
       strokeRay(g, fly(daisyTail(LEFT, y), knob, p),
