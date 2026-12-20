@@ -1,0 +1,105 @@
+{
+  "heroes": [
+    {
+      "id": "TR",
+      "name": "Тракторист",
+      "group": "Грядка",
+      "job": "loudness",
+      "home": "кнопка «Слушать»",
+      "about": "Пашет громкость: ромашка становится задним колесом, плуг копает вниз от ровной линии, глубина — громкость. В кабине тракторист, по тишине под плугом он смотрит, курит и разводит руками.",
+      "states": [
+        {"id": "нет", "text": "Трактора нет. Ромашка дома, в кнопке «Слушать» (HM).", "ref": "нет", "code": "GardenStrip.Home.cs HomeAt (garden-wpf)"},
+        {"id": "в очереди", "text": "Трактора нет, ромашка дома, рядом слова «В очереди вторая».", "ref": "нет", "code": "GardenStrip.cs:256 SetQueue (garden-wpf)"},
+        {"id": "работает.пашет", "text": "Трактор едет по ровной линии, колесо из лучей крутится, плуг копает на глубину сглаженной громкости, из трубы дымок.", "ref": "plough.html · stage working", "code": "GardenStrip.Drawing.cs:417 Tractor (garden-wpf)"},
+        {"id": "ждёт.данных", "text": "Трактор догнал последний готовый пик и стоит, плуг в земле, дымок реже.", "ref": "plough.html · stage working, Длительность работы 20 с", "code": "GardenModel.cs:20 Limit (garden-wpf)"},
+        {"id": "работает.смотрит", "text": "Тракторист высовывается из окошка кабины и смотрит, почему нет звука. Трактор едет дальше.", "ref": "plough.html · stage working, Звук: Тишина", "code": "GardenStrip.Drawing.cs:440 driver pose 1 (garden-wpf)"},
+        {"id": "работает.курит", "text": "Тракторист откинулся в кабине и курит: огонёк, тонкие колечки дыма. Трактор едет медленнее.", "ref": "plough.html · stage working, Звук: Тишина", "code": "GardenStrip.Drawing.cs:440 driver pose 2 (garden-wpf)"},
+        {"id": "ждёт.звонка", "text": "Трактор стоит на месте, плуг поднят, дым стоит. Слова «Ждёт: идёт звонок».", "ref": "нет", "code": "GardenModel.cs:126 Stop busy (garden-wpf)"},
+        {"id": "в конце", "text": "Трактор доехал до конца шкалы, плуг поднят. Ждёт, пока закончат герои за ним (агроном, садовник).", "ref": "plough.html · stage waiting", "code": "GardenStrip.Drawing.cs:228 (garden-wpf)"},
+        {"id": "итог", "text": "Трактора нет: он растаял в ромашку, ромашка вернулась домой (HM). Если работа не удалась или не началась — слова причины.", "ref": "plough.html · stage done", "code": "GardenStrip.cs:351 ready (garden-wpf)"}
+      ],
+      "transitions": [
+        {"id": "TR-1", "from": "нет", "to": "в очереди", "cause": {"kind": "W", "event": "loudness.queued", "text": "работа поставлена в очередь, queue > 0"}, "time": null, "off": "то же", "status": "garden-wpf", "decision": "D-TR1"},
+        {"id": "TR-2", "from": "в очереди", "to": "в очереди", "cause": {"kind": "W", "event": "loudness.queued", "text": "очередь сдвинулась, новое место"}, "time": null, "off": "то же", "status": "garden-wpf"},
+        {"id": "TR-3", "from": "нет", "to": "работает.пашет", "cause": {"kind": "H", "event": "HM: ромашка долетела из дома до начала шкалы", "text": "вылет ромашки запускает W loudness.working с первым куском (И-2)"}, "time": "tr_build", "off": "итог готовой части: борозда до готового пика, трактора нет", "status": "garden-wpf", "decision": "D-TR8"},
+        {"id": "TR-4", "from": "в очереди", "to": "работает.пашет", "cause": {"kind": "H", "event": "HM: ромашка долетела из дома до начала шкалы", "text": "после W loudness.working, queue = 0"}, "time": "tr_build", "off": "итог готовой части", "status": "garden-wpf"},
+        {"id": "TR-5", "from": "работает.пашет", "to": "ждёт.данных", "cause": {"kind": "W", "event": "loudness.add", "text": "под плугом кончились готовые пики, новых кусков ещё нет"}, "time": null, "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-6", "from": "ждёт.данных", "to": "работает.пашет", "cause": {"kind": "W", "event": "loudness.add", "text": "пришёл следующий кусок громкости"}, "time": null, "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-7", "from": "работает.пашет", "to": "работает.смотрит", "cause": {"kind": "T", "event": "тишина под плугом ≥ silence_look", "text": "5 с полной тишины подряд в записи, считая по месту плуга"}, "time": "driver_lean", "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-8", "from": "работает.смотрит", "to": "работает.пашет", "cause": {"kind": "T", "event": "под плугом снова звук", "text": "не раньше чем через look_min после того, как высунулся"}, "time": "driver_back", "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-9", "from": "работает.смотрит", "to": "работает.курит", "cause": {"kind": "T", "event": "тишина под плугом ≥ silence_smoke", "text": "больше 20 с тишины подряд"}, "time": "smoke_in", "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-10", "from": "работает.курит", "to": "работает.пашет", "cause": {"kind": "T", "event": "под плугом снова звук", "text": "курит не меньше smoke_min, потом тушит и пашет дальше"}, "time": "extinguish", "off": "итог", "status": "garden-wpf", "decision": "D-TR6"},
+        {"id": "TR-11", "from": "работает.*", "to": "ждёт.звонка", "cause": {"kind": "W", "event": "loudness.skipped busy", "text": "работа уступила звонку"}, "time": "lift", "off": "борозда до готового пика, слова", "status": "garden-wpf", "decision": "D-TR2"},
+        {"id": "TR-12", "from": "ждёт.звонка", "to": "работает.пашет", "cause": {"kind": "W", "event": "loudness.working, queue = 0", "text": "звонок кончился, работа продолжается с того же места"}, "time": "lift", "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-13", "from": "работает.пашет", "to": "в конце", "cause": {"kind": "W", "event": "loudness.done", "text": "все куски пришли и плуг дошёл до конца шкалы"}, "time": "lift", "off": "итог", "status": "garden-wpf"},
+        {"id": "TR-14", "from": "работает.*", "to": "в конце", "cause": {"kind": "W", "event": "loudness.done + no_speech silence", "text": "громкость дошла до конца и звука не нашла. Тракторист высовывается и разводит руками, рядом «Тихо — ничего не слышно». Текст и голоса не запускаются"}, "time": "shrug", "off": "итог со словами", "status": "макет", "decision": "D-TR3"},
+        {"id": "TR-15", "from": "в конце", "to": "итог", "cause": {"kind": "H", "event": "за трактором нет работы", "text": "агроном и садовник закончили или их нет. Трактор тает в ромашку, она летит домой (HM)"}, "time": "melt", "off": "итог", "status": "garden-wpf", "decision": "D-TR7"},
+        {"id": "TR-16", "from": "работает.*", "to": "итог", "cause": {"kind": "W", "event": "loudness.failed", "text": "вскопанное остаётся, плуг поднимается, трактор сереет и тает, ромашка домой. «Громкость посчитать не удалось»"}, "time": "failed_fade", "off": "итог со словами", "status": "garden-wpf", "decision": "D-TR5"},
+        {"id": "TR-17", "from": "нет", "to": "итог", "cause": {"kind": "W", "event": "loudness.skipped offline", "text": "трактор не выходит, слова «Файл в облаке — откройте его, чтобы скачать»"}, "time": null, "off": "то же", "status": "garden-wpf"},
+        {"id": "TR-18", "from": "нет", "to": "итог", "cause": {"kind": "W", "event": "loudness.skipped missing", "text": "трактор не выходит, слова «Исходного файла нет»"}, "time": null, "off": "то же", "status": "garden-wpf"},
+        {"id": "TR-19", "from": "в очереди", "to": "итог", "cause": {"kind": "W", "event": "loudness.skipped offline|missing", "text": "то же из очереди"}, "time": null, "off": "то же", "status": "garden-wpf"},
+        {"id": "TR-20", "from": "нет", "to": "итог", "cause": {"kind": "S", "event": "открыта готовая запись", "text": "громкость уже есть: трактор не выходит, шкала сразу травинками"}, "time": null, "off": "то же", "status": "garden-wpf"},
+        {"id": "TR-21", "from": "работает.*", "to": "итог", "cause": {"kind": "S", "event": "анимация выключена (настройка или Windows)", "text": "сразу итоговый кадр готовых данных со словами (И-4)"}, "time": null, "off": "это и есть", "status": "garden-wpf"}
+      ]
+    },
+    {
+      "id": "FU",
+      "name": "Борозда и травинки",
+      "group": "Грядка",
+      "job": "loudness",
+      "home": null,
+      "about": "Шкала записи как грядка. Пока трактор пашет — мелкая борозда вниз от ровной линии. После волны — травинки, высота — громкость, по ним ищут место, как раньше.",
+      "states": [
+        {"id": "пусто", "text": "Ровная линия, громкости нет.", "ref": "plough.html · stage opening", "code": "GardenStrip.Drawing.cs:97 (garden-wpf)"},
+        {"id": "копается", "text": "За плугом столбики висят вниз, глубина ограничена, борозда мелкая; комки земли плавные, без дрожи.", "ref": "plough.html · stage working", "code": "GardenStrip.Drawing.cs:97-143 (garden-wpf)"},
+        {"id": "ждёт волны", "text": "Борозда вскопана до конца, ждёт волны.", "ref": "plough.html · stage waiting", "code": "GardenStrip.Drawing.cs:97 (garden-wpf)"},
+        {"id": "итог", "text": "Травинки: одна на отрезок, высота — громкость, изгиб не больше 1 px, тихо — чёрточки, тишина — точки. Цвет собеседника, когда голоса разобраны.", "ref": "plough.html · stage done, Трава: Травинки", "code": "GardenStrip.Drawing.cs:127-142 (garden-wpf)"}
+      ],
+      "transitions": [
+        {"id": "FU-1", "from": "пусто", "to": "копается", "cause": {"kind": "H", "event": "TR: плуг прошёл над куском", "text": "столбик опускается из точки плуга"}, "time": "plant", "off": "итог", "status": "garden-wpf"},
+        {"id": "FU-2", "from": "копается", "to": "ждёт волны", "cause": {"kind": "H", "event": "TR → в конце", "text": "плуг дошёл до конца"}, "time": null, "off": "итог", "status": "garden-wpf"},
+        {"id": "FU-3", "from": "ждёт волны", "to": "итог", "cause": {"kind": "H", "event": "HM: ромашка у начала шкалы дёрнула трос", "text": "по борозде бежит волна: под гребнем столбики вытягиваются в полную длину и отражаются вверх, шкала становится шкалой плеера по центру"}, "time": "shake", "off": "итог", "status": "garden-wpf", "decision": "D-TR7"},
+        {"id": "FU-4", "from": "итог", "to": "итог", "cause": {"kind": "U", "event": "галочка «Собеседники»", "text": "травка колышется волной от точек смены собеседника, 2–3 затухающих колебания до 6°"}, "time": "grass_shake", "off": "без колыхания", "status": "garden-wpf"},
+        {"id": "FU-5", "from": "копается", "to": "итог", "cause": {"kind": "W", "event": "loudness.failed", "text": "вскопанное остаётся как есть, без волны"}, "time": null, "off": "то же", "status": "garden-wpf", "decision": "D-TR5"},
+        {"id": "FU-6", "from": "пусто", "to": "итог", "cause": {"kind": "S", "event": "открыта готовая запись или анимация выключена", "text": "сразу травинки"}, "time": null, "off": "это и есть", "status": "garden-wpf"}
+      ]
+    }
+  ],
+  "invariants": [
+    {"id": "И-7", "text": "Трактор не уезжает дальше готовых пиков громкости.", "heroes": ["TR"]},
+    {"id": "И-8", "text": "Плуг идёт по сглаженной громкости, без дрожи. Пока трактор пашет, борозда мелкая и глубина ограничена.", "heroes": ["TR", "FU"]},
+    {"id": "И-9", "text": "Таймеры тракториста считают тишину в записи под плугом, а не время на экране.", "heroes": ["TR"]},
+    {"id": "И-10", "text": "Отставший трактор догоняет не быстрее tr_catchup обычной скорости.", "heroes": ["TR"]},
+    {"id": "И-11", "text": "Волна по борозде идёт один раз, после того как все герои грядки вернулись.", "heroes": ["FU", "TR", "HM"]}
+  ],
+  "timings": [
+    {"id": "tr_build", "s": 1.07, "where": "plough.html:100-101 FOLD = HOLD .12 + MORPH .4 + BUILD .55; в garden-wpf intro 0,9 (GardenStrip.Drawing.cs:221)", "question": "1,07 как в макете или 0,9 как в коде?"},
+    {"id": "silence_look", "s": 5, "where": "plough.html:114 SILENCE_TIME; GardenModel.cs:73", "question": null},
+    {"id": "silence_smoke", "s": 20, "where": "plough.html:115 SMOKING_TIME; GardenModel.cs:73", "question": null},
+    {"id": "look_min", "s": 1.5, "where": "plough.html:114 LOOK_TIME (в garden-wpf нет)", "question": null},
+    {"id": "look_cooldown", "s": 3, "where": "plough.html:114 LOOK_COOLDOWN (в garden-wpf нет)", "question": null},
+    {"id": "driver_lean", "s": 0.4, "where": "plough.html:605", "question": null},
+    {"id": "driver_back", "s": 0.3, "where": "plough.html:605", "question": null},
+    {"id": "smoke_in", "s": 0.3, "where": "plough.html:602", "question": null},
+    {"id": "smoke_min", "s": 2.4, "where": "plough.html:115 SMOKING_MIN", "question": null},
+    {"id": "smoke_cooldown", "s": 4, "where": "plough.html:115 SMOKING_COOLDOWN", "question": null},
+    {"id": "extinguish", "s": 0.2, "where": "plough.html:115 EXTINGUISH; в garden-wpf 0,45 (GardenStrip.cs:348)", "question": "0,2 как в макете или 0,45 как в коде?"},
+    {"id": "lift", "s": 0.35, "where": "plough.html:692 stage lifting", "question": null},
+    {"id": "shrug", "s": 0.5, "where": "plough.html:689 stage shrugging", "question": null},
+    {"id": "melt", "s": 0.3, "where": "plough.html:100 MELT", "question": null},
+    {"id": "failed_fade", "s": 0.45, "where": "GardenStrip.Drawing.cs:209 (garden-wpf)", "question": null},
+    {"id": "plant", "s": 0.15, "where": "plough.html:113 PLANT", "question": null},
+    {"id": "shake", "s": 0.83, "where": "plough.html:112 SHAKE .65 + SETTLE .18; в garden-wpf волна 0,52 (GardenStrip.Drawing.cs:81)", "question": "волна 0,83 как в макете или 0,52 как в коде?"},
+    {"id": "grass_shake", "s": 0.45, "where": "plough.html:111 GRASS_SHAKE; GardenStrip.Drawing.cs:116", "question": "одно число со встряской значков 0,4? (вопрос общей таблицы)"},
+    {"id": "tr_catchup", "s": 1.65, "where": "plough.html:640 (множитель скорости, не секунды)", "question": null}
+  ],
+  "decisions": [
+    {"id": "D-TR1", "question": "Где видно место в очереди?", "options": ["Ромашка дома, в кнопке «Слушать», рядом слова «В очереди вторая»", "Ромашка стоит знаком в начале шкалы, рядом слова (design/README.md, таблица элементов)"], "default": 0, "why": "Дома героев в кнопках решены 21 декабря (docs/work-order.md), это новее таблицы в README от 20 декабря. Так же сделано в garden-wpf.", "affects": ["TR-1", "TR-2", "TR-4"]},
+    {"id": "D-TR2", "question": "Как выглядит «ждёт: идёт звонок»?", "options": ["Трактор стоит на месте, плуг поднят, дым стоит (README)", "Трактор тает, ромашка ждёт дома"], "default": 0, "why": "Таблица концов в design/README.md; в garden-wpf трактор с поднятым плугом, без стоящего дыма.", "affects": ["TR-11", "TR-12"]},
+    {"id": "D-TR3", "question": "Запись без звука: когда трактор узнаёт и что говорит?", "options": ["Пашет как обычно (тишина — курит), в конце высовывается, разводит руками, «Тихо — ничего не слышно»", "С самого начала едет с поднятым плугом, в конце «Звука нет» (README, garden-wpf)"], "default": 0, "why": "Тишина видна только когда громкость дошла до конца (docs/work-order.md, конвейер), окно не знает о ней заранее (И-3). Слова из work-order.md, он новее README. Так в plough.html (stage shrugging).", "affects": ["TR-14"]},
+    {"id": "D-TR5", "question": "Сбой громкости: куда уходит ромашка?", "options": ["Трактор сереет и тает, ромашка летит домой в «Слушать», слова остаются", "Ромашка садится ручкой в начале шкалы (README, до домов в кнопках)"], "default": 0, "why": "Ручка в начале шкалы была до решения о домах в кнопках (21 декабря).", "affects": ["TR-16", "FU-5"]},
+    {"id": "D-TR6", "question": "Сколько тушит сигарету?", "options": ["0,2 с, как в plough.html", "0,45 с, как в garden-wpf"], "default": 0, "why": "plough.html — эталон.", "affects": ["TR-10"]},
+    {"id": "D-TR7", "question": "Кто и когда пускает волну, если у каждого героя свой дом?", "options": ["Последний вернувшийся герой: ромашка у начала шкалы дёргает трос, потом летит домой", "Волна сразу после конца громкости, без троса", "Трактор и садовник едут вместе к началу и сливаются в ромашку (README, до домов)"], "default": 0, "why": "Трос и волна — решение автора 20 декабря; дома в кнопках — 21 декабря. Вариант совмещает оба. Окончательно решается с HM (2.5).", "affects": ["TR-15", "FU-3"]},
+    {"id": "D-TR8", "question": "Сколько длится превращение ромашки в трактор?", "options": ["1,07 с, как в plough.html", "0,9 с, как в garden-wpf"], "default": 0, "why": "plough.html — эталон, превращение должно быть заметно (README).", "affects": ["TR-3", "TR-4"]}
+  ]
+}

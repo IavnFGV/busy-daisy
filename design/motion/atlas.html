@@ -1,0 +1,211 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Атлас анимаций</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4f2ee,#141312);--raised:light-dark(#fff,#211f1e);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);
+--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--tint:light-dark(#2b46c414,#9db0ff24);--bad:light-dark(#d1242f,#ff6b6b);--ok:light-dark(#1d7a3a,#7fd49a);
+--W:light-dark(#1f5fd0,#8fb8ff);--U:light-dark(#ad1f69,#ff9ccb);--T:light-dark(#805300,#f2c357);--H:light-dark(#00736a,#63d6c6);--S:light-dark(#635d57,#b3aba3);
+--ui:"Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 var(--ui)}
+header{position:sticky;top:0;z-index:5;background:var(--bg);border-bottom:1px solid var(--line)}
+.top{max-width:1240px;margin:0 auto;padding:14px 16px 0;display:flex;flex-wrap:wrap;gap:8px 24px;align-items:baseline}
+h1{font-size:28px;line-height:1.1;margin:0}
+.sum{color:var(--muted)}
+nav{max-width:1240px;margin:0 auto;padding:8px 16px 10px;display:flex;gap:4px;overflow-x:auto}
+nav a{flex:none;color:var(--ink);text-decoration:none;padding:6px 10px;border-radius:9px}
+nav a:hover,nav a:focus-visible{background:var(--tint)}
+main{max-width:1240px;margin:0 auto;padding:8px 16px 60px}
+h2{font-size:22px;margin:34px 0 6px}
+h3{font-size:18px;margin:0}
+p.lead{color:var(--muted);margin:0 0 14px;max-width:75ch}
+.card{background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:14px 16px;margin:0 0 14px}
+.dec{display:grid;gap:6px}
+.dec .q{font-weight:600}
+.dec .why,.dec .aff{color:var(--muted);font-size:13px}
+.dec label{display:flex;gap:8px;align-items:flex-start;padding:6px 8px;border-radius:9px;cursor:pointer}
+.dec label:hover{background:var(--tint)}
+.dec input[type=radio]{margin-top:4px;accent-color:var(--accent)}
+.dec .def{color:var(--muted);font-size:13px}
+textarea{width:100%;min-height:38px;font:15px var(--ui);color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:9px;padding:6px 10px;resize:vertical}
+button{font:inherit;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:9px;min-height:38px;padding:0 14px;cursor:pointer}
+button.main{background:var(--accent);color:light-dark(#fff,#0c1433);border-color:transparent;font-weight:600}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:0 0 14px}
+.group{color:var(--muted);font-size:13px;font-weight:600;margin:26px 0 8px}
+.hero-head{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:baseline;margin-bottom:6px}
+.hero-head .id{font-weight:700;color:var(--accent)}
+.meta{color:var(--muted);font-size:13px}
+.graph{overflow-x:auto;margin:10px 0;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+.graph svg{display:block}
+.graph text{font:12px var(--ui);fill:var(--ink)}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%;font-size:14px}
+th,td{text-align:left;vertical-align:top;padding:6px 8px;border-top:1px solid var(--line)}
+th{font-weight:600;color:var(--muted);font-size:13px;border-top:0}
+td.n{white-space:nowrap;font-weight:600}
+.k{display:inline-block;min-width:20px;text-align:center;font-weight:700;font-size:12px;border-radius:5px;padding:0 4px;margin-right:4px;color:var(--bg)}
+.st{font-size:12px;border-radius:5px;padding:1px 6px;border:1px solid var(--line);white-space:nowrap}
+.st.нет{color:var(--bad);border-color:var(--bad)}.st.есть{color:var(--ok);border-color:var(--ok)}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0}
+.chip{font-size:13px;border:1px solid var(--line);border-radius:999px;padding:2px 10px}
+.chip.dead{border-color:var(--bad);color:var(--bad)}
+.legend{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:var(--muted);margin:0 0 10px}
+.problems li{color:var(--bad)}
+a.ref{color:var(--accent)}
+details summary{cursor:pointer;color:var(--muted);font-size:13px}
+.hide{display:none}
+#out{white-space:pre-wrap;font:13px/1.45 Consolas,monospace;background:var(--raised);border:1px solid var(--line);border-radius:10px;padding:10px;max-height:320px;overflow:auto}
+@media(max-width:600px){h1{font-size:24px}td,th{padding:5px 4px}}
+</style>
+</head>
+<body>
+<header>
+  <div class="top"><h1>Атлас анимаций</h1><span class="sum" id="sum"></span></div>
+  <nav id="nav"><a href="#heroes">Герои</a><a href="#timings">Время</a><a href="#invariants">Правила</a><a href="#problems">Замечания</a><a href="#decisions">Расхождения</a></nav>
+</header>
+<main>
+  <p class="lead">Все анимации программы в одном месте: кто двигается, в каких состояниях бывает, что запускает каждый переход, сколько длится и на какой кадр эталона похож. Данные — <code>design/motion/parts/*.json</code>, склейка — <code>python -B design/motion/build.py</code>. Правила записи — <code>model.md</code>.</p>
+
+  <h2 id="heroes">Герои</h2>
+  <div class="legend" id="legend"></div>
+  <div id="heroList"></div>
+
+  <h2 id="timings">Время</h2>
+  <p class="lead">Одно имя — одно число. Строки переходов ссылаются на имя.</p>
+  <div class="card scroll"><table id="timeTable"></table></div>
+
+  <h2 id="invariants">Правила, которые не нарушаются</h2>
+  <div class="card"><ul id="invList"></ul></div>
+
+  <h2 id="problems">Замечания проверки</h2>
+  <p class="lead">Тупики, переходы без причины, время не из таблицы. Пусто — хорошо.</p>
+  <div class="card"><ul class="problems" id="probList"></ul></div>
+  <h2 id="decisions">Расхождения — на потом</h2>
+  <p class="lead">Атлас описывает, как есть: где есть код, правда — код; где только утверждённый макет — макет; кандидаты помечены. Ниже — места, где код, макет и описание расходятся или эталона нет. Отвечать сейчас не нужно: когда решите править, отметьте здесь и нажмите «Собрать мои правки» — получится текст для чата.</p>
+  <details><summary id="decSum"></summary>
+  <div class="bar"><button class="main" id="collect">Собрать мои правки</button><button id="copy">Скопировать</button><button id="reset">Сбросить мои выборы</button><label><input type="checkbox" id="onlyOpen"> только где я менял</label></div>
+  <div id="out" class="hide"></div>
+  <div id="decList"></div>
+  </details>
+
+</main>
+<script src="model.js"></script>
+<script>
+{
+const M = window.MOTION || {heroes:[], invariants:[], timings:[], decisions:[], problems:["model.js не найден: запустите build.py"]};
+const $ = id => document.getElementById(id);
+const esc = v => String(v ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const KIND = {W:"ядро (work)", U:"пользователь", T:"таймер по данным", H:"другой герой", S:"система или окно"};
+const time = Object.fromEntries(M.timings.map(t => [t.id, t]));
+const KEY = "motion-atlas-v1";
+let mine = {};
+try { mine = JSON.parse(localStorage.getItem(KEY) || "{}"); } catch {}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(mine)); } catch {} };
+
+const moves = M.heroes.reduce((n, h) => n + (h.transitions || []).length, 0);
+$("sum").textContent = `${M.heroes.length} героев · ${moves} переходов · ${M.decisions.length} расхождений · замечаний ${M.problems.length}`;
+$("legend").innerHTML = Object.entries(KIND).map(([k, t]) => `<span><span class="k" style="background:var(--${k})">${k}</span>${t}</span>`).join("");
+
+// Decisions
+const decCard = d => {
+  const pick = mine[d.id]?.pick ?? d.default;
+  return `<div class="card dec" id="${esc(d.id)}"><div class="q">${esc(d.id)}. ${esc(d.question)}</div>
+  ${(d.options || []).map((o, i) => `<label><input type="radio" name="r-${esc(d.id)}" value="${i}" ${i === pick ? "checked" : ""}><span>${esc(o)}${i === d.default ? ' <span class="def">— как сейчас</span>' : ""}</span></label>`).join("")}
+  <div class="why">Откуда: ${esc(d.why)}</div>
+  ${d.affects?.length ? `<div class="aff">Касается: ${d.affects.map(a => `<a class="ref" href="#t-${esc(a)}">${esc(a)}</a>`).join(", ")}</div>` : ""}
+  <textarea data-note="${esc(d.id)}" placeholder="Своё решение или замечание">${esc(mine[d.id]?.note || "")}</textarea></div>`;
+};
+$("decList").innerHTML = M.decisions.map(decCard).join("");
+$("decSum").textContent = `Показать ${M.decisions.length} расхождений`;
+$("decList").addEventListener("change", e => {
+  const r = e.target.closest("input[type=radio]"); if (!r) return;
+  const id = r.name.slice(2); mine[id] = {...mine[id], pick: +r.value}; save();
+});
+document.addEventListener("input", e => {
+  const t = e.target; if (!t.dataset?.note) return;
+  mine[t.dataset.note] = {...mine[t.dataset.note], note: t.value}; save();
+});
+
+// Heroes: graph + table
+const layout = h => {
+  const states = (h.states || []).map(s => s.id);
+  const depth = {}; const first = states[0]; if (first) depth[first] = 0;
+  const out = {}; (h.transitions || []).forEach(t => (out[t.from] ||= []).push(t.to));
+  const queue = first ? [first] : [];
+  while (queue.length) { const s = queue.shift(); for (const n of out[s] || []) if (!(n in depth)) { depth[n] = depth[s] + 1; queue.push(n); } }
+  let maxD = Math.max(0, ...Object.values(depth));
+  states.forEach(s => { if (!(s in depth)) depth[s] = ++maxD; });
+  const cols = {}; states.forEach(s => (cols[depth[s]] ||= []).push(s));
+  const W = 150, H = 54, pos = {};
+  Object.entries(cols).forEach(([d, list]) => list.forEach((s, i) => pos[s] = {x: 20 + d * W, y: 24 + i * H}));
+  const width = 20 + (Math.max(...Object.keys(cols).map(Number), 0) + 1) * W;
+  const height = 24 + Math.max(...Object.values(cols).map(l => l.length), 1) * H;
+  return {pos, width, height};
+};
+const dead = h => {
+  const from = new Set((h.transitions || []).map(t => t.from));
+  return new Set((h.states || []).map(s => s.id).filter(s => !s.startsWith("итог") && !from.has(s) && !from.has("*")));
+};
+const graph = h => {
+  const {pos, width, height} = layout(h), bad = dead(h), bw = 124, bh = 30;
+  const edges = (h.transitions || []).filter(t => pos[t.from] && pos[t.to]).map(t => {
+    const a = pos[t.from], b = pos[t.to], k = t.cause?.kind || "S";
+    let d;
+    if (t.from === t.to) d = `M${a.x + bw - 20} ${a.y} c 18 -26 40 -6 20 ${bh / 2}`;
+    else if (b.x > a.x) d = `M${a.x + bw} ${a.y + bh / 2} C${a.x + bw + 20} ${a.y + bh / 2} ${b.x - 20} ${b.y + bh / 2} ${b.x} ${b.y + bh / 2}`;
+    else d = `M${a.x + bw / 2} ${a.y + bh} C${a.x + bw / 2} ${a.y + bh + 40} ${b.x + bw / 2} ${b.y + bh + 40} ${b.x + bw / 2} ${b.y + bh}`;
+    return `<path d="${d}" fill="none" stroke="var(--${k})" stroke-width="1.6" marker-end="url(#ar-${k})"><title>${esc(t.id)}: ${esc(t.cause?.text || t.cause?.event)}</title></path>`;
+  }).join("");
+  const nodes = Object.entries(pos).map(([s, p]) => `<g><rect x="${p.x}" y="${p.y}" width="${bw}" height="${bh}" rx="8" fill="var(--raised)" stroke="${bad.has(s) ? "var(--bad)" : "var(--line)"}" stroke-width="${bad.has(s) ? 2 : 1}"/><text x="${p.x + 8}" y="${p.y + 19}">${esc(s.length > 19 ? s.slice(0, 18) + "…" : s)}<title>${esc(s)}</title></text></g>`).join("");
+  const marks = Object.keys(KIND).map(k => `<marker id="ar-${k}" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--${k})"/></marker>`).join("");
+  return `<svg width="${width + 40}" height="${height + 40}" viewBox="0 0 ${width + 40} ${height + 40}"><defs>${marks}</defs>${edges}${nodes}</svg>`;
+};
+const secs = id => time[id] ? `${esc(id)} · ${esc(time[id].s)} с` : esc(id || "—");
+const heroCard = h => {
+  const bad = dead(h);
+  return `<div class="card" id="h-${esc(h.id)}">
+  <div class="hero-head"><span class="id">${esc(h.id)}</span><h3>${esc(h.name)}</h3><span class="meta">${[h.job && "работа: " + h.job, h.home && "дом: " + h.home].filter(Boolean).map(esc).join(" · ")}</span></div>
+  ${h.about ? `<div class="meta">${esc(h.about)}</div>` : ""}
+  <div class="chips">${(h.states || []).map(s => `<span class="chip ${bad.has(s.id) ? "dead" : ""}" title="${esc(s.text)} · эталон: ${esc(s.ref)} · код: ${esc(s.code)}">${esc(s.id)}</span>`).join("")}</div>
+  <div class="graph">${graph(h)}</div>
+  <div class="scroll"><table><tr><th>№</th><th>Откуда → куда</th><th>Причина</th><th>Время</th><th>Без анимации</th><th>Где</th></tr>
+  ${(h.transitions || []).map(t => `<tr id="t-${esc(t.id)}"><td class="n">${esc(t.id)}</td><td>${esc(t.from)} → ${esc(t.to)}</td>
+    <td><span class="k" style="background:var(--${esc(t.cause?.kind || "S")})">${esc(t.cause?.kind || "?")}</span>${esc(t.cause?.text || "")} <span class="meta">${esc(t.cause?.event || "")}</span>${t.decision ? ` <a class="ref" href="#${esc(t.decision)}">${esc(t.decision)}</a>` : ""}</td>
+    <td>${secs(t.time)}</td><td>${esc(t.off || "итог")}</td><td><span class="st ${esc(t.status)}">${esc(t.status || "")}</span></td></tr>`).join("")}</table></div>
+  <details><summary>Состояния: что видно, эталон, код</summary><div class="scroll"><table><tr><th>Состояние</th><th>Что видно</th><th>Эталон</th><th>Код</th></tr>
+  ${(h.states || []).map(s => `<tr><td class="n">${esc(s.id)}</td><td>${esc(s.text)}</td><td>${esc(s.ref)}</td><td class="meta">${esc(s.code)}</td></tr>`).join("")}</table></div></details>
+  <textarea data-note="${esc(h.id)}" placeholder="Замечание к герою">${esc(mine[h.id]?.note || "")}</textarea></div>`;
+};
+const groups = [...new Set(M.heroes.map(h => h.group || "Другое"))];
+$("heroList").innerHTML = groups.map(g => `<div class="group">${esc(g)}</div>` + M.heroes.filter(h => (h.group || "Другое") === g).map(heroCard).join("")).join("");
+
+// Timings, invariants, problems
+$("timeTable").innerHTML = `<tr><th>Имя</th><th>Секунды</th><th>Где сейчас</th><th>Вопрос</th></tr>` +
+  M.timings.map(t => `<tr><td class="n">${esc(t.id)}</td><td>${esc(t.s)}</td><td class="meta">${esc(t.where)}</td><td>${esc(t.question || "")}</td></tr>`).join("");
+$("invList").innerHTML = M.invariants.map(i => `<li><b>${esc(i.id)}</b> ${esc(i.text)}${i.heroes?.length ? ` <span class="meta">(${i.heroes.map(esc).join(", ")})</span>` : ""}</li>`).join("");
+$("probList").innerHTML = M.problems.length ? M.problems.map(p => `<li>${esc(p)}</li>`).join("") : `<li style="color:var(--ok)">Нет замечаний</li>`;
+
+// Collect author's edits as plain text
+const collect = () => {
+  const lines = [];
+  for (const d of M.decisions) {
+    const m = mine[d.id]; const pick = m?.pick ?? d.default; const changed = m && (m.pick !== undefined && m.pick !== d.default || m.note);
+    if ($("onlyOpen").checked && !changed) continue;
+    lines.push(`${d.id}. ${d.question}\n  → ${d.options?.[pick] ?? "—"}${pick === d.default ? " (как предложено)" : " (поменял)"}${m?.note ? "\n  Своё: " + m.note : ""}`);
+  }
+  for (const h of M.heroes) if (mine[h.id]?.note) lines.push(`${h.id} ${h.name}: ${mine[h.id].note}`);
+  const out = $("out"); out.textContent = lines.join("\n\n") || "Правок нет."; out.classList.remove("hide");
+  return out.textContent;
+};
+$("collect").addEventListener("click", collect);
+$("copy").addEventListener("click", async () => { const t = collect(); try { await navigator.clipboard.writeText(t); $("copy").textContent = "Скопировано"; setTimeout(() => $("copy").textContent = "Скопировать", 1500); } catch {} });
+$("reset").addEventListener("click", () => { mine = {}; save(); location.reload(); });
+}
+</script>
+</body>
+</html>
