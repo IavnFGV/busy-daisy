@@ -73,6 +73,7 @@ public sealed partial class GardenStrip
         hits.Clear();
         EnsureLayout();
         ReadTheme();
+        if (FishActive && CurrentZoom is { } zoom) { DrawFish(dc, zoom); return; }
         var now = Now;
         bool motion = Animate;
         double age = finishAt >= 0 ? now - finishAt : -1;

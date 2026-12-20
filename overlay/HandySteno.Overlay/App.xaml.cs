@@ -149,6 +149,7 @@ public partial class App : Application
             return;
         }
         var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show);
+        if (demo && menuShots == null) GardenDemoPlayback.Start(GardenDemoStream.Dense);
         first.Show();
         window = first;
         // The call window closes last, after the call is saved: then the program ends, whatever hidden windows remain.
@@ -291,6 +292,15 @@ public partial class App : Application
         if (palette == Palette) return;
         SaveOptions(Options with { Palette = palette.Id });
         ApplyPalette();
+    }
+
+    internal event Action? ScaleZoomChanged;
+
+    internal void ChooseScaleZoom(string mode)
+    {
+        if (Options.ScaleZoomMode == mode) return;
+        SaveOptions(Options with { ScaleZoomMode = mode });
+        ScaleZoomChanged?.Invoke();
     }
 
     /// <summary>light, dark or null for the Windows theme. High contrast of Windows still wins.</summary>

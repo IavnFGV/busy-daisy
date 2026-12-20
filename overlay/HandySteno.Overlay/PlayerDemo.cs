@@ -163,6 +163,27 @@ internal sealed class PlayerDemo
         await Task.Delay(800);
         Save($"player-{theme}-call.png");
 
+        var app = (App)Application.Current;
+        var previousZoom = app.Options.ScaleZoomMode;
+        double previousPosition = listening.Position;
+        try
+        {
+            listening.Go(13);
+            foreach (var mode in new[] { "loupe", "fisheye" })
+            {
+                app.ChooseScaleZoom(mode);
+                window.Player.Garden.ShowZoomForShot(13, 20);
+                await Task.Delay(150);
+                Save($"player-{theme}-zoom-{mode}.png", includeZoom: true);
+            }
+        }
+        finally
+        {
+            window.Player.Garden.ResetZoom();
+            app.ChooseScaleZoom(previousZoom);
+            listening.Go(previousPosition);
+        }
+
         foreach (var width in new[] { 372, 420, 900 })
         {
             window.Player.Width = width;
@@ -336,10 +357,13 @@ internal sealed class PlayerDemo
         }
     }
 
-    private void Save(string name)
+    private void Save(string name, bool includeZoom = false)
     {
         window.UpdateLayout();
         var root = (FrameworkElement)window.Content;
+        if (includeZoom && System.Windows.Documents.AdornerLayer.GetAdornerLayer(window.Player.Garden) is { } layer
+            && VisualTreeHelper.GetParent(layer) is FrameworkElement decorated)
+            root = decorated;
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
         var bitmap = new RenderTargetBitmap((int)(root.ActualWidth * scale), (int)(root.ActualHeight * scale),
             96 * scale, 96 * scale, PixelFormats.Pbgra32);

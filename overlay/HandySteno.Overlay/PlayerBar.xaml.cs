@@ -27,6 +27,19 @@ public partial class PlayerBar : UserControl
     {
         InitializeComponent();
         Garden.Embedded = true;
+        Garden.ZoomSeek = time => { dragging = false; listening?.Go(time); };
+        Garden.ZoomPreview = time =>
+        {
+            if (!dragging) Seek.Focus();
+            dragging = true;
+            Seek.Value = time;
+            Garden.PlaybackTime = time;
+            Garden.RefreshZoomPosition();
+            UpdateKnob();
+        };
+        Garden.ZoomChanged += () => { ZoomHintText.Text = Garden.ZoomHint; DrawSeams(); UpdateKnob(); };
+        ZoomHintText.Text = Garden.ZoomHint;
+        ZoomHintSpace.Text = GardenStrip.FrozenZoomHint;
         Garden.Home = () => Glyph.IsVisible && Glyph.ActualWidth > 0
             ? Glyph.TranslatePoint(new Point(Glyph.ActualWidth / 2, Glyph.ActualHeight / 2), Garden) : null;
         Garden.LeftHome += Glyph.LeaveHome;
@@ -91,7 +104,7 @@ public partial class PlayerBar : UserControl
         {
             var line = new System.Windows.Shapes.Rectangle { Width = 2, Height = 22 };
             line.SetResourceReference(System.Windows.Shapes.Shape.FillProperty, "Muted");
-            Canvas.SetLeft(line, 13 + Math.Max(0, Seams.ActualWidth - 26) * item.StartS / listening.Length);
+            Canvas.SetLeft(line, 13 + Math.Max(0, Seams.ActualWidth - 26) * (Garden.FishActive ? Garden.ScaleFraction(item.StartS) : item.StartS / listening.Length));
             Canvas.SetTop(line, 11);
             Seams.Children.Add(line);
         }
@@ -148,13 +161,21 @@ public partial class PlayerBar : UserControl
 
     private void UpdateKnob()
     {
-        if (Knob is { } knob) knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
+        if (Knob is not { } knob) return;
+        knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
+        double shift = Garden.FishActive ? 13 + Math.Max(0, Seek.ActualWidth - 26) * Garden.ScaleFraction(Seek.Value)
+            - (8 + Math.Max(0, Seek.ActualWidth - 16) * Seek.Value / Seek.Maximum) : 0;
+        knob.RenderTransform = new System.Windows.Media.TranslateTransform(shift, 0);
+        foreach (var name in new[] { "PlayedTrack", "RemainingTrack" })
+            if (Seek.Template.FindName(name, Seek) is RepeatButton track) track.Opacity = Garden.FishActive ? 0 : 1;
     }
 
     private void Place()
     {
         if (!IsVisible) return;
         var position = listening.Position;
+        Garden.PlaybackTime = dragging ? Seek.Value : position;
+        Garden.RefreshZoomPosition();
         if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)
             Seek.ToolTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
                 (listening.Choice.Message is { } why ? $". {why}" : "");
