@@ -284,6 +284,75 @@ public sealed class WorkStreamTests
         }
     }
 
+    [Fact]
+    public async Task ReviseReplacesAccumulatedSpeakers()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var updates = Channel.CreateUnbounded<WorkUpdate>();
+        client.WorkChanged += (_, update) => updates.Writer.TryWrite(update);
+        var reading = client.RunAsync();
+        try
+        {
+            channel.Lines.Writer.TryWrite(Work("c1", "speakers", 1, "working",
+                """{"speakers":[{"start_s":0.0,"end_s":1.0,"speaker":0,"sign":"sure"},{"start_s":1.0,"end_s":2.0,"speaker":2,"sign":"weak"}]}"""));
+            var first = await Next(updates);
+            Assert.Null(first.RevisedSpeakers);
+            Assert.Equal(2, first.Work.Speakers.Count);
+
+            channel.Lines.Writer.TryWrite(Work("c1", "speakers", 2, "done", extra:
+                """
+                "revise":{"speakers":[
+                  {"start_s":0.0,"end_s":1.0,"speaker":0,"sign":"weak"},
+                  {"start_s":1.0,"end_s":2.0,"speaker":1,"sign":"sure"}]}
+                """));
+            var done = await Next(updates);
+            var revised = done.RevisedSpeakers;
+            Assert.NotNull(revised);
+            Assert.Equal(2, revised!.Count);
+            Assert.Equal(0.0, revised[0].StartS);
+            Assert.Equal(1.0, revised[0].EndS);
+            Assert.Equal(WorkSigns.Weak, revised[0].Sign);
+            Assert.Equal(1, revised[1].Speaker);
+            Assert.Equal(WorkSigns.Sure, revised[1].Sign);
+            Assert.Equal(revised, done.Work.Speakers);
+            Assert.Empty(done.AddedSpeakers);
+            var stored = client.Works[("c1", "speakers")];
+            Assert.Equal(2, stored.Speakers.Count);
+            Assert.Equal(1, stored.Speakers[1].Speaker);
+            Assert.Null(client.Broken);
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
+    public async Task FindSpeakersSendsCall()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            var found = client.FindSpeakersAsync("2026-12-20_1405");
+            using var command = JsonDocument.Parse(await NextSent(channel.Sent));
+            Assert.Equal("find_speakers", command.RootElement.GetProperty("command").GetString());
+            Assert.Equal("2026-12-20_1405", command.RootElement.GetProperty("args").GetProperty("call").GetString());
+            var id = command.RootElement.GetProperty("id").GetInt32();
+            channel.Lines.Writer.TryWrite("{\"type\":\"reply\",\"id\":" + id + ",\"ok\":true,\"changed\":true}");
+            Assert.True(await found.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Null(client.Broken);
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
     private sealed class Mute : ICoreChannel
     {
         public Channel<string> Lines { get; } = Channel.CreateUnbounded<string>();

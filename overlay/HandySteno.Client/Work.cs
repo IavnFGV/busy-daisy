@@ -25,7 +25,9 @@ public sealed record WorkJob(
     public const int LoudnessLength = 1000;
 }
 
-/// <summary>Raised for every work message: the whole work and only the pieces that just arrived.</summary>
+/// <summary>Raised for every work message: the whole work and only the pieces that just arrived.
+/// RevisedSpeakers holds the final pieces when revise.speakers came; null otherwise.</summary>
 public sealed record WorkUpdate(
     WorkJob Work, int? AddedLoudnessFrom, IReadOnlyList<double> AddedLoudness,
-    IReadOnlyList<RecordingFrame> AddedFrames, IReadOnlyList<WorkSpeakerPiece> AddedSpeakers);
+    IReadOnlyList<RecordingFrame> AddedFrames, IReadOnlyList<WorkSpeakerPiece> AddedSpeakers,
+    IReadOnlyList<WorkSpeakerPiece>? RevisedSpeakers = null);

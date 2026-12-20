@@ -241,6 +241,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> RelinkFileAsync(string call, string path) => Command("relink_file", new { call, path });
     /// <summary>In a recording from a file nobody is known to be the user until the user says so.</summary>
     public Task<bool> MarkMeAsync(int speaker) => Command("mark_file_me", new { speaker });
+    /// <summary>Marks speakers of a saved call in the background. True when the work is queued.</summary>
+    public Task<bool> FindSpeakersAsync(string call) => Command("find_speakers", new { call });
 
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
 
@@ -666,10 +668,20 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             }
         }
 
+        IReadOnlyList<WorkSpeakerPiece>? revisedSpeakers = null;
+        if (work.TryGetProperty("revise", out var revise) && revise.ValueKind == JsonValueKind.Object &&
+            revise.TryGetProperty("speakers", out var revisedList) && revisedList.ValueKind == JsonValueKind.Array)
+        {
+            revisedSpeakers = revisedList.EnumerateArray().Select(ReadSpeakerPiece).ToArray();
+            speakers.Clear();
+            speakers.AddRange(revisedSpeakers);
+        }
+
         var updated = new WorkJob(call, job, state, reason, queue, atS, durationS, seq,
             loudness, frames.ToArray(), speakers.ToArray());
         works[key] = updated;
-        WorkChanged?.Invoke(this, new WorkUpdate(updated, addedLoudnessFrom, addedLoudness, addedFrames, addedSpeakers));
+        WorkChanged?.Invoke(this, new WorkUpdate(updated, addedLoudnessFrom, addedLoudness, addedFrames, addedSpeakers,
+            revisedSpeakers));
     }
 
     private static string? OptionalString(JsonElement obj, string name, string? fallback) =>
