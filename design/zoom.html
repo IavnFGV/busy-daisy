@@ -38,7 +38,7 @@ kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-r
 <body>
 <main>
 <h1>Увеличение шкалы записи</h1>
-<p class="lead">Наведите мышь на шкалу — крупно видно место под мышью, ромашки тоже крупнее. Зажмите <kbd>Ctrl</kbd> — картинка замирает, по ней можно водить мышью: щелчок — перемотка в это место, правый щелчок по ромашке — выбрать собеседника. Отпустили <kbd>Ctrl</kbd> или увели мышь с картинки — снова водите по шкале. <kbd>Ctrl</kbd> + колесо — крупнее или мельче. Запись выдуманная: 48 минут, пять собеседников, в начале тесно.</p>
+<p class="lead">Наведите мышь на шкалу — крупно видно место под мышью, ромашки тоже крупнее. Правый щелчок по шкале — выбрать лупу или «рыбий глаз» (то же в настройках, «Вид»). Зажмите <kbd>Ctrl</kbd> — картинка замирает, по ней можно водить мышью: щелчок — перемотка в это место, правый щелчок по ромашке — выбрать собеседника. Отпустили <kbd>Ctrl</kbd> или увели мышь с картинки — снова водите по шкале. <kbd>Ctrl</kbd> + колесо — крупнее или мельче. Запись выдуманная: 48 минут, пять собеседников, в начале тесно.</p>
 <div class="controls">
   <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
   <label>Вид увеличения<select id="mode">
@@ -93,7 +93,7 @@ function warp(t) {
 }
 function unwarp(x) { let a = 0, b = TOTAL; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (warp(m) < x) a = m; else b = m; } return (a + b) / 2; }
 // How much the fisheye stretches here: signs grow with it.
-const stretch = t => Math.min(2, Math.max(1, (warp(t + 2) - warp(t - 2)) / (span0() * 4 / TOTAL)));
+const stretch = t => Math.min(2.6, Math.max(1, 1 + .45 * Math.log2((warp(t + 2) - warp(t - 2)) / (span0() * 4 / TOTAL))));
 
 function daisy(g, x, y, r, color, n = 12) {
   g.strokeStyle = color; g.lineCap = 'round'; g.lineWidth = Math.max(.8, r * .3);
@@ -109,7 +109,7 @@ function drawScale(g, x0, x1, y, a, b, h, step, place, size, maxLevel, keep) {
     const v = loudAt(t), who = turns.findLast(p => p.t <= t), c = v < .05 ? muted : pal[who ? who.s : 0];
     g.globalAlpha = t <= played ? 1 : .55; g.strokeStyle = g.fillStyle = c; g.lineWidth = 1.3 * Math.min(size(t), 1.6);
     if (v < .05) { g.beginPath(); g.arc(x, y, .8, 0, 7); g.fill(); }
-    else { g.beginPath(); g.moveTo(x, y - v * h); g.lineTo(x, y + v * h); g.stroke(); }
+    else { const s = Math.min(size(t), 1.8); g.beginPath(); g.moveTo(x, y - v * h * s); g.lineTo(x, y + v * h * s); g.stroke(); }
   }
   g.globalAlpha = 1;
   const last = []; for (const p of turns) {
@@ -199,9 +199,18 @@ canvas.addEventListener('click', e => {
   draw();
 });
 canvas.addEventListener('contextmenu', e => {
-  e.preventDefault(); if (!frozen) return;
-  const hit = hits.find(h => Math.hypot(h.x - e.offsetX, h.y - e.offsetY) < h.r); if (!hit) return;
-  const m = $('menu'); m.innerHTML = names.map((n, i) => `<div data-s="${i}"><span style="color:${colors[theme][i]}">✻</span>${n}</div>`).join('') + '<div data-s="new">Новый собеседник</div>';
+  e.preventDefault();
+  const hit = (frozen || mode === 'fisheye') && hits.find(h => Math.hypot(h.x - e.offsetX, h.y - e.offsetY) < h.r);
+  const m = $('menu');
+  if (!hit) {
+    // Right click on the scale itself: how to zoom. The same choice is in the settings, «Вид».
+    if (e.offsetY < ABOVE && !frozen) return;
+    const item = (v, n) => `<div data-m="${v}"><span style="width:12px">${mode === v ? '✓' : ''}</span>${n}</div>`;
+    m.innerHTML = `<div style="color:var(--muted);cursor:default">Увеличение шкалы</div>` + item('loupe', 'Лупа над шкалой') + item('fisheye', 'Шкала раздвигается');
+    m.style.left = Math.min(e.offsetX, width - 180) + 'px'; m.style.top = e.offsetY + 'px'; m.hidden = false;
+    m.onclick = ev => { const v = ev.target.closest('[data-m]')?.dataset.m; if (v) { mode = v; $('mode').value = v; } m.hidden = true; frozen = null; inside = null; draw(); };
+    return;
+  } m.innerHTML = names.map((n, i) => `<div data-s="${i}"><span style="color:${colors[theme][i]}">✻</span>${n}</div>`).join('') + '<div data-s="new">Новый собеседник</div>';
   m.style.left = e.offsetX + 'px'; m.style.top = e.offsetY + 'px'; m.hidden = false;
   m.onclick = ev => { const s = ev.target.closest('[data-s]')?.dataset.s; if (s != null && s !== 'new') hit.turn.s = +s; m.hidden = true; draw(); };
 });
