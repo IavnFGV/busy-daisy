@@ -60,6 +60,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public string? Title { get; private set; }
     /// <summary>call, video or audio. Null when the core does not say.</summary>
     public string? Kind { get; private set; }
+    /// <summary>Why the shown finished call has no speech: silence, sound or unknown. Null when there is speech.</summary>
+    public string? NoSpeech { get; private set; }
     public IReadOnlyList<SavedCall> Items { get; private set; } = [];
     public bool Project => Kind == Kinds.Project;
     public bool Marked { get; private set; }
@@ -432,6 +434,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 var hasMarked = updated.TryGetProperty("marked", out var newMarked);
                 var hasParts = updated.TryGetProperty("parts", out var newParts);
                 var hasFrames = updated.TryGetProperty("frames", out var newFrames);
+                var hasNoSpeech = updated.TryGetProperty("no_speech", out var newNoSpeech);
                 if (Calls != null)
                     Calls = Calls.Select(item => item.Id == named ? item with
                     {
@@ -439,13 +442,15 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                         Kind = hasKind ? newKind.GetString() : item.Kind,
                         Marked = hasMarked ? newMarked.GetBoolean() : item.Marked,
                         Parts = hasParts ? RecordingSharesConverter.Read(newParts, Json) : item.Parts,
-                        Frames = hasFrames ? newFrames.Deserialize<RecordingFrame[]?>(Json) : item.Frames
+                        Frames = hasFrames ? newFrames.Deserialize<RecordingFrame[]?>(Json) : item.Frames,
+                        NoSpeech = hasNoSpeech ? newNoSpeech.GetString() : item.NoSpeech
                     } : item).ToArray();
                 if (Id == named)
                 {
                     if (hasTitle) Title = newTitle.GetString();
                     if (hasKind) Kind = newKind.GetString();
                     if (hasMarked) Marked = newMarked.GetBoolean();
+                    if (hasNoSpeech) NoSpeech = newNoSpeech.GetString();
                 }
                 break;
             case "file_job": FileJob = message.GetProperty("file_job").Deserialize<FileWork?>(Json); break;
@@ -500,6 +505,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         File = null; // Only a recording from a file has it.
         Items = [];
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
+        NoSpeech = null;
         LoudnessReady = 1;
         ReadSession(session);
         if (Project)
@@ -530,6 +536,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Items = [];
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
+        NoSpeech = null;
         LoudnessReady = 1;
     }
 
@@ -562,6 +569,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "frames": Frames = field.Value.Deserialize<RecordingFrame[]?>(Json); break;
                 case "loudness": Loudness = field.Value.Deserialize<double[]?>(Json); break;
                 case "loudness_ready": LoudnessReady = field.Value.GetDouble(); break;
+                case "no_speech": NoSpeech = field.Value.GetString(); break;
                 case "drafts":
                     foreach (var draft in field.Value.EnumerateObject())
                         SetDraft(draft.Name, draft.Value.GetString()!);

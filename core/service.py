@@ -15,7 +15,7 @@ import time
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, old_calls, recycle, restore_recycled
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_recycled
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -487,7 +487,7 @@ class CallService:
             self.mic_logged = self.checks_logged = 0
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
-                                         parts=[], loudness=[], frames=[],
+                                         parts=[], loudness=[], frames=[], no_speech=None,
                                          speakers_state=session.diar_state, speakers=[], can_undo=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
@@ -534,10 +534,11 @@ class CallService:
 
     def media_ready(self, folder):
         data = read_media(folder)
+        reason = no_speech(folder, media=data)
         with self.lock:
             if self.session is not None and self.session.folder == folder and not self.active:
-                self.update(self.session, **data, loudness_ready=1 if data['loudness'] else 0)
-            self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames']))
+                self.update(self.session, **data, loudness_ready=1 if data['loudness'] else 0, no_speech=reason)
+            self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts'], frames=data['frames'], no_speech=reason))
             shown = self.session
         if isinstance(shown, ProjectSession) and any(item['id'] == folder.name for item in shown.view['items']):
             with suppress(CommandError):
@@ -954,7 +955,7 @@ class CallService:
                 view, folder=None, past=True, phase='done', elapsed_s=view['duration_s'], lag_s=0, queue=0,
                 speakers_state=session.diar_state, speakers=[dict(id=i, name=n, count=c) for i, (n, c) in people.items()],
                 can_undo=False, drafts=dict.fromkeys(TRACKS, ''), stages=[], read_only=True,
-                written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[], loudness=[])
+                written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[], loudness=[], no_speech=None)
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(utterances.values())})
         if expected is None and self.media_jobs is not None:
@@ -1021,6 +1022,7 @@ class CallService:
                     if job and session.file['stage'] != 'done':
                         session.file['state'] = job['state']
                     data['file'] = session.file
+                data['no_speech'] = no_speech(folder, media=data)
                 notices = [dict(code=code, message=message, level='error')
                            for code, message in self.gap_notices(data.get('audio_gaps', {}))]
                 if (folder / 'minutes.json').is_file():
@@ -1181,6 +1183,7 @@ class CallService:
                 if job and session.file['stage'] != 'done':
                     session.file['state'] = job['state']
                 self.state['session']['file'] = session.file
+            self.state['session']['no_speech'] = no_speech(folder, media=self.state['session'])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
             self.publish_gaps(session_info.get('audio_gaps', {}))

@@ -2,15 +2,17 @@ from pathlib import Path
 import threading
 import unittest
 from unittest.mock import Mock, patch
+import wave
 
 import av
 
-from archive import describe, PastSession
+from archive import describe, PastSession, no_speech
 from file_audio import identify
 from file_transcription import create_import, checkpoint, imported, store
 from media_jobs import MediaJobs
 from recording_info import write_info
 from recording_media import build_media, envelope, read_media, refresh_parts, speaker_parts, video_frames
+from segment import RATE
 from session import write_transcript
 from test_file_audio import write_media
 from test_session import workspace_temp
@@ -42,6 +44,59 @@ class PartsTests(unittest.TestCase):
 
     def test_unrecognized_speech_uses_segment_end(self):
         self.assertEqual(speaker_parts([{**row(0, None, 2), 'speech_end': 5}], 10), [[2, .5], [None, .5]])
+
+
+class NoSpeechTests(unittest.TestCase):
+    def setUp(self):
+        self.root = self.enterContext(workspace_temp())
+        self.folder = self.root / '20261218-120000-123456789'
+        self.folder.mkdir()
+
+    def silence_wav(self):
+        with wave.open(str(self.folder / 'mic.wav'), 'wb') as wav:
+            wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+            wav.writeframes(bytes(RATE * 2 * 2))
+
+    def test_silence_sound_unknown_and_speech(self):
+        write_transcript(self.folder, [])
+        self.assertEqual(describe(self.folder)['no_speech'], 'unknown')
+        write_media(self.folder / 'mic.wav', seconds=2, rate=16000)
+        self.assertEqual(build_media(self.folder), 0)
+        self.assertEqual(describe(self.folder)['no_speech'], 'sound')
+        self.silence_wav()
+        self.assertEqual(build_media(self.folder), 0)
+        self.assertEqual(describe(self.folder)['no_speech'], 'silence')
+        write_transcript(self.folder, [dict(start=0, speaker='Я', overlap=False, text='Привет')])
+        self.assertIsNone(describe(self.folder)['no_speech'])
+
+    def test_unfinished_file_has_no_reason(self):
+        source = self.root / 'unfinished.wav'
+        write_media(source, seconds=1, rate=16000)
+        create_import(self.folder, identify(str(source)))
+        write_transcript(self.folder, [])
+        self.assertIsNone(describe(self.folder)['no_speech'])
+        self.assertIsNone(no_speech(self.folder))
+
+    def test_media_ready_refines_no_speech_in_session_and_update(self):
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        write_transcript(self.folder, [])
+        self.silence_wav()
+        mirror = Mirror()
+        with patch.object(MediaJobs, 'watch'):
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
+        try:
+            service.snapshot()
+            service.open_call(self.folder.name)
+            self.assertEqual(mirror.state['session']['no_speech'], 'unknown')
+            self.assertEqual(build_media(self.folder), 0)
+            service.media_ready(self.folder)
+            self.assertEqual(mirror.state['session']['no_speech'], 'silence')
+            self.assertEqual(mirror.call_updates[-1]['no_speech'], 'silence')
+        finally:
+            service.close()
 
 
 class MediaTests(unittest.TestCase):

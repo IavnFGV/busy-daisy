@@ -101,7 +101,8 @@ public sealed record SavedCall(
     FileWork? File = null, bool FromFile = false, string? Title = null, string? Kind = null, bool Marked = false,
     [property: JsonConverter(typeof(RecordingSharesConverter))] IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null,
     IReadOnlyList<SavedCall>? Items = null, double? DurationS = null, string? Project = null, int Index = 0,
-    double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null)
+    double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null,
+    string? NoSpeech = null)
 {
     public bool Imported => FromFile || File != null;
 
