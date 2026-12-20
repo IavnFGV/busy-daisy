@@ -172,15 +172,16 @@ public sealed partial class GardenStrip : FrameworkElement
             foreach (var piece in mark.Pieces) oldMarks[piece.StartS] = mark;
         double fromX = sowing ? X(gardener) : Left - 25;
         if (sowing) { gardener = pieceEnd; foreach (var piece in model.Pieces) planted.TryAdd(piece.StartS, Now); }
+        var before = marks.ToList();
         changedSet = new(model.Revise(final));
         RefreshPieces();
-        PlanReplants(fromX);
+        PlanReplants(fromX, before);
         if (sowing) sowDoneAt = Math.Max(Now, replantEnd) + .1;
         revisedAt = Now;
         Wake();
     }
 
-    private void PlanReplants(double fromX)
+    private void PlanReplants(double fromX, IReadOnlyList<GardenMark> before)
     {
         EnsureLayout();
         replants = [];
@@ -188,7 +189,19 @@ public sealed partial class GardenStrip : FrameworkElement
         replantStartX = fromX;
         replantEnd = -10;
         if (!Animate) return;
-        var left = marks.Where(m => m.Pieces.Any(changedSet.Contains)).ToList();
+        // The core cuts the final pieces anew, so the old sign is the one at the same place, not the same piece.
+        // Only signs that look different are replanted; the rest change quietly.
+        var olds = new Dictionary<GardenMark, GardenMark?>();
+        foreach (var mark in marks)
+        {
+            var old = before.Count == 0 ? null : before.MinBy(o => Math.Abs(o.X - mark.X));
+            if (old != null && Math.Abs(old.X - mark.X) > 10) old = null;
+            if (old != null && old.Sign == mark.Sign && old.Speakers.SequenceEqual(mark.Speakers)) continue;
+            olds[mark] = old;
+        }
+        var left = olds.Keys.ToList();
+        // Many changes: the gardener hurries so the walk takes about 12 s.
+        double pace = Math.Clamp(12 / Math.Max(1, left.Count * 1.6), .25, 1);
         double t = replantFrom, x = fromX;
         while (left.Count > 0)
         {
@@ -196,9 +209,8 @@ public sealed partial class GardenStrip : FrameworkElement
             var next = left.MinBy(m => Math.Abs(Left + m.X - 7 - x))!;
             left.Remove(next);
             double to = Left + next.X - 7;
-            double arrive = t + Math.Max(.25, Math.Abs(to - x) / 140);
-            oldMarks.TryGetValue(next.Pieces[0].StartS, out var old);
-            var step = new Replant(next, old, to, arrive, arrive + .6, arrive + .9, arrive + 1.3);
+            double arrive = t + Math.Max(.25 * pace, Math.Abs(to - x) / (140 / pace));
+            var step = new Replant(next, olds[next], to, arrive, arrive + .6 * pace, arrive + .9 * pace, arrive + 1.3 * pace);
             replants.Add(step);
             (t, x) = (step.PlantEnd, to);
         }

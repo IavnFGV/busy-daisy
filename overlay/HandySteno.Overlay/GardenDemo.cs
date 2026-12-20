@@ -140,7 +140,8 @@ internal sealed class GardenDemo : Window
             all[2] = all[2] with { Speaker = 2, Sign = WorkSigns.Sure };
             all[6] = all[6] with { Speaker = 3 };
             strip.Revise(all);
-            if (shots != null && !noAnimation) { await Task.Delay(1000, token); Capture(mode, "revise"); }
+            if (shots != null && !noAnimation && Environment.GetEnvironmentVariable("HANDY_STENO_REVISE_SERIES") == null) { await Task.Delay(1000, token); Capture(mode, "revise"); }
+            else if (shots != null && !noAnimation) for (int i = 1; i <= 14; i++) { await Task.Delay(500, token); Capture(mode, $"revise{i:00}"); }
             return;
         }
         strip.SetQueue(2);

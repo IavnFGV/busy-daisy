@@ -174,7 +174,7 @@ public sealed partial class GardenStrip
             var displayed = mark;
             bool replant = false;
             foreach (var piece in mark.Pieces) replant |= changedSet.Contains(piece);
-            if (motion && replant && ReplantOf(mark) is { } step && now < step.PlantEnd)
+            if (motion && ReplantOf(mark) is { } step && now < step.PlantEnd)
             {
                 // Old sign until it is dug out, then the new one grows.
                 if (now < step.DigEnd) displayed = step.Old ?? mark;
