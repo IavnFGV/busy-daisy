@@ -171,7 +171,8 @@ def build_media(folder, progress=None, work=None, *, before_transcription=False)
     from recording_info import read_info
     from session import recording_lock
 
-    with recording_lock(folder) as free:
+    with ExitStack() as guard:
+        free = guard.enter_context(recording_lock(folder))
         if not free:
             return 2
         if any(is_away(info) for info in files(folder).values()):
@@ -183,6 +184,8 @@ def build_media(folder, progress=None, work=None, *, before_transcription=False)
         data = read_media(folder)
         if unfinished:
             rows, duration = [], 0
+            # The source is read-only; transcription must be able to lock its checkpoint.
+            guard.close()
         else:
             session = PastSession(folder)
             rows = [part for _, parts in session.rows() for part in parts]

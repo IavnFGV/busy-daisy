@@ -1,4 +1,5 @@
 from pathlib import Path
+from queue import SimpleQueue
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -13,7 +14,7 @@ from media_jobs import MediaJobs
 from recording_info import write_info
 from recording_media import build_media, envelope, read_media, refresh_parts, speaker_parts, video_frames
 from segment import RATE
-from session import write_transcript
+from session import recording_lock, write_transcript
 from test_file_audio import write_media
 from test_session import workspace_temp
 
@@ -517,7 +518,24 @@ class SchedulingTests(unittest.TestCase):
                 self.assertEqual(jobs.pending, [folder])
                 imported_folder = root / result['call']
                 jobs.start.assert_called_with(imported_folder)
-                self.assertEqual(build_media(imported_folder, before_transcription=True), 0)
+                process.work = SimpleQueue()
+                process.work.put(dict(job='loudness', at_s=.1, duration_s=2,
+                                      loudness={'from': 0, 'values': [0., .001]}))
+                service.file_jobs.tick()
+                file_process.send.assert_not_called()
+                process.work.put(dict(job='loudness', at_s=.2, duration_s=2,
+                                      loudness={'from': 2, 'values': [.1]}))
+                service.file_jobs.tick()
+                file_process.send.assert_called_once()
+                self.assertIs(jobs.process, process)
+                process.kill.assert_called_once()
+                self.assertEqual(read_media(imported_folder)['loudness'], [])
+
+                def check_lock(job, **pieces):
+                    with recording_lock(imported_folder) as free:
+                        self.assertTrue(free)
+
+                self.assertEqual(build_media(imported_folder, work=check_lock, before_transcription=True), 0)
                 self.assertEqual(len(read_media(imported_folder)['loudness']), 1000)
                 self.assertEqual(read_media(imported_folder)['frames'], [])
                 process.poll.return_value = 0

@@ -8,7 +8,7 @@ import sqlite3
 from queue import SimpleQueue, Empty
 
 from file_process import Worker
-from archive import files, is_away, file_details, describe
+from archive import SILENCE_PEAK, files, is_away, file_details, describe
 from file_transcription import DATABASE
 from recording_media import read_media
 
@@ -25,6 +25,7 @@ class MediaJobs:
         self.pending = []
         self.process = self.folder = None
         self.preparing = False
+        self.has_sound = False
         self.prepared = None
         self.live = False
         self.editing = set()
@@ -93,13 +94,17 @@ class MediaJobs:
             self.process.sent = latest
             self.progress(self.folder, **latest)
         pieces = getattr(self.process, 'work', None)
-        if self.work and isinstance(pieces, SimpleQueue):
+        if isinstance(pieces, SimpleQueue):
             while True:
                 try:
                     item = pieces.get_nowait()
                 except Empty:
                     break
-                self.work.add(self.folder.name, item.pop('job'), **item)
+                job = item.pop('job')
+                if self.preparing and job == 'loudness':
+                    self.has_sound |= any(value >= SILENCE_PEAK for value in item['loudness']['values'])
+                if self.work:
+                    self.work.add(self.folder.name, job, **item)
         if self.work:
             self.work.flush()
 
@@ -137,6 +142,8 @@ class MediaJobs:
                     self.finish(folder, 'failed', 'error')
                 if preparing:
                     self.prepared = folder
+                    if self.available(folder):
+                        self.enqueue(folder)
                 reports.append(folder)
             if not self.live and not self.blocked() and self.pending and self.pending[0] not in self.editing:
                 candidate = self.pending.pop(0)
@@ -169,10 +176,13 @@ class MediaJobs:
             self.report(folder)
 
     def prepare(self, folder):
-        """Run only the selected import's loudness before its transcription."""
+        """Wait for the first sound while the selected import's loudness is calculated."""
         with self.lock:
-            if self.preparing and self.folder == folder:
-                return False
+            if self.preparing:
+                if self.folder == folder:
+                    self.updates()
+                    return self.has_sound
+                return folder is None
             self.defer()
             if folder is not None and self.prepared == folder:
                 self.prepared = None
@@ -188,6 +198,7 @@ class MediaJobs:
                 self.work.started(folder.name, 'loudness')
             self.folder = folder
             self.preparing = True
+            self.has_sound = False
             try:
                 self.process = self.start(folder)
                 self.process.send()
