@@ -38,6 +38,7 @@ internal sealed partial class RecordingsDemo
     private MinutesWindow window = null!;
     private Listening listening = null!;
     private bool empty;
+    private bool gardenDemo;
 
     public RecordingsDemo(string? shots) => this.shots = shots;
 
@@ -66,6 +67,8 @@ internal sealed partial class RecordingsDemo
 
     public async void Start()
     {
+        bool gardenCheck = Environment.GetCommandLineArgs().Contains("--garden-stream-check");
+        gardenDemo = shots == null || gardenCheck;
         PrepareCore();
         _ = client.RunAsync();
         listening = new Listening(client, () => false);
@@ -75,12 +78,51 @@ internal sealed partial class RecordingsDemo
         window = new MinutesWindow(client, listening, files, _ => { }, () => false)
             { Width = 1180, Height = 780, PrepareCall = () => { }, SettingsOpening = _ => { } };
         window.Open(calls: true);
+        if (gardenDemo) GardenDemoPlayback.Start();
         if (shots == null) return;
-        try { await Shoot(); }
+        try
+        {
+            if (gardenCheck) await CheckGardenStream();
+            else await Shoot();
+        }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
         await File.WriteAllTextAsync(Path.Combine(shots, "recordings.txt"), log.ToString());
         window.CloseForGood();
         Application.Current.Shutdown(Environment.ExitCode);
+    }
+
+    private async Task CheckGardenStream()
+    {
+        Directory.CreateDirectory(shots!);
+        RayMotion.Current.Windows = false;
+        async Task Open(string id)
+        {
+            window.Open(calls: true);
+            await Task.Delay(150);
+            window.CallsPage.OpenRow(id);
+            for (int i = 0; i < 100 && (client.Id != id || !window.Player.IsVisible); i++) await Task.Delay(30);
+            CheckReading(client.Id == id && window.Player.IsVisible, $"Открыта запись {id}");
+        }
+        async Task Status(string expected)
+        {
+            for (int i = 0; i < 500 && window.Player.Garden.Status != expected; i++) await Task.Delay(30);
+            CheckReading(window.Player.Garden.Status == expected, expected == "" ? "Работа продолжилась" : expected);
+        }
+        await Open("20000000-staroe");
+        CheckReading(window.Player.Garden.Status.StartsWith("В очереди "), "Виден номер в очереди");
+        await Status("Файл в облаке — откройте его, чтобы скачать");
+        await Open(GardenDemoStream.Busy);
+        await Status("Ждёт: идёт звонок");
+        await Status("");
+        await Open(GardenDemoStream.Silence);
+        await Status("Звука нет");
+        await Open("20000000-zametka");
+        await Status("Громкость посчитать не удалось");
+        foreach (var id in new[] { "20000000-lekcia", "20000000-planerka" })
+        {
+            await Open(id);
+            CheckReading(!window.Player.Garden.Waiting && window.Player.Garden.Status == "", $"Готовая грядка {id}");
+        }
     }
 
     private async Task Shoot()
@@ -352,8 +394,14 @@ internal sealed partial class RecordingsDemo
         Add("20000000-planerka", today.AddDays(-1).AddHours(9), null, Kinds.Call, 1500, topic: "Планёрка", parts: [[0, .25], [1, .35], [2, .25], [3, .15]], minutes: true);
         Add("20000000-podryadchik", today.AddDays(-5).AddHours(16), "Созвон с подрядчиком", Kinds.Video, 2400, frame: 3, marked: true, parts: [[0, .5], [1, .5]]);
         Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 95, parts: [[1, .7], [2, .3]]);
-        Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: ("failed", "speech", 30));
+        Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: gardenDemo ? null : ("failed", "speech", 30));
         Add("20000000-staroe", today.AddDays(-40).AddHours(10), null, Kinds.Call, 3960, topic: "Итоги квартала", parts: [[0, .3], [1, .7]]);
+        if (gardenDemo)
+        {
+            Add(GardenDemoStream.Silence, today.AddDays(-2), "Запись без звука", Kinds.Call, 60);
+            Add(GardenDemoStream.Busy, today.AddDays(-3), "Разбор после звонка", Kinds.Call, 120);
+            Add("demo-project-failed", today.AddDays(-8), "Заметка к выставке", Kinds.Audio, 240, job: ("failed", "speech", 30));
+        }
     }
 
     private void Add(string id, DateTime started, string? title, string kind, int length, int frame = 0, double?[][]? parts = null,
@@ -436,7 +484,7 @@ internal sealed partial class RecordingsDemo
         var call = Find(id);
         var job = jobs.GetValueOrDefault(id);
         var partial = job != null && (string)job["state"]! != "done";
-        var lines = partial ? Lines.Take(4).ToArray() : Lines;
+        var lines = id == GardenDemoStream.Silence ? [] : partial ? Lines.Take(4).ToArray() : Lines;
         var names = new[] { "Я", "Ведущий", "Собеседник 2", "Собеседник 3" };
         var utterances = lines.Select((line, i) => new
         {
@@ -475,7 +523,7 @@ internal sealed partial class RecordingsDemo
             } : Array.Empty<object>(),
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
-            frames = call["frames"], loudness = id == "20000000-planerka" ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
+            frames = call["frames"], loudness = id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
         };
     }
 

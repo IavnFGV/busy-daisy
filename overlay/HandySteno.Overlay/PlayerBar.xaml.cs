@@ -19,6 +19,7 @@ public partial class PlayerBar : UserControl
     private IReadOnlyList<double>? gardenPeaks;
     private WorkSpeakerPiece[] gardenSpeakers = [];
     private double gardenLength;
+    private int demoGardenCursor;
 
     public GardenStrip Garden => GardenView;
 
@@ -33,6 +34,7 @@ public partial class PlayerBar : UserControl
         Seek.PreviewMouseRightButtonUp += ForwardGardenRight;
         IsVisibleChanged += (_, _) =>
         {
+            if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
             if (listening != null) Draw();
         };
         Seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => dragging = true));
@@ -96,7 +98,13 @@ public partial class PlayerBar : UserControl
         {
             gardenCall = client.Id;
             gardenPeaks = null;
+            demoGardenCursor = 0;
             Garden.ResetForPlayer();
+        }
+        if (GardenDemoPlayback.Current is { } demo && client.Id is { } id && demo.Contains(id))
+        {
+            demoGardenCursor = demo.Draw(Garden, id, demoGardenCursor);
+            return;
         }
         if (client.Loudness is not { Count: > 0 } peaks) return;
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
