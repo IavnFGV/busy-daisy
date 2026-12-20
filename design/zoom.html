@@ -27,6 +27,9 @@ select { font: inherit; font-size: 15px; height: 36px; border-radius: 9px; paddi
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .window { border-radius: 14px; background: var(--raised); position: relative; }
 canvas { display: block; }
+#menu { position: absolute; background: var(--raised); border: 1px solid var(--line); border-radius: 8px; padding: 4px 0; font-size: 13px; min-width: 170px; }
+#menu div { padding: 5px 12px; display: flex; gap: 8px; align-items: center; cursor: pointer; }
+#menu div:hover { background: var(--line); }
 #hint { font-size: 13px; color: var(--muted); padding: 0 13px 10px; height: 26px; }
 ul { color: var(--muted); font-size: 14px; max-width: 760px; }
 kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-radius: 4px; padding: 0 4px; }
@@ -35,7 +38,7 @@ kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-r
 <body>
 <main>
 <h1>Увеличение шкалы записи</h1>
-<p class="lead">Наведите мышь на шкалу. <kbd>Ctrl</kbd> + колесо — сильнее или слабее. <kbd>Ctrl</kbd> — закрепить увеличение, <kbd>Esc</kbd> — вернуть обычный вид. Щелчок — перемотка, как раньше. Запись выдуманная: 48 минут, пять собеседников, в начале тесно.</p>
+<p class="lead">Наведите мышь на шкалу — крупно видно место под мышью, ромашки тоже крупнее. Зажмите <kbd>Ctrl</kbd> — картинка замирает, по ней можно водить мышью: щелчок — перемотка в это место, правый щелчок по ромашке — выбрать собеседника. Отпустили <kbd>Ctrl</kbd> или увели мышь с картинки — снова водите по шкале. <kbd>Ctrl</kbd> + колесо — крупнее или мельче. Запись выдуманная: 48 минут, пять собеседников, в начале тесно.</p>
 <div class="controls">
   <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
   <label>Вид увеличения<select id="mode">
@@ -45,7 +48,7 @@ kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-r
   <label>Ширина окна<select id="width"><option>372</option><option selected>420</option><option>900</option></select></label>
 </div>
 <h2>Плеер, настоящий размер</h2>
-<div class="window" id="win"><canvas id="c"></canvas><div id="hint"></div></div>
+<div class="window" id="win"><canvas id="c"></canvas><div id="hint"></div><div id="menu" hidden></div></div>
 <h2>Как это у других</h2>
 <ul>
   <li>Audacity, Premiere, DaVinci: <kbd>Ctrl</kbd> + колесо приближает шкалу вокруг курсора, увеличение остаётся, пока его не сбросят.</li>
@@ -57,11 +60,16 @@ kbd { font: 12px "Segoe UI", sans-serif; border: 1px solid var(--line); border-r
 <script>
 'use strict';
 const $ = id => document.getElementById(id);
-const TOTAL = 48 * 60, LEFT = 13, GROUND = 96, H = 132, RIBBON = GROUND - 21;
-const LOUPE_H = 74;
+const TOTAL = 48 * 60, LEFT = 13;
+const ABOVE = 128;                // room above the player: there the conversation is; the loupe opens over it
+const H = ABOVE + 132, GROUND = ABOVE + 96, SCALE_Y = GROUND + 13;
 const colors = { light: ['#2b46c4', '#0f8a7e', '#c2410c', '#9333ea', '#be185d'], dark: ['#9db0ff', '#5fd4c4', '#ff9a66', '#c9a2ff', '#ff86b8'] };
+const names = ['Ведущий', 'Собеседник 2', 'Собеседник 3', 'Собеседник 4', 'Собеседник 5'];
 let width = 420, theme = 'light', mode = 'loupe';
-let hover = null, span = 60, pinned = null, played = 600;
+let hover = null, span = 60, played = 600;
+let frozen = null;                // { t, lx, w } while Ctrl holds the picture
+let inside = null;                // time under the mouse inside the frozen loupe
+let ctrl = false;
 
 // Invented recording: dense turns in the first minutes, then calmer.
 let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -70,48 +78,56 @@ const turns = []; for (let t = 0, s = 0; t < TOTAL;) { turns.push({ t, s, weak: 
 
 const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
 const span0 = () => width - LEFT * 2;
-const view = () => pinned ? [pinned - span / 2, pinned + span / 2] : [0, TOTAL];
-const clampView = c => Math.min(TOTAL - span / 2, Math.max(span / 2, c));
+const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+const loudAt = t => { const f = Math.min(1998, Math.max(0, t / TOTAL * 2000)), i = Math.floor(f); return loud[i] + (loud[i + 1] - loud[i]) * (f - i); };
 
-// Fisheye: time -> x with the area around the mouse stretched.
+// Fisheye (Sarkar-Brown) inside radius r around the mouse: smooth, edges stay put.
 function warp(t) {
-  const [a, b] = view(); const u = (t - a) / (b - a);
-  if (mode !== 'fisheye' || hover == null || pinned) return LEFT + span0() * u;
-  // Sarkar-Brown fisheye inside radius r: smooth, monotonic, edges stay put.
-  const h = (hover - a) / (b - a), k = Math.min(12, TOTAL / span / 4), d = u - h, r = .18;
+  const u = t / TOTAL;
+  if (mode !== 'fisheye' || hover == null) return LEFT + span0() * u;
+  const c = frozen ? frozen.t : hover;
+  const h = c / TOTAL, k = Math.min(12, TOTAL / span / 4), d = u - h, r = .18;
   if (Math.abs(d) >= r) return LEFT + span0() * u;
   const q = Math.abs(d) / r, v = h + Math.sign(d) * r * ((k + 1) * q) / (k * q + 1);
   return LEFT + span0() * Math.min(1, Math.max(0, v));
 }
-const xOf = t => warp(t);
-function tOf(x) { const [a, b] = view(); return a + (b - a) * Math.min(1, Math.max(0, (x - LEFT) / span0())); }
-const fmt = s => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
+function unwarp(x) { let a = 0, b = TOTAL; for (let i = 0; i < 40; i++) { const m = (a + b) / 2; if (warp(m) < x) a = m; else b = m; } return (a + b) / 2; }
+// How much the fisheye stretches here: signs grow with it.
+const stretch = t => Math.min(2, Math.max(1, (warp(t + 2) - warp(t - 2)) / (span0() * 4 / TOTAL)));
 
 function daisy(g, x, y, r, color, n = 12) {
   g.strokeStyle = color; g.lineCap = 'round'; g.lineWidth = Math.max(.8, r * .3);
   for (let i = 0; i < n; i++) { const a = i / n * Math.PI * 2; g.beginPath(); g.moveTo(x + Math.cos(a) * r * .45, y + Math.sin(a) * r * .45); g.lineTo(x + Math.cos(a) * r, y + Math.sin(a) * r); g.stroke(); }
 }
 
-function drawScale(g, x0, x1, y, a, b, h, stepPx, place, maxLevel) {
-  const ink = css('--muted'), pal = colors[theme];
-  for (let x = x0; x <= x1; x += stepPx) {
-    const t = a + (b - a) * (x - x0) / (x1 - x0); const f = Math.min(1998, Math.max(0, t / TOTAL * 2000)), i = Math.floor(f), v = loud[i] + (loud[i + 1] - loud[i]) * (f - i);
-    const who = turns.findLast(p => p.t <= t); const c = v < .05 ? ink : pal[who ? who.s : 0];
-    g.strokeStyle = c; g.globalAlpha = t <= played ? 1 : .55; g.lineWidth = 1.3;
-    if (v < .05) { g.beginPath(); g.arc(x, y, .7, 0, 7); g.fillStyle = c; g.fill(); }
+let hits = [];
+// One scale: grass, then signs stepping up when crowded. size grows signs, stems and steps.
+function drawScale(g, x0, x1, y, a, b, h, step, place, size, maxLevel, keep) {
+  const muted = css('--muted'), pal = colors[theme];
+  for (let x = x0; x <= x1; x += step) {
+    const t = keep ? unwarp(x) : a + (b - a) * (x - x0) / (x1 - x0); if (t < 0 || t > TOTAL) continue;
+    const v = loudAt(t), who = turns.findLast(p => p.t <= t), c = v < .05 ? muted : pal[who ? who.s : 0];
+    g.globalAlpha = t <= played ? 1 : .55; g.strokeStyle = g.fillStyle = c; g.lineWidth = 1.3 * Math.min(size(t), 1.6);
+    if (v < .05) { g.beginPath(); g.arc(x, y, .8, 0, 7); g.fill(); }
     else { g.beginPath(); g.moveTo(x, y - v * h); g.lineTo(x, y + v * h); g.stroke(); }
   }
   g.globalAlpha = 1;
-  // Signs: steps up when crowded, as in GardenLayout.
   const last = []; for (const p of turns) {
-    if (p.t < a || p.t > b) continue; const x = place(p.t); if (x < x0 || x > x1) continue;
-    let level = 0; while (level < maxLevel && last[level] != null && x - last[level] < 14) level++;
+    if (p.t < a || p.t > b) continue; const x = place(p.t); if (x < x0 - 2 || x > x1 + 2) continue;
+    const k = size(p.t), r = 4.5 * k, room = 2 * r + 4;
+    let level = 0; while (level < maxLevel && last[level] != null && x - last[level] < room) level++;
     if (level === maxLevel) continue; last[level] = x;
-    const top = y - h - 12 - level * 14;
-    g.strokeStyle = pal[p.s]; g.lineWidth = .8; g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, top); g.stroke();
-    daisy(g, x, top, 4.5, pal[p.s]);
-    if (p.weak) { g.fillStyle = css('--ink'); g.font = '9px Segoe UI'; g.fillText('?', x + 5, top - 4); }
+    const top = y - h - 10 * k - level * (r * 2 + 6);
+    g.strokeStyle = pal[p.s]; g.lineWidth = .8 * Math.min(k, 1.5); g.beginPath(); g.moveTo(x, y - 2); g.lineTo(x, top); g.stroke();
+    daisy(g, x, top, r, pal[p.s]);
+    if (p.weak) { g.fillStyle = css('--ink'); g.font = `${Math.round(9 * k)}px Segoe UI`; g.fillText('?', x + r + 1, top - r + 2); }
+    hits.push({ x, y: top, r: r + 3, turn: p });
   }
+}
+
+function loupeBox() {
+  const w = Math.min(width - 2 * LEFT, 340), c = frozen ? frozen.t : hover, hx = warp(c);
+  return { lx: frozen ? frozen.lx : Math.min(width - LEFT - w, Math.max(LEFT, hx - w / 2)), w, ly: 6, lh: 112, hx };
 }
 
 function draw() {
@@ -119,62 +135,97 @@ function draw() {
   $('win').style.width = width + 'px';
   c.width = width * dpr; c.height = H * dpr; c.style.width = width + 'px'; c.style.height = H + 'px';
   g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, width, H);
-  const [a, b] = view(), line = css('--line'), ink = css('--ink'), muted = css('--muted'), accent = css('--accent');
-  // Pinned: a thin overview of the whole recording with the shown part.
-  if (pinned) {
-    g.fillStyle = line; g.fillRect(LEFT, 8, span0(), 3);
-    g.fillStyle = accent; g.fillRect(LEFT + span0() * a / TOTAL, 6, Math.max(4, span0() * span / TOTAL), 7);
-    g.fillStyle = muted; g.font = '11px Segoe UI'; g.fillText(`${fmt(a)} – ${fmt(b)}`, LEFT, 26);
-  }
-  drawScale(g, LEFT, LEFT + span0(), GROUND + 13, a, b, 12, mode === 'fisheye' && hover != null && !pinned ? 1.5 : 2.5, xOf, 4);
+  const line = css('--line'), ink = css('--ink'), muted = css('--muted'), accent = css('--accent');
+  // Invented lines of the conversation above the player.
+  g.fillStyle = muted; g.globalAlpha = .35;
+  for (let i = 0; i < 4; i++) g.fillRect(LEFT, 16 + i * 26, (width - 2 * LEFT) * (.55 + .3 * Math.sin(i * 2.1)), 8);
+  g.globalAlpha = 1; g.fillStyle = line; g.fillRect(0, ABOVE - 1, width, 1);
+  hits = [];
+  const fish = mode === 'fisheye' && hover != null;
+  drawScale(g, LEFT, LEFT + span0(), SCALE_Y, 0, TOTAL, 12, fish ? 1.5 : 2.5, warp, fish ? stretch : () => 1, 4, fish);
+  if (mode === 'loupe') hits = [];
   // The tip of the seek knob, under the scale.
-  const px = xOf(played); g.fillStyle = accent; g.beginPath(); g.moveTo(px - 5, H - 1); g.lineTo(px, H - 8); g.lineTo(px + 5, H - 1); g.fill();
+  const px = warp(played); g.fillStyle = accent; g.beginPath(); g.moveTo(px - 5, H - 1); g.lineTo(px, H - 8); g.lineTo(px + 5, H - 1); g.fill();
   if (hover != null) {
-    const hx = xOf(hover); g.strokeStyle = ink; g.globalAlpha = .5; g.lineWidth = 1; g.beginPath(); g.moveTo(hx, GROUND - 6); g.lineTo(hx, GROUND + 32); g.stroke(); g.globalAlpha = 1;
-    if (mode === 'loupe' && !pinned) {
-      const w = Math.min(width - 2 * LEFT, 300), lx = Math.min(width - LEFT - w, Math.max(LEFT, hx - w / 2)), ly = 2;
-      g.fillStyle = css('--raised'); g.strokeStyle = line; g.lineWidth = 1;
-      g.beginPath(); g.roundRect(lx, ly, w, LOUPE_H, 8); g.fill(); g.stroke();
-      // Little pointer from the loupe to the place.
-      g.beginPath(); g.moveTo(hx - 5, ly + LOUPE_H); g.lineTo(hx, ly + LOUPE_H + 6); g.lineTo(hx + 5, ly + LOUPE_H); g.fill(); g.stroke();
-      g.save(); g.beginPath(); g.rect(lx + 1, ly + 1, w - 2, LOUPE_H - 2); g.clip();
-      const la = hover - span / 2, lb = hover + span / 2;
-      drawScale(g, lx + 8, lx + w - 8, ly + 52, la, lb, 9, 3, t => lx + 8 + (w - 16) * (t - la) / (lb - la), 2);
-      g.strokeStyle = ink; g.globalAlpha = .6; g.beginPath(); g.moveTo(lx + w / 2, ly + 30); g.lineTo(lx + w / 2, ly + 64); g.stroke(); g.globalAlpha = 1;
+    const at = frozen ? frozen.t : hover, hx = warp(at);
+    g.strokeStyle = ink; g.globalAlpha = .5; g.lineWidth = 1; g.beginPath(); g.moveTo(hx, GROUND - 6); g.lineTo(hx, GROUND + 32); g.stroke(); g.globalAlpha = 1;
+    if (mode === 'loupe') {
+      const { lx, w, ly, lh } = loupeBox();
+      g.fillStyle = css('--raised'); g.strokeStyle = frozen ? accent : line; g.lineWidth = frozen ? 1.5 : 1;
+      g.beginPath(); g.roundRect(lx, ly, w, lh, 9); g.fill(); g.stroke();
+      g.beginPath(); g.moveTo(hx, ly + lh + 1); g.lineTo(hx, GROUND - 30); g.setLineDash([2, 3]); g.stroke(); g.setLineDash([]);
+      g.save(); g.beginPath(); g.rect(lx + 1, ly + 1, w - 2, lh - 2); g.clip();
+      const la = at - span / 2, lb = at + span / 2, place = t => lx + 10 + (w - 20) * (t - la) / (lb - la);
+      // Bigger in the loupe: signs grow with the zoom, up to twice.
+      const k = Math.min(2, 1 + Math.log2(TOTAL / span) / 6);
+      drawScale(g, lx + 10, lx + w - 10, ly + lh - 26, la, lb, 14, 3, place, () => k, 3, false);
+      const cursor = inside ?? at, cx = place(cursor);
+      g.strokeStyle = ink; g.globalAlpha = .7; g.beginPath(); g.moveTo(cx, ly + 22); g.lineTo(cx, ly + lh - 8); g.stroke(); g.globalAlpha = 1;
+      const pp = place(played); if (pp > lx && pp < lx + w) { g.fillStyle = accent; g.beginPath(); g.moveTo(pp - 5, ly + lh - 2); g.lineTo(pp, ly + lh - 9); g.lineTo(pp + 5, ly + lh - 2); g.fill(); }
       g.fillStyle = muted; g.font = '11px Segoe UI';
-      g.fillText(fmt(Math.max(0, la)), lx + 8, ly + 72); const e = fmt(Math.min(TOTAL, lb)); g.fillText(e, lx + w - 8 - g.measureText(e).width, ly + 72);
-      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(hover); g.fillText(t, lx + w / 2 - g.measureText(t).width / 2, ly + 14);
+      g.fillText(fmt(Math.max(0, la)), lx + 10, ly + lh - 4); const e = fmt(Math.min(TOTAL, lb)); g.fillText(e, lx + w - 10 - g.measureText(e).width, ly + lh - 4);
+      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(cursor); g.fillText(t, Math.min(lx + w - 40, Math.max(lx + 8, cx - 14)), ly + 16);
+      if (frozen) { g.fillStyle = accent; g.font = '11px Segoe UI'; g.fillText('●', lx + w - 18, ly + 16); }
       g.restore();
     } else {
-      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(hover); g.fillText(t, Math.min(width - LEFT - 30, Math.max(LEFT, hx - 14)), GROUND - 40 + (pinned ? 20 : 0));
+      g.fillStyle = ink; g.font = '12px Segoe UI'; const t = fmt(inside ?? at); g.fillText(t, Math.min(width - LEFT - 30, Math.max(LEFT, hx - 14)), ABOVE + 14);
     }
   }
-  $('hint').textContent = pinned ? 'Увеличено · колесо — сдвинуть, Ctrl + колесо — масштаб, Esc — обычный вид'
-    : hover != null ? `Ctrl — закрепить увеличение · Ctrl + колесо — ${mode === 'loupe' ? 'лупа' : 'раздвинуть'} сильнее или слабее` : 'Наведите мышь на шкалу';
+  $('hint').textContent = frozen ? 'Картинка замерла: щелчок — перемотка, правый щелчок по ромашке — собеседник. Отпустите Ctrl — снова по шкале'
+    : hover != null ? 'Зажмите Ctrl, чтобы выбрать на картинке · Ctrl + колесо — крупнее или мельче' : 'Наведите мышь на шкалу';
 }
 
 const canvas = $('c');
-canvas.addEventListener('mousemove', e => { hover = tOf(e.offsetX); if (mode === 'fisheye' && !pinned) hover = tOf(e.offsetX); draw(); });
-canvas.addEventListener('mouseleave', () => { hover = null; draw(); });
-canvas.addEventListener('click', () => { if (hover != null) { played = hover; draw(); } });
+const inLoupe = (x, y) => { if (mode !== 'loupe') return y > ABOVE; const b = loupeBox(); return x >= b.lx && x <= b.lx + b.w && y >= b.ly && y <= b.ly + b.lh; };
+function timeIn(x) {
+  if (mode !== 'loupe') return unwarp(x);
+  const { lx, w } = loupeBox(), la = frozen.t - span / 2, lb = frozen.t + span / 2;
+  return Math.min(TOTAL, Math.max(0, la + (lb - la) * (x - lx - 10) / (w - 20)));
+}
+function unfreeze() { frozen = null; inside = null; $('menu').hidden = true; draw(); }
+canvas.addEventListener('mousemove', e => {
+  if (frozen) {
+    if (!inLoupe(e.offsetX, e.offsetY)) { unfreeze(); }
+    else { inside = timeIn(e.offsetX); draw(); return; }
+  }
+  if (e.offsetY < ABOVE && mode === 'loupe' && hover != null) return;   // moving up to the loupe keeps it
+  hover = e.offsetY >= ABOVE ? unwarp(e.offsetX) : hover; draw();
+});
+canvas.addEventListener('mouseleave', () => { if (!frozen) { hover = null; draw(); } });
+canvas.addEventListener('click', e => {
+  $('menu').hidden = true;
+  if (frozen && inLoupe(e.offsetX, e.offsetY)) played = timeIn(e.offsetX);
+  else if (e.offsetY >= ABOVE && hover != null) played = hover;
+  draw();
+});
+canvas.addEventListener('contextmenu', e => {
+  e.preventDefault(); if (!frozen) return;
+  const hit = hits.find(h => Math.hypot(h.x - e.offsetX, h.y - e.offsetY) < h.r); if (!hit) return;
+  const m = $('menu'); m.innerHTML = names.map((n, i) => `<div data-s="${i}"><span style="color:${colors[theme][i]}">✻</span>${n}</div>`).join('') + '<div data-s="new">Новый собеседник</div>';
+  m.style.left = e.offsetX + 'px'; m.style.top = e.offsetY + 'px'; m.hidden = false;
+  m.onclick = ev => { const s = ev.target.closest('[data-s]')?.dataset.s; if (s != null && s !== 'new') hit.turn.s = +s; m.hidden = true; draw(); };
+});
 canvas.addEventListener('wheel', e => {
-  if (e.ctrlKey) { e.preventDefault(); span = Math.min(600, Math.max(10, span * (e.deltaY > 0 ? 1.25 : .8))); if (pinned) pinned = clampView(pinned); draw(); }
-  else if (pinned) { e.preventDefault(); pinned = clampView(pinned + span * .15 * Math.sign(e.deltaY)); draw(); }
+  if (!e.ctrlKey) return; e.preventDefault();
+  span = Math.min(600, Math.max(10, span * (e.deltaY > 0 ? 1.25 : .8))); draw();
 }, { passive: false });
 addEventListener('keydown', e => {
-  if (e.key === 'Control' && hover != null && !pinned && !e.repeat) { pinned = clampView(hover); draw(); }
-  if (e.key === 'Escape' && pinned) { pinned = null; draw(); }
+  if (e.key === 'Control' && !e.repeat && hover != null && !frozen) { const b = loupeBox(); frozen = { t: hover, lx: b.lx }; draw(); }
+  if (e.key === 'Escape') { $('menu').hidden = true; if (frozen) unfreeze(); }
 });
+// Releasing Ctrl lets go of the picture, unless the menu of a sign is open.
+addEventListener('keyup', e => { if (e.key === 'Control' && frozen && $('menu').hidden) unfreeze(); });
 $('theme').onchange = e => { theme = e.target.value; document.documentElement.dataset.theme = theme; draw(); };
-$('mode').onchange = e => { mode = e.target.value; pinned = null; draw(); };
+$('mode').onchange = e => { mode = e.target.value; unfreeze(); };
 $('width').onchange = e => { width = +e.target.value; draw(); };
-// For shots: ?hover=95&mode=fisheye&width=900&theme=dark&pin=1
+// For shots: ?hover=95&mode=fisheye&width=900&theme=dark&freeze=1&inside=100
 const q = new URLSearchParams(location.search);
 if (q.get('theme')) { theme = q.get('theme'); $('theme').value = theme; document.documentElement.dataset.theme = theme; }
 if (q.get('mode')) { mode = q.get('mode'); $('mode').value = mode; }
 if (q.get('width')) { width = +q.get('width'); $('width').value = String(width); }
 if (q.get('hover')) hover = +q.get('hover');
-if (q.get('pin')) pinned = clampView(hover);
+if (q.get('freeze')) frozen = { t: hover, lx: loupeBox().lx };
+if (q.get('inside')) inside = +q.get('inside');
 draw();
 </script>
 </body>
