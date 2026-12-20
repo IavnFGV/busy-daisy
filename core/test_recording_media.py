@@ -404,6 +404,55 @@ class MediaTests(unittest.TestCase):
 
 
 class SchedulingTests(unittest.TestCase):
+    def test_video_loudness_is_reported_before_recognition_and_frames_after(self):
+        from file_jobs import FileJobs
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        with workspace_temp() as root, patch.object(FileJobs, 'watch'):
+            source = root / 'video.mp4'
+            write_media(source, 'aac', 'mpeg4', seconds=2)
+            mirror = Mirror()
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(root, root / 'settings.json'),
+                                  file_settings=Mock())
+            try:
+                service.snapshot()
+                result = service.import_file(str(source))
+                folder = root / result['call']
+                process = Mock()
+                process.poll.return_value = None
+                service.file_jobs.start = Mock(return_value=process)
+                service.media_jobs.work = Mock(wraps=service.work)
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_not_called()
+                self.assertTrue(mirror.wait(lambda m: bool(m.call_updates), timeout=10))
+                cached = read_media(folder)
+                self.assertEqual(len(cached['loudness']), 1000)
+                self.assertEqual(cached['frames'], [])
+                service.media_jobs.work.finish.assert_any_call(folder.name, 'loudness', 'done', None)
+                values = []
+                for update in service.media_jobs.work.add.call_args_list:
+                    self.assertEqual(update.args, (folder.name, 'loudness'))
+                    chunk = update.kwargs['loudness']
+                    self.assertEqual(chunk['from'], len(values))
+                    values.extend(chunk['values'])
+                self.assertEqual(values, cached['loudness'])
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_called_once()
+                data = imported(folder)
+                data.update(stage='done', total=2, position=32000)
+                with store(folder) as db:
+                    checkpoint(db, data)
+                write_transcript(folder, [])
+                process.poll.return_value = 0
+                service.file_jobs.tick()
+                self.assertTrue(mirror.wait(lambda m: bool(m.call_updates[-1]['frames']), timeout=10))
+                self.assertEqual(read_media(folder)['loudness'], cached['loudness'])
+                self.assertTrue(read_media(folder)['frames'])
+            finally:
+                service.close()
+
     def test_file_processing_preempts_media_and_defers_restart(self):
         from file_jobs import FileJobs
         from service import CallService
@@ -431,11 +480,19 @@ class SchedulingTests(unittest.TestCase):
                 service.file_jobs.start = Mock(return_value=file_process)
                 service.file_jobs.tick()
                 process.kill.assert_called_once()
-                file_process.send.assert_called_once()
+                file_process.send.assert_not_called()
                 self.assertEqual(jobs.pending, [folder])
-                jobs.tick()
-                jobs.start.assert_called_once()
                 imported_folder = root / result['call']
+                jobs.start.assert_called_with(imported_folder)
+                self.assertEqual(build_media(imported_folder, before_transcription=True), 0)
+                self.assertEqual(len(read_media(imported_folder)['loudness']), 1000)
+                self.assertEqual(read_media(imported_folder)['frames'], [])
+                process.poll.return_value = 0
+                jobs.tick()
+                service.file_jobs.tick()
+                file_process.send.assert_called_once()
+                jobs.tick()
+                self.assertEqual(jobs.start.call_count, 2)
                 data = imported(imported_folder)
                 data['stage'] = 'done'
                 with store(imported_folder) as db:
@@ -443,7 +500,7 @@ class SchedulingTests(unittest.TestCase):
                 file_process.poll.return_value = 0
                 service.file_jobs.tick()
                 jobs.tick()
-                self.assertEqual(jobs.start.call_count, 2)
+                self.assertEqual(jobs.start.call_count, 3)
             finally:
                 service.close()
 

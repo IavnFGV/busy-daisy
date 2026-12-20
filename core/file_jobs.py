@@ -234,7 +234,8 @@ class FileJobs:
                 if not self.ready(slot):
                     return
                 if self.before_start is not None:
-                    self.before_start()
+                    if not self.before_start(None if slot.folder in self.voices else slot.folder):
+                        return
                 slot.starting = True
             process = self.start(slot.folder, settings)
         except Exception:

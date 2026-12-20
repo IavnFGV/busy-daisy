@@ -507,6 +507,8 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         jobs.closed.set()
         jobs.thread.join(5)
         jobs.closed.clear()
+        # These tests drive recognition ticks directly, with media preparation already complete.
+        jobs.before_start = lambda folder: service.media_jobs.defer() or True
         return service, jobs
 
     def batch_paths(self):

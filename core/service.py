@@ -169,7 +169,7 @@ class CallService:
             self.media_jobs = MediaJobs(self.lock, self.media_ready, progress=self.media_progress,
                                         blocked=self.file_processing, work=self.work) if recordings else None
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
-                                      before_start=self.media_jobs.defer, work=self.work,
+                                      before_start=self.media_jobs.prepare, work=self.work,
                                       speakers_ready=self.speakers_ready) if file_settings and recordings else None
             if self.media_jobs is not None:
                 self.enqueue_missing_media()
@@ -524,8 +524,7 @@ class CallService:
                         continue
                 elif not call['sound']:
                     continue
-                if not read_media(folder)['loudness']:
-                    self.media_jobs.enqueue(folder)
+                self.media_jobs.enqueue(folder)
 
     def media_progress(self, folder, **data):
         with self.lock:
@@ -545,8 +544,12 @@ class CallService:
                 self.open_project(shown.project, expected=shown)
 
     def file_progress(self, job):
-        if job is not None and job['state'] == 'done' and self.media_jobs is not None:
-            self.media_jobs.enqueue(self.recordings.folder / job['call'])
+        if job is not None and self.media_jobs is not None:
+            folder = self.recordings.folder / job['call']
+            if job['state'] == 'done':
+                self.media_jobs.enqueue(folder)
+            elif job['state'] == 'paused' and self.media_jobs.preparing and self.media_jobs.folder == folder:
+                self.media_jobs.defer()
         current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
         front = job if job is None or current is None else self.file_jobs.last
         if front != self.state['file_job']:
