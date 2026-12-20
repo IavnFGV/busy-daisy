@@ -8,7 +8,7 @@ import sqlite3
 from queue import SimpleQueue, Empty
 
 from file_process import Worker
-from archive import files, is_away, file_details, describe
+from archive import SILENCE_PEAK, files, is_away, file_details, describe
 from file_transcription import DATABASE
 from recording_media import read_media
 
@@ -24,6 +24,9 @@ class MediaJobs:
         self.start = start or (lambda folder: Worker(folder, {}, script=Path(__file__).with_name('recording_media.py')))
         self.pending = []
         self.process = self.folder = None
+        self.preparing = False
+        self.has_sound = False
+        self.prepared = None
         self.live = False
         self.editing = set()
         self.closed = threading.Event()
@@ -34,10 +37,14 @@ class MediaJobs:
         with self.lock:
             if self.closed.is_set() or folder == self.folder or folder in self.pending:
                 return
-            if read_media(folder)['loudness']:
-                return
+            cached = read_media(folder)
             info = describe(folder) or {}
-            self.kinds[folder] = ['loudness', 'frames'] if info.get('kind') == 'video' else ['loudness']
+            if cached['loudness'] and (cached['parts'] or info.get('kind') == 'call') and (
+                    info.get('kind') != 'video' or cached['frames']):
+                return
+            self.kinds[folder] = [] if cached['loudness'] else ['loudness']
+            if info.get('kind') == 'video':
+                self.kinds[folder].append('frames')
             self.durations[folder] = info.get('duration_s')
             reason = self.unavailable(folder)
             if reason:
@@ -87,13 +94,17 @@ class MediaJobs:
             self.process.sent = latest
             self.progress(self.folder, **latest)
         pieces = getattr(self.process, 'work', None)
-        if self.work and isinstance(pieces, SimpleQueue):
+        if isinstance(pieces, SimpleQueue):
             while True:
                 try:
                     item = pieces.get_nowait()
                 except Empty:
                     break
-                self.work.add(self.folder.name, item.pop('job'), **item)
+                job = item.pop('job')
+                if self.preparing and job == 'loudness':
+                    self.has_sound |= any(value >= SILENCE_PEAK for value in item['loudness']['values'])
+                if self.work:
+                    self.work.add(self.folder.name, job, **item)
         if self.work:
             self.work.flush()
 
@@ -114,10 +125,14 @@ class MediaJobs:
                 folder = self.folder
                 self.process.close()
                 self.process = self.folder = None
+                preparing, self.preparing = self.preparing, False
                 if result == 2:
                     self.finish(folder, 'skipped', 'busy')
-                    self.pending.append(folder)
-                    self.positions()
+                    if preparing:
+                        self.prepared = folder
+                    else:
+                        self.pending.append(folder)
+                        self.positions()
                     return
                 if result == 0:
                     self.finish(folder, 'done')
@@ -125,6 +140,10 @@ class MediaJobs:
                     self.finish(folder, 'skipped', 'offline' if result == 3 else 'missing')
                 else:
                     self.finish(folder, 'failed', 'error')
+                if preparing:
+                    self.prepared = folder
+                    if self.available(folder):
+                        self.enqueue(folder)
                 reports.append(folder)
             if not self.live and not self.blocked() and self.pending and self.pending[0] not in self.editing:
                 candidate = self.pending.pop(0)
@@ -132,7 +151,8 @@ class MediaJobs:
                 reason = self.unavailable(candidate)
                 if reason:
                     self.finish(candidate, 'skipped', 'missing' if reason == 'unfinished' else reason)
-                elif (cached := read_media(candidate))['loudness']:
+                elif ((cached := read_media(candidate))['loudness'] and cached['parts'] and
+                      ('frames' not in self.kinds[candidate] or cached['frames'])):
                     if self.work:
                         for job in self.kinds[candidate]:
                             self.work.started(candidate.name, job)
@@ -155,6 +175,39 @@ class MediaJobs:
         for folder in reports:
             self.report(folder)
 
+    def prepare(self, folder):
+        """Wait for the first sound while the selected import's loudness is calculated."""
+        with self.lock:
+            if self.preparing:
+                if self.folder == folder:
+                    self.updates()
+                    return self.has_sound
+                return folder is None
+            self.defer()
+            if folder is not None and self.prepared == folder:
+                self.prepared = None
+                return True
+            if folder is None or read_media(folder)['loudness']:
+                return True
+            if self.live or self.closed.is_set() or folder in self.editing:
+                return False
+            self.kinds[folder] = ['loudness']
+            self.durations[folder] = (describe(folder) or {}).get('duration_s')
+            self.queued(folder, 1)
+            if self.work:
+                self.work.started(folder.name, 'loudness')
+            self.folder = folder
+            self.preparing = True
+            self.has_sound = False
+            try:
+                self.process = self.start(folder)
+                self.process.send()
+            except Exception:
+                self.finish(folder, 'failed', 'error')
+                self.cancel()
+                return True
+            return False
+
     def cancel(self):
         if self.process is not None:
             with suppress(OSError):
@@ -165,13 +218,15 @@ class MediaJobs:
                 self.process.close()
             self.process = None
         self.folder = None
+        self.preparing = False
 
     def defer(self):
         with self.lock:
             if self.folder is not None:
                 self.updates()
                 self.finish(self.folder, 'skipped', 'busy')
-                self.pending.insert(0, self.folder)
+                if not self.preparing:
+                    self.pending.insert(0, self.folder)
             self.cancel()
             self.positions()
 

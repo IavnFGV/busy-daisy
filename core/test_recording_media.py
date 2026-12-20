@@ -1,4 +1,5 @@
 from pathlib import Path
+from queue import SimpleQueue
 import threading
 import unittest
 from unittest.mock import Mock, patch
@@ -13,7 +14,7 @@ from media_jobs import MediaJobs
 from recording_info import write_info
 from recording_media import build_media, envelope, read_media, refresh_parts, speaker_parts, video_frames
 from segment import RATE
-from session import write_transcript
+from session import recording_lock, write_transcript
 from test_file_audio import write_media
 from test_session import workspace_temp
 
@@ -404,6 +405,88 @@ class MediaTests(unittest.TestCase):
 
 
 class SchedulingTests(unittest.TestCase):
+    def test_silent_import_finishes_without_recognition(self):
+        from file_jobs import FileJobs
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        with workspace_temp() as root, patch.object(FileJobs, 'watch'):
+            source = root / 'silence.wav'
+            with wave.open(str(source), 'wb') as wav:
+                wav.setparams((1, 2, RATE, 0, 'NONE', 'not compressed'))
+                wav.writeframes(bytes(RATE * 2 * 2))
+            mirror = Mirror()
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(root, root / 'settings.json'),
+                                  file_settings=Mock(return_value={'diarization_models': True}))
+            try:
+                service.snapshot()
+                folder = root / service.import_file(str(source))['call']
+                service.file_jobs.start = Mock()
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_not_called()
+                self.assertTrue(mirror.wait(lambda m: bool(m.call_updates), timeout=10))
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_not_called()
+                self.assertEqual(service.file_jobs.last['state'], 'done')
+                self.assertEqual(imported(folder)['stage'], 'done')
+                self.assertEqual(imported(folder)['total'], 2)
+                self.assertEqual(imported(folder)['done'], 2 * RATE)
+                self.assertEqual(no_speech(folder), 'silence')
+                self.assertEqual(describe(folder)['no_speech'], 'silence')
+                self.assertTrue(mirror.wait(lambda m: m.call_updates[-1]['no_speech'] == 'silence', timeout=10))
+            finally:
+                service.close()
+
+    def test_video_loudness_is_reported_before_recognition_and_frames_after(self):
+        from file_jobs import FileJobs
+        from service import CallService
+        from settings import Recordings
+        from test_service import Mirror
+
+        with workspace_temp() as root, patch.object(FileJobs, 'watch'):
+            source = root / 'video.mp4'
+            write_media(source, 'aac', 'mpeg4', seconds=2)
+            mirror = Mirror()
+            service = CallService(Mock(), Mock(), mirror, recordings=Recordings(root, root / 'settings.json'),
+                                  file_settings=Mock())
+            try:
+                service.snapshot()
+                result = service.import_file(str(source))
+                folder = root / result['call']
+                process = Mock()
+                process.poll.return_value = None
+                service.file_jobs.start = Mock(return_value=process)
+                service.media_jobs.work = Mock(wraps=service.work)
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_not_called()
+                self.assertTrue(mirror.wait(lambda m: bool(m.call_updates), timeout=10))
+                cached = read_media(folder)
+                self.assertEqual(len(cached['loudness']), 1000)
+                self.assertEqual(cached['frames'], [])
+                service.media_jobs.work.finish.assert_any_call(folder.name, 'loudness', 'done', None)
+                values = []
+                for update in service.media_jobs.work.add.call_args_list:
+                    self.assertEqual(update.args, (folder.name, 'loudness'))
+                    chunk = update.kwargs['loudness']
+                    self.assertEqual(chunk['from'], len(values))
+                    values.extend(chunk['values'])
+                self.assertEqual(values, cached['loudness'])
+                service.file_jobs.tick()
+                service.file_jobs.start.assert_called_once()
+                data = imported(folder)
+                data.update(stage='done', total=2, position=32000)
+                with store(folder) as db:
+                    checkpoint(db, data)
+                write_transcript(folder, [])
+                process.poll.return_value = 0
+                service.file_jobs.tick()
+                self.assertTrue(mirror.wait(lambda m: bool(m.call_updates[-1]['frames']), timeout=10))
+                self.assertEqual(read_media(folder)['loudness'], cached['loudness'])
+                self.assertTrue(read_media(folder)['frames'])
+            finally:
+                service.close()
+
     def test_file_processing_preempts_media_and_defers_restart(self):
         from file_jobs import FileJobs
         from service import CallService
@@ -431,11 +514,36 @@ class SchedulingTests(unittest.TestCase):
                 service.file_jobs.start = Mock(return_value=file_process)
                 service.file_jobs.tick()
                 process.kill.assert_called_once()
-                file_process.send.assert_called_once()
+                file_process.send.assert_not_called()
                 self.assertEqual(jobs.pending, [folder])
-                jobs.tick()
-                jobs.start.assert_called_once()
                 imported_folder = root / result['call']
+                jobs.start.assert_called_with(imported_folder)
+                process.work = SimpleQueue()
+                process.work.put(dict(job='loudness', at_s=.1, duration_s=2,
+                                      loudness={'from': 0, 'values': [0., .001]}))
+                service.file_jobs.tick()
+                file_process.send.assert_not_called()
+                process.work.put(dict(job='loudness', at_s=.2, duration_s=2,
+                                      loudness={'from': 2, 'values': [.1]}))
+                service.file_jobs.tick()
+                file_process.send.assert_called_once()
+                self.assertIs(jobs.process, process)
+                process.kill.assert_called_once()
+                self.assertEqual(read_media(imported_folder)['loudness'], [])
+
+                def check_lock(job, **pieces):
+                    with recording_lock(imported_folder) as free:
+                        self.assertTrue(free)
+
+                self.assertEqual(build_media(imported_folder, work=check_lock, before_transcription=True), 0)
+                self.assertEqual(len(read_media(imported_folder)['loudness']), 1000)
+                self.assertEqual(read_media(imported_folder)['frames'], [])
+                process.poll.return_value = 0
+                jobs.tick()
+                service.file_jobs.tick()
+                file_process.send.assert_called_once()
+                jobs.tick()
+                self.assertEqual(jobs.start.call_count, 2)
                 data = imported(imported_folder)
                 data['stage'] = 'done'
                 with store(imported_folder) as db:
@@ -443,7 +551,7 @@ class SchedulingTests(unittest.TestCase):
                 file_process.poll.return_value = 0
                 service.file_jobs.tick()
                 jobs.tick()
-                self.assertEqual(jobs.start.call_count, 2)
+                self.assertEqual(jobs.start.call_count, 3)
             finally:
                 service.close()
 

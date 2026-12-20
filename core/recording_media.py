@@ -165,30 +165,42 @@ def video_frames(folder, path, duration, progress=None):
     return sorted(result, key=lambda frame: frame['file'])
 
 
-def build_media(folder, progress=None, work=None):
+def build_media(folder, progress=None, work=None, *, before_transcription=False):
     from archive import PastSession, files, is_away
     from file_transcription import imported
     from recording_info import read_info
     from session import recording_lock
 
-    with recording_lock(folder) as free:
+    with ExitStack() as guard:
+        free = guard.enter_context(recording_lock(folder))
         if not free:
             return 2
         if any(is_away(info) for info in files(folder).values()):
             return 3
-        session = PastSession(folder)
-        if session.file and session.file['stage'] != 'done':
+        file = imported(folder)
+        unfinished = file is not None and file['stage'] != 'done'
+        if unfinished and not before_transcription:
             return 0
-        rows = [part for _, parts in session.rows() for part in parts]
-        duration = session.clock.target()[0] / RATE
         data = read_media(folder)
-        data['parts'] = speaker_parts(rows, duration)
-        write_media(folder, data)
+        if unfinished:
+            rows, duration = [], 0
+            # The source is read-only; transcription must be able to lock its checkpoint.
+            guard.close()
+        else:
+            session = PastSession(folder)
+            rows = [part for _, parts in session.rows() for part in parts]
+            duration = session.clock.target()[0] / RATE
+            data['parts'] = speaker_parts(rows, duration)
+            if not file or not data['loudness']:
+                write_media(folder, data)
         with ExitStack() as stack:
-            if session.file:
-                source = imported(folder)['source']
+            if file:
+                source = file['source']
                 stack.enter_context(hold_source(source))
                 paths = [Path(source['path'])]
+                if unfinished:
+                    with open_sound(paths[0]) as (duration, _):
+                        pass
             else:
                 paths = [folder / name for name in ('mic.wav', 'system.wav') if (folder / name).exists()]
                 for path in paths:
@@ -207,8 +219,9 @@ def build_media(folder, progress=None, work=None):
                          loudness={'from': sent, 'values': values[sent:count]})
                 sent = count
 
-            data = dict(parts=speaker_parts(rows, duration), loudness=envelope(paths, duration, loudness), frames=[])
-            if read_info(folder)['kind'] == 'video' and paths:
+            if not file or not data['loudness']:
+                data['loudness'] = envelope(paths, duration, loudness)
+            if not unfinished and read_info(folder)['kind'] == 'video' and paths:
                 data['frames'] = video_frames(folder, paths[0], duration, lambda frame: work(
                     'frames', at_s=frame['at_s'], duration_s=duration, frames=[frame]) if work else None)
             write_media(folder, data)
@@ -219,7 +232,7 @@ if __name__ == '__main__':
     request = json.loads(sys.stdin.readline())
     try:
         code = build_media(Path(request['folder']), work=lambda job, **pieces: print(
-            json.dumps(dict(work=dict(job=job, **pieces))), flush=True))
+            json.dumps(dict(work=dict(job=job, **pieces))), flush=True), before_transcription=True)
     except Exception as error:
         code = {'offline': 3, 'missing': 4}.get(getattr(error, 'code', None), 1)
         if isinstance(error, FileNotFoundError):

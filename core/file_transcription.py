@@ -237,7 +237,7 @@ def ahead(items, size=32):
         thread.join()
 
 
-def recognize(db, state, blocks, vad, model):
+def recognize(db, state, blocks, vad, model, emit=lambda piece: None):
     saved_segment = state['segment'] or {}
     pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')))
     heard = deque()
@@ -247,6 +247,14 @@ def recognize(db, state, blocks, vad, model):
     for key, value in saved_segment.items():
         if key in SEGMENT_STATE:
             setattr(segment, key, value)
+
+    def report(rows):
+        times = [dict(start_s=row['start'], end_s=row['end']) for row in rows]
+        if times:
+            emit(dict(job='text', at_s=state['done'] / RATE, duration_s=state['total'], text=times))
+
+    report(rows_of(db))
+
     def save(final=False):
         done = segment.edge if segment.speech_start is None else segment.origin
         state.update(position=position, done=max(state['done'], done), pending=[
@@ -255,6 +263,7 @@ def recognize(db, state, blocks, vad, model):
         if final:
             state.update(stage='speakers', done=position, total=position / RATE)
         checkpoint(db, state, pieces.rows)
+        report(pieces.rows)
         pieces.rows.clear()
 
     encode = getattr(model, 'encode', None)
@@ -450,7 +459,7 @@ def diarizer_for(settings):
 
 
 def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
-               locked=False):
+               locked=False, emit=lambda piece: None):
     with nullcontext(True) if locked else recording_lock(folder) as free:
         if not free:
             return 2
@@ -473,7 +482,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                             loaded = models(settings)
                             state['stage'] = 'speech'
                             checkpoint(db, state)
-                            recognize(db, state, blocks, *loaded)
+                            recognize(db, state, blocks, *loaded, emit=emit)
                     if speech_only:
                         return 0
                     rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
@@ -543,6 +552,10 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
     slots = threading.Semaphore(2)
     writing = threading.Lock()
 
+    def emit(folder, piece):
+        with writing:
+            reply(dict(work=dict(call=folder.name, **piece)))
+
     def finish(request, code):
         with writing:
             reply(dict(id=request, code=code))
@@ -554,10 +567,8 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
             try:
                 with lock:
                     if only_voices:
-                        def emit(piece):
-                            with writing:
-                                reply(dict(work=dict(call=folder.name, **piece)))
-                        code = find_speakers(folder, settings, diarizer=loaded.diarizer, emit=emit)
+                        code = find_speakers(folder, settings, diarizer=loaded.diarizer,
+                                             emit=lambda piece: emit(folder, piece))
                     else:
                         code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True)
                 if code or (imported(folder) or {}).get('error'):
@@ -581,8 +592,10 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
                     code = 2
                     if lock.enter_context(recording_lock(folder)):
                         code = 0 if only_voices else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
-                                    speech_only=True, locked=True)
+                                    speech_only=True, locked=True, emit=lambda piece: emit(folder, piece))
                     if not code and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
+                        if not only_voices:
+                            emit(folder, dict(job='text', state='done'))
                         # The file stays locked while it waits for the other thread.
                         speakers.put((request, folder, settings, lock.pop_all(), only_voices))
                         continue

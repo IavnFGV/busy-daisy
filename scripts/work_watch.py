@@ -12,7 +12,7 @@ import time
 
 ROOT = Path(__file__).resolve().parent.parent
 FALLBACK_RUNTIME = Path(r'D:\projects\live-call\runtime')
-KINDS = ('loudness', 'frames', 'speakers')
+KINDS = ('loudness', 'frames', 'text', 'speakers')
 TERMINAL = {'done', 'failed', 'skipped'}
 ID_TOKEN = re.compile(r'[A-Za-z0-9_:-]{1,80}')
 CODE_TOKEN = re.compile(r'[a-z0-9_]{1,32}')
@@ -164,8 +164,8 @@ class Watcher:
         revise_raw = work.get('revise')
         revise_text = ''
         if revise_raw is not None:
-            speakers = revise_raw.get('speakers') if isinstance(revise_raw, dict) else None
-            revise_text = f'  revise={len(speakers)}' if isinstance(speakers, list) else '  revise=?'
+            pieces = revise_raw.get(job) if isinstance(revise_raw, dict) else None
+            revise_text = f'  revise={len(pieces)}' if isinstance(pieces, list) else '  revise=?'
             if state_raw != 'done':
                 warnings.append(f'revise не в done (state={safe_code(state_raw)})')
 
@@ -217,7 +217,7 @@ class Watcher:
                     overlaps.append((min(overlap), max(overlap), len(overlap)))
                 loudness_seen.update(indices)
 
-        for kind in ('frames', 'speakers'):
+        for kind in ('frames', 'text', 'speakers'):
             items = add.get(kind)
             if isinstance(items, list):
                 added[kind] = len(items)
