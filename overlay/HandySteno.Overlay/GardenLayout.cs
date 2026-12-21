@@ -142,10 +142,11 @@ public static class GardenLayout
     }
 
     internal static IReadOnlyList<GardenMark> PlaceLoupe(IReadOnlyList<GardenMark> marks,
-        double start, double end, double width, double signWidth, Func<double, double> position)
+        double start, double end, double width, double signWidth, Func<double, double> position, int maxLevels = MaxLevel)
     {
         var result = new List<GardenMark>();
-        var lastAtLevel = new GardenMark?[MaxLevel];
+        maxLevels = Math.Clamp(maxLevels, 1, MaxLevel);
+        var lastAtLevel = new GardenMark?[maxLevels];
         double half = Math.Min(signWidth / 2, width / 2);
         foreach (var mark in marks)
         {
@@ -153,7 +154,8 @@ public static class GardenLayout
             if (time < start || time > end) continue;
             double x = Math.Clamp(position(time), half, width - half);
             int level = Array.FindIndex(lastAtLevel, other => other == null || x - other.X >= signWidth);
-            if (level < 0) level = mark.Level;
+            // No free step: stand on the one whose last sign is farthest, keeping the full size.
+            if (level < 0) level = Enumerable.Range(0, maxLevels).MaxBy(l => x - lastAtLevel[l]!.X);
             var projected = mark with { X = x, Level = level };
             result.Add(projected);
             lastAtLevel[level] = projected;

@@ -396,17 +396,11 @@ public sealed partial class GardenStrip
         var zoomMarks = fish
             ? GardenLayout.Place(model.Pieces.Where(p => p.StartS <= gardener).ToArray(), model.Duration, width, 13, t => Map(t) - box.Left, Size, levels)
             : GardenLayout.PlaceLoupe(marks.Where(m => m.Pieces[0].StartS <= gardener).ToArray(),
-                zoom.Start, zoom.End, width, 13 * largest, t => Map(t) - box.Left);
-        int topLevel = zoomMarks.Select(m => m.Level).DefaultIfEmpty(0).Max();
-        if (!fish && topLevel >= levels)
-        {
-            step = Math.Min(step, (box.Height - 28 - 9 * largest) / topLevel);
-        }
+                zoom.Start, zoom.End, width, 13 * largest, t => Map(t) - box.Left, levels);
         foreach (var mark in zoomMarks)
         {
             double x = box.Left + mark.X;
             double size = Size(mark.Pieces[0].StartS);
-            if (!fish && topLevel >= levels) size = Math.Min(size, step / 10);
             double y = ground - 28 - mark.Level * step;
             Line(dc, mark.Speakers.Count > 0 ? ColorFor(mark.Speakers[0]) : Muted, .8, new(x, ground), new(x, y));
             dc.PushTransform(new ScaleTransform(size, size, x, y));
