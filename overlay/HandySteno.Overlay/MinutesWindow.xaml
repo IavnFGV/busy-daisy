@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="Протокол — Стенограф" Width="1080" Height="720" MinWidth="660" MinHeight="460"
         Background="{DynamicResource Raised}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15"
-        Foreground="{DynamicResource Ink}" UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Shortcut">
+        Foreground="{DynamicResource Ink}" UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <!-- Windows itself moves, snaps and maximizes this window. Only the frame is ours. -->
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>

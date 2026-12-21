@@ -5,7 +5,7 @@
         Title="Настройки" Width="792" Height="592" MinWidth="672" MinHeight="492"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
         ResizeMode="CanResize" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Shortcut">
+        UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
