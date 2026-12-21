@@ -69,6 +69,7 @@ public partial class MinutesWindow : Window
         };
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
+        listening.SpeakerFeed = Feed;
         Feed.SearchChanged += (index, count) =>
         {
             SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";

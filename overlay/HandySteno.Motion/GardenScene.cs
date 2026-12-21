@@ -187,6 +187,7 @@ public sealed class GardenScene
 
     public void ToggleSpeakers(bool show = false) { gardener.Toggle(show, animate); UserDeparture(15); }
     public void FindSpeakers() { gardener.Find(); UserDeparture(16); }
+    public void ReviseReadySpeakers(IReadOnlyList<WorkSpeakerPiece> pieces) => gardener.ReviseReady(pieces, animate);
     public void EditSpeaker(double position, int speaker) => gardener.Edit(position, speaker, animate);
 
     private void UserDeparture(int transition)

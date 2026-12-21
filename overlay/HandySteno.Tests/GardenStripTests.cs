@@ -19,6 +19,33 @@ public class GardenStripTests
     }
 
     [Fact]
+    public void MarkFindsAllMatchingRowsByAbsoluteStart()
+    {
+        var part = new Part(0, 2, 3, "Test", 1, "Speaker", null, null, false, false, false, false);
+        var first = new FeedRow(1, "system", 0, part, StartS: 10);
+        var second = new FeedRow(2, "system", 0, part with { Start = 4 }, StartS: 10);
+        var sameTime = new FeedRow(3, "mic", 0, part, StartS: 10);
+        var unrelated = new FeedRow(4, "system", 0, part, StartS: 20);
+        var heading = new FeedRow(-1, "system", 0, part, StartS: 10);
+        var pieces = new WorkSpeakerPiece[] { new(14, 15, 1, null, WorkSigns.Sure), new(12, 13, 1, null, WorkSigns.Sure) };
+        Assert.Equal(new[] { first, sameTime, second }, PlayerPlan.RowsForMark([second, first, unrelated, heading, sameTime], pieces));
+        Assert.Empty(PlayerPlan.RowsForMark([unrelated], pieces));
+    }
+
+    [Fact]
+    public void ConfirmedReadyRevisionStartsGardenerEdit()
+    {
+        var scene = new HandySteno.Motion.GardenScene { Animate = true };
+        var piece = new WorkSpeakerPiece(10, 11, 1, null, WorkSigns.Sure);
+        scene.OpenReady(60, new double[1000], [piece]);
+        var changed = piece with { Speaker = 2, Sign = WorkSigns.Manual };
+        scene.ReviseReadySpeakers([changed]);
+        Assert.Equal("GD-19", scene.Heroes[2].TransitionId);
+        Assert.Equal(changed, Assert.Single(scene.Signs).Piece);
+        Assert.Equal(piece, Assert.Single(scene.Signs).Previous);
+    }
+
+    [Fact]
     public void PlowStopsAtContiguousPeaks()
     {
         var model = new GardenData();

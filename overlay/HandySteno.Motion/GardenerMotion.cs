@@ -61,6 +61,7 @@ internal sealed class GardenerMotion
         foreach (var piece in update.AddedSpeakers) Add(piece);
         if (update.AddedSpeakers.Count > 0) lastPieces = now;
         if (update.RevisedSpeakers is { } revised) Revise(revised);
+        if (animate && gardener.State == "итог") StartReadyEdit();
         if (!animate) { Settle(); return; }
         if (ready && requested && gardener.State == "дома" && work.State == "working") gardener.Take(2, now);
         if (busy) Enter("ждёт", 11);
@@ -84,12 +85,28 @@ internal sealed class GardenerMotion
         {
             Add(piece);
             var sign = signs[piece.StartS];
-            var old = before.LastOrDefault(s => s.Piece.StartS <= piece.StartS && s.Piece.EndS > piece.StartS);
+            var old = before.FirstOrDefault(s => s.Piece.StartS == piece.StartS)
+                ?? before.LastOrDefault(s => s.Piece.StartS < piece.StartS && s.Piece.EndS > piece.StartS);
             if (old == null || old.Motion.State == "нет") continue;
             sign.Motion.Reconcile("стоит.на_ленте", now);
             if (SameLook(old.Piece, piece)) sign.Motion.Take(7, now);
             else { sign.Previous = old.Piece; replant.Enqueue(piece.StartS); }
         }
+    }
+
+    public void ReviseReady(IReadOnlyList<WorkSpeakerPiece> pieces, bool animate)
+    {
+        Revise(pieces);
+        if (!animate) Settle();
+        else if (gardener.State == "итог") StartReadyEdit();
+    }
+
+    private void StartReadyEdit()
+    {
+        if (!replant.TryDequeue(out double position)) return;
+        gardener.Position = Math.Min(position, limit);
+        gardener.Take(19, now);
+        signs[position].Motion.Take(5, now);
     }
 
     public void Toggle(bool show, bool animate)
@@ -171,7 +188,7 @@ internal sealed class GardenerMotion
             case "превращается": gardener.Take(3, now); return;
             case "летит": gardener.Take(4, now); return;
             case "работает.сажает": gardener.Take(6, now); return;
-            case "работает.меняет": gardener.Take(20, now); return;
+            case "работает.меняет": gardener.Take(20, now); StartReadyEdit(); return;
             case "возвращается":
                 gardener.Take(18, now); requested = false; return;
             case "дома" when finished: gardener.Reconcile("итог", now); return;

@@ -101,6 +101,12 @@ internal static class PlayerPlan
 
     public static bool PlaysUnroll(IReadOnlyList<double>? loudness) => loudness is { Count: > 0 };
 
+    internal static IReadOnlyList<FeedRow> RowsForMark(IEnumerable<FeedRow> feed, IReadOnlyList<WorkSpeakerPiece> pieces)
+    {
+        var starts = pieces.Select(piece => piece.StartS).ToHashSet();
+        return feed.Where(row => row.Utterance >= 0 && starts.Contains(row.Start)).OrderBy(row => row.Start).ToArray();
+    }
+
     public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
         .Where(row => row.Utterance >= 0)
         .Select(row =>

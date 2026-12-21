@@ -21,7 +21,7 @@ public partial class PlayerBar : UserControl
     private double gardenLength;
     private int demoGardenCursor;
     private readonly GardenFeed gardenFeed = new();
-    private bool gardenLive, workSubscribed;
+    private bool gardenLive, workSubscribed, gardenFeedReady;
     public GardenStrip Garden => GardenView;
 
     public PlayerBar()
@@ -69,6 +69,7 @@ public partial class PlayerBar : UserControl
     internal void Use(Listening value, CallClient call, bool showVideo = true)
     {
         (listening, client) = (value, call);
+        Garden.SpeakerFeed = listening.SpeakerFeed;
         videoButton = showVideo;
         listening.Changed += Draw;
         listening.Moved += Place;
@@ -156,7 +157,7 @@ public partial class PlayerBar : UserControl
             gardenCall = client.Id;
             gardenPeaks = null;
             demoGardenCursor = 0;
-            gardenLive = false;
+            gardenLive = gardenFeedReady = false;
             Glyph.ResetHome();
             Garden.ResetForPlayer();
             if (client.NoSpeech is { } reason && GardenDemoPlayback.Current?.Contains(client.Id) != true) Garden.ShowNoSpeech(reason);
@@ -166,20 +167,32 @@ public partial class PlayerBar : UserControl
             demoGardenCursor = demo.Draw(Garden, id, demoGardenCursor);
             return;
         }
-        // The live scene owns the garden until the call is opened again.
+        // The live scene owns the garden; edits to the finished feed revise its signs.
         if (gardenLive)
         {
+            var current = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
+            if (client.Phase == Phase.Done && gardenFeedReady && !gardenSpeakers.SequenceEqual(current))
+                Garden.ReviseReady(current);
+            gardenFeedReady = client.Phase == Phase.Done;
+            gardenSpeakers = current;
+            if (gardenFeedReady)
+            {
+                var rows = client.Feed.ToArray();
+                Garden.ReadyVoice = position => PlayerPlan.Voice(rows, position);
+            }
             if (client.NoSpeech is { } liveReason) Garden.ShowNoSpeech(liveReason);
             return;
         }
         if (client.Loudness is not { Count: > 0 } peaks) return;
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
         if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
+        bool revise = ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length;
         gardenPeaks = peaks;
         gardenLength = listening.Length;
         gardenSpeakers = speakers;
         var feed = client.Feed.ToArray();
-        Garden.ShowReady(peaks.Count == GardenData.Count ? peaks : Enumerable.Range(0, GardenData.Count)
+        if (revise) Garden.ReviseReady(speakers);
+        else Garden.ShowReady(peaks.Count == GardenData.Count ? peaks : Enumerable.Range(0, GardenData.Count)
             .Select(i => peaks[(int)((i + .5) / GardenData.Count * peaks.Count)]).ToArray(), speakers, gardenLength);
         Garden.ReadyVoice = position => PlayerPlan.Voice(feed, position);
         // ShowReady clears the status; no speech stays said.

@@ -128,7 +128,7 @@ public sealed partial class GardenStrip
 
     private void ZoomMove(object sender, MouseEventArgs e)
     {
-        if (!IsVisible || signMenu?.IsOpen == true) return;
+        if (!IsVisible || SignMenuOpen) return;
         if (!Ctrl) escapeZoom = false;
         var p = e.GetPosition(this);
         if (zoomDragging)
@@ -255,7 +255,7 @@ public sealed partial class GardenStrip
             zoomFrozen = true;
             RefreshZoom();
         }
-        if (e.Key == Key.Escape && signMenu?.IsOpen != true)
+        if (e.Key == Key.Escape && !SignMenuOpen)
         {
             escapeZoom = Ctrl;
             ResetZoom();
@@ -267,7 +267,7 @@ public sealed partial class GardenStrip
     {
         if (e.Key is not (Key.LeftCtrl or Key.RightCtrl) || Ctrl || zoomDragging) return;
         escapeZoom = false;
-        if (signMenu?.IsOpen != true)
+        if (!SignMenuOpen)
         {
             ResetZoom();
             if (OnScale(Mouse.GetPosition(this)))
@@ -295,7 +295,7 @@ public sealed partial class GardenStrip
 
     private void ZoomLeave(object? sender, EventArgs e)
     {
-        if (!zoomDragging && signMenu?.IsOpen != true) ResetZoom();
+        if (!zoomDragging && !SignMenuOpen) ResetZoom();
     }
 
     internal void ResetZoom()
