@@ -57,6 +57,12 @@ class Work:
                 if item['pending'] and self.clock() - item['last'] >= .25:
                     self.emit(item)
 
+    def flush_job(self, call, job):
+        with self.lock:
+            item = self.jobs.get((call, job))
+            if item and item['pending']:
+                self.emit(item)
+
     def emit(self, item):
         message = item['message']
         message['seq'] += 1

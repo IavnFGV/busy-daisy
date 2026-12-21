@@ -172,6 +172,8 @@ class FileJobs:
                 continue
             slot = next((slot for slot in self.slots if slot.folder.name == call), None)
             if slot is not None and job == 'speakers':
+                if slot.text_work:
+                    self.work.flush_job(call, 'text')
                 if item.get('state') == 'skipped':
                     slot.speakers_reason = item['reason']
                     continue
