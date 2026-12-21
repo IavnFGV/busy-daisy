@@ -26,6 +26,10 @@ internal static class FlightMotion
 
     public static double MenuMorph(double progress) => Math.Clamp(progress * 2, 0, 1);
 
+    /// <summary>The sign flies to an icon, not to the daisy. The same icon stays itself; another one changes through the daisy half way.</summary>
+    public static (bool Landing, double Morph) IconToIcon(double progress, bool same) =>
+        same ? (true, 0) : progress < .5 ? (false, MenuMorph(progress)) : (true, MenuMorph(1 - progress));
+
     internal static FlightBox Between(FlightBox a, FlightBox b, double t) => new(
         Mix(a.X, b.X, t), Mix(a.Y, b.Y, t), Mix(a.Width, b.Width, t), Mix(a.Height, b.Height, t));
 

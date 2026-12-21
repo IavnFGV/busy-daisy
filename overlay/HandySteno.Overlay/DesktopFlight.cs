@@ -28,6 +28,8 @@ internal sealed class DesktopFlight : Window
     /// <summary>Layers not closed yet, for the demo: each one is a hidden window.</summary>
     internal static int Layers { get; private set; }
     private readonly MenuIconView menuIcon = new();
+    private MenuIcon takeoff;
+    private MenuIcon? landing; // The window shows an icon in its title instead of the daisy.
     private readonly Border panel = new() { CornerRadius = new(14), BorderThickness = new(1) };
     private readonly RaySign daisy = new() { Width = 48, Height = 48, State = new() { Count = 24 } };
 
@@ -187,12 +189,12 @@ internal sealed class DesktopFlight : Window
     }
 
     internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null) =>
-        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal, shown);
+        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, MenuIcon? landing = null) =>
+        PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal, shown, landing);
 
     private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
         bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
-        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null)
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, MenuIcon? landing = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
         var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
@@ -205,7 +207,8 @@ internal sealed class DesktopFlight : Window
         else if (state != null) layer.daisy.State = state;
         if (icon is { } menu)
         {
-            layer.menuIcon.Icon = menu;
+            layer.menuIcon.Icon = layer.takeoff = menu;
+            layer.landing = landing;
             layer.menuIcon.Visibility = Visibility.Visible;
             layer.daisy.Visibility = Visibility.Collapsed;
         }
@@ -353,7 +356,7 @@ internal sealed class DesktopFlight : Window
             var preview = !refreshPreview && ready is { } cached &&
                 cached.Bounds == bounds && cached.Sign == target ? cached.Preview : Capture(window, sign);
             if (bounds == null) return;
-            await PlayCore(from, bounds, target, preview, icon: icon, sourceSign: sourceSign, reveal: Reveal);
+            await PlayCore(from, bounds, target, preview, icon: icon ?? TitleIcon(sign), sourceSign: sourceSign, reveal: Reveal, landing: TitleIcon(sign));
         }
         finally { Reveal(); }
     }
@@ -365,8 +368,10 @@ internal sealed class DesktopFlight : Window
         var target = ScreenBounds(sign);
         var preview = Capture(window, sign);
         window.Hide();
-        await Play(to, bounds, target, preview, reverse: true);
+        await Play(to, bounds, target, preview, reverse: true, icon: TitleIcon(sign), landing: TitleIcon(sign));
     }
+
+    private static MenuIcon? TitleIcon(FrameworkElement sign) => (sign as MenuIconView)?.Icon;
 
     private void Draw(Rect from, Rect to, Rect target, Rect origin, double progress)
     {
@@ -376,7 +381,12 @@ internal sealed class DesktopFlight : Window
         panel.Opacity = frame.WindowOpacity;
         Place(daisy, frame.Sign);
         Place(menuIcon, frame.Sign);
-        menuIcon.Morph = FlightMotion.MenuMorph(progress);
+        if (landing is { } title)
+        {
+            var (landed, morph) = FlightMotion.IconToIcon(progress, takeoff == title);
+            (menuIcon.Icon, menuIcon.Morph) = (landed ? title : takeoff, morph);
+        }
+        else menuIcon.Morph = FlightMotion.MenuMorph(progress);
     }
 
     private static (double, double, double, double) Screen => (SystemParameters.VirtualScreenLeft, SystemParameters.VirtualScreenTop,
