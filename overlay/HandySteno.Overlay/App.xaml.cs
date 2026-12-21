@@ -57,6 +57,9 @@ public partial class App : Application
             if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation))
                 Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
         };
+        // The automatic check runs on a desktop nobody sees, where the graphics card draws nothing.
+        if (e.Args.Contains("--demo") && Environment.GetEnvironmentVariable("HANDY_STENO_RENDER") == "software")
+            RenderOptions.ProcessRenderMode = System.Windows.Interop.RenderMode.SoftwareOnly;
         // The page that checks the signs of rays needs neither the core nor a call.
         if (e.Args.Contains("--garden"))
         {

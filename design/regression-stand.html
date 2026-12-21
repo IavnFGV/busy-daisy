@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Стенд авторегрессии</title>
+<meta name="claude:search" content="План испытательного стенда для программы: как он нажимает кнопки, считает эталон анимации из спецификации и сверяет с тем, что нарисовала программа. Сверху живой пример с ползунком времени и пятью исходами, ниже схема стенда, три ступени работы с зависимостями и вопросы для решения. Похоже на проектный документ с интерактивной схемой.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Golos+Text:wght@400;500;600;700&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fbfaf8,#1d1c1b);--card:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--mute:light-dark(#635d57,#b3aba3);--line:light-dark(#dedad5,#45423f);--blue:light-dark(#1f5fd0,#8fb8ff);--sea:light-dark(#00736a,#63d6c6);--red:light-dark(#d1242f,#ff8080);--gold:light-dark(#805300,#f2c357);--field:light-dark(#e6eefb,#25303f);--on:light-dark(#fff,#171513)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Golos Text","Segoe UI",sans-serif;overflow-x:clip}
+section{padding:clamp(28px,4vw,56px) max(5vw,16px)}section>*{max-width:1200px;margin-inline:auto}
+.field{background:var(--field)}
+h1{font-size:clamp(32px,4.6vw,50px);line-height:1.06;margin-block:0 12px;font-weight:700}
+h2{font-size:clamp(24px,3vw,34px);line-height:1.12;margin-block:0 12px}h3{font-size:18px;margin:0 0 4px;line-height:1.3}
+p{margin-block:0 12px}.lead{font-size:18px}.lead,.txt{max-width:1200px}.lead span,.txt span{display:block;max-width:68ch}
+.m{color:var(--mute)}small{font-size:14px;color:var(--mute)}
+.pick{display:flex;flex-wrap:wrap;gap:8px;margin-block:20px 14px}
+button{font:inherit;min-height:44px;padding:8px 16px;border-radius:9px;border:1px solid var(--line);background:var(--card);color:var(--ink);cursor:pointer}
+button[aria-pressed=true],#play{background:var(--blue);color:var(--on);border-color:var(--blue)}
+button:focus-visible,input:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr));gap:16px}
+.two figure{margin:0}.two figcaption{font-weight:600;margin-bottom:6px}.two svg{display:block;width:100%;background:var(--card);border-radius:12px}
+.time{display:flex;align-items:center;gap:14px;margin-block:14px}.time input{flex:1;accent-color:var(--blue);height:44px}.time output{width:5.5em;text-align:right;font-variant-numeric:tabular-nums}
+#verdict{background:var(--card);border-radius:12px;padding:14px 18px;display:grid;gap:2px}#verdict b{font-size:20px}
+.flow{display:grid;grid-template-columns:1fr auto 1.35fr auto 1fr;gap:14px;align-items:stretch}
+.flow>div{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:18px}.flow>div.core{border:2px solid var(--blue)}
+.flow>i{align-self:center;font-style:normal;color:var(--mute);font-size:26px}
+.flow ul{margin:8px 0 0;padding:0;list-style:none;display:grid;gap:10px}.flow li b{display:block}
+@media(max-width:820px){.flow{grid-template-columns:1fr}.flow>i{transform:rotate(90deg);justify-self:center;line-height:1}}
+.qa{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,340px),1fr));gap:26px 40px;margin-top:22px}.qa p{margin:0}
+.nums{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:18px;margin-block:18px}.nums b{display:block;font-size:44px;line-height:1.05;font-weight:700}
+.scroll{overflow-x:auto}.graph{min-width:980px;width:100%;display:block}
+table{width:100%;border-collapse:collapse;margin-top:20px}th{text-align:left;font-weight:600;color:var(--mute)}td,th{padding:10px 14px 10px 0;border-bottom:1px solid var(--line);vertical-align:top}
+ol.ask{padding-left:24px;display:grid;gap:14px;max-width:760px;margin-inline:auto}section>ol.ask{margin-inline:max(0px,calc((100% - 1200px)/2)) 0}
+@media(max-width:600px){table{font-size:14px}thead{display:none}tr{display:grid;padding-block:10px;border-bottom:1px solid var(--line)}td{border:0;padding:2px 0}td:nth-child(1){font-weight:600}}
+</style></head><body>
+<section class="field">
+<h1>Стенд сам нажимает, сам считает эталон и сам сверяет</h1>
+<p class="lead"><span>Пример: щелчок по «Настройкам». Слева стенд рассчитал по спецификации, как окно должно вырасти из кнопки. Справа то, что нарисовала программа. Выберите, что пошло не так.</span></p>
+<div class="pick" id="cases"></div>
+<div class="two">
+<figure><figcaption>Эталон, рассчитан по спецификации</figcaption><svg id="ref" viewBox="0 0 520 330" role="img" aria-label="Расчётное движение окна настроек"></svg></figure>
+<figure><figcaption>Программа, пунктиром эталон</figcaption><svg id="app" viewBox="0 0 520 330" role="img" aria-label="Движение окна настроек в программе"></svg></figure>
+</div>
+<div class="time"><button id="play">Проиграть</button><input id="t" type="range" min="0" max="420" step="1" value="190" aria-label="Время от щелчка"><output id="ms" for="t"></output></div>
+<div id="verdict" aria-live="polite"></div>
+<p style="margin-top:12px"><small>Это иллюстрация, а не результат прогона. Кривая, подъём знака и 0,42 секунды взяты из кода программы.</small></p>
+</section>
+
+<section>
+<h2>Что входит в стенд и что выходит</h2>
+<div class="flow">
+<div><h3>Даём стенду</h3><ul>
+<li><b>Сборку программы</b><span class="m">Ту же, что пойдёт пользователю.</span></li>
+<li><b>Спецификацию</b><span class="m">Граф переходов: откуда, куда, от чего, каким эффектом, за сколько. Как меняется от темы, ширины и выключенной анимации.</span></li>
+<li><b>Материалы</b><span class="m">Выдуманные записи и события. Они уже есть в программе.</span></li></ul></div>
+<i aria-hidden="true">→</i>
+<div class="core"><h3>Стенд</h3><ul>
+<li><b>Пульт</b><span class="m">Обычный скрипт нажимает кнопки и клавиши на невидимом рабочем столе.</span></li>
+<li><b>Генератор эталона</b><span class="m">Считает по спецификации, где и какого размера должно быть всё в этот миг.</span></li>
+<li><b>Запись</b><span class="m">Журнал программы: какой переход, где элемент и в какой миг. Плюс снимки окна.</span></li>
+<li><b>Сверка</b><span class="m">Сравнивает журнал с графом, места с расчётом, снимок с правилами: нет вспышек, белых пятен, обрезанного.</span></li></ul></div>
+<i aria-hidden="true">→</i>
+<div><h3>Получаем</h3><ul>
+<li><b>Таблицу переходов</b><span class="m">Совпало, расходится, не проверено.</span></li>
+<li><b>Кадры расхождения</b><span class="m">Эталон рядом с программой, как в примере выше.</span></li>
+<li><b>Список пропусков</b><span class="m">Что программа сделала, а в спецификации нет, и наоборот.</span></li></ul></div>
+</div>
+</section>
+
+<section class="field">
+<h2>Ответы на ваши мысли</h2>
+<div class="qa">
+<div><h3>Тестовый сервер: пока хватит скрипта</h3><p>Кнопки уже нажимаются через средства Windows для дикторов, без Claude и Codex, поэтому прогоны не тратят лимит. Сервер внутри программы понадобится для наведения курсора и сочетаний с Ctrl. Его добавим, если захотим проверять и это.</p></div>
+<div><h3>Эталон не записываем, а считаем</h3><p>В спецификации есть эффект «вырасти из кнопки». Новому окну пишем: эффект тот же, кнопка вот эта. Стенд сам получает эталон для любой ширины и темы.</p></div>
+<div><h3>Подтормозило: повторяем</h3><p>В журнале у каждого места есть время, и стенд считает эталон ровно на этот миг. Опоздавший кадр сам по себе не ошибка. Были провалы между кадрами, повторяем до трёх раз, потом пишем «медленно», а не «неверно».</p></div>
+<div><h3>Ошибка в самой спецификации</h3><p>Стенд покажет расхождение, но не решит, кто прав. Решаете вы: чиним программу или спецификацию. Оба варианта видны рядом.</p></div>
+<div><h3>Что-то забыли описать</h3><p>Программа сообщает о каждом переходе. Если его нет в графе, стенд так и напишет. Но анимацию, которая сама о себе не сообщает, поймает только правило по снимкам или глаз.</p></div>
+<div><h3>Где эталон может обмануть</h3><p>Если считать его тем же кодом, что и программа, ошибка будет в обоих и стенд промолчит. Поэтому формулы эффектов в стенде пишем отдельно. Их немного: эффектов намного меньше, чем переходов.</p></div>
+</div>
+</section>
+
+<section>
+<h2>Граф уже есть, но стенду его пока мало</h2>
+<div class="nums"><div><b>220</b>переходов описано</div><div><b>114</b>отмечены «есть» в программе</div><div><b>197</b>с названным временем</div><div><b>14</b>времён со спорным значением</div></div>
+<p class="txt"><span>У перехода записаны причина и время. Не хватает трёх вещей: названия эффекта, точного элемента в окне и параметров, по которым его можно посчитать. Описать так всё сразу и есть та работа, на которую не хватит лимита. Поэтому описываем только то, что меняем.</span></p>
+<p class="txt"><span>Уже работает: программа с выдуманными записями работает на невидимом рабочем столе, экран и мышь свободны. Поиск вспышек и белых пятен по кадрам написан, 27 его тестов проходят.</span></p>
+</section>
+
+<section class="field">
+<h2>На всю жизнь работы не нужно: три ступени</h2>
+<p class="txt"><span>Каждая ступень полезна сама по себе. После первой и второй останавливаюсь и показываю вам, дальше идём, только если есть смысл.</span></p>
+<div class="scroll"><svg class="graph" id="graph" viewBox="0 0 1180 330" role="img" aria-label="Семь шагов в трёх ступенях и зависимости между ними"></svg></div>
+<table><thead><tr><th>Шаг</th><th>Когда готово</th><th>Кто</th></tr></thead><tbody id="steps"></tbody></table>
+</section>
+<section>
+<h2>От чего отказываемся</h2>
+<div class="qa">
+<div><h3>Описать все 220 переходов сразу</h3><p>Меняем или добавляем окно, тогда и дописываем его эффект. Остальные прикрывает первая ступень.</p></div>
+<div><h3>Управлять временем внутри программы</h3><p>Анимации берут время в десятках разных мест, пришлось бы переделать все. Время в журнале даёт почти то же.</p></div>
+<div><h3>Сравнивать каждую точку картинки</h3><p>Сглаживание шрифтов давало бы ложные ошибки. Сверяем места, размеры, прозрачность и порядок.</p></div>
+<div><h3>Гонять настоящий звук, видео и звонок</h3><p>Для анимаций хватает выдуманных событий. Загрузку моделей и распознавание речи уже проверяет отдельная задача в CI.</p></div>
+</div>
+<p style="margin-top:24px" class="txt"><span><b>Останется руками:</b> значок у часов, наведение мышью, сочетания с Ctrl, Alt и Shift, живой звук, обновление программы.</span></p>
+</section>
+<section class="field">
+<h2>Что решить вам</h2>
+<ol class="ask">
+<li><b>Начинаем с первой ступени?</b> Советую да: черновик пульта и поиск вспышек уже есть, а польза будет сразу.</li>
+<li><b>Окно настроек для пробы на второй ступени?</b> Советую его: там полёт знака, рост окна и обратный путь.</li>
+</ol>
+</section>
+<script>{
+const $=i=>document.getElementById(i),mix=(a,b,t)=>a+(b-a)*t;
+const cases=[
+["Всё верно","Совпало","Знак и окно идут по расчёту от щелчка до конца.","sea"],
+["Летит не туда","Расходится с эталоном","Знак садится мимо своего места в шапке. Чинить программу или спецификацию, решаете вы.","red"],
+["Лишняя вспышка","Нарушено правило","Готовое окно мелькнуло до полёта. Видно на снимке в первые 60 мс.","red"],
+["Подтормозило","Не засчитано, повторяем","Кадры замерли между 120 и 260 мс. Это не ошибка движения, а медленный прогон.","gold"],
+["Нет в спецификации","Пропуск в спецификации","Окно открылось проявлением, а такого перехода из этой кнопки в графе нет.","gold"]];
+let now=0,run=0;
+const btn={x:452,y:22,w:28,h:28},win={x:70,y:70,w:330,h:225},goal={x:84,y:82,w:26,h:26};
+const box=(a,b,t)=>({x:mix(a.x,b.x,t),y:mix(a.y,b.y,t),w:mix(a.w,b.w,t),h:mix(a.h,b.h,t)});
+const at=(ms,to=goal)=>{const p=Math.min(1,Math.max(0,ms/420)),e=p*p*(3-2*p),s=box(btn,to,e);s.y-=32*Math.sin(Math.PI*e);return{win:box(btn,win,e),sign:s,o:Math.min(1,p*4)}};
+const rays=s=>{const x=s.x+s.w/2,y=s.y+s.h/2,r=s.w/2;return Array.from({length:12},(_,i)=>{const a=i*Math.PI/6;return`<line x1="${x+Math.cos(a)*r*.5}" y1="${y+Math.sin(a)*r*.5}" x2="${x+Math.cos(a)*r}" y2="${y+Math.sin(a)*r}" stroke="var(--blue)" stroke-width="2.6" stroke-linecap="round"/>`}).join('')};
+const pane=(w,o)=>`<g opacity="${o}"><rect x="${w.x}" y="${w.y}" width="${w.w}" height="${w.h}" rx="10" fill="var(--bg)" stroke="var(--line)" stroke-width="1.5"/>${[.3,.48,.66,.84].map((k,i)=>`<rect x="${w.x+w.w*.06}" y="${w.y+w.h*k}" width="${w.w*[.5,.72,.6,.4][i]}" height="${w.h*.05}" rx="3" fill="var(--line)"/>`).join('')}</g>`;
+const back=`<text x="24" y="42" fill="var(--ink)" font-size="17" font-weight="600">Записи</text><rect x="${btn.x-6}" y="${btn.y-6}" width="40" height="40" rx="9" fill="none" stroke="var(--line)"/><text x="${btn.x-14}" y="42" text-anchor="end" fill="var(--mute)" font-size="14">Настройки</text>`;
+const ghost=f=>`<rect x="${f.win.x}" y="${f.win.y}" width="${f.win.w}" height="${f.win.h}" rx="10" fill="none" stroke="var(--mute)" stroke-dasharray="5 5"/><circle cx="${f.sign.x+f.sign.w/2}" cy="${f.sign.y+f.sign.h/2}" r="${f.sign.w/2+4}" fill="none" stroke="var(--mute)" stroke-dasharray="4 4"/>`;
+const draw=()=>{const ms=+$('t').value,r=at(ms);$('ms').textContent=ms+' мс';
+$('ref').innerHTML=back+pane(r.win,r.o)+rays(r.sign);
+let a=r;if(now==1)a=at(ms,{x:210,y:150,w:26,h:26});if(now==3)a=at(ms>120&&ms<260?120:ms);
+let s=pane(a.win,a.o)+rays(a.sign);
+if(now==2&&ms<60)s=pane(win,1)+rays(goal);
+if(now==4)s=pane(win,Math.min(1,ms/300))+`<g opacity="${Math.min(1,ms/300)}">${rays(goal)}</g>`;
+$('app').innerHTML=back+s+ghost(r);
+const c=cases[now];$('verdict').innerHTML=`<b style="color:var(--${c[3]})">${c[1]}</b><span>${c[2]}</span>`};
+$('cases').innerHTML=cases.map((c,i)=>`<button data-i="${i}" aria-pressed="${i==now}">${c[0]}</button>`).join('');
+$('cases').onclick=e=>{const b=e.target.closest('button');if(!b)return;now=+b.dataset.i;cancelAnimationFrame(run);$('t').value=[190,300,30,230,150][now];document.querySelectorAll('#cases button').forEach((x,i)=>x.setAttribute('aria-pressed',i==now));draw()};
+$('t').oninput=()=>{cancelAnimationFrame(run);draw()};
+$('play').onclick=()=>{cancelAnimationFrame(run);const s=performance.now();const f=n=>{const v=Math.min(420,(n-s)/5);$('t').value=v;draw();if(v<420)run=requestAnimationFrame(f)};run=requestAnimationFrame(f)};
+draw();
+const S=[
+[1,"Пульт","черновик есть",20,60,[],"Видны шапка и меню на снимках, Esc закрывает меню","Claude"],
+[2,"Правила по кадрам","написаны, 27 тестов",20,190,[],"На настоящих кадрах находят вспышку, белое пятно, долгий переход","Claude"],
+[3,"Сценарии","8 самых важных",225,125,[1,2],"Список, меню, очередь, открытие записи, отдельное окно, запись без речи, протокол, выключенная анимация","Один субагент"],
+[4,"Отчёт и CI","показываю вам",430,125,[3],"Одна команда, около минуты, таблица итогов, проверка каждой правки","Claude"],
+[5,"Журнал и расчёт","окно настроек",665,125,[4],"Программа пишет места и время, стенд отдельно считает полёт и рост окна","Claude"],
+[6,"Проба идеи","показываю вам",870,125,[5],"Верная программа проходит, четыре нарочно внесённые ошибки пойманы","Claude, решение ваше"],
+[7,"По мере правок","окно за окном",1010,225,[6],"Новое окно сразу приходит со своей строкой в спецификации","Тот, кто делает окно"]];
+const W=160,H=76,by=Object.fromEntries(S.map(s=>[s[0],s]));
+$('graph').innerHTML=`<defs><marker id="a" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" orient="auto"><path d="M0 0L8 4L0 8z" fill="var(--mute)"/></marker></defs>`+
+[[5,600,"Ступень 1. Ловит поломки"],[650,395,"Ступень 2. Проверяет идею"]].map(([x,w,t])=>`<rect x="${x}" y="8" width="${w}" height="${x==5?312:200}" rx="16" fill="none" stroke="var(--line)" stroke-width="1.5"/><text x="${x+15}" y="36" font-size="15" font-weight="600" fill="var(--ink)">${t}</text>`).join('')+
+`<text x="995" y="268" text-anchor="end" font-size="15" font-weight="600" fill="var(--ink)">Ступень 3. Без отдельного проекта</text>`+
+S.flatMap(s=>s[5].map(d=>{const p=by[d],x=p[3],y=p[4],u=s[3],v=s[4];if(s[0]==7)return`<path d="M${x+W} ${y+H/2}H1100V${v-3}" fill="none" stroke="var(--mute)" stroke-width="1.6" marker-end="url(#a)"/>`;const m=(x+W+u)/2;return`<path d="M${x+W} ${y+H/2}C${m} ${y+H/2} ${m} ${v+H/2} ${u-3} ${v+H/2}" fill="none" stroke="var(--mute)" stroke-width="1.6" marker-end="url(#a)"/>`})).join('')+
+S.map(s=>{const x=s[3],y=s[4],k=s[2]=="показываю вам";return`<rect x="${x}" y="${y}" width="${W}" height="${H}" rx="12" fill="${k?'var(--blue)':'var(--card)'}" stroke="${k?'var(--blue)':'var(--line)'}"/><text x="${x+10}" y="${y+33}" font-size="14" font-weight="600" fill="${k?'var(--on)':'var(--ink)'}">${s[0]}. ${s[1]}</text><text x="${x+10}" y="${y+54}" font-size="13" fill="${k?'var(--on)':'var(--mute)'}">${s[2]}</text>`}).join('');
+$('steps').innerHTML=S.map(s=>`<tr><td>${s[0]}. ${s[1]}</td><td>${s[6]}</td><td class="m">${s[7]}</td></tr>`).join('');
+}</script></body></html>
