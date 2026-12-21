@@ -17,7 +17,7 @@ import numpy as np
 from audio import EMPTY_PCM
 from diarization import REASONS, OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
-from file_audio import MediaError, hold_source, identify, local_attributes, match, open_sound
+from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, Parakeet
 from segment import OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
@@ -199,9 +199,9 @@ def listen(blocks, listener, saved):
 
 
 @contextmanager
-def ahead(items, size=32):
+def ahead(items, size=32, stop=None):
     """The same items, prepared on another thread. It has stopped by the time the block ends."""
-    ready, stop = queue.Queue(size), threading.Event()
+    ready, stop = queue.Queue(size), stop or threading.Event()
 
     def put(value):
         while not stop.is_set():
@@ -221,8 +221,11 @@ def ahead(items, size=32):
             put((None, error))
 
     def results():
-        while True:
-            item, error = ready.get()
+        while not stop.is_set():
+            try:
+                item, error = ready.get(timeout=0.1)
+            except queue.Empty:
+                continue
             if error is not None:
                 raise error
             if item is None:
@@ -238,7 +241,7 @@ def ahead(items, size=32):
         thread.join()
 
 
-def recognize(db, state, blocks, vad, model, emit=lambda piece: None):
+def recognize(db, state, blocks, vad, model, emit=lambda piece: None, committed=None):
     saved_segment = state['segment'] or {}
     pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')))
     heard = deque()
@@ -251,10 +254,14 @@ def recognize(db, state, blocks, vad, model, emit=lambda piece: None):
 
     def report(rows):
         times = [dict(start_s=row['start'], end_s=row['end']) for row in rows]
-        if times:
+        if times or committed:
             emit(dict(job='text', at_s=state['done'] / RATE, duration_s=state['total'], text=times))
 
-    report(rows_of(db))
+    existing = rows_of(db)
+    report(existing)
+    if committed:
+        committed(state, existing)
+    del existing
 
     def save(final=False):
         done = segment.edge if segment.speech_start is None else segment.origin
@@ -265,6 +272,8 @@ def recognize(db, state, blocks, vad, model, emit=lambda piece: None):
             state.update(stage='speakers', done=position, total=position / RATE)
         checkpoint(db, state, pieces.rows)
         report(pieces.rows)
+        if committed:
+            committed(state, pieces.rows)
         pieces.rows.clear()
 
     encode = getattr(model, 'encode', None)
@@ -327,19 +336,20 @@ def voices_progress(db, state):
     return report
 
 
-def label(rows, blocks, engine, report=lambda position: None, *, pieces=None, complete=None):
+def label(rows, blocks, engine, report=lambda position: None, *, pieces=None, complete=None, stop=None, audio_clock=False):
     timeline = SpeakerTimeline()
     parallel = getattr(getattr(engine, 'models', None), 'parallel', 1)
-    revised = time.monotonic()
+    revised = 0 if audio_clock else time.monotonic()
 
     def extend(edge, spans, final=False):
         nonlocal revised
         timeline.extend(spans)
-        # Pieces shown on the way need speakers on the way: revise like a live call, at most once a second.
+        # Waiting for text must not change the revision schedule of a new file.
+        now = edge / RATE if audio_clock else time.monotonic()
         if (pieces and not final and getattr(engine, 'revision_due', False)
-                and time.monotonic() - revised >= REVISE_EVERY_S):
+                and now - revised >= REVISE_EVERY_S):
             timeline.replace(engine.recluster())
-            revised = time.monotonic()
+            revised = now
         if pieces:
             pieces(edge, timeline)
 
@@ -354,7 +364,7 @@ def label(rows, blocks, engine, report=lambda position: None, *, pieces=None, co
         with ThreadPoolExecutor(parallel) as pool:
             scout = Scout(engine, pool)
             engine.segment = lambda pcm: scout.found.popleft().result()
-            with ahead(scout.walk(blocks)) as sound:
+            with ahead(scout.walk(blocks), stop=stop) as sound:
                 for block, final in sound:
                     for edge, spans in engine.push(block, final=final):
                         extend(edge, spans, final)
@@ -365,6 +375,21 @@ def label(rows, blocks, engine, report=lambda position: None, *, pieces=None, co
         return complete(timeline)
     return [part for row in rows for part in timeline.partition(row)]
 
+
+
+class Numbers:
+    """Revisions on the way burn cluster numbers; people are numbered by first appearance."""
+
+    def __init__(self):
+        self.known = {}
+
+    def __call__(self, row):
+        speaker = row['speaker_id']
+        if speaker is None:
+            return row
+        speaker = self.known.setdefault(speaker, len(self.known) + 1)
+        return dict(row, speaker_id=speaker,
+                    speaker=SpeakerTimeline().label(speaker) + ('?' if row['speaker_level'] == 'weak' else ''))
 
 
 def speaker_piece(row):
@@ -506,8 +531,109 @@ def stage_reporter(db, state, interval_s=0.25):
     return hook
 
 
+class FollowingVoices:
+    def __init__(self, source, settings, reader, diarizer, emit, gate):
+        self.changed = threading.Condition()
+        self.stop = threading.Event()
+        self.edge = 0
+        self.position = None
+        self.final = False
+        self.duration = None
+        self.rows, self.pending = [], deque()
+        self.result = self.error = None
+        self.thread = threading.Thread(target=self.run, args=(source, settings, reader, diarizer, emit, gate),
+                                       name='file voices')
+        self.thread.start()
+
+    def committed(self, state, rows):
+        with self.changed:
+            for row in rows:
+                row = dict(row, utterance_id=len(self.rows))
+                self.rows.append(row)
+                self.pending.append(row)
+            self.edge, self.duration = state['done'], state['total']
+            self.final = state['stage'] == 'speakers'
+            self.changed.notify_all()
+
+    def wait(self, ready):
+        with self.changed:
+            while not self.stop.is_set() and not ready():
+                self.changed.wait(0.1)
+            return not self.stop.is_set()
+
+    def blocks(self, blocks):
+        position = 0
+        blocks = iter(blocks)
+        while self.wait(lambda: self.final or position + BLOCK <= self.edge):
+            block = next(blocks, None)
+            if block is None:
+                return
+            position += len(block)
+            if not self.wait(lambda: self.final or position <= self.edge):
+                return
+            if position > self.edge:
+                raise MediaError('different_file', 'Размер звука изменился.')
+            yield block
+
+    def run(self, source, settings, reader, diarizer, emit, gate):
+        try:
+            if not self.wait(lambda: self.rows or self.final) or not self.rows:
+                return
+            while not gate.acquire(timeout=0.1):
+                if self.stop.is_set():
+                    return
+            try:
+                if self.stop.is_set():
+                    return
+                emit(dict(job='speakers', state='working', duration_s=self.duration))
+                try:
+                    engine = diarizer(settings)
+                    numbers = Numbers()
+                    self.position = 0
+
+                    def progress(edge, timeline):
+                        ready = []
+                        with self.changed:
+                            while self.pending and (self.pending[0]['end'] or self.pending[0]['start']) * RATE <= edge:
+                                ready.append(self.pending.popleft())
+                            duration = self.duration
+                        emit(dict(job='speakers', at_s=edge / RATE, duration_s=duration,
+                                  speakers=[speaker_piece(numbers(part)) for row in ready for part in timeline.partition(row)]))
+                        self.position = edge
+
+                    with hold_source(source), reader(source['path']) as (_, blocks):
+                        rows = label(self.rows, self.blocks(blocks), engine, pieces=progress,
+                                     stop=self.stop, audio_clock=True)
+                    self.result = [numbers(row) for row in rows]
+                except BaseException:
+                    owner = getattr(diarizer, '__self__', None)
+                    if isinstance(owner, Loaded):
+                        owner.speakers = None
+                    raise
+            finally:
+                gate.release()
+        except BaseException as error:
+            self.error = error
+
+    def cancel(self):
+        self.stop.set()
+        with self.changed:
+            self.changed.notify_all()
+        self.thread.join()
+
+    def finish(self, db, state):
+        report = voices_progress(db, state)
+        while self.thread.is_alive():
+            if self.position is not None:
+                report(self.position)
+            self.thread.join(0.1)
+        if self.error is not None:
+            raise self.error
+        return self.result
+
+
 def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
-               locked=False, emit=lambda piece: None):
+               locked=False, emit=lambda piece: None, following=None, second_pass=False):
     with nullcontext(True) if locked else recording_lock(folder) as free:
         if not free:
             return 2
@@ -519,6 +645,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 return 0
             state['error'] = None
             state.pop('voices', None)
+            voice = following.get('voice') if following is not None else None
             try:
                 with hold_source(state['source']):
                     path = state['source']['path']
@@ -540,31 +667,51 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                                 state.pop('stages', None)
                             state['stage'] = 'speech'
                             checkpoint(db, state)
-                            recognize(db, state, blocks, *loaded, emit=emit)
+                            if settings.get('diarization_models') and not second_pass and (not speech_only or following is not None):
+                                gate = getattr(getattr(diarizer, '__self__', None), 'voice_gate', None) or threading.Lock()
+                                voice = FollowingVoices(state['source'], settings, reader, diarizer, emit, gate)
+                                if following is not None:
+                                    following['voice'] = voice
+                            recognize(db, state, blocks, *loaded, emit=emit,
+                                      committed=voice.committed if voice else None)
                     if speech_only:
                         return 0
-                    rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
+                    rows = voice.rows if voice else [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
                     if settings.get('diarization_models') and rows:
-                        emit(dict(job='speakers', state='working', duration_s=state['total']))
-                        pending = deque(rows)
-
-                        def progress(edge, timeline):
-                            ready = []
-                            while pending and (pending[0]['end'] or pending[0]['start']) * RATE <= edge:
-                                ready.extend(speaker_piece(part) for part in timeline.partition(pending.popleft()))
-                            emit(dict(job='speakers', at_s=edge / RATE, duration_s=state['total'], speakers=ready))
-
                         checkpoint(db, state)  # Forgets the place of an interrupted pass.
                         try:
-                            engine = diarizer(settings)
-                            report = voices_progress(db, state)
-                            report(0)
-                            with reader(path) as (_, blocks):
-                                rows = label(rows, blocks, engine, report, pieces=progress)
+                            if voice:
+                                rows = voice.finish(db, state)
+                            else:
+                                emit(dict(job='speakers', state='working', duration_s=state['total']))
+                                pending, numbers = deque(rows), Numbers()
+
+                                def progress(edge, timeline):
+                                    ready = []
+                                    while pending and (pending[0]['end'] or pending[0]['start']) * RATE <= edge:
+                                        ready.extend(speaker_piece(numbers(part)) for part in timeline.partition(pending.popleft()))
+                                    emit(dict(job='speakers', at_s=edge / RATE, duration_s=state['total'], speakers=ready))
+
+                                gate = getattr(getattr(diarizer, '__self__', None), 'voice_gate', None) or threading.Lock()
+                                with gate:
+                                    try:
+                                        engine = diarizer(settings)
+                                        report = voices_progress(db, state)
+                                        report(0)
+                                        with reader(path) as (_, blocks):
+                                            rows = [numbers(row) for row in label(rows, blocks, engine, report, pieces=progress,
+                                                                                  audio_clock=not second_pass)]
+                                    except Exception:
+                                        owner = getattr(diarizer, '__self__', None)
+                                        if isinstance(owner, Loaded):
+                                            owner.speakers = None
+                                        raise
                         except MediaError:
                             raise
                         except Exception:
                             state['error'] = dict(code='speakers', message='Не удалось различить собеседников. Текст сохранён.')
+                    if voice and not rows:
+                        voice.finish(db, state)
                     write_transcript(folder, rows)
                 state['stage'] = 'done'
                 state.pop('voices', None)
@@ -576,7 +723,11 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 elif settings.get('diarization_models') and not state['error']:
                     emit(dict(job='speakers', revise={'speakers': [speaker_piece(row) for row in rows]}))
                 return 0
-            except Exception as error:
+            except BaseException as error:
+                if voice:
+                    voice.cancel()
+                if not isinstance(error, Exception):
+                    raise
                 # Only durable checkpoints may advance the cursor after a failed write.
                 state = state_of(db)
                 state['error'] = dict(code=error.code, message=str(error)) if isinstance(error, MediaError) else dict(
@@ -603,6 +754,7 @@ class Loaded:
         self.make_speakers = speakers or speaker_models
         self.speech = self.speakers = None
         self.loading = threading.Lock()
+        self.voice_gate = threading.Lock()
 
     def models(self, settings):
         if self.speech is None:
@@ -612,8 +764,7 @@ class Loaded:
 
     def diarizer(self, settings):
         if self.speakers is None:
-            with self.loading:
-                self.speakers = self.make_speakers(settings)
+            self.speakers = self.make_speakers(settings)
         return OnlineDiarization(self.speakers, **settings.get('diarization_options', {}))
 
 
@@ -634,20 +785,24 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
 
     def label_files():
         while (item := speakers.get()) is not None:
-            request, folder, settings, lock, only_voices = item
+            request, folder, settings, lock, only_voices, following = item
             try:
                 with lock:
                     if only_voices:
-                        code = find_speakers(folder, settings, diarizer=loaded.diarizer,
-                                             emit=lambda piece: emit(folder, piece))
+                        with loaded.voice_gate:
+                            code = find_speakers(folder, settings, diarizer=loaded.diarizer,
+                                                 emit=lambda piece: emit(folder, piece))
+                            if code:
+                                loaded.speakers = None
                     else:
                         code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True,
-                                    emit=lambda piece: emit(folder, piece))
-                if code or (imported(folder) or {}).get('error'):
+                                    emit=lambda piece: emit(folder, piece), **following)
+                if work is not transcribe and (code or (imported(folder) or {}).get('error')):
                     loaded.speakers = None
             except Exception:
                 code = 1
-                loaded.speakers = None
+                if work is not transcribe:
+                    loaded.speakers = None
             finish(request, code)
 
     thread = threading.Thread(target=label_files, name='file speakers')
@@ -657,21 +812,27 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
             slots.acquire()
             message = json.loads(line)
             request = message['id']
+            following = {}
             try:
                 folder, settings = request_of(message)
                 only_voices = message.get('find_speakers', False)
+                following = {'following': {}} if work is transcribe and settings.get('diarization_models') and not only_voices else {}
                 with ExitStack() as lock:
                     code = 2
                     if lock.enter_context(recording_lock(folder)):
                         code = 0 if only_voices else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
-                                    speech_only=True, locked=True, emit=lambda piece: emit(folder, piece))
+                                    speech_only=True, locked=True, emit=lambda piece, folder=folder: emit(folder, piece),
+                                    **following)
                     if not code and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
                         if not only_voices:
                             emit(folder, dict(job='text', state='done'))
                         # The file stays locked while it waits for the other thread.
-                        speakers.put((request, folder, settings, lock.pop_all(), only_voices))
+                        speakers.put((request, folder, settings, lock.pop_all(), only_voices, following))
                         continue
             except Exception:
+                voice = following.get('following', {}).get('voice')
+                if voice:
+                    voice.cancel()
                 code = 1
             finish(request, code)
     finally:
