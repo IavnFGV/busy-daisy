@@ -98,6 +98,8 @@ class BulkDeleteTests(unittest.TestCase):
         answer = self.delete([three], [project])
         self.assertEqual(sorted(answer['deleted']), sorted([one, three]))
         self.assertEqual(self.codes(answer), {two: 'storage', project: 'project_kept'})
+        # The record is not busy, it could not be deleted: the words about the project suit both.
+        self.assertEqual(answer['skipped'][-1]['message'], 'В проекте остались неудалённые записи.')
         self.assertEqual(self.left(), {project})
 
     def test_undo_can_be_repeated_for_what_did_not_come_back(self):

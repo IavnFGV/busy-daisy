@@ -50,7 +50,7 @@ internal sealed partial class RecordingsDemo
         var gone = new List<string>();
         var removed = targets.Select(Find).ToList();
         foreach (var id in chosen)
-            if (!keep && projects[id].Calls.Except(targets).Any()) skipped.Add(new { id, code = "project_kept", message = "В проекте осталась занятая запись." });
+            if (!keep && projects[id].Calls.Except(targets).Any()) skipped.Add(new { id, code = "project_kept", message = "В проекте остались неудалённые записи." });
             else gone.Add(id);
         foreach (var id in gone) projects.Remove(id);
         foreach (var project in projects.Values) project.Calls.RemoveAll(targets.Contains);
@@ -166,7 +166,7 @@ internal sealed partial class RecordingsDemo
         CheckReading(page.QuestionText.Text.Contains("Останутся: «Интервью с поставщиком»") && page.QuestionText.Text.Contains("«Заметки к выставке»"), "Занятая запись и её проект названы до удаления");
         await Shot("busy-900");
         await page.DeleteSelected();
-        CheckReading(page.DeletedText.Text.Contains("Остались") && page.DeletedText.Text.Contains("«Планёрка»") && client.Calls!.Any(call => call.Id == Meeting), "После частичной ошибки видно, что осталось");
+        CheckReading(page.DeletedText.Text.Contains("Остались") && page.DeletedText.Text.Contains("«Планёрка»") && page.DeletedText.Text.Contains("«Заметки к выставке» — в проекте остались неудалённые записи") && client.Calls!.Any(call => call.Id == Meeting), "После частичной ошибки видно, что осталось");
         foreach (var width in new[] { 372, 420, 900 })
         {
             window.Width = width;

@@ -1276,7 +1276,7 @@ class CallService:
                 stayed = {item['id'] for item in skipped}
                 for project in chosen:
                     if not keep_calls and stayed.intersection(project['calls']):
-                        skip(project['id'], CommandError('project_kept', 'В проекте осталась занятая запись.'))
+                        skip(project['id'], CommandError('project_kept', 'В проекте остались неудалённые записи.'))
                     else:
                         data.remove(project)
                         gone.append(project['id'])
