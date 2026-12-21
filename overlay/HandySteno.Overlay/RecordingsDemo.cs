@@ -89,6 +89,7 @@ internal sealed partial class RecordingsDemo
         try
         {
             if (gardenCheck) await CheckGardenStream();
+            else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -707,7 +708,8 @@ internal sealed partial class RecordingsDemo
             var id = request.GetProperty("id").GetInt32();
             var args = request.GetProperty("args");
             object reply = new { type = "reply", id, ok = true, changed = true };
-            if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
+            if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)
+                || demo.DeleteCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
             switch (request.GetProperty("command").GetString())
             {
                 case "list_calls":

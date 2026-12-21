@@ -6,6 +6,11 @@ internal sealed class ProjectSelection
     private string? anchor;
     public IReadOnlyCollection<string> Ids => selected;
     public void Clear() { selected.Clear(); anchor = null; }
+    public void Set(IEnumerable<string> ids)
+    {
+        Clear();
+        selected.UnionWith(ids);
+    }
     public void Retain(IEnumerable<string> ids)
     {
         selected.IntersectWith(ids);

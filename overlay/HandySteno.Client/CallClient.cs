@@ -312,6 +312,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> OpenProjectAsync(string project) => Command("open_project", new { project });
     /// <summary>Throws away the whole folder of a call.</summary>
     public Task<bool> DeleteCallAsync(string call) => Command("delete_call", new { call });
+    /// <summary>Several recordings and projects at once. What is busy stays and is told in the answer.</summary>
+    public async Task<DeletedItems> DeleteItemsAsync(IEnumerable<string> calls, IEnumerable<string> projects, bool keepCalls = false) =>
+        (await Request("delete_items", new { calls = calls.ToArray(), projects = projects.ToArray(), keep_calls = keepCalls })).Deserialize<DeletedItems>(Json)!;
+    public async Task<RestoredItems> RestoreItemsAsync(string undo) => (await Request("restore_items", new { undo })).Deserialize<RestoredItems>(Json)!;
     public Task<bool> RestoreCallAsync(string call) => Command("restore_call", new { call });
 
     /// <summary>The row an item of the minutes points to.</summary>

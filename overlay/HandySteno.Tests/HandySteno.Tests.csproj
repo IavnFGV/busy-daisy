@@ -65,6 +65,7 @@
     <Compile Include="..\HandySteno.Overlay\NoSpeech.cs" Link="NoSpeech.cs" />
     <Compile Include="..\HandySteno.Overlay\VdText.cs" Link="VdText.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectSelection.cs" Link="ProjectSelection.cs" />
+    <Compile Include="..\HandySteno.Overlay\BulkDelete.cs" Link="BulkDelete.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectTimeline.cs" Link="ProjectTimeline.cs" />
     <Compile Include="..\HandySteno.Overlay\ConversationSearch.cs" Link="ConversationSearch.cs" />
     <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />
