@@ -1,0 +1,15 @@
+{
+ "plough.html · stage opening, drawSplit 1527, morphWheel 201": "frames/opening.png",
+ "plough.html · stage working": "frames/working.png",
+ "plough.html · stage returning 1818, drawWater 1723": "frames/returning.png",
+ "plough.html · stage handle, handle 549": "frames/handle.png",
+ "plough.html · stage done": "frames/done.png",
+ "plough.html · stage working, Длительность работы 20 с": "frames/working.png",
+ "plough.html · stage working, Звук: Тишина": "frames/working-silence.png",
+ "plough.html · stage waiting": "frames/waiting.png",
+ "plough.html · stage opening": "frames/opening.png",
+ "plough.html · stage done, Трава: Травинки": "frames/done.png",
+ "plough.html · stage opening, drawGardenerMorph 1513": "frames/opening.png",
+ "plough.html · stage returning 1818": "frames/returning.png",
+ "plough.html · stage returning, GROW": "frames/returning.png"
+}

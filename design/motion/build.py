@@ -79,6 +79,9 @@ def check(model, problems):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     model = load()
+    frames_path = HERE / "frames" / "index.json"
+    if frames_path.exists():
+        model["frames"] = json.loads(frames_path.read_text(encoding="utf-8"))
     problems = []
     merge_timings(model, problems)
     check(model, problems)
