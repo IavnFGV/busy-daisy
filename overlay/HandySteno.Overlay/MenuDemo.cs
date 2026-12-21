@@ -100,11 +100,12 @@ public partial class OverlayWindow
             try
             {
                 settings.ResetHeaderSign();
-                settings.ToggleHeaderSign();
-                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не превратилась в шестерёнку.");
+                if (settings.HeaderSignMorph != 0) throw new InvalidOperationException("В шапке настроек не шестерёнка.");
                 DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-gear-{theme}.png"));
                 settings.ToggleHeaderSign();
                 await WaitFor(() => settings.HeaderSignMorph == 1, "Шестерёнка не превратилась в ромашку.");
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не вернулась в шестерёнку.");
             }
             finally
             {

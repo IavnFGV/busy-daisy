@@ -13,7 +13,6 @@ internal sealed class RayHover
     private readonly RayTicker ticker;
     private SignHoverFrame frame, from;
     private bool hovered, pressed;
-    private bool Header => owner == null;
     private bool WaveAllowed => Allowed && RayMotion.Current.Allows(RayRole.Wave);
     private bool Allowed => RayMotion.Current.Allows(RayRole.Morph);
 
@@ -21,7 +20,7 @@ internal sealed class RayHover
     {
         this.icon = icon;
         this.owner = owner;
-        frame = from = SignHoverFrame.Rest(Header);
+        frame = from = SignHoverFrame.Rest;
         ticker = new RayTicker(() => CompositionTarget.Rendering += Frame,
             () => CompositionTarget.Rendering -= Frame);
         icon.IsVisibleChanged += (_, _) => VisibleChanged();
@@ -83,7 +82,7 @@ internal sealed class RayHover
     internal void Reset()
     {
         hovered = pressed = false;
-        frame = from = SignHoverFrame.Rest(Header);
+        frame = from = SignHoverFrame.Rest;
         clock.Reset();
         Draw();
     }
@@ -92,7 +91,7 @@ internal sealed class RayHover
     {
         if (!Allowed) { Reset(); return; }
         var seconds = clock.Elapsed.TotalSeconds;
-        frame = hovered ? from.Enter(seconds, Header, Allowed, WaveAllowed) : from.Return(seconds, Header, Allowed);
+        frame = hovered ? from.Enter(seconds, Allowed, WaveAllowed) : from.Return(seconds, Allowed);
         Draw();
     }
 
@@ -102,6 +101,6 @@ internal sealed class RayHover
         icon.Morph = frame.Morph;
         icon.Live = frame.Life;
         icon.Shake = frame.Shake;
-        ticker.Want(hovered || frame != SignHoverFrame.Rest(Header));
+        ticker.Want(hovered || frame != SignHoverFrame.Rest);
     }
 }

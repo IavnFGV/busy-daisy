@@ -8,7 +8,7 @@ public class SignMorphTests
     [Fact]
     public void HoverReturnsToTheIconAfterOneLapAndRepeats()
     {
-        SignHoverFrame At(double t) => SignHoverFrame.Cycle(t, false, true);
+        SignHoverFrame At(double t) => SignHoverFrame.Cycle(t, true);
         Assert.Equal(1, At(.6).Morph);
         Assert.Equal(.5, At(1.8).Life.Phase, 8);
         Assert.Equal(1, At(1.8).Life.Strength);
@@ -21,7 +21,7 @@ public class SignMorphTests
     [Fact]
     public void ShakeHasDampedOscillationsAndStops()
     {
-        double Shake(double t) => SignHoverFrame.Cycle(3.6 + t, false, true).Shake;
+        double Shake(double t) => SignHoverFrame.Cycle(3.6 + t, true).Shake;
         Assert.True(Shake(.04) > 0);
         Assert.True(Shake(.12) < 0);
         Assert.True(Shake(.20) > 0);
@@ -32,31 +32,18 @@ public class SignMorphTests
     }
 
     [Theory]
-    [InlineData(false, 1.8)]
-    [InlineData(false, 3.7)]
-    [InlineData(true, .8)]
-    [InlineData(true, 3.4)]
-    public void LeaveFromAnyPhaseReturnsToRest(bool header, double time)
+    [InlineData(.3)]
+    [InlineData(1.8)]
+    [InlineData(3.7)]
+    public void LeaveFromAnyPhaseReturnsToRest(double time)
     {
-        var current = SignHoverFrame.Cycle(time, header, true);
-        Assert.Equal(current, current.Return(0, header, true));
-        var middle = current.Return(.3, header, true);
-        Assert.Equal((current.Morph + (header ? 1 : 0)) / 2, middle.Morph, 8);
-        Assert.Equal(SignHoverFrame.Rest(header), current.Return(.6, header, true));
-        Assert.Equal(SignHoverFrame.Rest(header), current.Return(0, header, false));
-        Assert.Equal(SignHoverFrame.Rest(header), SignHoverFrame.Cycle(time, header, false));
-    }
-
-    [Fact]
-    public void HeaderShowsGearFirstThenDaisyWithOneLap()
-    {
-        SignHoverFrame At(double t) => SignHoverFrame.Cycle(t, true, true);
-        Assert.Equal(0, At(.6).Morph);
-        Assert.NotEqual(0, At(.7).Shake);
-        Assert.Equal(0, At(1.3).Shake);
-        Assert.Equal(1, At(2.2).Morph);
-        Assert.Equal(.5, At(3.4).Life.Phase, 8);
-        Assert.Equal(0, At(5.2).Morph, 8);
+        var current = SignHoverFrame.Cycle(time, true);
+        Assert.Equal(current, current.Return(0, true));
+        var middle = current.Return(.3, true);
+        Assert.Equal(current.Morph / 2, middle.Morph, 8);
+        Assert.Equal(SignHoverFrame.Rest, current.Return(.6, true));
+        Assert.Equal(SignHoverFrame.Rest, current.Return(0, false));
+        Assert.Equal(SignHoverFrame.Rest, SignHoverFrame.Cycle(time, false));
     }
 
     [Fact]
