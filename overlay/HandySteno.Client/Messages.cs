@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace HandySteno.Client;
@@ -200,9 +200,10 @@ public sealed record ImportedFile(string Path, bool Changed, string? Call = null
 /// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: loading, speech, speakers, done.</summary>
 /// <param name="Call">Comes with the progress only, which in turn has no source.</param>
 /// <param name="Progress">Percent from 0 to 100 of the current pass, speech or speakers, when it is known, otherwise null.</param>
+/// <param name="Stages">Models loading for this file, as in the call start; only at the stage loading, otherwise null.</param>
 public sealed record FileWork(
     string State, string Stage, double ProcessedS, double? DurationS, FileError? Error, FileSource? Source = null, string? Call = null,
-    string? Name = null, double? Progress = null)
+    string? Name = null, double? Progress = null, IReadOnlyList<Stage>? Stages = null)
 {
     /// <summary>It is being transcribed or will be as soon as the call ends.</summary>
     public bool Active => State is "waiting" or "running";

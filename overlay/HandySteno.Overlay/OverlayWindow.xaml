@@ -180,18 +180,7 @@
                         </Border>
                         <Grid Grid.Row="1">
                             <local:FeedView x:Name="Feed"/>
-                            <StackPanel x:Name="Loading" Margin="14,16,14,0">
-                                <Grid Height="220" Margin="0,0,0,14">
-                                    <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
-                                                     To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
-                                    <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
-                                               MaxWidth="130" TextWrapping="Wrap" TextAlignment="Center"/>
-                                </Grid>
-                                <StackPanel x:Name="StageList"/>
-                                <TextBlock x:Name="LoadingHint" Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
-                            </StackPanel>
+                            <local:LoadingPanel x:Name="Loading" Margin="14,16,14,0"/>
                         </Grid>
                     </Grid>
                 </Border>

@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AppSupport;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -56,7 +56,7 @@ public sealed class RecordingsListTests
         var client = await After(
             """{"type":"snapshot","state":{"processing":"local","devices":{"mic":[],"system":[]},"notices":[],"session":null,"file_job":null,"file_jobs":[]}}""",
             """{"type":"calls","calls":[{"id":"a","started":"2026-12-17T10:00:00","length_s":0,"bytes":9,"sound":0,"minutes":false,"away":false,"topic":null,"words":null,"from_file":true,"title":"talk","kind":"audio","marked":false}]}""",
-            """{"type":"file_jobs","file_jobs":[{"call":"a","name":"talk.mp4","state":"running","stage":"speech","processed_s":30,"duration_s":300,"progress":10,"error":null},{"call":"b","name":"b.mp3","state":"waiting","stage":"loading","processed_s":0,"duration_s":null,"progress":null,"error":null}]}""",
+            """{"type":"file_jobs","file_jobs":[{"call":"a","name":"talk.mp4","state":"running","stage":"speech","processed_s":30,"duration_s":300,"progress":10,"error":null},{"call":"b","name":"b.mp3","state":"waiting","stage":"loading","processed_s":0,"duration_s":null,"progress":null,"error":null,"stages":[{"id":"speech","state":"ready","done":0,"total":0},{"id":"text","state":"loading","done":2,"total":5}]}]}""",
             """{"type":"session_started","session":{"id":"a","past":true,"phase":"done","elapsed_s":30,"utterances":[],"title":"talk","kind":"audio","marked":false,"read_only":true,"parts":null,"frames":[],"loudness":[0.1,0.9]}}""",
             """{"type":"call_updated","call_updated":{"call":"a","title":"Интервью","kind":"audio","marked":true}}""");
         Assert.Equal(2, client.FileJobs.Count);
@@ -68,6 +68,8 @@ public sealed class RecordingsListTests
         var desk = new FileDesk(client, () => null);
         Assert.Equal("running", desk.Of("a", client.Calls[0].File ?? Work("paused"))!.State);
         Assert.Equal("waiting", desk.Job("b")!.State);
+        Assert.Null(client.FileJobs[0].Stages);
+        Assert.Equal(("text", "loading", 2, 5), (client.FileJobs[1].Stages![1].Id, client.FileJobs[1].Stages![1].State, client.FileJobs[1].Stages![1].Done, client.FileJobs[1].Stages![1].Total));
     }
 
     [Fact]
