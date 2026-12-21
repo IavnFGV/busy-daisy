@@ -30,8 +30,8 @@ internal sealed class FilePage : UserControl
         Visibility = Visibility.Collapsed, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Center,
         Hint = "Модели загружаются один раз, следующие файлы пойдут сразу.",
     };
-    // Loading shorter than this never shows the ring: no flicker when the models are already warm.
-    private const double LoadingDelayS = 0.4;
+    // The author wants the ring at once, without a pause before it.
+    private const double LoadingDelayS = 0;
     private const double LoadingLeaveS = 0.7;
     private readonly DispatcherTimer loadingWait = new();
     private readonly DispatcherTimer loadingLeave = new() { Interval = TimeSpan.FromSeconds(LoadingLeaveS) };
@@ -111,11 +111,12 @@ internal sealed class FilePage : UserControl
         AutomationProperties.SetName(ring, string.Join(". ", new[] { stage.Text, percent.Text, detail.Text }.Where(text => text != "")));
     }
 
-    /// <summary>The loading ring of the call start stands in the middle while the models load, after a short delay.</summary>
+    /// <summary>The loading ring of the call start stands in the middle while the models load, at once.</summary>
     private void DrawLoading()
     {
         if (work == null) return;
-        if (work.State == "running" && work.Stage == "loading")
+        // The core sends model stages only when the models are not in memory: then the ring shows at once.
+        if (work.Stage == "loading" && work.State is ("running" or "waiting") && work.Stages is { Count: > 0 })
         {
             loadingLeave.Stop();
             if (ringLeaving) (ringLeaving, loading.Ring.Endless) = (false, true);
@@ -173,7 +174,7 @@ internal sealed class FilePage : UserControl
     private void DrawHeard()
     {
         var lines = client.Feed.Where(row => row.Part.Text.Trim() != "").TakeLast(3).Select(row => row.Part.Text.Trim()).ToList();
-        heard.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        heard.Visibility = lines.Count > 0 && !ringShown ? Visibility.Visible : Visibility.Collapsed;
         while (heard.Children.Count < lines.Count)
         {
             var line = new TextBlock { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1) };
