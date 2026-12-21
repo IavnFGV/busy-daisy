@@ -52,7 +52,7 @@
 | Очередь распознавания | `core/file_jobs.py` |
 | Громкость и кадры | `core/media_jobs.py`, `core/recording_media.py` |
 | Поток `work` | `core/work.py`, контракт в `docs/architecture.md` |
-| Грядка в окне | ещё не в master: черновик в ветке `garden-wpf` (PR #161), переделывается отдельным модулем анимаций |
+| Грядка в окне | `overlay/HandySteno.Overlay/GardenStrip*.cs`, `GardenFeed.cs`; состояния героев — `overlay/HandySteno.Motion` |
 
 ## Состояние #164 (ветка `work-order`)
 
