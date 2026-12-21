@@ -5,7 +5,7 @@ namespace HandySteno.Overlay;
 /// <summary>One sign on the speakers ribbon: where it stands, how high its stem is and who it shows.</summary>
 /// <param name="X">Center of the sign, px from the left edge of the strip.</param>
 /// <param name="Level">Stem step, 0..GardenLayout.MaxLevel-1; 0 is the lowest.</param>
-/// <param name="Sign">One of WorkSigns; a merged sign is WorkSigns.Overlap.</param>
+/// <param name="Sign">One of WorkSigns, retained from the first piece.</param>
 /// <param name="Speakers">Speakers it shows, in order; empty for unknown.</param>
 /// <param name="Pieces">Pieces it stands for; more than one when signs were merged.</param>
 public sealed record GardenMark(
@@ -17,18 +17,23 @@ public sealed record GardenMark(
     {
         get
         {
-            var names = Speakers.Select(s => $"Собеседник {s}").ToList();
-            if (HasUnknown) names.Add("не понятно, кто говорит");
-            string list = string.Join(", ", names);
-            return Sign switch
-            {
-                WorkSigns.Unknown => "Не понятно, кто говорит",
-                WorkSigns.Weak => $"Похоже: {list}",
-                WorkSigns.Overlap when names.Count >= 2 => $"Говорят вместе: {list}",
-                WorkSigns.Manual => $"Назначен вручную: {list}",
-                _ => list.Length > 0 ? list : "Не понятно, кто говорит"
-            };
+            return string.Join("; ", Pieces.Select(PieceLabel).Distinct());
         }
+    }
+
+    private static string PieceLabel(WorkSpeakerPiece piece)
+    {
+        var names = GardenLayout.SpeakersOf(piece).Select(s => $"Собеседник {s}").ToList();
+        if (names.Count == 0) names.Add("не понятно, кто говорит");
+        string list = string.Join(", ", names);
+        return piece.Sign switch
+        {
+            WorkSigns.Unknown => "не понятно, кто говорит",
+            WorkSigns.Weak => $"Похоже: {list}",
+            WorkSigns.Overlap when names.Count >= 2 => $"Говорят вместе: {list}",
+            WorkSigns.Manual => $"Назначен вручную: {list}",
+            _ => list
+        };
     }
 }
 
@@ -39,7 +44,7 @@ public static class GardenLayout
 
     /// <summary>
     /// A sign stands where its speaker starts talking (a change of speaker), left to right.
-    /// Signs closer than signWidth go one step up; past MaxLevel steps they merge into one overlap sign.
+    /// Signs closer than signWidth go one step up; past MaxLevel steps the bottom sign retains its appearance.
     /// </summary>
     public static IReadOnlyList<GardenMark> Place(
         IReadOnlyList<WorkSpeakerPiece> pieces, double durationS, double width, double signWidth) => Place(pieces, durationS, width, signWidth, t => t / durationS * width, _ => 1);
@@ -122,7 +127,7 @@ public static class GardenLayout
             .ToList();
     }
 
-    private static IReadOnlyList<int> SpeakersOf(WorkSpeakerPiece piece)
+    internal static IReadOnlyList<int> SpeakersOf(WorkSpeakerPiece piece)
     {
         if (piece.Speakers is { Length: > 0 } many)
             return many;
@@ -133,15 +138,27 @@ public static class GardenLayout
 
     private static void Merge(Mark left, Mark incoming)
     {
-        var seen = new HashSet<int>(left.Speakers);
-        foreach (var speaker in incoming.Speakers)
-        {
-            if (seen.Add(speaker))
-                left.Speakers.Add(speaker);
-        }
-
         left.Pieces.AddRange(incoming.Pieces);
-        left.Sign = WorkSigns.Overlap;
+    }
+
+    internal static IReadOnlyList<GardenMark> PlaceLoupe(IReadOnlyList<GardenMark> marks,
+        double start, double end, double width, double signWidth, Func<double, double> position)
+    {
+        var result = new List<GardenMark>();
+        var lastAtLevel = new GardenMark?[MaxLevel];
+        double half = Math.Min(signWidth / 2, width / 2);
+        foreach (var mark in marks)
+        {
+            double time = mark.Pieces[0].StartS;
+            if (time < start || time > end) continue;
+            double x = Math.Clamp(position(time), half, width - half);
+            int level = Array.FindIndex(lastAtLevel, other => other == null || x - other.X >= signWidth);
+            if (level < 0) level = mark.Level;
+            var projected = mark with { X = x, Level = level };
+            result.Add(projected);
+            lastAtLevel[level] = projected;
+        }
+        return result;
     }
 
     private sealed class Mark
@@ -156,7 +173,7 @@ public static class GardenLayout
 
         public double X { get; }
         public int Level { get; set; }
-        public string Sign { get; set; }
+        public string Sign { get; }
         public List<int> Speakers { get; }
         public List<WorkSpeakerPiece> Pieces { get; }
     }

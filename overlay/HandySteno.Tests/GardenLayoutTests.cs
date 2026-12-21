@@ -29,9 +29,37 @@ public sealed class GardenLayoutTests
         var marks = GardenLayout.Place(pieces, 1000, 420, Sign);
 
         Assert.Equal(new[] { 0, 1, 2, 3 }, marks.Select(m => m.Level));
-        Assert.Equal(WorkSigns.Overlap, marks[0].Sign);
-        Assert.Equal(new[] { 1, 5 }, marks[0].Speakers);
+        Assert.Equal(WorkSigns.Sure, marks[0].Sign);
+        Assert.Equal(new[] { 1 }, marks[0].Speakers);
+        Assert.Contains("Собеседник 5", marks[0].Label);
         Assert.Equal(2, marks[0].Pieces.Count);
+    }
+
+    [Theory]
+    [InlineData(WorkSigns.Unknown)]
+    [InlineData(WorkSigns.Sure)]
+    [InlineData(WorkSigns.Weak)]
+    [InlineData(WorkSigns.Manual)]
+    [InlineData(WorkSigns.Overlap)]
+    public void LoupePreservesCrowdedRibbonSigns(string firstSign)
+    {
+        var first = firstSign == WorkSigns.Overlap
+            ? new WorkSpeakerPiece(100, 101, null, new[] { 1, 2 }, firstSign)
+            : One(100, firstSign == WorkSigns.Unknown ? null : 1, firstSign);
+        var pieces = new[] { first, One(101, 2), One(102, 3, WorkSigns.Weak),
+            One(103, null, WorkSigns.Unknown), One(104, 5, WorkSigns.Manual) };
+        var marks = GardenLayout.Place(pieces, 1000, 420, Sign);
+        var zoom = GardenLayout.PlaceLoupe(marks, 90, 110, 320, 20, t => (t - 90) * 16);
+
+        Assert.Equal(firstSign, marks[0].Sign);
+        Assert.Equal(2, marks[0].Pieces.Count);
+        Assert.Equal(marks.Select(m => m.Sign), zoom.Select(m => m.Sign));
+        Assert.Equal(marks.Count, zoom.Count);
+        for (int i = 0; i < marks.Count; i++)
+        {
+            Assert.Same(marks[i].Speakers, zoom[i].Speakers);
+            Assert.Same(marks[i].Pieces, zoom[i].Pieces);
+        }
     }
 
     [Fact]
