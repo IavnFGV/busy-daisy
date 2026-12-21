@@ -6,7 +6,7 @@ on:
     branches: [master]
   pull_request:
   schedule:
-    - cron: '17 5 * * *' # Only new-user: the files of the models may vanish without any change here.
+    - cron: '17 5 * * *' # new-user always: the files of the models may vanish without any change here. The rest only after merges.
   workflow_call:
     inputs:
       release:
@@ -48,8 +48,26 @@ jobs:
       - name: Clean computer, download, break, continue, recognize
         run: runtime/python/python.exe -X utf8 -B scripts/new_user_check.py
 
+  # Every day: is there anything in master that the last good daily run has not seen?
+  changes:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      fresh: ${{ steps.look.outputs.fresh }}
+    steps:
+      - id: look
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          seen=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
+          if [ "$seen" = "$GITHUB_SHA" ]; then fresh=false; else fresh=true; fi
+          echo "seen: $seen, now: $GITHUB_SHA, fresh: $fresh"
+          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+
   check:
-    if: github.event_name != 'schedule'
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changes.outputs.fresh == 'true') }}
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -121,7 +139,7 @@ jobs:
       - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
-        if: inputs.release || contains(github.event.pull_request.labels.*.name, 'full-path')
+        if: inputs.release || github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'full-path')
         with:
           name: setup
           path: dist/*-setup.exe
@@ -129,10 +147,11 @@ jobs:
           retention-days: 7
 
   # The real installer on a clean computer, up to recognized speech; then the same with the models already there.
-  # Before every release, and in a pull request with the label full-path. Nothing is published without it.
+  # Once a day after merges, before every release (nothing is published without it), and in a pull request with the label
+  # full-path. Not on every change: it is long.
   full-path:
     needs: check
-    if: inputs.release || contains(github.event.pull_request.labels.*.name, 'full-path')
+    if: ${{ !cancelled() && needs.check.result == 'success' && (inputs.release || github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'full-path')) }}
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
