@@ -192,8 +192,9 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> UndoAsync() => Command("undo_speaker", new { });
 
     /// <summary>Turns on the minutes or changes the model. Earlier: also send what has been said before this moment.</summary>
-    public Task<bool> StartMinutesAsync(MinutesRequest request, bool earlier) =>
-        Command("start_minutes", new { request.Provider, request.Consent, request.Address, request.Model, request.Place, earlier });
+    /// <param name="call">The recording the user has agreed for: the core refuses if another one is open by now.</param>
+    public Task<bool> StartMinutesAsync(MinutesRequest request, bool earlier, string? call = null) =>
+        Command("start_minutes", new { request.Provider, request.Consent, request.Address, request.Model, request.Place, earlier, call });
 
     public Task<bool> StopMinutesAsync() => Command("stop_minutes", new { });
     public Task<bool> PauseMinutesAsync() => Command("pause_minutes", new { });

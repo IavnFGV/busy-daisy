@@ -1469,8 +1469,11 @@ class CallService:
         self.publish_models()
         self.publish_options()
 
-    def start_minutes(self, provider, model=None, consent=False, earlier=False, address=None, place=None):
-        """Also changes the model. `earlier` allows to send what was said before this moment."""
+    def start_minutes(self, provider, model=None, consent=False, earlier=False, address=None, place=None, call=None):
+        """Also changes the model. `earlier` allows to send what was said before this moment.
+
+        `call` is the recording the user has agreed for: another one may have been opened since.
+        """
         if not isinstance(earlier, bool):
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
         session = self.session
@@ -1483,6 +1486,8 @@ class CallService:
         with self.lock:
             if self.session is not session:
                 raise CommandError('no_session', 'Эта запись уже закрыта.')
+            if call is not None and self.state['session']['id'] != call:
+                raise CommandError('no_session', 'Открыта уже другая запись. Выберите модель для неё заново.')
             self.turn_on(session, *opened, earlier)
         return True
 
