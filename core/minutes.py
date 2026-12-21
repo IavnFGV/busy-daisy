@@ -29,6 +29,16 @@ def line(value, limit=TEXT_MAX):
     return value if len(value) <= limit else value[:limit - 1] + '…'
 
 
+# Small models write "no value" as a word.
+NOTHING = {'none', 'null', 'nil', 'n/a', 'na', '-', '?', 'unknown', 's?'}
+
+
+def given(value, limit=NAME_MAX):
+    """An owner or a deadline as the model wrote it, or None when it means that there is none."""
+    value = line(value, limit)
+    return None if not value or value.lower() in NOTHING else value
+
+
 def words(text):
     return set(re.findall(r'\w+', text.lower()))
 
@@ -93,6 +103,7 @@ class Minutes:
         self.utterances = utterances
         self.items = []
         self.counts = dict.fromkeys(KINDS, 0)
+        self.verdicts = []  # For the log: 'ok' or the reason, for each change of the last answer.
 
     # Files
 
@@ -152,8 +163,8 @@ class Minutes:
         return part_at(self.utterances, ref)['start']
 
     def owner(self, value, ref, voices):
-        value = line(value, NAME_MAX)
-        if not value or value in ('?', 'S?'):
+        value = given(value)
+        if not value:
             return None
         if re.fullmatch(r'[SN]\d+', value):
             found = voices.nearest(value, self.start(ref))
@@ -187,7 +198,7 @@ class Minutes:
         action = kind == 'action'
         return dict(id=None, kind=kind, text=text, heard=text, ref=ref, answer=None, cancelled=None,
                     owner=self.owner(change.get('owner'), ref, voices) if action else None,
-                    due=(line(change.get('due'), NAME_MAX) or None) if action else None, edited=[], deleted=False)
+                    due=given(change.get('due')) if action else None, edited=[], deleted=False)
 
     def number(self, item):
         self.counts[item['kind']] += 1
@@ -196,13 +207,15 @@ class Minutes:
     def apply(self, changes, shown, voices):
         """Apply each valid change and return the reasons for the others. `shown` are the turns the model has seen."""
         rejected, asked = [], {}
+        self.verdicts = []
         for change in changes:
             try:
                 if not isinstance(change, dict):
                     raise Rejected('change')
-                self.change(change, shown, voices, asked)
+                self.verdicts.append(self.change(change, shown, voices, asked) or 'ok')
             except Rejected as reason:
                 rejected.append(str(reason))
+                self.verdicts.append(str(reason))
         return rejected
 
     def change(self, change, shown, voices, asked):
@@ -221,10 +234,18 @@ class Minutes:
             return
         if action not in ('answer', 'cancel', 'update'):
             raise Rejected('do')
-        if change.get('id') == 'new' and action == 'answer':
-            item = asked.get(tuple(self.ref(change.get('question_turn'), shown)))
-        else:
-            item = next((x for x in self.items if x['id'] == change.get('id')), None)
+        added = False
+        item = next((x for x in self.items if x['id'] == change.get('id')), None)
+        if action == 'answer' and item is None and (change.get('id') == 'new' or change.get('question_turn') is not None):
+            asked_at = self.ref(change.get('question_turn'), shown)
+            item = asked.get(tuple(asked_at))
+            if item is None:
+                # Small models often give the answer and forget to add its question first.
+                self.ref(change.get('turn'), shown)
+                if not line(change.get('text')):
+                    raise Rejected('item')
+                item, added = self.implied(change, asked_at, shown, voices)
+                asked[tuple(asked_at)] = item
         if item is None or item['deleted']:
             raise Rejected('id')
         ref = self.ref(change.get('turn'), shown)
@@ -235,7 +256,7 @@ class Minutes:
         elif action == 'cancel':
             fields = dict(cancelled=dict(ref=ref))
         else:
-            fields = dict(text=line(change.get('text')), due=line(change.get('due'), NAME_MAX),
+            fields = dict(text=line(change.get('text')), due=given(change.get('due')),
                           owner=self.owner(change.get('owner'), ref, voices))
             fields = {name: value for name, value in fields.items() if value}
         fields = {name: value for name, value in fields.items() if name in EDITABLE[item['kind']]}
@@ -247,10 +268,23 @@ class Minutes:
         item.update(free)
         if 'text' in free:
             item['heard'] = fields['text']
+        return 'ok, question added' if added else None
+
+    def implied(self, change, ref, shown, voices):
+        """The question of an answer that came alone: the model's words for it, or the turn where it was asked."""
+        text = line(change.get('question')) or line(part_at(self.utterances, ref)['text'])
+        item = self.draft('question', dict(text=text, turn=turn_name(ref)), shown, voices)
+        twin = next((x for x in self.items if not x['deleted'] and self.same(x, 'question', item['text'], item['ref'])), None)
+        if twin:
+            return twin, False
+        self.number(item)
+        self.items.append(item)
+        return item, True
 
     def replace(self, result, shown, voices):
         """Take the minutes made from the whole call. What the user did stays, and so does what the model could not see."""
         fresh, used, rejected = [], set(), []
+        self.verdicts = []
         for kind, plural in PLURALS.items():
             rows = result.get(plural)
             if not isinstance(rows, list):
@@ -269,8 +303,10 @@ class Minutes:
                         item['id'] = old['id']
                         item.update({name: old[name] for name in ('edited', *old['edited'])})
                     fresh.append(item)
+                    self.verdicts.append('ok')
                 except Rejected as reason:
                     rejected.append(str(reason))
+                    self.verdicts.append(str(reason))
         kept = [x for x in self.items if x['id'] not in used and (x['edited'] or x['deleted'] or x['ref'][0] not in shown)]
         # An answer that lost most of the minutes is broken, not better.
         if 2 * len(self.vital(fresh + kept)) < len(self.vital(self.items)):
