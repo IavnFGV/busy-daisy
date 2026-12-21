@@ -805,6 +805,7 @@ class EncoderTests(unittest.TestCase):
                 with self.subTest(requested=requested, available=available, fail=fail):
                     core, dynamic = Mock(), []
                     core.available_devices = available
+                    core.get_property.return_value = 'Processor'
                     core.read_model.side_effect = lambda _: Mock()
                     devices = []
 
