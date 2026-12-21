@@ -45,6 +45,7 @@ canvas { display: block; background: var(--raised); }
 .speaker-check input:checked::after { content: ""; width: 7px; height: 4px; border: solid white; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
 .speaker-check:has(input:disabled) { opacity: .5; cursor: default; }
 .plot { position: relative; width: max-content; }
+.pause-note { position: absolute; left: 14px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
 .flower-hit { position: absolute; transform: translate(-50%, -50%); background: transparent; padding: 0; border-radius: 4px; }
 .speaker-menu { position: fixed; z-index: 2; padding: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 5px 16px #0002; }
 .speaker-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; color: var(--ink); text-align: left; }
@@ -77,7 +78,7 @@ canvas { display: block; background: var(--raised); }
   <button id="restart">Пахать заново</button>
 </div>
 <h2>Увеличение ×3</h2>
-<div class="preview"><div class="plot"><canvas id="large" width="1260" height="396" aria-label="Увеличенная шкала громкости"></canvas></div></div>
+<div class="preview"><div class="plot"><canvas id="large" width="1260" height="396" aria-label="Увеличенная шкала громкости"></canvas><div id="pause-note" class="pause-note" hidden></div></div></div>
 <h2>Настоящий размер</h2>
 <div class="preview"><div class="window">
   <div class="plot"><canvas id="small" width="420" height="132" aria-label="Шкала громкости записи"></canvas></div>
@@ -140,7 +141,8 @@ const timeText = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padS
 
 const preferred = matchMedia('(prefers-reduced-motion: reduce)');
 let colors, palette;
-let state, raf = 0, last = 0;
+let state, raf = 0, last = 0, paused = false, pauseText = '', holdStage = false, stageEnded = false;
+const SEEK_DT = 1 / 60;
 const reducedMotion = () => $('reduced').checked || preferred.matches;
 function speakerHex(number) {
   if (palette.s[number - 1]) return palette.s[number - 1];
@@ -496,7 +498,10 @@ function makeBars() {
     return { x: LEFT + (SPAN - COUNT * BAR_STEP) / 2 + (i + .5) * BAR_STEP, index: Math.floor(fraction * SAMPLES), peak: 0, depth: 0, age: -1 };
   });
 }
-function reset() {
+function initState() {
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  paused = false;
+  pauseText = '';
   closeMenu();
   clearHits();
   const duration = Number($('duration').value);
@@ -518,12 +523,15 @@ function reset() {
     flowerVisibility: $('speakers').checked ? 1 : 0, signTransitions: new Map(), speakerSweep: null, wetTrail: [], speakerCount: Number($('speaker-count').value), signRows: new Map(), gardenQueue: [], garden: null
   };
   updateLegend();
-  if ($('reduced').checked || preferred.matches) completeNow();
+  if ($('reduced').checked || preferred.matches) completeNow(false);
+}
+function reset() {
+  initState();
   last = performance.now();
   paint();
   if (!raf && state.stage !== 'done') raf = requestAnimationFrame(tick);
 }
-function completeNow() {
+function completeNow(draw = true) {
   state.received = state.values.slice();
   if (state.sound === 'silence') accept({ job: 'loudness', state: 'skipped', reason: 'silence' });
   state.target = state.position = TOTAL;
@@ -540,7 +548,7 @@ function completeNow() {
     state.voices.phase = 'done';
   }
   state.stage = 'done';
-  paint();
+  if (draw) paint();
 }
 function wheelX() {
   const x = xFor(state.position) - plow(0, state.depth).tipX;
@@ -616,7 +624,11 @@ function stepClods(s, dt) {
   s.clods.push({ x: point.tipX, y: point.tipY, back: 5 + Math.random() * 5,
     rise: 5 + Math.random() * 5, age: 0, life: .32 + Math.random() * .1 });
 }
-function setStage(stage) { state.stage = stage; state.age = 0; }
+function setStage(stage) {
+  if (holdStage) { stageEnded = true; return; }
+  state.stage = stage;
+  state.age = 0;
+}
 
 function step(dt) {
   const s = state;
@@ -2078,11 +2090,75 @@ function paint() {
     : state.stage === 'done' ? 'Готово'
     : 'Считаю громкость · ' + timeText(state.position) + ' из 40:00';
   if ($('status-text').textContent !== label) $('status-text').textContent = label;
+  const note = $('pause-note');
+  note.hidden = !paused;
+  if (note.textContent !== pauseText) note.textContent = pauseText;
 }
 function requestTick() {
-  if (raf) return;
+  if (paused || raf) return;
   last = performance.now();
   raf = requestAnimationFrame(tick);
+}
+function resume() {
+  if (!paused) return;
+  paused = false;
+  pauseText = '';
+  paint();
+  requestTick();
+}
+function seekStage(targetStage, targetAt) {
+  const maxSteps = 200000;
+  let steps = 0;
+  while (state.stage !== targetStage && state.stage !== 'done' && steps < maxSteps) {
+    step(SEEK_DT);
+    steps++;
+  }
+  const reached = state.stage === targetStage;
+  if (reached && targetAt > 0) {
+    holdStage = true;
+    stageEnded = false;
+    while (!stageEnded && state.age < targetAt - 1e-6 && steps < maxSteps) {
+      const dt = targetAt - state.age < SEEK_DT ? targetAt - state.age : SEEK_DT;
+      step(dt);
+      steps++;
+    }
+    holdStage = false;
+  }
+  paused = true;
+  const sec = Number(state.age.toFixed(2));
+  pauseText = reached
+    ? `Кадр: ${state.stage}, ${sec} с · Пробел — дальше`
+    : `Кадр: ${state.stage}, ${sec} с · Этап ${targetStage} не достижим при этих настройках · Пробел — дальше`;
+}
+function applyHash(resetControls = false) {
+  const raw = location.hash.slice(1);
+  if (!raw) {
+    if (resetControls) {
+      $('scene').value = 'voices';
+      $('sound').value = 'speech';
+    }
+    reset();
+    return;
+  }
+  const params = new URLSearchParams(raw);
+  const voices = params.get('voices');
+  if (voices === '0') $('scene').value = 'loudness';
+  else if (voices === '1') $('scene').value = 'voices';
+  else if (resetControls) $('scene').value = 'voices';
+  const sound = params.get('sound');
+  if (sound && [...$('sound').options].some(o => o.value === sound)) $('sound').value = sound;
+  else if (resetControls) $('sound').value = 'speech';
+  const stage = params.get('stage');
+  if (!stage) {
+    reset();
+    return;
+  }
+  const rawAt = params.get('at');
+  const parsedAt = rawAt !== null && rawAt !== '' ? Number(rawAt) : 0;
+  const targetAt = Number.isFinite(parsedAt) && parsedAt > 0 ? parsedAt : 0;
+  initState();
+  seekStage(stage, targetAt);
+  paint();
 }
 function tick(now) {
   raf = 0;
@@ -2139,6 +2215,13 @@ $('restart').addEventListener('click', reset);
 $('speakers').addEventListener('change', () => {
   closeMenu();
   clearHits();
+  if (paused) {
+    state.flowerVisibility = $('speakers').checked ? 1 : 0;
+    state.speakerSweep = null;
+    state.signTransitions.clear();
+    paint();
+    return;
+  }
   toggleSigns();
   if (reducedMotion()) {
     state.flowerVisibility = $('speakers').checked ? 1 : 0;
@@ -2149,6 +2232,11 @@ document.addEventListener('pointerdown', event => {
   if (menuAnchor && !$('speaker-menu').contains(event.target) && event.target !== menuAnchor) closeMenu();
 });
 document.addEventListener('keydown', event => {
+  if (paused && (event.code === 'Space' || event.key === ' ') && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    resume();
+    return;
+  }
   if (event.key === 'Escape' && menuAnchor) {
     event.preventDefault();
     closeMenu(true);
@@ -2157,9 +2245,10 @@ document.addEventListener('keydown', event => {
 $('reduced').addEventListener('change', reset);
 preferred.addEventListener('change', reset);
 window.addEventListener('resize', paint);
+window.addEventListener('hashchange', () => applyHash(true));
 $('reduced').checked = preferred.matches;
 restyle();
-reset();
+applyHash();
 </script>
 </body>
 </html>
