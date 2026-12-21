@@ -204,7 +204,10 @@ public partial class FeedView : UserControl
         {
             if (GoTo(client.Feed.IndexOf(row)) is not { } place || Bubble(place) is not { } bubble) return;
             var light = new SolidColorBrush(((SolidColorBrush)FindResource("Accent")).Color) { Opacity = 0.25 };
-            var fade = new DoubleAnimation(0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(1.6) };
+            // Animation off: the mark stays as long and goes at once, without fading.
+            var fade = RayMotion.Current.Allows(RayRole.Morph)
+                ? new DoubleAnimation(0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(1.6) }
+                : new DoubleAnimation(0, TimeSpan.Zero) { BeginTime = TimeSpan.FromSeconds(2.2) };
             fade.Completed += (_, _) =>
             {
                 if (ReferenceEquals(bubble.Background, light)) bubble.ClearValue(Border.BackgroundProperty);
