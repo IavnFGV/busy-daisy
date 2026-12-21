@@ -80,6 +80,37 @@ public static class StenoLogo
         }
     }
 
+    // Small sizes have no tile. The colors and bold rays are seen on a dark and on a light taskbar alike;
+    // the same shape is drawn by overlay/HandySteno.Overlay/AppIcon.cs in the colors of the settings.
+    private static byte[] Small(int size)
+    {
+        var rays = new[] {
+            new[] {8,1.65f, 8,4.2f}, new[] {12,3.03f, 11.09f,4.14f}, new[] {14.17f,6.91f, 12.75f,7.16f},
+            new[] {13.41f,11.13f, 11.35f,9.94f}, new[] {10.14f,13.87f, 9.63f,12.47f}, new[] {5.86f,13.87f, 6.37f,12.47f},
+            new[] {4.65f,9.94f, 2.59f,11.13f, 1.77f,12.52f}, new[] {1.83f,6.91f, 3.25f,7.16f}, new[] {4,3.03f, 4.91f,4.14f} };
+        using (var image = new Bitmap(size, size, PixelFormat.Format32bppArgb))
+        using (var canvas = Graphics.FromImage(image))
+        using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(new PointF(0, 0), new PointF(16, 0),
+            Color.FromArgb(0x5B, 0x78, 0xF0), Color.FromArgb(0x0F, 0x93, 0xA0)))
+        using (var pen = new Pen(brush, 1.85f))
+        using (var png = new MemoryStream())
+        {
+            pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
+            pen.LineJoin = System.Drawing.Drawing2D.LineJoin.Round;
+            canvas.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
+            canvas.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.Half;
+            canvas.ScaleTransform(size / 16f, size / 16f);
+            foreach (var ray in rays)
+            {
+                var points = new PointF[ray.Length / 2];
+                for (int i = 0; i < points.Length; i++) points[i] = new PointF(ray[2 * i], ray[2 * i + 1]);
+                canvas.DrawLines(pen, points);
+            }
+            image.Save(png, ImageFormat.Png);
+            return png.ToArray();
+        }
+    }
+
     public static void WritePng(Stream source, string target)
     {
         var name = Path.GetFileName(target);
@@ -98,8 +129,9 @@ public static class StenoLogo
             int entry = 6 + 16 * i;
             int length = BitConverter.ToInt32(input, entry + 8);
             int start = BitConverter.ToInt32(input, entry + 12);
+            bool tile = input[entry] == 0 || input[entry] >= 64;
             using (var frame = new MemoryStream(input, start, length))
-                frames[i] = Png(frame, "", input[entry] == 0 || input[entry] >= 64);
+                frames[i] = tile ? Png(frame, "", true) : Small(input[entry]);
             BitConverter.GetBytes(frames[i].Length).CopyTo(directory, entry + 8);
             BitConverter.GetBytes(offset).CopyTo(directory, entry + 12);
             offset += frames[i].Length;

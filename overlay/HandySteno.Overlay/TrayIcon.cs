@@ -12,12 +12,12 @@ namespace HandySteno.Overlay;
 internal sealed class TrayIcon : IDisposable
 {
     private const int Callback = 0x8001, ContextMenu = 0x7B, Selected = 0x400, KeySelected = 0x401;
-    private static readonly Uri Picture = new("pack://application:,,,/HandySteno;component/app.ico");
     private readonly Func<TrayState> state;
     private readonly Action<TrayAction, Rect?, Rect?> act;
     private readonly HwndSource source;
     private readonly HwndSourceHook receive; // The source itself holds it weakly.
     private readonly TrayShell shell;
+    private readonly App app = (App)Application.Current;
     private readonly DispatcherTimer retry = new();
     private readonly uint taskbarCreated = RegisterWindowMessage("TaskbarCreated");
     private bool? pictured;
@@ -34,6 +34,7 @@ internal sealed class TrayIcon : IDisposable
         source.AddHook(receive = Receive);
         shell = new TrayShell(Send);
         retry.Tick += (_, _) => Draw();
+        app.IconChanged += Repaint;
         Draw();
     }
 
@@ -52,6 +53,13 @@ internal sealed class TrayIcon : IDisposable
         else retry.Stop();
     }
 
+    private void Repaint()
+    {
+        pictured = null;
+        shell.Repaint();
+        Draw();
+    }
+
     private bool Send(uint message)
     {
         if (message != TrayShell.Delete && icon == IntPtr.Zero) return false;
@@ -64,6 +72,7 @@ internal sealed class TrayIcon : IDisposable
     {
         if (disposed) return;
         disposed = true;
+        app.IconChanged -= Repaint;
         Send(TrayShell.Delete);
         if (icon != IntPtr.Zero) DestroyIcon(icon);
         if (!source.CheckAccess()) return; // A crash may come from another thread.
@@ -117,13 +126,10 @@ internal sealed class TrayIcon : IDisposable
     private void MakeIcon(bool recording)
     {
         var size = Math.Max(16, GetSystemMetricsForDpi(49, GetDpiForSystem())); // Width of a small icon.
-        var frames = BitmapDecoder.Create(Picture, BitmapCreateOptions.None, BitmapCacheOption.OnLoad).Frames;
-        var frame = frames.Where(item => item.PixelWidth >= size).MinBy(item => item.PixelWidth) ?? frames.MaxBy(item => item.PixelWidth)!;
         var drawing = new DrawingVisual();
-        RenderOptions.SetBitmapScalingMode(drawing, BitmapScalingMode.HighQuality);
         using (var canvas = drawing.RenderOpen())
         {
-            canvas.DrawImage(frame, new Rect(0, 0, size, size));
+            AppIcon.Draw(canvas, size, app.IconColors.First, app.IconColors.Second);
             if (recording)
             {
                 var (radius, edge) = (size * 0.3, Math.Max(1, size / 16.0));
