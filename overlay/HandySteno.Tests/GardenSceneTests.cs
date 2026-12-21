@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using HandySteno.Client;
 using HandySteno.Motion;
 using Xunit;
@@ -17,7 +17,7 @@ public sealed class GardenSceneTests
         private int sequence;
         private double at;
 
-        public void Send(string state, string? reason = null, int? from = null, double[]? values = null)
+        public void Send(string state, string? reason = null, int? from = null, double[]? values = null, int place = 2)
         {
             values ??= [];
             if (from is int start)
@@ -25,12 +25,91 @@ public sealed class GardenSceneTests
                 Array.Copy(values, 0, peaks, start, values.Length);
                 at = duration * (start + values.Length) / peaks.Length;
             }
-            scene.Apply(new WorkUpdate(new WorkJob("demo", "loudness", state, reason, state == "queued" ? 2 : 0,
+            scene.Apply(new WorkUpdate(new WorkJob("demo", "loudness", state, reason, state == "queued" ? place : 0,
                 at, duration, ++sequence, (double[])peaks.Clone(), [], []), from, values, [], []));
         }
 
         public void Chunk(int start, int count, double level = .5) =>
             Send("working", from: start, values: Enumerable.Repeat(level, count).ToArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QueueShowsPlaceUntilWorkStarts(bool animate)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        stream.Send("queued");
+        scene.Advance(10);
+        Assert.Equal("В очереди вторая", scene.Message);
+        Assert.Equal(0, Hero(scene, "HM").PositionSeconds);
+        Assert.Equal(animate ? "дома.ждёт" : "итог", Home(scene));
+        stream.Send("queued", place: 1);
+        Assert.Equal("В очереди первая", scene.Message);
+        stream.Send("working");
+        Assert.Null(scene.Message);
+    }
+
+    [Theory]
+    [InlineData("offline", "Файл в облаке — откройте его, чтобы скачать", true, false)]
+    [InlineData("missing", "Исходного файла нет", true, true)]
+    [InlineData("offline", "Файл в облаке — откройте его, чтобы скачать", false, true)]
+    [InlineData("missing", "Исходного файла нет", false, false)]
+    public void UnavailableRecordingSettlesWithReason(string reason, string message, bool animate, bool queued)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        if (queued) stream.Send("queued");
+        stream.Send("skipped", reason);
+        Assert.Equal(message, scene.Message);
+        Assert.Equal("итог", Tractor(scene));
+        Assert.Equal("итог", Home(scene));
+        if (animate) Assert.Equal(queued ? "TR-19" : reason == "offline" ? "TR-17" : "TR-18", Hero(scene, "TR").TransitionId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SkippedSilenceFromStreamShowsFinalWords(bool animate)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        stream.Chunk(0, 1000, 0);
+        scene.Advance(2);
+        stream.Send("skipped", "silence");
+        Assert.Equal("Тихо — ничего не слышно", scene.Message);
+        if (animate) scene.Advance(30);
+        Assert.Equal("итог", Tractor(scene));
+        Assert.Equal("итог", Home(scene));
+    }
+
+    [Fact]
+    public void BusyWithoutMotionShowsReasonAndResumes()
+    {
+        var scene = new GardenScene { Animate = false };
+        var stream = new Stream(scene);
+        stream.Chunk(0, 500);
+        stream.Send("skipped", "busy");
+        Assert.Equal("Ждёт: идёт звонок", scene.Message);
+        Assert.Equal("итог", Home(scene));
+        Assert.Equal("итог", Tractor(scene));
+        stream.Send("queued");
+        Assert.Equal("В очереди вторая", scene.Message);
+        stream.Send("working");
+        Assert.Null(scene.Message);
+    }
+
+    [Theory]
+    [InlineData("sound", "Звук есть, а слов не разобрать")]
+    [InlineData("unknown", "Слов не разобрать")]
+    public void NoSpeechRecordingShowsDocumentedWords(string reason, string message)
+    {
+        var scene = new GardenScene { Animate = false };
+        scene.OpenReady(100, new double[1000]);
+        scene.ShowNoSpeech(reason);
+        Assert.Equal(message, scene.Message);
+        Assert.Equal("итог", Home(scene));
     }
 
     [Fact]
@@ -236,5 +315,78 @@ public sealed class GardenSceneTests
         Assert.All(scene.Heroes, hero => Assert.Equal("итог", hero.State));
         Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").PositionSeconds);
     }
-}
+    private static void Speakers(GardenScene scene, string state, WorkSpeakerPiece[] added, WorkSpeakerPiece[]? revised = null)
+    {
+        scene.Apply(new WorkUpdate(new WorkJob("demo", "speakers", state, null, 0, 0, 100, 1, [], [], added), null, [], [], added, revised));
+    }
 
+    [Fact]
+    public void GardenerCannotPassTractor()
+    {
+        var scene = new GardenScene();
+        var stream = new Stream(scene);
+        stream.Chunk(0, 300);
+        Speakers(scene, "working", [new(0, 100, 1, null, WorkSigns.Sure)]);
+        for (int i = 1; i <= 200; i++)
+        {
+            scene.Advance(i * .05);
+            Assert.True(Hero(scene, "GD").PositionSeconds <= Hero(scene, "TR").PositionSeconds);
+        }
+        Assert.Equal("ждёт", Hero(scene, "GD").State);
+    }
+
+    [Fact]
+    public void GardenerFollowsTractorAndPlantsWhileChunksArrive()
+    {
+        var scene = new GardenScene();
+        var stream = new Stream(scene);
+        stream.Send("queued");
+        scene.Advance(.25);
+        stream.Send("working");
+        for (int step = 0; step < 8; step++)
+        {
+            double arrival = .5 + step * .25;
+            for (double time = arrival - .2; time < arrival; time += .05)
+            {
+                scene.Advance(time);
+                Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+            }
+            scene.Advance(arrival);
+            stream.Chunk(step * 100, 100);
+            Speakers(scene, "working", [new(step * 10, (step + 1) * 10, step % 3 + 1, null, WorkSigns.Sure)]);
+        }
+
+        Assert.True(Hero(scene, "GD").PositionSeconds >= 10);
+        Assert.True(scene.Signs.Count(sign => sign.Motion.State == "стоит.у_борозды") >= 2);
+        Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+        Assert.NotEqual("итог", Tractor(scene));
+    }
+
+    [Fact]
+    public void ReviseReplantsOnlyChangedSigns()
+    {
+        var scene = new GardenScene();
+        WorkSpeakerPiece[] before = [new(0, 50, 1, null, WorkSigns.Sure), new(50, 100, 2, null, WorkSigns.Sure)];
+        scene.OpenReady(100, new double[1000], before);
+        scene.FindSpeakers();
+        Speakers(scene, "working", before);
+        scene.Advance(3);
+        Speakers(scene, "done", [], [before[0], before[1] with { Speaker = 3 }]);
+        Assert.Null(scene.Signs[0].Previous);
+        Assert.Equal(before[1], scene.Signs[1].Previous);
+        scene.Advance(30);
+        Assert.All(scene.Signs, sign => Assert.Null(sign.Previous));
+    }
+
+    [Fact]
+    public void DisabledAnimationsSettleRevisedSignsImmediately()
+    {
+        var scene = new GardenScene { Animate = false };
+        scene.OpenReady(100, new double[1000]);
+        Speakers(scene, "done", [], [new(0, 100, 1, null, WorkSigns.Sure)]);
+        Assert.Equal("итог", Hero(scene, "GD").State);
+        Assert.Equal("итог", Assert.Single(scene.Signs).Motion.State);
+        scene.ToggleSpeakers(false);
+        Assert.Equal("скрыт", Hero(scene, "ZN").State);
+    }
+}

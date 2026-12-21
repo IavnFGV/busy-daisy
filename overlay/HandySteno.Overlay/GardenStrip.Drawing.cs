@@ -1,4 +1,4 @@
-using HandySteno.Motion;
+﻿using HandySteno.Motion;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -87,13 +87,13 @@ public sealed partial class GardenStrip
         double wave = pulling ? hm.Progress : returningHome ? 1 : 0;
         double pull = pulling ? Ease(hm.Progress) : returningHome ? 1 : 0;
         bool final = ready || !motion && !failed;
-        double sweepAge = SweepAge(now);
-        double sweep = motion && final ? Unit(sweepAge / 1.6) : 1;
+        double sweep = RibbonFrame.Progress;
+        double sweepAge = sweep * MotionTimings.Seconds("sweep");
         var home = Home?.Invoke();
         var homeState = GardenHomeMotion.At(hm);
         bool inFlight = home != null && homeState.Place is GardenHomePlace.Leaving or GardenHomePlace.Returning;
         bool leaving = inFlight && homeState.Place == GardenHomePlace.Leaving;
-        bool displaySpeakers = home != null && final && Sweeping(now) ? sweepSpeakers : showSpeakers;
+        bool displaySpeakers = RibbonFrame.State != "скрыт";
         bool mowing = !leaving && sweep < 1 && !displaySpeakers;
         double mowFrom = Left - 10, mowTo = ActualWidth + 45;
         double mowX = Mix(mowFrom, mowTo, sweep);
@@ -101,6 +101,7 @@ public sealed partial class GardenStrip
         double progress = model.Duration > 0 ? Position / model.Duration : 0;
         double ribbonProgress = final ? 1 : returnProgress;
         double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((wave * 1.2 - fraction) * 5)), 2);
+        var signFrames = RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS);
         int bars = barPieces.Length;
         for (int i = 0; i < bars; i++)
             dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, RopeY((double)(i + 1) / bars)));
@@ -113,8 +114,8 @@ public sealed partial class GardenStrip
             double height = model.Peak(index) * 20;
             var piece = barPieces[i];
             Brush brush = final && ReadyVoice != null ? ColorFor(barVoices[i])
-                : piece != null && piece.StartS <= gardener
-                    ? ColorFor(piece.Speaker ?? (piece.Speakers is { Length: > 0 } ? piece.Speakers[0] : null))
+                : piece != null && signFrames.TryGetValue(piece.StartS, out var barSign) && barSign.Motion.State is not ("нет" or "итог.серый")
+                    ? ColorFor(barSign.Piece.Speaker ?? (barSign.Piece.Speakers is { Length: > 0 } ? barSign.Piece.Speakers[0] : null))
                     : Muted;
             double rise = stopped ? 0 : final ? 1 : GardenData.WaveRise(wave, fraction);
             double baseY = Mix(RopeY(fraction), Ground + 13, rise);
@@ -122,12 +123,12 @@ public sealed partial class GardenStrip
             if (sweep < 1 && nearestChange[i] >= 0)
             {
                 double origin = nearestChange[i];
-                double t = (sweepAge - origin * .8 - Math.Abs(origin - fraction) * .25) / .45;
+                double t = (sweepAge - origin * .8 - Math.Abs(origin - fraction) * .25) / MotionTimings.Seconds("grass_shake");
                 if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
             }
             if (rise < 1)
             {
-                double crest = motion && now - revisedAt < .65 ? Math.Max(0, 1 - Math.Abs((now - revisedAt) / .65 - fraction) * 5) : 0;
+                double crest = 0;
                 Line(dc, brush, 1.5, new(x, RopeY(fraction)), new(x, RopeY(fraction) + model.Depth(index) * (1 - rise) + 2 * crest));
             }
             if (rise > 0)
@@ -150,7 +151,7 @@ public sealed partial class GardenStrip
 
         foreach (var mark in marks)
         {
-            if ((!final || failed || sowing) && mark.Pieces[0].StartS > gardener) continue;
+            if (!signFrames.TryGetValue(mark.Pieces[0].StartS, out var sign) || sign.Motion.State == "нет") continue;
             double x = Left + mark.X;
             double f = mark.X / Span;
             double visibility = displaySpeakers || leaving && final ? 1 : 0;
@@ -158,7 +159,7 @@ public sealed partial class GardenStrip
             if (mowing)
             {
                 // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
-                double flight = (sweep - (x - 29 - mowFrom) / (mowTo - mowFrom)) * 1.6 / .4;
+                double flight = (sweep - (x - 29 - mowFrom) / (mowTo - mowFrom)) * MotionTimings.Seconds("sweep") / MotionTimings.Seconds("grow");
                 if (flight >= 1) continue;
                 if (flight > 0)
                 {
@@ -171,35 +172,28 @@ public sealed partial class GardenStrip
                 }
                 visibility = 1;
             }
-            if ((!final && !busy && !returning && !merging && !pulling && !returningHome || sowing) && planted.TryGetValue(mark.Pieces[0].StartS, out double plantedAt))
-                visibility *= Ease((now - plantedAt) / .15);
+            var frame = sign.Motion;
+            if (frame.State == "растёт") visibility *= Ease(frame.Progress);
+            if (frame.State == "уходит") visibility *= 1 - Ease(frame.Progress);
             if (visibility <= 0) continue;
-            double growth = final && !failed ? 1 : Ease((ribbonProgress - (1 - f)) * 8);
-            double y = Mix(Ground - 10, Ribbon - mark.Level * 16, growth);
-            y = Mix(Ground, y, visibility);
+            double growth = frame.State switch
+            {
+                "стоит.на_ленте" or "итог" or "итог.серый" or "уходит" => 1,
+                "растёт.до_ленты" => Ease(frame.Progress),
+                _ => frame.TransitionId == "ZN-6" ? 1 : 0
+            };
+            double y = Mix(Ground, Mix(Ground - 10, Ribbon - mark.Level * 16, growth), visibility);
             var displayed = mark;
-            bool replant = false;
-            foreach (var piece in mark.Pieces) replant |= changedSet.Contains(piece);
-            if (motion && ReplantOf(mark) is { } step && now < step.PlantEnd)
+            if (sign.Piece != mark.Pieces[0] && mark.Pieces.Count == 1)
+                displayed = GardenLayout.Place([sign.Piece], model.Duration, Span, 19).FirstOrDefault() ?? mark;
+            if (sign.Previous is { } previous && frame.State != "растёт")
+                displayed = GardenLayout.Place([previous], model.Duration, Span, 19).FirstOrDefault() ?? mark;
+            if (frame.State == "итог.серый")
             {
-                // Old sign until it is dug out, then the new one grows.
-                if (now < step.DigEnd) displayed = step.Old ?? mark;
-                if (now >= step.ThinkEnd)
-                    visibility *= now < step.DigEnd ? 1 - Ease((now - step.ThinkEnd) / .3) : Ease((now - step.DigEnd) / .4);
-                y = Mix(Ground, y, visibility);
+                Line(dc, Muted, .8, new(x, Ground), new(x, y));
+                dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
             }
-            if (motion && editing != null && SamePlace(editing, mark) && now - editAt < 1.2)
-            {
-                double elapsed = now - editAt;
-                if (elapsed < .6)
-                {
-                    displayed = editing;
-                    visibility *= 1 - Ease((elapsed - .35) / .25);
-                    y += 3 * Math.Sin(Math.PI * Unit((elapsed - .35) / .25));
-                }
-                else visibility *= Ease((elapsed - .6) / .3);
-            }
-            if (visibility > 0) DrawMark(dc, displayed, x, y, visibility, now);
+            else if (visibility > 0) DrawMark(dc, displayed, x, y, visibility, now);
             if (visibility > .5 && displaySpeakers)
             {
                 var bounds = new Rect(x - 10, y - 9, 20, 18);
@@ -256,22 +250,16 @@ public sealed partial class GardenStrip
                         Daisy(dc, Mix(x, x - 12, split), Ground - 9, 8 * (1 - split), [Accent], 12);
                         Line(dc, Accent, 1, new(x - 6, Ground - 4), new(x - 6 - 9 * split, Ground - 5));
                     }
-                    if (intro > .2 && now >= replantEnd)
-                    {
-                        string? emotion = null;
-                        foreach (var piece in model.Pieces)
-                            if (piece.StartS <= gardener) emotion = piece.Sign; else break;
-                        Walker(dc, X(gardener), Ground, now, !busy && now - speakerAt < .8, emotion);
-                    }
                 }
             }
-            if (motion && now < replantEnd + .3) DrawReplantWalk(dc, now);
-            if (sowing && now - sowAt >= HomeDeparture && now >= replantEnd)
+            var gd = GardenerFrame;
+            if (gd.TransitionId == "GD-18" && gd.Progress < 1 || gd.State.StartsWith("работает.") || gd.State is "ждёт" or "превращается" or "летит" or "возвращается")
             {
-                string? mood = null;
-                foreach (var piece in model.Pieces)
-                    if (piece.StartS <= gardener) mood = piece.Sign; else break;
-                Walker(dc, X(gardener), Ground, now, gardener < pieceEnd || now - speakerAt < .8, mood);
+                string? mood = model.Pieces.LastOrDefault(p => p.StartS <= gardener)?.Sign;
+                var pose = gd.State == "работает.думает" ? GardenerPose.Think : gd.State is "работает.сажает" or "работает.пересаживает" or "работает.меняет" ? GardenerPose.Dig : GardenerPose.Stand;
+                double x = X(gardener);
+                if (gd.State == "работает.меняет") x = Mix(x < ActualWidth / 2 ? -25 : ActualWidth + 25, x, Ease(Math.Min(gd.Progress * 4, (1 - gd.Progress) * 4)));
+                Walker(dc, x, Ground, now, gd.State == "работает.идёт", mood, pose);
             }
             if (home is Point house && inFlight && homeState.Away)
             {
@@ -280,16 +268,11 @@ public sealed partial class GardenStrip
                 if (leaving) DrawHomeFlight(dc, house, start, homeState.Flight, 16);
                 else DrawHomeFlight(dc, end, house, homeState.Flight, final ? 80 : 24);
             }
-            if (editing != null && now - editAt < 1.2)
-            {
-                double p = Unit((now - editAt) / 1.2);
-                double gx = Left + editing.X - 7;
-                Walker(dc, Mix(gx < ActualWidth / 2 ? -25 : ActualWidth + 25, gx, Ease(Math.Min(p * 4, (1 - p) * 4))), Ground, now, p < .3 || p > .75, WorkSigns.Sure);
-            }
         }
         if (!Embedded && final && !failed && model.Received > 0)
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
-        if (!Embedded && status.Length > 0) Text(dc, status, Left, 2, 11);
+        string message = status.Length > 0 ? status : scene.Message ?? "";
+        if (!Embedded && message.Length > 0) Text(dc, message, Left, 2, 11);
     }
 
     private void WaitingDaisy(DrawingContext dc)
@@ -452,26 +435,6 @@ public sealed partial class GardenStrip
         }
         if (reverse) dc.Pop();
         dc.Pop();
-    }
-
-    private void DrawReplantWalk(DrawingContext dc, double now)
-    {
-        if (replants.Count == 0) return;
-        double fromX = replantStartX, fromT = replantFrom;
-        foreach (var step in replants)
-        {
-            if (now < step.Arrive)
-            {
-                double p = Ease((now - fromT) / Math.Max(.01, step.Arrive - fromT));
-                Walker(dc, Mix(fromX, step.X, p), Ground, now, true, null);
-                return;
-            }
-            if (now < step.ThinkEnd) { Walker(dc, step.X, Ground, now, false, null, GardenerPose.Think); return; }
-            if (now < step.PlantEnd) { Walker(dc, step.X, Ground, now, false, WorkSigns.Sure, GardenerPose.Dig); return; }
-            (fromX, fromT) = (step.X, step.PlantEnd);
-        }
-        // Done: without the sowing walk the gardener leaves to the left.
-        if (!sowing) { dc.PushOpacity(1 - Ease((now - replantEnd) / .3)); Walker(dc, fromX, Ground, now, false, WorkSigns.Sure); dc.Pop(); }
     }
 
     private enum GardenerPose { Stand, Think, Dig }
