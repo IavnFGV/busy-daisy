@@ -964,7 +964,7 @@ public partial class CallsView : UserControl
             delete.ToolTip = call.Project == null ? "Удалить, Delete" : "Убрать из проекта, Delete";
             has.Text = Shelf.Has(call);
             has.Visibility = has.Text == "" ? Visibility.Collapsed : Visibility.Visible;
-            state.Text = Shelf.State(work, client.Busy, Shelf.QueuePlace(client.FileJobs, call.Id));
+            state.Text = Shelf.State(call, work, client.Busy, Shelf.QueuePlace(client.FileJobs, call.Id));
             state.Visibility = state.Text == "" ? Visibility.Collapsed : Visibility.Visible;
             state.SetResourceReference(TextBlock.ForegroundProperty, work is { State: "failed" } ? "Warning" : "Muted");
             open.ToolTip = work is { State: "failed", Error: { } error } ? error.Message : null;
