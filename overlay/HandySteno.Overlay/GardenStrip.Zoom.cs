@@ -15,6 +15,7 @@ public sealed partial class GardenStrip
     private AdornerLayer? zoomLayer;
     private double? zoomCenter;
     private double zoomWindow = ScaleZoom.DefaultWindow, cursorTime;
+    private GardenMark? pressedSign;
     private bool zoomFrozen, zoomDragging, escapeZoom, enteredLoupe, zoomAnimating;
     private double zoomMotion = 1, zoomStarted, dragTime;
     private readonly List<(GardenMark Mark, Rect Bounds)> loupeHits = [];
@@ -26,7 +27,7 @@ public sealed partial class GardenStrip
     private ScaleZoom? CurrentZoom => zoomCenter is double center && model.Duration > 0 ? new(model.Duration, center, zoomWindow, zoomMotion) : null;
     internal bool FishActive => Fish && CurrentZoom != null;
     internal double ScaleFraction(double time) => FishActive ? CurrentZoom!.Warp(time) : model.Duration > 0 ? Math.Clamp(time / model.Duration, 0, 1) : 0;
-    internal const string FrozenZoomHint = "Картинка замерла: щелчок — перемотка, правый щелчок по ромашке — собеседник. Отпустите Ctrl — снова по шкале";
+    internal const string FrozenZoomHint = "Картинка замерла: щелчок — перемотка, по ромашке или вопросу — собеседник. Отпустите Ctrl — снова по шкале";
     internal string ZoomHint => zoomFrozen ? FrozenZoomHint
         : "Зажмите Ctrl, чтобы выбрать на картинке · Ctrl + колесо — крупнее или мельче";
 
@@ -115,6 +116,7 @@ public sealed partial class GardenStrip
     private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
     private bool OnLoupe(Point p) => !Fish && CurrentZoom != null && LoupeBounds.Contains(p);
     private bool Ctrl => (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+    private GardenMark? SignAt(Point p) => OnLoupe(p) ? loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark : Hit(p);
     private double TimeAt(Point p)
     {
         if (OnLoupe(p))
@@ -180,6 +182,9 @@ public sealed partial class GardenStrip
         if (e.ChangedButton != MouseButton.Left || ZoomSeek == null || !OnScale(p) && !OnLoupe(p)) return;
         if (!FishActive && !OnLoupe(p) && Embedded && p.Y >= 77) return;
         if (OnLoupe(p) && !zoomFrozen) return;
+        // A sign is a button: it opens the menu of its speaker when the mouse is released.
+        pressedSign = SpeakerFeed != null || SpeakerPicked != null ? SignAt(p) : null;
+        if (pressedSign != null) { e.Handled = true; return; }
         if (FishActive && OnScale(p) && CaptureMouse())
         {
             zoomDragging = true;
@@ -200,10 +205,13 @@ public sealed partial class GardenStrip
             ReleaseMouseCapture();
             e.Handled = true;
         }
-        if (e.ChangedButton != MouseButton.Right) return;
+        var pressed = pressedSign;
+        if (e.ChangedButton == MouseButton.Left) pressedSign = null;
+        if (e.ChangedButton != MouseButton.Right && pressed == null) return;
         var p = e.GetPosition(this);
         if (!OnScale(p) && !(zoomFrozen && OnLoupe(p))) return;
-        var mark = OnLoupe(p) ? loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark : Hit(p);
+        var mark = SignAt(p);
+        if (pressed != null && mark?.Start != pressed.Start) return;
         if (mark != null)
         {
             ShowSignTip(null);
@@ -382,7 +390,7 @@ public sealed partial class GardenStrip
             int index = Math.Clamp((int)(t / model.Duration * GardenData.Count), 0, GardenData.Count - 1);
             if (index >= model.Received) continue;
             var piece = model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t);
-            var brush = ColorFor(ReadyVoice != null ? ReadyVoice(t) : piece?.Speaker ?? piece?.Speakers?.FirstOrDefault());
+            var brush = ColorFor(ReadyVoice != null ? ReadyVoice(t) : piece?.Speaker ?? piece?.SureVoice);
             double magnification = Math.Min(1.6, Size(t));
             double height = model.Peak(index) * 20 * magnification;
             if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
@@ -392,19 +400,18 @@ public sealed partial class GardenStrip
         EnsureLayout();
         double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
         double step = 12 + 6 * largest;
-        int levels = Math.Clamp(1 + (int)((box.Height - 32 - 5 * largest) / step), 1, GardenLayout.MaxLevel);
-        var zoomMarks = fish
-            ? GardenLayout.Place(model.Pieces.Where(p => p.StartS <= gardener).ToArray(), model.Duration, width, 13, t => Map(t) - box.Left, Size, levels)
-            : GardenLayout.PlaceLoupe(marks.Where(m => m.Pieces[0].StartS <= gardener).ToArray(),
-                zoom.Start, zoom.End, width, 13 * largest, t => Map(t) - box.Left, levels);
+        bool twoRows = box.Height - 32 - 5 * largest >= step;
+        var planted = model.Pieces.Where(p => p.StartS <= gardener).ToArray();
+        var zoomMarks = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size,
+            fish ? 0 : Math.Max(0, zoom.Start), fish ? model.Duration : Math.Min(model.Duration, zoom.End));
         foreach (var mark in zoomMarks)
         {
             double x = box.Left + mark.X;
-            double size = Size(mark.Pieces[0].StartS);
-            double y = ground - 28 - mark.Level * step;
-            Line(dc, mark.Speakers.Count > 0 ? ColorFor(mark.Speakers[0]) : Muted, .8, new(x, ground), new(x, y));
+            double size = Size(mark.Start);
+            double y = ground - 28 - (twoRows ? mark.Level * step : 0);
+            Line(dc, mark.Speaker is { } id ? ColorFor(id) : Muted, .8, new(x, ground), new(x, mark.Speaker == null ? y + 7.5 * size : y));
             dc.PushTransform(new ScaleTransform(size, size, x, y));
-            DrawMark(dc, mark, x, y, 1, 0, stem: false);
+            DrawMark(dc, mark, x, y, 1, stem: false);
             dc.Pop();
             targets.Add((mark, new Rect(x - 9 * size, y - 9 * size, 18 * size, 18 * size)));
         }
