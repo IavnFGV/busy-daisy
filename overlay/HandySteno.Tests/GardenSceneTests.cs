@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using HandySteno.Client;
 using HandySteno.Motion;
 using Xunit;
@@ -236,5 +236,78 @@ public sealed class GardenSceneTests
         Assert.All(scene.Heroes, hero => Assert.Equal("итог", hero.State));
         Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").PositionSeconds);
     }
-}
+    private static void Speakers(GardenScene scene, string state, WorkSpeakerPiece[] added, WorkSpeakerPiece[]? revised = null)
+    {
+        scene.Apply(new WorkUpdate(new WorkJob("demo", "speakers", state, null, 0, 0, 100, 1, [], [], added), null, [], [], added, revised));
+    }
 
+    [Fact]
+    public void GardenerCannotPassTractor()
+    {
+        var scene = new GardenScene();
+        var stream = new Stream(scene);
+        stream.Chunk(0, 300);
+        Speakers(scene, "working", [new(0, 100, 1, null, WorkSigns.Sure)]);
+        for (int i = 1; i <= 200; i++)
+        {
+            scene.Advance(i * .05);
+            Assert.True(Hero(scene, "GD").PositionSeconds <= Hero(scene, "TR").PositionSeconds);
+        }
+        Assert.Equal("ждёт", Hero(scene, "GD").State);
+    }
+
+    [Fact]
+    public void GardenerFollowsTractorAndPlantsWhileChunksArrive()
+    {
+        var scene = new GardenScene();
+        var stream = new Stream(scene);
+        stream.Send("queued");
+        scene.Advance(.25);
+        stream.Send("working");
+        for (int step = 0; step < 8; step++)
+        {
+            double arrival = .5 + step * .25;
+            for (double time = arrival - .2; time < arrival; time += .05)
+            {
+                scene.Advance(time);
+                Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+            }
+            scene.Advance(arrival);
+            stream.Chunk(step * 100, 100);
+            Speakers(scene, "working", [new(step * 10, (step + 1) * 10, step % 3 + 1, null, WorkSigns.Sure)]);
+        }
+
+        Assert.True(Hero(scene, "GD").PositionSeconds >= 10);
+        Assert.True(scene.Signs.Count(sign => sign.Motion.State == "стоит.у_борозды") >= 2);
+        Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+        Assert.NotEqual("итог", Tractor(scene));
+    }
+
+    [Fact]
+    public void ReviseReplantsOnlyChangedSigns()
+    {
+        var scene = new GardenScene();
+        WorkSpeakerPiece[] before = [new(0, 50, 1, null, WorkSigns.Sure), new(50, 100, 2, null, WorkSigns.Sure)];
+        scene.OpenReady(100, new double[1000], before);
+        scene.FindSpeakers();
+        Speakers(scene, "working", before);
+        scene.Advance(3);
+        Speakers(scene, "done", [], [before[0], before[1] with { Speaker = 3 }]);
+        Assert.Null(scene.Signs[0].Previous);
+        Assert.Equal(before[1], scene.Signs[1].Previous);
+        scene.Advance(30);
+        Assert.All(scene.Signs, sign => Assert.Null(sign.Previous));
+    }
+
+    [Fact]
+    public void DisabledAnimationsSettleRevisedSignsImmediately()
+    {
+        var scene = new GardenScene { Animate = false };
+        scene.OpenReady(100, new double[1000]);
+        Speakers(scene, "done", [], [new(0, 100, 1, null, WorkSigns.Sure)]);
+        Assert.Equal("итог", Hero(scene, "GD").State);
+        Assert.Equal("итог", Assert.Single(scene.Signs).Motion.State);
+        scene.ToggleSpeakers(false);
+        Assert.Equal("скрыт", Hero(scene, "ZN").State);
+    }
+}

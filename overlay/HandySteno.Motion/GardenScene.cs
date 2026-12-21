@@ -1,4 +1,4 @@
-using HandySteno.Client;
+﻿using HandySteno.Client;
 
 namespace HandySteno.Motion;
 
@@ -6,6 +6,7 @@ namespace HandySteno.Motion;
 public sealed class GardenScene
 {
     private readonly ButtonHomeMotion home = new();
+    private GardenerMotion gardener = new();
     private readonly HeroMotion tractor = new(GardenModel.TR, "нет");
     private readonly double?[] peaks = new double?[WorkJob.LoudnessLength];
     private readonly Dictionary<string, string> jobs = new();
@@ -16,7 +17,9 @@ public sealed class GardenScene
     private const double QuietPeak = .03;
     private const double NormalSpeed = .25;
 
-    public IReadOnlyList<HeroFrame> Heroes => new[] { home.Frame(now), tractor.Frame(now) };
+    public IReadOnlyList<HeroFrame> Heroes => new[] { home.Frame(now), tractor.Frame(now), gardener.Frame, gardener.Ribbon };
+    public IReadOnlyList<SignFrame> Signs => gardener.Signs;
+    public bool GardenerMoving => gardener.Moving;
     public double ReadySeconds => Math.Min(at, duration * received / peaks.Length);
     public string? Message { get; private set; }
     public bool Animate
@@ -26,6 +29,7 @@ public sealed class GardenScene
         {
             if (animate == value) return;
             animate = value;
+            if (animate && jobs.GetValueOrDefault("speakers") is "working" or "skipped") gardener.ResumeActive();
             if (!animate) Settle();
             else if (!done && !failed)
             {
@@ -68,7 +72,14 @@ public sealed class GardenScene
                 noSpeech = true;
                 if (!animate && done) Message = "Тихо — ничего не слышно";
             }
-            if (work.Job == "speakers") speakerRequest = false;
+            if (work.Job == "speakers")
+            {
+                speakerRequest = false;
+                gardener.Apply(update, animate);
+                if (work.State == "failed") Message = "Голоса разобрать не удалось";
+                else if (work.State == "skipped" && work.Reason == "busy") Message = "Ждёт: идёт звонок";
+                else if (work.State == "working") Message = null;
+            }
             if (animate) Resolve();
             return;
         }
@@ -86,6 +97,7 @@ public sealed class GardenScene
             lastLook = lastSmoke = double.NegativeInfinity;
             jobs.Remove("text");
             jobs.Remove("speakers");
+            gardener = new();
         }
         sequence = work.Seq;
         if (work.DurationS is double length) duration = Math.Max(0, length);
@@ -152,7 +164,7 @@ public sealed class GardenScene
         Resolve();
     }
 
-    public void OpenReady(double durationSeconds, IReadOnlyList<double> loudness)
+    public void OpenReady(double durationSeconds, IReadOnlyList<double> loudness, IReadOnlyList<WorkSpeakerPiece>? speakers = null)
     {
         if (call != null || jobs.Count != 0) throw new InvalidOperationException("Use a new scene for a ready recording.");
         duration = at = Math.Max(0, durationSeconds);
@@ -160,11 +172,13 @@ public sealed class GardenScene
         for (int i = 0; i < received; i++) peaks[i] = loudness[i];
         done = true;
         if (tractor.State == "нет") tractor.Take(20, now);
+        gardener.OpenReady(speakers ?? [], duration);
         Settle();
     }
 
-    public void ToggleSpeakers() => UserDeparture(15);
-    public void FindSpeakers() => UserDeparture(16);
+    public void ToggleSpeakers(bool show = false) { gardener.Toggle(show, animate); UserDeparture(15); }
+    public void FindSpeakers() { gardener.Find(); UserDeparture(16); }
+    public void EditSpeaker(double position, int speaker) => gardener.Edit(position, speaker, animate);
 
     private void UserDeparture(int transition)
     {
@@ -186,6 +200,7 @@ public sealed class GardenScene
         readyDeparture = speakerRequest = false;
         tractor.Position = ReadySeconds;
         home.Position = 0;
+        gardener.Advance(now, tractor.Position, duration, false, false);
     }
 
     private void UpdateMessage(WorkJob work)
@@ -204,11 +219,12 @@ public sealed class GardenScene
     public void Advance(double nowSeconds)
     {
         if (!double.IsFinite(nowSeconds) || nowSeconds < now) throw new ArgumentOutOfRangeException(nameof(nowSeconds));
-        if (!animate) { now = nowSeconds; return; }
+        if (!animate) { now = nowSeconds; gardener.Advance(now, tractor.Position, duration, false, false); return; }
         Resolve();
         while (now < nowSeconds)
         {
-            double next = nowSeconds;
+            double next = Math.Min(nowSeconds, gardener.NextEnd);
+            if (gardener.Moving) next = Math.Min(next, now + .05);
             if (home.LastEnd > now) next = Math.Min(next, home.LastEnd);
             if (tractor.LastEnd > now) next = Math.Min(next, tractor.LastEnd);
             if (tractor.State is "работает.смотрит" or "работает.курит")
@@ -234,6 +250,7 @@ public sealed class GardenScene
             }
             now = next > now ? next : Math.Min(nowSeconds, Math.BitIncrement(now));
             Resolve();
+            gardener.Advance(now, tractor.Position, duration, home.State == "превращается.раздвоение", animate);
         }
     }
 

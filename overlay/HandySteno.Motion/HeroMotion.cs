@@ -1,8 +1,9 @@
-namespace HandySteno.Motion;
+﻿namespace HandySteno.Motion;
 
 public sealed record HeroFrame(string Code, string State, double Progress, double PositionSeconds)
 {
     public string? TransitionId { get; init; }
+    public IReadOnlyList<SignFrame> Signs { get; init; } = [];
 }
 
 // A reusable clock for a hero's named transitions, including button departures and returns.

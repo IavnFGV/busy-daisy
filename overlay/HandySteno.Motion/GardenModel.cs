@@ -55,5 +55,48 @@ public static class GardenModel
             new("TR-21", "работает.*", "итог", "S", "анимация выключена (настройка или Windows)", null),
         }));
 
-    public static IReadOnlyList<MotionHeroDefinition> Heroes { get; } = Array.AsReadOnly(new[] { HM, TR });
+    public static MotionHeroDefinition GD { get; } = new("GD",
+        Array.AsReadOnly(new[] { "дома", "превращается", "летит", "работает.идёт", "работает.думает", "работает.сажает", "ждёт", "работает.пересаживает", "работает.меняет", "возвращается", "итог" }),
+        Array.AsReadOnly(new MotionTransition[]
+        {
+            new("GD-1", "дома", "превращается", "H", "TR раздвоение", "gardener_morph"),
+            new("GD-2", "дома", "летит", "W", "speakers.working", "flight"),
+            new("GD-3", "превращается", "работает.идёт", "H", "превращение закончено", "gardener_morph"),
+            new("GD-4", "летит", "работает.идёт", "H", "прилетел", "flight"),
+            new("GD-5", "работает.идёт", "работает.сажает", "W", "speakers.add", "plant"),
+            new("GD-6", "работает.сажает", "работает.идёт", "H", "посадил", "emotion"),
+            new("GD-7", "работает.идёт", "работает.думает", "W", "speakers.add пусто", "settle"),
+            new("GD-8", "работает.думает", "работает.идёт", "W", "speakers.add", "settle"),
+            new("GD-9", "работает.идёт", "ждёт", "H", "впереди тот, кто перед ним", "settle"),
+            new("GD-10", "ждёт", "работает.идёт", "H", "впереди ушли дальше", "settle"),
+            new("GD-11", "работает.идёт", "ждёт", "W", "speakers.skipped busy", null),
+            new("GD-12", "ждёт", "работает.идёт", "W", "speakers.working", null),
+            new("GD-13", "работает.идёт", "работает.пересаживает", "W", "speakers.done+revise", "replant_think"),
+            new("GD-14", "работает.идёт", "возвращается", "W", "speakers.done+revise", "board"),
+            new("GD-15", "работает.пересаживает", "возвращается", "H", "обошёл все", "board"),
+            new("GD-16", "работает.идёт", "возвращается", "T", "4 с без новых кусков", "sow_idle"),
+            new("GD-17", "работает.идёт", "итог", "W", "speakers.failed", "fade"),
+            new("GD-18", "возвращается", "дома", "H", "доехал или долетел", "return_travel"),
+            new("GD-19", "итог", "работает.меняет", "U", "меню знака → собеседник", "edit_scene"),
+            new("GD-20", "работает.меняет", "итог", "H", "посадил", "edit_scene"),
+            new("GD-21", "дома", "итог", "S", "анимация выключена", null),
+        }));
+
+    public static MotionHeroDefinition ZN { get; } = new("ZN",
+        Array.AsReadOnly(new[] { "нет", "растёт", "стоит.у_борозды", "растёт.до_ленты", "стоит.на_ленте", "уходит", "скрыт", "итог.серый", "итог" }),
+        Array.AsReadOnly(new MotionTransition[]
+        {
+            new("ZN-1", "нет", "растёт", "H", "GD-5", "plant"),
+            new("ZN-2", "растёт", "стоит.у_борозды", "H", "вырос", "plant"),
+            new("ZN-3", "стоит.у_борозды", "растёт.до_ленты", "H", "полили", "grow"),
+            new("ZN-4", "растёт.до_ленты", "стоит.на_ленте", "H", "вырос", "grow"),
+            new("ZN-5", "стоит.на_ленте", "уходит", "H", "GD пересаживает или меняет", "sign_cut"),
+            new("ZN-6", "уходит", "растёт", "H", "посадил новый", "sign_grow"),
+            new("ZN-7", "стоит.на_ленте", "итог", "W", "speakers.done+revise", null),
+            new("ZN-8", "итог", "скрыт", "U", "галочка «Собеседники» снята", "sweep"),
+            new("ZN-9", "скрыт", "итог", "U", "галочка «Собеседники» поставлена", "sweep"),
+            new("ZN-10", "нет", "итог.серый", "W", "speakers.failed", "fade"),
+        }));
+
+    public static IReadOnlyList<MotionHeroDefinition> Heroes { get; } = Array.AsReadOnly(new[] { HM, TR, GD, ZN });
 }

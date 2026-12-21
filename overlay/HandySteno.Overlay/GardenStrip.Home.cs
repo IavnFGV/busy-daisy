@@ -15,12 +15,6 @@ public sealed partial class GardenStrip
     internal event Action? LeftHome, CameHome;
     internal event Action<GardenHomeFrame>? HomeChanged;
     private GardenHomeFrame homeFrame;
-    private bool sweepSpeakers = true;
-    private double SweepDuration => 1.6 + HomeDeparture + (Home != null ? .3 + HomeReturn : 0);
-    private bool Sweeping(double now) => now - toggleAt < SweepDuration;
-    private double HomeDeparture => Home != null ? (MotionTimings.Seconds("fold") + MotionTimings.Seconds("flight")) : 0;
-    private double HomeReturn => Home != null ? (MotionTimings.Seconds("flight") + MotionTimings.Seconds("fold")) : 0;
-    private double SweepAge(double now) => now - toggleAt - HomeDeparture;
     private void UpdateHome()
     {
         if (Home == null) return;

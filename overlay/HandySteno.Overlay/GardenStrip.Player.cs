@@ -1,4 +1,4 @@
-using System.Windows;
+﻿using System.Windows;
 
 namespace HandySteno.Overlay;
 
@@ -27,7 +27,6 @@ public sealed partial class GardenStrip
     internal void RestoreDemoProgress()
     {
         scene.Advance(Now);
-        gardener = Math.Min(Position, pieceEnd);
         layoutDirty = true;
     }
 
@@ -38,18 +37,9 @@ public sealed partial class GardenStrip
         model = new GardenData();
         ResetScene();
         ReadyVoice = null;
-        planted.Clear();
         hits.Clear();
-        changedSet.Clear();
-        oldMarks.Clear();
         RefreshPieces();
-        editing = null;
         started = ready = stopped = noSpeech = false;
-        gardener = speakerAt = 0;
-        sowing = false;
-        sowAt = sowDoneAt = sowReturnAt = -10;
-        toggleAt = revisedAt = editAt = -10;
-        sweepSpeakers = showSpeakers;
         selectedSign = 0;
         status = "";
         Wake();
