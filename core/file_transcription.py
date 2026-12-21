@@ -482,6 +482,10 @@ def diarizer_for(settings):
     return OnlineDiarization(speaker_models(settings), **settings.get('diarization_options', {}))
 
 
+def waiting_stages():
+    return [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
+
+
 def stage_reporter(db, state, interval_s=0.25):
     """Writes the state of each model into the file state; the size of a model is written no more than four times a second."""
     written = [0.0]
@@ -522,9 +526,13 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                         with reader(path) as (duration, blocks):
                             state['total'] = duration
                             state['stage'] = 'loading'
-                            state['stages'] = [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
+                            owner = getattr(models, '__self__', None)
+                            warm = isinstance(owner, Loaded) and owner.speech is not None
+                            state.pop('stages', None)
+                            if not warm:
+                                state['stages'] = waiting_stages()
                             checkpoint(db, state)
-                            _reporting.hook = stage_reporter(db, state)
+                            _reporting.hook = None if warm else stage_reporter(db, state)
                             try:
                                 loaded = models(settings)
                             finally:

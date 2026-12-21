@@ -847,6 +847,64 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertNotIn('stages', imported(folder))
         file_transcription.report('speech', 'loading')  # Nobody listens: nothing happens.
 
+    def test_loaded_models_do_not_publish_loading_stages(self):
+        first, second = self.make_import(), self.make_import()
+        loaded = Loaded(lambda _: (Speech(), Words()))
+        self.assertEqual(transcribe(first, self.settings, models=loaded.models, speech_only=True), 0)
+        data = imported(second)
+        data['stages'] = [dict(id='speech', state='loading', done=1, total=2)]
+        with store(second) as db:
+            checkpoint(db, data)
+        seen = []
+
+        def capture(db, state, rows=()):
+            seen.append('stages' in state)
+            checkpoint(db, state, rows)
+
+        with patch('file_transcription.checkpoint', side_effect=capture):
+            self.assertEqual(transcribe(second, self.settings, models=loaded.models, speech_only=True), 0)
+        self.assertTrue(seen)
+        self.assertFalse(any(seen))
+
+    def test_file_queue_reports_model_stages_from_first_cold_running_only(self):
+        _, jobs = self.manual_queue()
+        jobs.start = Workers(spawn=FakeWorker)
+        reports = Mock()
+        jobs.report = reports
+        first, second = self.make_import(), self.make_import()
+        jobs.enqueue(first, imported(first))
+        expected = [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
+        self.assertEqual(reports.call_args.args[0]['stages'], expected)
+        jobs.tick()
+        jobs.tick()  # The worker has not written its first checkpoint yet.
+        self.assertEqual(jobs.last['stages'], expected)
+        data = imported(first)
+        progress = [dict(expected[0], state='loading', done=1, total=2), expected[1]]
+        data['stages'] = progress
+        with store(first) as db:
+            checkpoint(db, data)
+        jobs.tick()
+        self.assertEqual(jobs.last['stages'], progress)
+        self.set_stage(first, 'speech')
+        jobs.tick()
+        self.assertIsNone(jobs.last['stages'])
+        self.complete(first, jobs.process)
+        jobs.tick()
+
+        reports.reset_mock()
+        data = imported(second)
+        data['stages'] = expected
+        with store(second) as db:
+            checkpoint(db, data)
+        jobs.enqueue(second, imported(second))
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(jobs.start.started, 1)
+        self.complete(second, jobs.process)
+        jobs.tick()
+        self.assertTrue(reports.call_args_list)
+        self.assertTrue(all(call.args[0]['stages'] is None for call in reports.call_args_list))
+
     def test_loading_speech_speakers_and_progress_are_durable_and_ordered(self):
         folder = self.make_import()
         seen = []
@@ -1783,6 +1841,7 @@ class WorkerPoolTests(unittest.TestCase):
         workers = self.pool()
         for folder in ('a', 'b', 'c'):
             job = workers(folder, dict(device='NPU'))
+            self.assertEqual(job.cold, folder == 'a')
             job.worker.results[job.request[0]] = 0
             self.assertEqual(job.poll(), 0)
             job.close()
@@ -1805,6 +1864,7 @@ class WorkerPoolTests(unittest.TestCase):
         job.close()
         self.assertTrue(self.spawned[0].closed)
         job = workers('b', {})
+        self.assertTrue(job.cold)
         job.stop_group()
         job.kill()
         self.assertEqual(job.poll(), KILLED)
@@ -1813,7 +1873,7 @@ class WorkerPoolTests(unittest.TestCase):
         job = workers('c', {})
         job.worker.results[job.request[0]] = 0
         job.close()
-        workers('d', dict(device='CPU'))
+        self.assertTrue(workers('d', dict(device='CPU')).cold)
         self.assertTrue(self.spawned[2].closed)
         self.assertEqual(len(self.spawned), 4)
 

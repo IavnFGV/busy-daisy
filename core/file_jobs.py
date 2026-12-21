@@ -13,7 +13,7 @@ from queue import Empty, SimpleQueue
 from archive import NAME, no_speech
 from file_audio import MediaError, hold_source, identify, local_attributes, match, media_kind, open_sound
 from file_process import Job, Workers
-from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
+from file_transcription import DATABASE, checkpoint, create_import, imported, status, store, waiting_stages
 from recording_info import write_info
 from segment import RATE
 from session import new_recording_folder, recording_lock, write_transcript
@@ -58,6 +58,8 @@ class Slot:
         self.speakers_work = False
         self.speakers_revise = None
         self.speakers_reason = None
+        self.cold = False
+        self.old_stages = None
 
 
 class FileJobs:
@@ -115,6 +117,14 @@ class FileJobs:
         folder = slot.folder
         message = ({**self.jobs[folder], 'state': phase} if data is None else
                    dict(call=folder.name, name=Path(data['source']['path']).name, state=phase, **status(data)))
+        if phase == 'running' and message['stage'] == 'loading':
+            # Keep the ring visible until the worker replaces the previous checkpoint.
+            if not message['stages'] or message['stages'] == slot.old_stages:
+                message['stages'] = waiting_stages() if slot.cold else None
+            else:
+                slot.old_stages = None
+        elif phase == 'waiting':
+            message['stages'] = None
         if error is not None:
             message['error'] = dict(code=error.code, message=str(error))
         if message != self.jobs.get(folder):
@@ -273,6 +283,7 @@ class FileJobs:
                         self.finish_silence(slot, data)
                         return
                 slot.starting = True
+                slot.old_stages = data.get('stages')
             process = self.start(slot.folder, settings)
         except Exception:
             with self.lock:
@@ -286,12 +297,15 @@ class FileJobs:
             slot.process = process
             if process is None:
                 return
+            slot.cold = isinstance(process, Job) and process.cold
             if not self.ready(slot) or any(other.stopping for other in self.slots):
                 self.interrupt()
                 return
             if self.work and slot.folder not in self.voices and data['stage'] in ('loading', 'speech'):
                 self.work.started(slot.folder.name, 'text')
                 slot.text_work = True
+            if slot.folder not in self.voices and data['stage'] == 'loading':
+                self.publish(slot, 'running', data)
         try:
             process.send()
         except OSError:
@@ -452,6 +466,11 @@ class FileJobs:
                 self.pending.append(folder)
                 self.publish(slot, 'waiting', data)
             else:
+                slot.old_stages = data.get('stages')
+                if not self.live and data['stage'] == 'loading' and isinstance(self.start, Workers):
+                    slot.cold = True
+                    with suppress(OSError, ValueError, TypeError):
+                        slot.cold = not self.start.warm(self.settings())
                 self.slots.append(slot)
                 self.publish(slot, 'waiting' if self.live else 'running', data)
         return True
