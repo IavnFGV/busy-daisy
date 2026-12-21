@@ -15,7 +15,11 @@ public static class WorkSigns
 
 /// <summary>A piece of voice detection. Overlap has two or more Speakers instead of Speaker.</summary>
 public sealed record WorkSpeakerPiece(
-    double StartS, double EndS, int? Speaker, int[]? Speakers, string Sign = WorkSigns.Unknown);
+    double StartS, double EndS, int? Speaker, int[]? Speakers, string Sign = WorkSigns.Unknown)
+{
+    /// <summary>Whose voice it is, the first one when several talk at once. Null when nobody is sure.</summary>
+    public int? SureVoice => Sign is WorkSigns.Unknown or WorkSigns.Weak ? null : Speaker ?? (Speakers is { Length: > 0 } ? Speakers[0] : null);
+}
 
 /// <summary>One background work over a recording, with all pieces collected so far.</summary>
 public sealed record WorkJob(

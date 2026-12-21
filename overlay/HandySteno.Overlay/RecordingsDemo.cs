@@ -304,6 +304,14 @@ internal sealed partial class RecordingsDemo
         CheckPlayerKeys();
         await Task.Delay(200);
         shot("record-player");
+        // The end of the unroll must look like the scale it turns into.
+        foreach (var (at, part) in new[] { (.45, "middle"), (.89, "landing"), (.999, "end") })
+        {
+            window.HoldUnroll(at);
+            await Task.Delay(120);
+            shot("record-unroll-" + part);
+        }
+        window.HoldUnroll(null);
         window.Player.SpeakersCheck.IsChecked = false;
         CheckReading(!window.Player.Garden.ShowSpeakers, "Галочка скрывает знаки");
         window.Player.SpeakersCheck.IsChecked = true;

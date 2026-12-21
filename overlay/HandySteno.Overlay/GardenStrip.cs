@@ -48,7 +48,11 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private void ResetScene()
     {
-        scene = new GardenScene { Animate = RayMotion.Current.Allows(RayRole.Morph) };
+        scene = new GardenScene
+        {
+            Animate = RayMotion.Current.Allows(RayRole.Morph),
+            ChooseSigns = (pieces, duration) => GardenLayout.Place(pieces, duration, Span, SignWidth).Select(m => m.Start).ToHashSet(),
+        };
         externalWork = false;
         demoSequence = 0;
     }
@@ -67,7 +71,8 @@ public sealed partial class GardenStrip : FrameworkElement
     private string status { get => scene.Message ?? fallbackStatus; set => fallbackStatus = value; }
 
     private readonly List<(GardenMark Mark, Rect Bounds)> hits = [];
-    private const double Ground = 96, Ribbon = 75, Left = 13;
+    private const double Ground = 96, Ribbon = 68, Left = 13, SignWidth = 12;
+    private static double SignY(int level) => Ribbon - level * 20;
     private double Span => Math.Max(1, ActualWidth - Left * 2);
     private double Now => clock.Elapsed.TotalSeconds;
     private bool Animate => scene.Animate;
@@ -287,7 +292,9 @@ public sealed partial class GardenStrip : FrameworkElement
     }
 
     private GardenMark? Hit(Point point) => hits.LastOrDefault(h => h.Bounds.Contains(point)).Mark;
-    private static string Label(GardenMark mark) => mark.Label;
+    /// <summary>The name the person has in the conversation, when it is open.</summary>
+    private string Label(GardenMark mark) =>
+        mark.Speaker != null && SpeakerFeed?.RowsFor(mark) is [var row, ..] ? row.Part.Label : mark.Label;
 
     private int[] Speakers => speakers;
 
@@ -301,8 +308,8 @@ public sealed partial class GardenStrip : FrameworkElement
     {
         if (!layoutDirty && cachedSpan == Span) return;
         layoutDirty = false;
-        cachedSpan = Span;
-        marks = GardenLayout.Place(model.Pieces, model.Duration, Span, 19);
+        if (cachedSpan != Span) { cachedSpan = Span; scene.SignsMoved(); }
+        marks = GardenLayout.Place(model.Pieces, model.Duration, Span, SignWidth);
         int bars = Math.Max(1, (int)(Span / 2));
         barPieces = new WorkSpeakerPiece?[bars];
         nearestChange = new double[bars];

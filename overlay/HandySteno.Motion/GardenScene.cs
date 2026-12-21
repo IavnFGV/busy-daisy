@@ -6,7 +6,7 @@ namespace HandySteno.Motion;
 public sealed class GardenScene
 {
     private readonly ButtonHomeMotion home = new();
-    private GardenerMotion gardener = new();
+    private GardenerMotion gardener;
     private readonly HeroMotion tractor = new(GardenModel.TR, "нет");
     private readonly double?[] peaks = new double?[WorkJob.LoudnessLength];
     private readonly Dictionary<string, string> jobs = new();
@@ -17,6 +17,13 @@ public sealed class GardenScene
     private bool animate = true, done, noSpeech, busy, failed, readyDeparture, speakerRequest;
     private const double QuietPeak = .03;
     private const double NormalSpeed = .25;
+
+    public GardenScene() => gardener = NewGardener();
+    private GardenerMotion NewGardener() => new((pieces, length) => ChooseSigns?.Invoke(pieces, length));
+
+    /// <summary>Starts of the pieces that get a sign. Without it every piece gets one.</summary>
+    public Func<IReadOnlyList<WorkSpeakerPiece>, double, IReadOnlySet<double>>? ChooseSigns { get; init; }
+    public void SignsMoved() => gardener.Choose();
 
     public IReadOnlyList<HeroFrame> Heroes => new[] { home.Frame(now), tractor.Frame(now), gardener.Frame, gardener.Ribbon };
     public IReadOnlyList<SignFrame> Signs => gardener.Signs;
@@ -95,7 +102,7 @@ public sealed class GardenScene
             lastLook = lastSmoke = double.NegativeInfinity;
             jobs.Remove("text");
             jobs.Remove("speakers");
-            gardener = new();
+            gardener = NewGardener();
         }
         sequence = work.Seq;
         if (work.DurationS is double length) duration = Math.Max(0, length);

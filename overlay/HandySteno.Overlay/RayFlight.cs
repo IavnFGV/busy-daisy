@@ -4,6 +4,9 @@ using System.Windows.Media;
 
 namespace HandySteno.Overlay;
 
+/// <summary>The grass of the player in the coordinates of a layer: where its ground starts, how tall and what color each blade is.</summary>
+internal sealed record RayGrass(Point Ground, double Span, double[] Tips, Color[] Colors);
+
 /// <summary>
 /// A layer over the whole window where the ring of a recording flies into the line of the player: <see cref="RayUnroll"/>.
 /// It draws only during the flight and lets the mouse through.
@@ -35,9 +38,8 @@ internal sealed class RayFlight : FrameworkElement
     public Task Completion => completed?.Task ?? Task.CompletedTask;
 
     /// <param name="center">Where the ring starts, in the coordinates of this layer.</param>
-    /// <param name="line">The line of the player, found again each frame: the window may still be laying out.</param>
-    /// <param name="height">Half height of a ray at its place along the recording.</param>
-    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false,
+    /// <param name="grass">The scale of the player, found again each frame: the window may still be laying out.</param>
+    public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<RayGrass?> grass, bool reverse = false,
         Func<(double X, Color Fill)?>? knob = null, Func<Point?>? waiting = null)
     {
         Stop();
@@ -47,7 +49,7 @@ internal sealed class RayFlight : FrameworkElement
         this.reverse = reverse;
         unroll = waiting == null;
         completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height, knob, waiting);
+        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, grass, knob, waiting);
         clock.Restart();
         (played, lastFrame) = (0, null);
         CompositionTarget.Rendering += Tick;
@@ -69,14 +71,16 @@ internal sealed class RayFlight : FrameworkElement
     private double played;
     private TimeSpan? lastFrame;
     private double Raw => played / RayUnroll.Seconds;
-    private double Progress => reverse ? 1 - Raw : Raw;
+    private double Progress => Held ?? (reverse ? 1 - Raw : Raw);
+    /// <summary>Stops the flight at one moment: only for pictures of the demo.</summary>
+    internal double? Held { get; set; }
 
     private void Tick(object? sender, EventArgs e)
     {
         var now = e is RenderingEventArgs rendering ? rendering.RenderingTime : clock.Elapsed;
         if (lastFrame is { } before && now > before) played += Math.Min((now - before).TotalSeconds, 1 / 30.0);
         lastFrame = now;
-        if (Raw >= 1 || !IsVisible || flight?.Line() == null || !RayMotion.Current.Allows(RayRole.Morph)) Stop();
+        if (Raw >= 1 && Held == null || !IsVisible || flight?.Grass() == null || !RayMotion.Current.Allows(RayRole.Morph)) Stop();
         else
         {
             Moved?.Invoke(Progress);
@@ -89,7 +93,7 @@ internal sealed class RayFlight : FrameworkElement
 
     protected override void OnRender(DrawingContext context)
     {
-        if (flight is not { } f || f.Line() is not { } line) return;
+        if (flight is not { } f || f.Grass() is not { } grass) return;
         var palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("SoundOthers"), Argb("Ink"),
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray());
         if (f.Waiting != null)
@@ -108,35 +112,38 @@ internal sealed class RayFlight : FrameworkElement
             }
             return;
         }
-        var (inset, span, count) = RayUnroll.Track(line.Width);
-        var place = new UnrollPlace(f.Center.X, f.Center.Y, line.Top + line.Height / 2 - 8, ActualHeight, line.Left + inset, span, count,
-            Math.Min(2.2, span / count * .49), f.Knob?.Invoke() is { } at ? at.X : null);
-        var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius, f.Height);
+        var place = new UnrollPlace(f.Center.X, f.Center.Y, grass.Ground.Y - 8, ActualHeight, grass.Ground.X, grass.Span, grass.Tips.Length, 1.4,
+            f.Knob?.Invoke() is { } at ? at.X : null);
+        var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius,
+            u => Math.Max(.05, grass.Tips[Math.Clamp((int)(u * grass.Tips.Length), 0, grass.Tips.Length - 1)] / 2));
         var p = frame.Progress;
+        var lean = RaySignShape.Smooth(Math.Clamp((p - .8) / .2, 0, 1));
         // Rays of one color, opacity and width go into one figure: a dozen draws a frame instead of hundreds.
-        var groups = new Dictionary<(uint Argb, int Opacity, int Width), List<RayStroke>>();
+        var groups = new Dictionary<(uint Argb, int Opacity, int Width), List<(RayStroke Ray, double Lean)>>();
         for (var i = 0; i < frame.Rays.Length; i++)
         {
             var u = frame.U[i];
             var own = palette.Speaker(f.Speakers.SpeakerAt(f.Turn == RayTurn.Roll ? 1 - u : u));
-            var bar = palette.Unknown.Mix(palette.Speaker(f.Speakers.SpeakerAt(u)), .45);
+            var blade = grass.Colors[i];
             var ray = frame.Rays[i];
-            var opacity = ray.Opacity * (1 + (.38 - 1) * p);
+            var opacity = ray.Opacity;
             if (opacity <= .01 || ray.Width <= 0) continue;
-            var key = (own.Mix(bar, p).ToArgb(), (int)Math.Round(opacity * 255), (int)Math.Round(ray.Width * 20));
+            var key = (own.Mix(RayColor.FromArgb(0xff000000 | (uint)blade.R << 16 | (uint)blade.G << 8 | blade.B), p).ToArgb(), (int)Math.Round(opacity * 255), (int)Math.Round(ray.Width * 20));
             if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
-            list.Add(ray);
+            // The tips of the grass lean by turns, and so do the rays at the end.
+            list.Add((ray, grass.Tips[i] < 5 ? 0 : (i % 2 == 0 ? .7 : -.7) * lean));
         }
         foreach (var ((argb, opacity, width), rays) in groups)
         {
             var geometry = new StreamGeometry();
             using (var figure = geometry.Open())
-                foreach (var ray in rays)
+                foreach (var (ray, tip) in rays)
                 {
                     var reach = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * ray.Half;
                     var middle = new Point(ray.X, ray.Y);
+                    if (reach.Y > 0) reach = -reach;
                     figure.BeginFigure(middle - reach, false, false);
-                    figure.LineTo(middle + reach, true, false);
+                    figure.LineTo(middle + reach + new Vector(tip, 0), true, false);
                 }
             geometry.Freeze();
             context.DrawGeometry(null, MakePen(argb, opacity / 255.0, width / 20.0), geometry);
@@ -167,6 +174,6 @@ internal sealed class RayFlight : FrameworkElement
         return pen;
     }
 
-    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height,
+    private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<RayGrass?> Grass,
         Func<(double X, Color Fill)?>? Knob, Func<Point?>? Waiting);
 }
