@@ -93,6 +93,7 @@ public partial class MinutesWindow : Window
             CallsPage.IsSeparate = separate.Contains;
             CallsPage.OpenSeparate = separate.Open;
             CallsPage.CloseSeparate = separate.Close;
+            CallsPage.MinutesAsked = ComposeMinutes;
         }
         Intake.Use(client, files, Run);
         Intake.Reading += () =>
@@ -561,6 +562,7 @@ public partial class MinutesWindow : Window
         if (!sameRecord)
         {
             CloseProtocolWindow();
+            Strip.CloseMenu(); // The consent in it was for the recording before.
             shown = client.Id;
             listening.Follow();
             MinutesList.Reset();
@@ -766,11 +768,32 @@ public partial class MinutesWindow : Window
             var speakers = new MenuItem { Header = "Разобрать, кто говорит" };
             speakers.Click += (_, _) => Run(() => client.FindSpeakersAsync(id));
             menu.Items.Add(speakers);
+            if (RecordMinutes.Offered(client))
+            {
+                var minutes = new MenuItem { Header = RecordMinutes.Name, IsEnabled = RecordMinutes.Allowed(client) };
+                if (client.Detached)
+                {
+                    minutes.ToolTip = RecordMinutes.OnlyMain;
+                    ToolTipService.SetShowOnDisabled(minutes, true);
+                }
+                minutes.Click += (_, _) => ComposeMinutes(id);
+                menu.Items.Add(minutes);
+            }
         }
         var remove = new MenuItem { Header = "Удалить запись" };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Transition 80: the menu of the strip below, the same as during a call.</summary>
+    private async void ComposeMinutes(string id)
+    {
+        // The menu that was pressed closes first, and a record opened from its row lands.
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Flight.Completion;
+        if (calls || client.Id != id || !Strip.IsVisible) return;
+        Strip.Compose(RecordMinutes.NeedsSpeakers(client) ? () => client.FindSpeakersAsync(id) : null);
     }
 
     /// <summary>Transitions 74 and 25: the record goes back into its row, then the row plays the usual deletion with «Отменить».</summary>

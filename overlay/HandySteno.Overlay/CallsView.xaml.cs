@@ -162,6 +162,8 @@ public partial class CallsView : UserControl
     internal Func<string, bool>? IsSeparate { get; set; }
     internal Func<string, FrameworkElement, Task>? OpenSeparate { get; set; }
     internal Action<string>? CloseSeparate { get; set; }
+    /// <summary>The recording is open here, now choose who makes its minutes.</summary>
+    internal Action<string>? MinutesAsked { get; set; }
     /// <summary>Opens a record from its row with the usual unrolling, or plainly when the row is not on screen.</summary>
     internal void OpenFromRow(string id)
     {
@@ -396,7 +398,7 @@ public partial class CallsView : UserControl
         else Choose(ShelfFilter.All);
     }
 
-    internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null) => run(async () =>
+    internal void Open(string call, FrameworkElement? sign = null, RaySignState? state = null, Action? then = null) => run(async () =>
     {
         if (changingRow) return;
         if (IsSeparate?.Invoke(call) == true && OpenSeparate != null)
@@ -415,6 +417,7 @@ public partial class CallsView : UserControl
         if (client.Calls?.Any(item => item.Id == call && item.Sort == Kinds.Project) == true) await client.OpenProjectAsync(call);
         else await client.OpenCallAsync(call);
         Opened?.Invoke();
+        then?.Invoke();
     });
 
     private void OpenFile(object sender, RoutedEventArgs e)
@@ -746,6 +749,8 @@ public partial class CallsView : UserControl
                 Line();
                 Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
                 Add("Разобрать, кто говорит", () => list.run(() => list.client.FindSpeakersAsync(id)), !call.Missing && !list.client.Busy);
+                if (list.MinutesAsked != null && RecordMinutes.Offered(call))
+                    Add(RecordMinutes.Name, () => list.Open(id, sign, ring.State, () => list.MinutesAsked(id)), RecordMinutes.Allowed(call, file, list.client.Busy));
                 if (file != null && FileText.Action(file) is var next && next != FileAction.None)
                     Add(StepName(next, file), () => FileBar.Do(next, id, list.client, list.files, list.run, list));
                 if (file != null && FileText.Action(file) != FileAction.Find && FileText.CanFind(file))

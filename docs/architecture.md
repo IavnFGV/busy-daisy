@@ -438,7 +438,7 @@ Ctrl+F открывает поиск по всему открытому разг
 | `rename_speaker` | `speaker`, `name` |
 | `merge_speakers` | `speaker`, `into` |
 | `assign_speaker` | `utterance`, `offset` и одно из: `into` (номер), `new: true`, ничего («не знаю») |
-| `start_minutes` | `provider`, `consent`, `model`, `address`, `place`: что видел пользователь, любое может быть `null`, `earlier`: отправить и сказанное раньше. Включает протокол или меняет модель, в том числе после звонка |
+| `start_minutes` | `provider`, `consent`, `model`, `address`, `place`: что видел пользователь, любое может быть `null`, `earlier`: отправить и сказанное раньше, `call`: `id` записи, на которую дано согласие. Если открыта уже другая — `no_session`, ничего не отправляется. Включает протокол или меняет модель, в том числе после звонка |
 | `stop_minutes`, `pause_minutes` | нет |
 | `resume_minutes` | `held`: отправить и придержанное. Без паузы `held: true` отправляет придержанное раньше |
 | `update_minutes` | нет. Обновить сейчас; после звонка повторяет полный проход |

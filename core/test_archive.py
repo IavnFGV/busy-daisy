@@ -152,6 +152,41 @@ class ArchiveTests(unittest.TestCase):
         self.assertEqual((items['A1']['text'], items['A1']['owner']['label']), ('Встретить машину', 'Я'))
         self.assertNotIn('A2', items)
 
+    def test_minutes_of_a_ready_recording(self):
+        first, second = self.call(minutes=False), self.call(minutes=False)
+        folder = self.recordings.folder / first
+        self.service.command('open_call', dict(call=first))
+        self.assertEqual((self.session['minutes'], self.session['minutes_items']), (None, []))
+        self.refuse('no_consent', 'start_minutes', provider='gemini', earlier=True, call=first)
+        # What was agreed for one recording is of no use for another.
+        self.refuse('no_session', 'start_minutes', provider='gemini', consent=True, earlier=True, call=second)
+        self.assertIsNone(self.session['minutes'])
+        self.assertFalse((folder / 'minutes.json').exists() or (folder / 'minutes-log.jsonl').exists())
+
+        self.service.command('start_minutes', dict(provider='gemini', consent=True, earlier=True, call=first))
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['minutes']['state'] == 'done'))
+        items = self.session['minutes_items']
+        self.assertTrue(items)
+        self.saved(first, lambda data: data['complete'])
+
+        self.service.command('open_call', dict(call=second))
+        self.assertIsNone(self.session['minutes'])
+        self.refuse('no_consent', 'start_minutes', provider='gemini', earlier=True, call=second)
+        self.service.command('open_call', dict(call=first))
+        self.assertEqual((self.session['minutes_items'], self.session['minutes']['state']), (items, 'off'))
+        self.service.command('list_calls', {})
+        self.assertEqual({c['id']: c['minutes'] for c in self.mirror.state['calls']}, {first: True, second: False})
+
+    def test_minutes_of_a_ready_recording_can_be_stopped(self):
+        call = self.call(minutes=False)
+        self.service.connections.pace = 100
+        self.service.command('start_minutes', dict(provider='ollama', earlier=True, call=call))
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['minutes']['state'] in ('updating', 'finishing')))
+        self.assertTrue(self.service.command('stop_minutes', {}))
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session']['minutes']['state'] == 'off'))
+        self.assertEqual(self.session['minutes_items'], [])
+        self.assertFalse((self.recordings.folder / call / 'minutes.json').exists())
+
     def test_a_call_is_deleted_whole_and_nothing_else_is(self):
         first, second = self.call(), self.call()
         beside = self.recordings.folder / 'notes'

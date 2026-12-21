@@ -59,6 +59,12 @@ internal sealed partial class RecordingsDemo
             {
                 processing = "local", devices = new { mic = new[] { new { id = "demo-mic", name = "Демо-микрофон" } }, system = new[] { new { id = "demo-system", name = "Демо-звук" } } }, notices = Array.Empty<object>(),
                 recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
+                minutes_models = new object[]
+                {
+                    new { id = "ollama", name = "Ollama", place = "local", address = "http://localhost:11434", model = "demo", key = (string?)null },
+                    new { id = "gemini", name = "Gemini", place = "cloud", address = "demo.invalid", model = "demo", key = "saved" },
+                    new { id = "claude", name = "Claude", place = "cloud", address = "demo.invalid", model = "demo", key = "none" },
+                },
                 session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
             },
         });
@@ -363,6 +369,8 @@ internal sealed partial class RecordingsDemo
         }
         finally { RayMotion.Current.Windows = animations; }
 
+        await CheckMinutes(theme);
+
         // The same file again.
         window.Import(new([Path.Combine(root, "Лекция 3.mp4")], []));
         await Task.Delay(1200);
@@ -375,6 +383,76 @@ internal sealed partial class RecordingsDemo
         core.Say(new { type = "calls", calls = Array.Empty<object>() });
         await Task.Delay(900);
         shot("list-empty");
+    }
+
+    /// <summary>«Составить протокол»: from a row, without speakers, with a consent, stopped and done.</summary>
+    private async Task CheckMinutes(string theme)
+    {
+        var bar = window.Strip;
+        void Shot(string name) => DemoSnapshot.Save(window, Path.Combine(shots!, $"{name}-{theme}.png"), bar.MenuOpen ? (FrameworkElement)bar.Choices.Child : null);
+        async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 200 && !done(); i++) await Task.Delay(50);
+            await Task.Delay(200);
+        }
+        System.Windows.Controls.Button? Choice(string words) => bar.MenuItems.Children.OfType<System.Windows.Controls.Button>()
+            .FirstOrDefault(button => (button.Content as string ?? System.Windows.Automation.AutomationProperties.GetName(button)).StartsWith(words));
+        void Press(string words) => (Choice(words) ?? throw new InvalidOperationException($"Нет «{words}» в меню протокола."))
+            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        async Task FromRow(string id)
+        {
+            window.Open(calls: true);
+            window.CallsPage.Filter(ShelfFilter.Calls);
+            await Task.Delay(500);
+            var menu = window.CallsPage.OpenRowMenuDemo(id)!;
+            await Task.Delay(250);
+            var item = menu.Items.OfType<System.Windows.Controls.MenuItem>().Single(item => (string)item.Header == RecordMinutes.Name);
+            CheckReading(item.IsEnabled, "«Составить протокол» есть в меню строки");
+            if (id == Unsplit) DemoSnapshot.Save(window, Path.Combine(shots!, $"minutes-row-menu-{theme}.png"), menu);
+            menu.IsOpen = false;
+            item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            await Until(() => bar.MenuOpen);
+            CheckReading(bar.MenuOpen && client.Id == id, "Запись открылась, следом меню протокола");
+        }
+        await FromRow(Unsplit);
+        Shot("minutes-speakers-first");
+        Press("Разобрать, кто говорит");
+        await Until(() => !RecordMinutes.NeedsSpeakers(client));
+        CheckReading(!RecordMinutes.NeedsSpeakers(client) && client.Minutes == null, "Сначала разобраны собеседники, протокол не начат");
+        await FromRow(Unsplit);
+        Shot("minutes-choice");
+        Press("Gemini");
+        await Task.Delay(200);
+        CheckReading(client.Minutes == null, "До согласия ничего не отправлено");
+        Shot("minutes-consent");
+        Press("Отправить весь разговор");
+        await Until(() => client.Minutes is { State: "finishing" });
+        CheckReading(window.MinutesList.WorkingSign.IsVisible, "Ромашка показывает, что протокол собирается");
+        Shot("minutes-working");
+        bar.Compose(null);
+        await Task.Delay(200);
+        Shot("minutes-stop");
+        Press("Остановить");
+        await Until(() => client.Minutes == null);
+        CheckReading(client.MinuteItems.Count == 0 && !window.MinutesList.IsVisible, "Протокол остановлен");
+        bar.Compose(null);
+        Press("Ollama");
+        await Until(() => client.MinuteItems.Count > 0);
+        Shot("minutes-ready");
+        window.Open(calls: true);
+        await Task.Delay(400);
+        window.CallsPage.OpenRow("20000000-zvuk");
+        await Until(() => client.Id == "20000000-zvuk");
+        CheckReading(client.MinuteItems.Count == 0, "У другой записи протокола нет");
+        await FinishPlayerFlight();
+        window.Open(calls: true);
+        await Task.Delay(400);
+        CheckReading(window.CallsPage.OpenRowMenuDemo(Unsplit) is { } done && !done.Items.OfType<System.Windows.Controls.MenuItem>()
+            .Any(item => (string)item.Header == RecordMinutes.Name) && !(done.IsOpen = false), "С готовым протоколом пункта больше нет");
+        window.CallsPage.OpenRow(Unsplit);
+        await Until(() => client.Id == Unsplit);
+        await FinishPlayerFlight();
+        CheckReading(client.MinuteItems.Count > 0, "Протокол остался в записи");
     }
 
     private void Note(string what) =>
@@ -422,7 +500,7 @@ internal sealed partial class RecordingsDemo
         calls.Add(new()
         {
             ["id"] = id, ["started"] = started.ToString("s"), ["length_s"] = job == null ? length : 0, ["bytes"] = 1 << 20, ["sound"] = 1 << 20,
-            ["minutes"] = minutes, ["away"] = false, ["topic"] = topic, ["words"] = null, ["from_file"] = source != null, ["file"] = file,
+            ["minutes"] = minutes, ["away"] = false, ["topic"] = topic, ["words"] = job == null && id != GardenDemoStream.Silence ? Lines[0].Text : null, ["from_file"] = source != null, ["file"] = file,
             ["title"] = title, ["kind"] = kind, ["marked"] = marked,
             ["parts"] = job == null ? parts : null,
             ["frames"] = frame > 0 ? new[] { new { file = "frames/cover.png", at_s = 60, cover = true } } : Array.Empty<object>(),
@@ -479,24 +557,72 @@ internal sealed partial class RecordingsDemo
 
     private Dictionary<string, object?> Find(string id) => calls.First(call => (string)call["id"]! == id);
 
+    // «Составить протокол»: an invented model. In this recording nobody is told apart until the speakers are looked for.
+    private const string Unsplit = "20000000-podryadchik";
+    private bool split;
+    private readonly HashSet<string> composed = [];
+    private readonly Dictionary<string, string> composing = [];
+    private int turn;
+
+    private static object MinutesNow(string state, string provider) => new
+    {
+        state, provider, model = "demo", place = provider == "ollama" ? "local" : "cloud", waiting = 0, held = 0, complete = state == "done",
+        usage = new { requests = 1, cost_usd = (double?)null },
+    };
+
+    private static object[] Items() =>
+    [
+        new { id = "D1", kind = "decision", text = "Прокладывать маршрут так, чтобы линии пересекались пореже", utterance = 0, offset = 0 },
+        new { id = "D2", kind = "decision", text = "Закладывать запас времени на плохую тропу", utterance = 4, offset = 0 },
+    ];
+
+    private object Compose(JsonElement args, int request)
+    {
+        var (call, provider) = (client.Id!, args.GetProperty("provider").GetString()!);
+        if (provider != "ollama" && !args.GetProperty("consent").GetBoolean())
+            return new { type = "reply", id = request, ok = false, error = new { code = "no_consent", message = "Нужно согласие на этот звонок." } };
+        var mine = ++turn;
+        composing[call] = provider;
+        core.Say(new { type = "session", session = new { minutes = MinutesNow("finishing", provider) } });
+        _ = Finish();
+        return new { type = "reply", id = request, ok = true, changed = true };
+
+        async Task Finish()
+        {
+            await Task.Delay(4000);
+            if (mine != turn || !composing.Remove(call)) return;
+            composed.Add(call);
+            Find(call)["minutes"] = true;
+            if (client.Id == call) core.Say(new { type = "session", session = new { minutes = MinutesNow("done", provider), minutes_items = Items() } });
+        }
+    }
+
+    private void StopComposing()
+    {
+        if (client.Id is not { } call) return;
+        composing.Remove(call);
+        core.Say(new { type = "session", session = new { minutes = (object?)null } });
+    }
+
     private object Session(string id)
     {
         var call = Find(id);
         var job = jobs.GetValueOrDefault(id);
         var partial = job != null && (string)job["state"]! != "done";
+        var unsplit = id == Unsplit && !split;
         var lines = id == GardenDemoStream.Silence ? [] : partial ? Lines.Take(4).ToArray() : Lines;
         var names = new[] { "Я", "Ведущий", "Собеседник 2", "Собеседник 3" };
         var utterances = lines.Select((line, i) => new
         {
             id = i,
-            track = line.Speaker == 0 ? Tracks.Mic : Tracks.System,
+            track = line.Speaker == 0 && !unsplit ? Tracks.Mic : Tracks.System,
             parts = new[]
             {
                 new
                 {
                     offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = line.Text,
-                    speaker = partial && line.Speaker != 0 ? null : line.Speaker,
-                    label = partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
+                    speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
+                    label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",
                     reason = (string?)null, overlap = false, manual = false, pending = false, incomplete = false,
                 },
@@ -509,18 +635,11 @@ internal sealed partial class RecordingsDemo
         {
             id, folder = Path.Combine(Recordings, id), past = true, phase = "done", elapsed_s = call["length_s"] is 0 ? (object?)95 : call["length_s"],
             speakers_state = partial ? "pending" : "done",
-            speakers = partial ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
+            speakers = partial || unsplit ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
             utterances, file,
-            minutes = id == "20000000-lekcia" ? new
-            {
-                state = "done", provider = "ollama", model = "demo", place = "local", waiting = 0, held = 0, complete = true,
-                usage = new { requests = 1, cost_usd = (double?)null },
-            } : null,
-            minutes_items = id == "20000000-lekcia" ? new object[]
-            {
-                new { id = "D1", kind = "decision", text = "Прокладывать маршрут так, чтобы линии пересекались пореже", utterance = 0, offset = 0 },
-                new { id = "D2", kind = "decision", text = "Закладывать запас времени на плохую тропу", utterance = 4, offset = 0 },
-            } : Array.Empty<object>(),
+            minutes = composing.TryGetValue(id, out var provider) ? MinutesNow("finishing", provider)
+                : id == "20000000-lekcia" ? MinutesNow("done", "ollama") : null,
+            minutes_items = id == "20000000-lekcia" || composed.Contains(id) ? Items() : [],
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
             frames = call["frames"], loudness = id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
@@ -612,6 +731,16 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
+                    break;
+                case "start_minutes":
+                    reply = demo.Compose(args, id);
+                    break;
+                case "stop_minutes":
+                    demo.StopComposing();
+                    break;
+                case "find_speakers" when args.GetProperty("call").GetString() == Unsplit:
+                    demo.split = true;
+                    if (demo.client.Id == Unsplit) Say(new { type = "session_started", session = demo.Session(Unsplit) });
                     break;
                 case "import_files":
                     reply = new { type = "reply", id, ok = true, changed = true, files = demo.Imported(args.GetProperty("paths")) };
