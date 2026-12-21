@@ -15,7 +15,7 @@ internal static class AppIcon
 
     // The shape of design/logo/handysteno-small.svg, on a field of 16 units, with bolder rays.
     private static readonly Geometry Rays = Shape();
-    private const double Bold = 1.85;
+    private const double Bold = 2.3;
 
     private static Geometry Shape()
     {

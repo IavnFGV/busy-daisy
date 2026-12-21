@@ -361,9 +361,9 @@ public partial class App : Application
     private void PaintIcon()
     {
         var bar = Registry.GetValue(Personalize, "SystemUsesLightTheme", 0) is not 1; // Before the setting appeared the taskbar was dark.
-        var colors = Palette.In(bar);
+        var colors = Palette.Icon(bar);
         (Color First, Color Second) wanted = contrast ? (SystemColors.WindowTextColor, SystemColors.WindowTextColor)
-            : (Brush(colors.Accent).Color, Brush(colors.Others).Color);
+            : (Brush(colors.First).Color, Brush(colors.Second).Color);
         if (picture != null && wanted == IconColors) return;
         IconColors = wanted;
         picture = AppIcon.Make(wanted.First, wanted.Second);
