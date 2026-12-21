@@ -7,10 +7,12 @@ The window runs --models and --speakers with --json and shows the steps itself.
 import argparse
 import getpass
 import hashlib
+import http.client
 import json
 import os
 from pathlib import Path
 import shutil
+import ssl
 import subprocess
 import sys
 import time
@@ -26,6 +28,10 @@ SITE = 'https://huggingface.co'
 PARAKEET = 'istupakov/parakeet-tdt-0.6b-v3-onnx', '36f28a2de19134f6ff12d6fe9da639041b92ae7f'
 GIGAAM = 'ai-sage/GigaAM-v4', '180301a192bb45bc2b2ca122e0d4aab24ffe7a96'
 COMMUNITY = 'pyannote/speaker-diarization-community-1', '3533c8cf8e369892e6b79ff1bf80f7b0286a54ee'
+# Where the same files are now: authors rewrite history and pinned revisions vanish (#184). SHA-256 proves the content.
+# The pairs above stay as they are: they are part of the `ready` mark on every computer.
+MOVED = {PARAKEET: ('a332dd0b85e0d8c8486ef1b833aea3e89213d725',  # Tag onnx-asr-v0.13.
+                    '807c281c25368b8024e1df34c29a03c010a0085e')}
 # Size and SHA-256 of every file.
 FILES = {
     'gigaam': (GIGAAM, {
@@ -102,11 +108,13 @@ def download(source, name, target, size, expected, progress, token=None):
     target.parent.mkdir(parents=True, exist_ok=True)
     part = target.with_name(target.name + '.part')
     opener = urllib.request.build_opener(NoForeignAuthorization())
-    for attempt in range(5):
-        done = part.stat().st_size if part.exists() else 0
+    revisions = list(MOVED.get(source, source[1:]))
+    failures, reason = 0, ''
+    while failures < 5:  # In a row: a long download may break many times and still move on.
+        before = done = part.stat().st_size if part.exists() else 0
         if done >= size:
             break
-        request = urllib.request.Request('{}/{}/resolve/{}/{}'.format(SITE, *source, name))
+        request = urllib.request.Request(f'{SITE}/{source[0]}/resolve/{revisions[0]}/{name}')
         if done:
             request.add_header('Range', f'bytes={done}-')
         if token:
@@ -123,13 +131,26 @@ def download(source, name, target, size, expected, progress, token=None):
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
                 raise SetupError('Hugging Face не дал доступ: нужен ключ и согласие с условиями модели.') from None
-            time.sleep(attempt)
-        except OSError as error:
+            if error.code in (404, 410):
+                revisions.pop(0)
+                if not revisions:
+                    raise SetupError('Файла модели больше нет на Hugging Face. Нужна новая версия Стенографа: '
+                                     'проверьте обновления или напишите нам.') from None
+                continue
+            reason = f'Hugging Face ответил ошибкой {error.code}.'
+        except (OSError, http.client.HTTPException) as error:
             if part.exists() and shutil.disk_usage(part.parent).free < 1 << 20:
                 raise SetupError('На диске кончилось место.') from error
-            time.sleep(attempt)
+            cause = getattr(error, 'reason', error)
+            reason = ('Не удалось проверить сертификат Hugging Face: мешает антивирус, прокси или неверная дата.'
+                      if isinstance(cause, ssl.SSLCertVerificationError) else '')
+        if part.exists() and part.stat().st_size > before:
+            failures = 0
+        else:
+            time.sleep(failures)
+            failures += 1
     if not part.exists() or part.stat().st_size < size:
-        raise SetupError('Связь прервалась. Попробуйте ещё раз, загрузка продолжится с того же места.')
+        raise SetupError(f'{reason or "Связь прервалась."} Попробуйте ещё раз, загрузка продолжится с того же места.')
     if digest(part) != expected:
         part.unlink()
         raise SetupError('Файл скачался с ошибкой. Попробуйте ещё раз.')
@@ -151,7 +172,10 @@ def download_all(wanted, report, token=None):
 
 def run(command, problem):
     # Our own output may be a channel with JSON, so everything else goes to the error output.
-    if subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode:
+    code = subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode
+    if code:
+        # A crash in a library says nothing by itself.
+        print(f'{problem} Код {code & 0xFFFFFFFF:#x}', file=sys.stderr, flush=True)
         raise SetupError(problem)
 
 

@@ -1,8 +1,10 @@
 import hashlib
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import ssl
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
+import urllib.error
 
 import setup
 from test_session import workspace_temp
@@ -15,11 +17,16 @@ class Site(BaseHTTPRequestHandler):
 
     def do_GET(self):
         self.server.seen.append((self.headers['Range'], self.headers['Authorization']))
+        self.server.paths.append(self.path)
+        code = self.server.codes.get(self.path.split('/')[4])
+        if code:
+            self.send_error(code)
+            return
         start = int((self.headers['Range'] or 'bytes=0-')[6:-1])
         self.send_response(206 if start else 200)
         self.send_header('Content-Length', str(len(DATA) - start))
         self.end_headers()
-        self.wfile.write(DATA[start:len(DATA) // 2] if not start else DATA[start:])
+        self.wfile.write(DATA[start:start + self.server.piece])
 
     def log_message(self, *_):
         pass
@@ -29,7 +36,8 @@ class DownloadTests(unittest.TestCase):
     def setUp(self):
         self.folder = self.enterContext(workspace_temp())
         self.server = ThreadingHTTPServer(('127.0.0.1', 0), Site)
-        self.server.seen = []
+        self.server.seen, self.server.paths, self.server.codes = [], [], {}
+        self.server.piece = len(DATA) // 2
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
@@ -55,6 +63,55 @@ class DownloadTests(unittest.TestCase):
         with self.assertRaises(setup.SetupError):
             self.fetch('0' * 64)
         self.assertEqual(list(self.folder.iterdir()), [])
+
+    def test_many_breaks_do_not_stop_a_download_that_moves_on(self):
+        self.server.piece = len(DATA) // 12
+        self.fetch(hashlib.sha256(DATA).hexdigest())
+        self.assertEqual((self.folder / 'model.bin').read_bytes(), DATA)
+        self.assertGreater(len(self.server.seen), 10)
+
+    def test_vanished_revision_is_replaced(self):
+        self.server.codes = {'gone': 404}
+        with patch.object(setup, 'MOVED', {('a/b', 'rev'): ('gone', 'kept')}):
+            self.fetch(hashlib.sha256(DATA).hexdigest())
+        self.assertEqual((self.folder / 'model.bin').read_bytes(), DATA)
+        self.assertEqual(self.server.paths[:2], ['/a/b/resolve/gone/model.bin', '/a/b/resolve/kept/model.bin'])
+
+    def test_missing_file_is_not_called_a_broken_connection(self):
+        self.server.codes = {'rev': 404}
+        with self.assertRaisesRegex(setup.SetupError, 'больше нет на Hugging Face'):
+            self.fetch('0' * 64)
+        self.assertEqual(len(self.server.seen), 1)
+
+    def test_server_error_is_named(self):
+        self.server.codes = {'rev': 503}
+        with self.assertRaisesRegex(setup.SetupError, '503'):
+            self.fetch('0' * 64)
+        self.assertEqual(len(self.server.seen), 5)
+
+    def test_bad_certificate_is_named(self):
+        refused = urllib.error.URLError(ssl.SSLCertVerificationError('unable to get local issuer certificate'))
+        with patch.object(setup.urllib.request.OpenerDirector, 'open', side_effect=refused), \
+                self.assertRaisesRegex(setup.SetupError, 'сертификат'):
+            self.fetch('0' * 64)
+
+
+class ProcessorTests(unittest.TestCase):
+    def test_half_precision_is_avoided_only_where_it_crashes(self):
+        from recognition import cpu_options
+
+        for name, has, expected in (('INTEL(R) XEON(R) PLATINUM 8573C', ['FP32', 'FP16'], 'f32'),
+                                    ('Intel(R) Xeon(R) E5', ['FP32', 'INT8'], None),
+                                    ('Intel(R) Core(TM) Ultra 7', ['FP32', 'FP16'], None)):
+            core = Mock()
+            core.get_property.side_effect = lambda _, key: name if key == 'FULL_DEVICE_NAME' else has
+            self.assertEqual(cpu_options(core, 4).get('INFERENCE_PRECISION_HINT'), expected)
+
+
+class ReadyMarkTests(unittest.TestCase):
+    def test_mark_changes_only_with_the_models(self):
+        # Another value makes every installed copy ask for the models again. Change it only together with the files.
+        self.assertEqual(setup.models_state(), '725c056416abf65d9167d5e14a3a3a8b6c024384a49589103a506a35df25a3ad')
 
 
 if __name__ == '__main__':
