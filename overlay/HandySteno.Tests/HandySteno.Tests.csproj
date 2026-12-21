@@ -10,6 +10,7 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
+    <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuPlacement.cs" Link="MenuPlacement.cs" />
@@ -23,6 +24,7 @@
     <Compile Include="..\HandySteno.Overlay\SilenceDots.cs" Link="SilenceDots.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
     <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\design\motion\model.json" Link="motion-model.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\HandySteno.Overlay\MicText.cs" Link="MicText.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkShape.cs" Link="MicMarkShape.cs" />

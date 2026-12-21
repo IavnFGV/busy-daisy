@@ -16,5 +16,6 @@
   <ItemGroup>
     <Resource Include="app.ico" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
+    <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />
   </ItemGroup>
 </Project>
