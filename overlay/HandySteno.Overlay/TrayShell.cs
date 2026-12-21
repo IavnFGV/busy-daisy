@@ -30,6 +30,9 @@ internal sealed class TrayShell(Func<uint, bool> send)
         return wait;
     }
 
+    /// <summary>The picture is new although the state is not.</summary>
+    public void Repaint() => (shown, refused) = (null, null);
+
     /// <summary>Explorer has started again and knows nothing.</summary>
     public void Forget()
     {

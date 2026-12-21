@@ -84,6 +84,23 @@ internal sealed class RaysGallery : Window
             morph.Children.Add(new MenuIconView { Icon = icon, Morph = p, Width = 48, Height = 48, Margin = new Thickness(10) });
         page.Children.Add(morph);
 
+        var icons = Row("Значок программы на тёмной и светлой панели задач: все цвета, 16, 24 и 32 px");
+        foreach (var dark in new[] { true, false })
+        foreach (var colors in Palettes.Choices.Select(palette => palette.In(dark)))
+        {
+            var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 10), Background = App.Brush(dark ? 0xff202020 : 0xffeeeeee) };
+            foreach (var size in new[] { 16, 24, 32 })
+            {
+                var drawing = new DrawingVisual();
+                using (var canvas = drawing.RenderOpen()) AppIcon.Draw(canvas, size, App.Brush(colors.Accent).Color, App.Brush(colors.Others).Color);
+                var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(drawing);
+                bar.Children.Add(new Image { Source = bitmap, Width = size, Height = size, Margin = new Thickness(10) });
+            }
+            icons.Children.Add(bar);
+        }
+        page.Children.Add(icons);
+
         var buttons = new WrapPanel { Margin = new Thickness(-10, 12, 0, 0) };
         buttons.Children.Add(Button("Перестроить", Reshape));
         buttons.Children.Add(Button("Ход работы заново", Restart));

@@ -31,6 +31,11 @@ public partial class App : Application
     /// <summary>The colors were replaced. Brushes found in code must be found again.</summary>
     public event Action? ThemeChanged;
 
+    /// <summary>The sign for the taskbar and the tray was repainted.</summary>
+    internal event Action? IconChanged;
+    internal (Color First, Color Second) IconColors { get; private set; }
+    private ImageSource? picture;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -38,8 +43,13 @@ public partial class App : Application
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
         ApplyTheme(first: true);
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) => ((Window)window).Icon = picture));
         privacy.Set(Options.HideFromCapture);
-        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyTheme());
+        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            ApplyTheme();
+            PaintIcon(); // The taskbar may change without the windows of programs.
+        });
         RayMotion.Current.User = Options.Animation;
         RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation;
         SystemParameters.StaticPropertyChanged += (_, change) =>
@@ -347,8 +357,23 @@ public partial class App : Application
         return brush;
     }
 
+    /// <summary>The chosen colors, light or dark by the taskbar itself: the theme of the windows may differ from it.</summary>
+    private void PaintIcon()
+    {
+        var bar = Registry.GetValue(Personalize, "SystemUsesLightTheme", 0) is not 1; // Before the setting appeared the taskbar was dark.
+        var colors = Palette.In(bar);
+        (Color First, Color Second) wanted = contrast ? (SystemColors.WindowTextColor, SystemColors.WindowTextColor)
+            : (Brush(colors.Accent).Color, Brush(colors.Others).Color);
+        if (picture != null && wanted == IconColors) return;
+        IconColors = wanted;
+        picture = AppIcon.Make(wanted.First, wanted.Second);
+        foreach (Window window in Windows) if (window.IsLoaded) window.Icon = picture;
+        IconChanged?.Invoke();
+    }
+
     private void ApplyPalette()
     {
+        PaintIcon();
         if (contrast)
         {
             Resources["Accent"] = Solid(SystemColors.HighlightColor);
