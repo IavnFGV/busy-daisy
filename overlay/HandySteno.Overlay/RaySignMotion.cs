@@ -58,6 +58,7 @@ public readonly record struct RaySpeakerPart(int? Speaker, double Share);
 /// <summary>What a sign shows. The number of rays is set once: a sign never changes it.</summary>
 public sealed record RaySignState
 {
+    public string? WorkStage { get; init; }
     public RaySignForm Form { get; init; }
 
     /// <summary>Rays besides the tail: 24 in the logo, 48 while a file is recognised in a list, 72 when it is opened.</summary>
@@ -184,7 +185,7 @@ internal sealed class RaySignMotion
 
     public bool Moving(double now) =>
         now < entered + Morph || shown != Goal(state) || voice > 0 || now < knownAt + GatherWait + GatherTime + Known
-        || Swelling;
+        || Swelling || (Waves && state.WorkStage == "working");
 
     /// <summary>Only work that is going on swells, never a pause, a wait or an error.</summary>
     private bool Swelling => Waves && state is { Working: true, Failed: false, Progress: < 1 }
@@ -232,6 +233,18 @@ internal sealed class RaySignMotion
             switch (state.Form)
             {
                 case RaySignForm.Ring:
+                    if (state.WorkStage is { } stage)
+                    {
+                        var light = ((u - now * .8) % 1 + 1) % 1;
+                        color = stage switch
+                        {
+                            "done" => palette.Others,
+                            "working" when Waves => palette.Unknown.Mix(palette.Accent, Math.Max(.15, 1 - light / .35)),
+                            "working" => palette.Accent,
+                            _ => palette.Unknown,
+                        };
+                        break;
+                    }
                     var own = palette.Work(RaySignShape.RingAngle(count, i)).Mix(palette.Speaker(state.SpeakerAt(u)), known);
                     var at = shown * count - i;
                     var lit = state.Failed ? 0 : tail ? (shown > 0 || state.Progress == null ? 1 : 0) : RaySignShape.Smooth(at / 2);
