@@ -282,9 +282,8 @@ public sealed partial class GardenStrip
 
     private static bool HasUnknown(GardenMark mark)
     {
-        foreach (var piece in mark.Pieces)
-            if (piece.Sign == WorkSigns.Unknown || piece.Speaker == null && (piece.Speakers == null || piece.Speakers.Length == 0)) return true;
-        return false;
+        var piece = mark.Pieces[0];
+        return piece.Sign == WorkSigns.Unknown || piece.Speaker == null && (piece.Speakers == null || piece.Speakers.Length == 0);
     }
 
     private static bool SamePlace(GardenMark a, GardenMark b)

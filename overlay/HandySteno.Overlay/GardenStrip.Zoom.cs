@@ -381,15 +381,24 @@ public sealed partial class GardenStrip
             else Line(dc, brush, Math.Round(1.4 * magnification, 1), new(x, ground), new(x, ground - height));
         }
         if (!showSpeakers) return;
-        var pieces = model.Pieces.Where(p => p.StartS <= gardener && (fish || p.StartS >= zoom.Start && p.StartS <= zoom.End)).ToArray();
+        EnsureLayout();
         double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
         double step = 12 + 6 * largest;
         int levels = Math.Clamp(1 + (int)((box.Height - 32 - 5 * largest) / step), 1, GardenLayout.MaxLevel);
-        var zoomMarks = GardenLayout.Place(pieces, model.Duration, width, 13, t => Map(t) - box.Left, Size, levels);
+        var zoomMarks = fish
+            ? GardenLayout.Place(model.Pieces.Where(p => p.StartS <= gardener).ToArray(), model.Duration, width, 13, t => Map(t) - box.Left, Size, levels)
+            : GardenLayout.PlaceLoupe(marks.Where(m => m.Pieces[0].StartS <= gardener).ToArray(),
+                zoom.Start, zoom.End, width, 13 * largest, t => Map(t) - box.Left);
+        int topLevel = zoomMarks.Select(m => m.Level).DefaultIfEmpty(0).Max();
+        if (!fish && topLevel >= levels)
+        {
+            step = Math.Min(step, (box.Height - 28 - 9 * largest) / topLevel);
+        }
         foreach (var mark in zoomMarks)
         {
             double x = box.Left + mark.X;
             double size = Size(mark.Pieces[0].StartS);
+            if (!fish && topLevel >= levels) size = Math.Min(size, step / 10);
             double y = ground - 28 - mark.Level * step;
             Line(dc, mark.Speakers.Count > 0 ? ColorFor(mark.Speakers[0]) : Muted, .8, new(x, ground), new(x, y));
             dc.PushTransform(new ScaleTransform(size, size, x, y));
