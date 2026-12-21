@@ -61,7 +61,8 @@ public sealed partial class GardenStrip : FrameworkElement
     private double cachedSpan = -1;
     private double[] nearestChange = [];
     private bool layoutDirty = true;
-    private string status = "";
+    private string fallbackStatus = "";
+    private string status { get => scene.Message ?? fallbackStatus; set => fallbackStatus = value; }
 
     private readonly List<(GardenMark Mark, Rect Bounds)> hits = [];
     private const double Ground = 96, Ribbon = 75, Left = 13;
@@ -215,7 +216,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     public void SetQueue(int place)
     {
-        status = place switch { 0 => "", 1 => "В очереди первая", 2 => "В очереди вторая", 3 => "В очереди третья", 4 => "В очереди четвёртая", 5 => "В очереди пятая", _ => $"Место в очереди — {place}" };
+
         if (place == 0 && busy) model.Continue();
         if (place > 0) DemoWork("queued", queue: place);
         Wake();
@@ -224,19 +225,14 @@ public sealed partial class GardenStrip : FrameworkElement
     public void ShowNoSpeech(string reason)
     {
         noSpeech = reason == "silence";
-        if (demoSequence > 0 && !ready) DemoWork("done", reason, job: "text");
-        status = reason switch
-        {
-            "silence" => "Звука нет",
-            "sound" => "Звук есть, но речи не найдено",
-            _ => "Речи не найдено"
-        };
-        Wake();
+        string? previous = scene.Message;
+        scene.ShowNoSpeech(reason);
+        if (previous != scene.Message) Wake();
     }
 
     public void Stop(string state, string? reason)
     {
-        status = model.Stop(state, reason);
+        model.Stop(state, reason);
         stopped = !busy;
         if (failed) layoutDirty = true;
         DemoWork(state, reason);

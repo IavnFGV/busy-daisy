@@ -17,7 +17,7 @@ public sealed class GardenSceneTests
         private int sequence;
         private double at;
 
-        public void Send(string state, string? reason = null, int? from = null, double[]? values = null)
+        public void Send(string state, string? reason = null, int? from = null, double[]? values = null, int place = 2)
         {
             values ??= [];
             if (from is int start)
@@ -25,12 +25,91 @@ public sealed class GardenSceneTests
                 Array.Copy(values, 0, peaks, start, values.Length);
                 at = duration * (start + values.Length) / peaks.Length;
             }
-            scene.Apply(new WorkUpdate(new WorkJob("demo", "loudness", state, reason, state == "queued" ? 2 : 0,
+            scene.Apply(new WorkUpdate(new WorkJob("demo", "loudness", state, reason, state == "queued" ? place : 0,
                 at, duration, ++sequence, (double[])peaks.Clone(), [], []), from, values, [], []));
         }
 
         public void Chunk(int start, int count, double level = .5) =>
             Send("working", from: start, values: Enumerable.Repeat(level, count).ToArray());
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void QueueShowsPlaceUntilWorkStarts(bool animate)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        stream.Send("queued");
+        scene.Advance(10);
+        Assert.Equal("В очереди вторая", scene.Message);
+        Assert.Equal(0, Hero(scene, "HM").PositionSeconds);
+        Assert.Equal(animate ? "дома.ждёт" : "итог", Home(scene));
+        stream.Send("queued", place: 1);
+        Assert.Equal("В очереди первая", scene.Message);
+        stream.Send("working");
+        Assert.Null(scene.Message);
+    }
+
+    [Theory]
+    [InlineData("offline", "Файл в облаке — откройте его, чтобы скачать", true, false)]
+    [InlineData("missing", "Исходного файла нет", true, true)]
+    [InlineData("offline", "Файл в облаке — откройте его, чтобы скачать", false, true)]
+    [InlineData("missing", "Исходного файла нет", false, false)]
+    public void UnavailableRecordingSettlesWithReason(string reason, string message, bool animate, bool queued)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        if (queued) stream.Send("queued");
+        stream.Send("skipped", reason);
+        Assert.Equal(message, scene.Message);
+        Assert.Equal("итог", Tractor(scene));
+        Assert.Equal("итог", Home(scene));
+        if (animate) Assert.Equal(queued ? "TR-19" : reason == "offline" ? "TR-17" : "TR-18", Hero(scene, "TR").TransitionId);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void SkippedSilenceFromStreamShowsFinalWords(bool animate)
+    {
+        var scene = new GardenScene { Animate = animate };
+        var stream = new Stream(scene);
+        stream.Chunk(0, 1000, 0);
+        scene.Advance(2);
+        stream.Send("skipped", "silence");
+        Assert.Equal("Тихо — ничего не слышно", scene.Message);
+        if (animate) scene.Advance(30);
+        Assert.Equal("итог", Tractor(scene));
+        Assert.Equal("итог", Home(scene));
+    }
+
+    [Fact]
+    public void BusyWithoutMotionShowsReasonAndResumes()
+    {
+        var scene = new GardenScene { Animate = false };
+        var stream = new Stream(scene);
+        stream.Chunk(0, 500);
+        stream.Send("skipped", "busy");
+        Assert.Equal("Ждёт: идёт звонок", scene.Message);
+        Assert.Equal("итог", Home(scene));
+        Assert.Equal("итог", Tractor(scene));
+        stream.Send("queued");
+        Assert.Equal("В очереди вторая", scene.Message);
+        stream.Send("working");
+        Assert.Null(scene.Message);
+    }
+
+    [Theory]
+    [InlineData("sound", "Звук есть, а слов не разобрать")]
+    [InlineData("unknown", "Слов не разобрать")]
+    public void NoSpeechRecordingShowsDocumentedWords(string reason, string message)
+    {
+        var scene = new GardenScene { Animate = false };
+        scene.OpenReady(100, new double[1000]);
+        scene.ShowNoSpeech(reason);
+        Assert.Equal(message, scene.Message);
+        Assert.Equal("итог", Home(scene));
     }
 
     [Fact]

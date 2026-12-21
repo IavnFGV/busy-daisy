@@ -174,7 +174,11 @@ public partial class PlayerBar : UserControl
             return;
         }
         // The live scene owns the garden until the call is opened again.
-        if (gardenLive) return;
+        if (gardenLive)
+        {
+            if (client.NoSpeech is { } liveReason) Garden.ShowNoSpeech(liveReason);
+            return;
+        }
         if (client.Loudness is not { Count: > 0 } peaks) return;
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
         if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
