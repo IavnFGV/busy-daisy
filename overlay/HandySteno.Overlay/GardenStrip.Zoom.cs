@@ -98,18 +98,18 @@ public sealed partial class GardenStrip
         zoomOwner = null;
     }
 
-    // The loupe is outside the strip, so its signs show their words in a tooltip opened by hand.
-    private ToolTip? loupeTip;
+    // Both the slider and the loupe can cover the strip, so show the sign tip explicitly.
+    private ToolTip? signTip;
 
-    private void ShowLoupeTip(GardenMark? mark)
+    private void ShowSignTip(GardenMark? mark)
     {
-        if (mark == null) { if (loupeTip != null) loupeTip.IsOpen = false; return; }
-        loupeTip ??= new ToolTip { Placement = PlacementMode.Mouse, PlacementTarget = this };
+        if (mark == null) { if (signTip != null) signTip.IsOpen = false; return; }
+        signTip ??= new ToolTip { Placement = PlacementMode.Mouse, PlacementTarget = this, IsHitTestVisible = false };
         var label = Label(mark);
-        if (loupeTip.IsOpen && Equals(loupeTip.Content, label)) return;
-        loupeTip.IsOpen = false;
-        loupeTip.Content = label;
-        loupeTip.IsOpen = true;
+        if (signTip.IsOpen && Equals(signTip.Content, label)) return;
+        signTip.IsOpen = false;
+        signTip.Content = label;
+        signTip.IsOpen = true;
     }
 
     private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
@@ -133,6 +133,7 @@ public sealed partial class GardenStrip
         var p = e.GetPosition(this);
         if (zoomDragging)
         {
+            ShowSignTip(null);
             dragTime = TimeAt(p);
             (ZoomPreview ?? ZoomSeek)?.Invoke(dragTime);
             return;
@@ -141,11 +142,10 @@ public sealed partial class GardenStrip
         {
             enteredLoupe = true;
             cursorTime = TimeAt(p);
-            ShowLoupeTip(loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark);
+            ShowSignTip(loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark);
             RefreshZoom();
             return;
         }
-        ShowLoupeTip(null);
         if (enteredLoupe && !OnLoupe(p))
         {
             ResetZoom();
@@ -153,12 +153,14 @@ public sealed partial class GardenStrip
         }
         if (!OnScale(p))
         {
+            ShowSignTip(null);
             // Keep the picture while crossing from the scale to the frozen loupe.
             if (zoomFrozen && !Fish && p.Y < 0 && p.Y >= LoupeBounds.Top && p.X >= LoupeBounds.Left && p.X <= LoupeBounds.Right) return;
             ResetZoom();
             return;
         }
-        if (Mouse.LeftButton == MouseButtonState.Pressed) return;
+        if (Mouse.LeftButton == MouseButtonState.Pressed) { ShowSignTip(null); return; }
+        ShowSignTip(Hit(p));
         if (!zoomFrozen)
         {
             if (zoomCenter == null) BeginZoomMotion();
@@ -174,6 +176,7 @@ public sealed partial class GardenStrip
     private void ZoomDown(object sender, MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
+        if (OnScale(p) || OnLoupe(p)) ShowSignTip(null);
         if (e.ChangedButton != MouseButton.Left || ZoomSeek == null || !OnScale(p) && !OnLoupe(p)) return;
         if (!FishActive && !OnLoupe(p) && Embedded && p.Y >= 77) return;
         if (OnLoupe(p) && !zoomFrozen) return;
@@ -203,7 +206,12 @@ public sealed partial class GardenStrip
         var mark = OnLoupe(p) ? loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark : Hit(p);
         if (mark != null)
         {
-            if (!OnLoupe(p)) return; // Existing sign menu on the strip.
+            ShowSignTip(null);
+            if (!OnLoupe(p))
+            {
+                Focus();
+                selectedSign = hits.FindIndex(h => h.Mark == mark);
+            }
             OpenMenu(p, mark);
         }
         else
@@ -292,7 +300,7 @@ public sealed partial class GardenStrip
 
     internal void ResetZoom()
     {
-        ShowLoupeTip(null);
+        ShowSignTip(null);
         if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
         if (zoomCenter == null && zoomPicture == null) return;
         zoomCenter = null;

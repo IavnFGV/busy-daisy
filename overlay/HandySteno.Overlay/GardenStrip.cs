@@ -102,21 +102,6 @@ public sealed partial class GardenStrip : FrameworkElement
             if (Application.Current is App app) app.ThemeChanged -= InvalidateVisual;
             Tick(false);
         };
-        MouseMove += (_, e) =>
-        {
-            var mark = Hit(e.GetPosition(this));
-            ToolTip = mark == null ? null : Label(mark);
-            Cursor = Cursors.Arrow;
-        };
-        MouseRightButtonUp += (_, e) =>
-        {
-            var point = e.GetPosition(this);
-            if (Hit(point) is not { } mark) return;
-            Focus();
-            selectedSign = hits.FindIndex(h => h.Mark == mark);
-            OpenMenu(point);
-            e.Handled = true;
-        };
         KeyDown += (_, e) =>
         {
             if (e.Key == Key.Escape && signMenu?.IsOpen == true) { signMenu.IsOpen = false; escapeZoom = Ctrl; ResetZoom(); e.Handled = true; return; }
