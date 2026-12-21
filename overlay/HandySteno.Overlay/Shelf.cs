@@ -154,6 +154,19 @@ internal static class Shelf
         _ => "",
     };
 
+    /// <summary>The row's state: the work's words, else the no-speech words of a ready call.</summary>
+    /// <param name="call">The row's call.</param>
+    /// <param name="work">The work of the file, if any.</param>
+    /// <param name="busy">A call is being recorded: files wait for its end.</param>
+    /// <param name="place">The queue place of the file, for a waiting one.</param>
+    public static string State(SavedCall call, FileWork? work = null, bool busy = false, int? place = null)
+    {
+        var text = State(work, busy, place);
+        if (text != "" || call.Sort == Kinds.Project || call.Missing || call.Error is not null) return text;
+        // A ready call without speech says so in its row.
+        return call.NoSpeech is { } reason ? NoSpeech.Row(reason) ?? text : text;
+    }
+
     /// <summary>What has been made from the recording.</summary>
     public static string Has(SavedCall call)
     {
