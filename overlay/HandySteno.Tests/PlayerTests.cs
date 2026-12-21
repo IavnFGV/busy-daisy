@@ -112,6 +112,35 @@ public sealed class PlayerTests
     }
 
     [Fact]
+    public void GardenUsesFeedTimesAndSpeakers()
+    {
+        var mine = Row(1, 2, 4, speaker: null, track: Tracks.Mic) with { StartS = 30 };
+        var unknown = Row(2, 5, null, speaker: null);
+        var manual = Row(3, 10, 12, speaker: 2);
+        manual = manual with { Part = manual.Part with { Manual = true } };
+        var weak = Row(4, 14, 15, speaker: 3);
+        weak = weak with { Part = weak.Part with { Certainty = "weak" } };
+        var overlap = Row(5, 16, 17, speaker: 2);
+        overlap = overlap with { Part = overlap.Part with { Overlap = true } };
+        Assert.Equal(new WorkSpeakerPiece[]
+        {
+            new(32, 34, 0, null, WorkSigns.Sure),
+            new(5, 40, null, null, WorkSigns.Unknown),
+            new(10, 12, 2, null, WorkSigns.Manual),
+            new(14, 15, 3, null, WorkSigns.Weak),
+            new(16, 17, 2, null, WorkSigns.Overlap)
+        }, PlayerPlan.GardenSpeakers([mine, unknown, manual, weak, overlap], 40));
+    }
+
+    [Fact]
+    public void UnrollRequiresReadyLoudness()
+    {
+        Assert.False(PlayerPlan.PlaysUnroll(null));
+        Assert.False(PlayerPlan.PlaysUnroll([]));
+        Assert.True(PlayerPlan.PlaysUnroll([0]));
+    }
+
+    [Fact]
     public void SpeedGoesRoundAndIsWrittenTheRussianWay()
     {
         Assert.Equal([1.25, 1.5, 2, 1], new[] { 1, 1.25, 1.5, 2 }.Select(PlayerPlan.NextSpeed));

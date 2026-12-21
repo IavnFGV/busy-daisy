@@ -73,7 +73,7 @@ public sealed class GardenScene
             return;
         }
 
-        if (work.Seq == 1 && sequence > 1 && !busy && tractor.State == "итог")
+        if (work.Seq == 1 && (sequence > 1 || done) && !busy && tractor.State == "итог")
         {
             home.Reconcile("дома", now);
             tractor.Reconcile("нет", now);
@@ -159,7 +159,7 @@ public sealed class GardenScene
         received = Math.Min(peaks.Length, loudness.Count);
         for (int i = 0; i < received; i++) peaks[i] = loudness[i];
         done = true;
-        tractor.Take(20, now);
+        if (tractor.State == "нет") tractor.Take(20, now);
         Settle();
     }
 

@@ -77,6 +77,8 @@ public partial class SettingsWindow : Window
             swatches.Add((palette, first, second));
         }
         (app.Options.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
+        DrawZoomChoice();
+        app.ScaleZoomChanged += DrawZoomChoice;
         themesReady = true;
         DrawSwatches();
         app.ThemeChanged += DrawSwatches;
@@ -124,6 +126,7 @@ public partial class SettingsWindow : Window
         ResetHeaderSign();
         UpdateScreen.Stop();
         app.ThemeChanged -= DrawSwatches;
+        app.ScaleZoomChanged -= DrawZoomChoice;
         app.Privacy.Changed -= DrawCapture;
         RayMotion.Current.Changed -= DrawAnimation;
         Close();
@@ -174,6 +177,13 @@ public partial class SettingsWindow : Window
             ? "Windows не дала спрятать окна: на демонстрации их увидят. Нужна Windows 10 версии 2004 или новее."
             : captureUnsaved ? "Сейчас выбор действует, но сохранить его не удалось. После перезапуска программы проверьте его ещё раз." : "";
         CaptureProblem.Visibility = CaptureProblem.Text != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void DrawZoomChoice() => (app.Options.ScaleZoomMode == "fisheye" ? ZoomFish : ZoomLoupe).IsChecked = true;
+
+    private void ChooseZoom(object sender, RoutedEventArgs e)
+    {
+        if (themesReady) app.ChooseScaleZoom(sender == ZoomFish ? "fisheye" : "loupe");
     }
 
     private bool themesReady;

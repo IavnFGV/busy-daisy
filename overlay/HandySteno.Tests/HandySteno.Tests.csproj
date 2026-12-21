@@ -12,6 +12,12 @@
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
     <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
+    <Compile Include="..\HandySteno.Overlay\ScaleZoom.cs" Link="ScaleZoom.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenLayout.cs" Link="GardenLayout.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenData.cs" Link="GardenData.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenHomeMotion.cs" Link="GardenHomeMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenDemoStream.cs" Link="GardenDemoStream.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenFeed.cs" Link="GardenFeed.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuPlacement.cs" Link="MenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />

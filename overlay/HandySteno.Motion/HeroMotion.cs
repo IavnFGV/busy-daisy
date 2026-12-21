@@ -1,18 +1,22 @@
 namespace HandySteno.Motion;
 
-public sealed record HeroFrame(string Code, string State, double Progress, double PositionSeconds);
+public sealed record HeroFrame(string Code, string State, double Progress, double PositionSeconds)
+{
+    public string? TransitionId { get; init; }
+}
 
 // A reusable clock for a hero's named transitions, including button departures and returns.
 internal class HeroMotion(MotionHeroDefinition definition, string initial)
 {
     public string State { get; private set; } = initial;
+    public string? TransitionId { get; private set; }
     public double Entered { get; private set; }
     public double Duration { get; private set; }
     public double Position { get; set; }
     public double LastEnd => Entered + Duration;
     public bool Complete(double now) => now >= LastEnd;
     public double Progress(double now) => Duration == 0 ? 1 : Math.Clamp((now - Entered) / Duration, 0, 1);
-    public HeroFrame Frame(double now) => new(definition.Code, State, Progress(now), Position);
+    public HeroFrame Frame(double now) => new(definition.Code, State, Progress(now), Position) { TransitionId = TransitionId };
 
     public void Take(int number, double now)
     {
@@ -21,6 +25,7 @@ internal class HeroMotion(MotionHeroDefinition definition, string initial)
             State.StartsWith(transition.From[..^1], StringComparison.Ordinal)))
             throw new InvalidOperationException($"{transition.Id}: cannot leave {State}");
         State = transition.To;
+        TransitionId = transition.Id;
         Entered = now;
         Duration = transition.Timing is null ? 0 : MotionTimings.Seconds(transition.Timing);
     }
@@ -29,6 +34,7 @@ internal class HeroMotion(MotionHeroDefinition definition, string initial)
     public void Reconcile(string state, double now, string? timing = null)
     {
         State = state;
+        TransitionId = null;
         Entered = now;
         Duration = timing is null ? 0 : MotionTimings.Seconds(timing);
     }

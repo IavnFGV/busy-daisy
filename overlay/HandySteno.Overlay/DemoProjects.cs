@@ -13,7 +13,7 @@ internal sealed partial class RecordingsDemo
             Add($"demo-part-{i}", DateTime.Today.AddHours(8).AddMinutes(i), $"Курс по картам. Часть {i}", Kinds.Audio, 95,
                 parts: [[1, .6], [2, .4]]);
         projects["project-demo-lecture"] = ("Курс по картам", ["demo-part-1", "demo-part-2", "demo-part-3"]);
-        projects["project-demo-busy"] = ("Заметки к выставке", ["20000000-intervju", "20000000-zametka"]);
+        projects["project-demo-busy"] = ("Заметки к выставке", ["20000000-intervju", gardenDemo ? "demo-project-failed" : "20000000-zametka"]);
     }
 
     private Dictionary<string, object?> ProjectRow(string id)
@@ -65,6 +65,7 @@ internal sealed partial class RecordingsDemo
         {
             ["past"] = true, ["phase"] = "done", ["read_only"] = true, ["folder"] = null,
             ["elapsed_s"] = row["duration_s"], ["utterances"] = utterances,
+            ["loudness"] = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
             ["speakers"] = new[] { new { id = 1, name = "Ведущий", count = 8 }, new { id = 2, name = "Собеседник 2", count = 4 } },
             ["minutes"] = null, ["minutes_items"] = Array.Empty<object>(),
         };

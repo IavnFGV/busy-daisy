@@ -228,5 +228,13 @@ public sealed class GardenSceneTests
             t => t.GetProperty("s").ValueKind == JsonValueKind.Null ? (double?)null : t.GetProperty("s").GetDouble());
         Assert.Equal(timings.OrderBy(t => t.Key), MotionTimings.Values.OrderBy(t => t.Key));
     }
+    [Fact]
+    public void OpenReadyWithMotionDisabled()
+    {
+        var scene = new GardenScene { Animate = false };
+        scene.OpenReady(10, new double[WorkJob.LoudnessLength]);
+        Assert.All(scene.Heroes, hero => Assert.Equal("итог", hero.State));
+        Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").PositionSeconds);
+    }
 }
 
