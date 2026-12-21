@@ -55,6 +55,9 @@ class Slot:
         self.isolated = False
         self.retry_crash = False
         self.text_work = False
+        self.speakers_work = False
+        self.speakers_revise = None
+        self.speakers_reason = None
 
 
 class FileJobs:
@@ -122,10 +125,13 @@ class FileJobs:
         if self.work:
             folders = [slot.folder for slot in self.slots if slot.process is None] + self.pending
             for position, folder in enumerate(folders, 1):
-                if folder in self.voices:
-                    self.work.queued(folder.name, 'speakers', position, self.voices[folder]['duration'])
-                elif self.jobs[folder]['stage'] in ('loading', 'speech'):
+                if folder not in self.voices and self.jobs[folder]['stage'] in ('loading', 'speech'):
                     self.work.queued(folder.name, 'text', position)
+            folders = [slot.folder for slot in self.slots if not slot.speakers_work and
+                       (slot.folder not in self.voices or slot.process is None)] + self.pending
+            for position, folder in enumerate(folders, 1):
+                duration = self.voices[folder]['duration'] if folder in self.voices else self.jobs[folder]['duration_s']
+                self.work.queued(folder.name, 'speakers', position, duration)
 
     def updates(self, process):
         pieces = getattr(getattr(process, 'worker', process), 'work', None)
@@ -152,6 +158,19 @@ class FileJobs:
                 if 'revise' in item:
                     self.voices[folder]['revise'] = item['revise']
                 else:
+                    self.work.add(call, job, **item)
+                continue
+            slot = next((slot for slot in self.slots if slot.folder.name == call), None)
+            if slot is not None and job == 'speakers':
+                if item.get('state') == 'skipped':
+                    slot.speakers_reason = item['reason']
+                    continue
+                if not slot.speakers_work:
+                    self.work.started(call, job, item.get('duration_s'))
+                    slot.speakers_work = True
+                if 'revise' in item:
+                    slot.speakers_revise = item['revise']
+                elif item.get('state') != 'working':
                     self.work.add(call, job, **item)
         self.work.flush()
 
@@ -305,6 +324,7 @@ class FileJobs:
                 data = dict(data, stage='done', total=duration, position=position, done=position, error=None)
                 with store(slot.folder) as db:
                     checkpoint(db, data)
+        slot.speakers_reason = 'silence'
         self.finish(slot, 'done', data)
 
     def reap(self, slot, result):
@@ -368,6 +388,10 @@ class FileJobs:
             if retry and not data['error'] and data['stage'] != 'done' and self.work and slot.text_work:
                 self.work.finish(slot.folder.name, 'text', 'skipped', 'busy')
                 slot.text_work = False
+            if retry and not data['error'] and data['stage'] != 'done' and self.work:
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+                slot.speakers_work = False
+                slot.speakers_revise = slot.speakers_reason = None
             if data['stage'] == 'done':
                 self.finish(slot, 'done', data)
             elif not retry or data['error']:
@@ -387,6 +411,18 @@ class FileJobs:
             self.work.finish(slot.folder.name, 'text',
                              'done' if phase == 'done' else 'skipped' if phase == 'paused' else 'failed',
                              None if phase == 'done' else 'busy' if phase == 'paused' else 'error')
+        if voice is None and self.work:
+            code = ((data or {}).get('error') or {}).get('code')
+            reason = slot.speakers_reason if phase == 'done' and not code else None
+            if phase == 'paused' or (error is not None and error.code == 'busy'):
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+            elif phase != 'done' or code:
+                self.work.finish(slot.folder.name, 'speakers', 'failed',
+                                 code if code in ('offline', 'missing') else 'error')
+            elif reason:
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', reason)
+            else:
+                self.work.finish(slot.folder.name, 'speakers', 'done', revise=slot.speakers_revise)
         if voice is not None:
             if self.work:
                 code = (data or {}).get('error') or {}
@@ -509,6 +545,7 @@ class FileJobs:
                     self.work.finish(folder.name, 'speakers', 'skipped', 'busy')
                 elif self.work:
                     self.work.finish(folder.name, 'text', 'skipped', 'busy')
+                    self.work.finish(folder.name, 'speakers', 'skipped', 'busy')
                 self.positions()
                 self.jobs[folder] = {**self.jobs[folder], 'state': 'paused'}
                 self.report(self.jobs[folder])

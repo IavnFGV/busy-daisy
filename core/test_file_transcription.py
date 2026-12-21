@@ -978,6 +978,82 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             label(rows, iter(blocks), Revising(), complete=lambda timeline: [])
             self.assertEqual(Revising.calls, 1)
 
+    def test_new_file_streams_speakers_after_text(self):
+        service, jobs = self.manual_queue()
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        process.poll.return_value = None
+        jobs.start = Mock(return_value=process)
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual([item['state'] for item in self.events.work_updates
+                          if item['job'] == 'speakers' and item['call'] == call], ['queued'])
+        replies = []
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Speakers()):
+            serve_files([json.dumps(dict(id=1, folder=str(folder), settings=dict(diarization_models='fake')))],
+                        replies.append, loaded=Loaded(lambda _: (Speech(), Words()), lambda _: object()))
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        for reply in replies[:-1]:
+            process.work.put(reply['work'])
+        process.poll.return_value = 0
+        jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call]
+        voices = [item for item in messages if item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in voices[:2]], ['queued', 'working'])
+        self.assertEqual(voices[1]['duration_s'], 39)
+        self.assertLess(next(i for i, item in enumerate(messages) if item['job'] == 'text' and item['state'] == 'done'),
+                        messages.index(voices[1]))
+        self.assertTrue(any(item.get('add', {}).get('speakers') for item in voices[2:-1]))
+        self.assertEqual(voices[-1]['state'], 'done')
+        self.assertEqual(voices[-1]['revise']['speakers'], [
+            dict(start_s=row['start'], end_s=row['end'], speaker=row['speaker_id'],
+                 sign='unknown' if row['speaker_id'] is None else 'weak' if row['speaker_level'] == 'weak' else 'sure')
+            for row in load_utterances(folder / 'session.json')])
+
+    def test_new_silent_file_skips_speakers(self):
+        service, jobs = self.manual_queue()
+        call = service.import_file(str(self.path))['call']
+        jobs.start = Mock(side_effect=AssertionError('silent file started'))
+        with patch('file_jobs.no_speech', return_value='silence'):
+            jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in messages], ['queued', 'skipped'])
+        self.assertEqual(messages[-1]['reason'], 'silence')
+        jobs.start.assert_not_called()
+
+    def test_new_file_speakers_retry_then_fail(self):
+        service, jobs = self.manual_queue()
+        first, second = Mock(), Mock()
+        for process in (first, second):
+            process.worker = process
+            process.work = SimpleQueue()
+            process.poll.return_value = None
+        first.kill.side_effect = lambda: setattr(first.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[first, second])
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), speech_only=True), 0)
+        first.work.put(dict(call=call, job='text', state='done'))
+        first.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        jobs.live = False
+        jobs.tick()
+        second.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        self.assertEqual(transcribe(folder, self.settings, diarizer=Mock(side_effect=RuntimeError)), 0)
+        second.poll.return_value = 0
+        jobs.tick()
+        voices = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([(item['state'], item.get('reason'), item['seq']) for item in voices],
+                         [('queued', None, 1), ('working', None, 2), ('skipped', 'busy', 3),
+                          ('queued', None, 1), ('working', None, 2), ('failed', 'error', 3)])
+        self.assertEqual(imported(folder)['stage'], 'done')
+        self.assertEqual(imported(folder)['error']['code'], 'speakers')
+
     def test_find_speakers_command_and_live_retry(self):
         service, jobs = self.manual_queue()
         service.media_jobs.closed.set()

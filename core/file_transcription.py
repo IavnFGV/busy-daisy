@@ -367,6 +367,13 @@ def label(rows, blocks, engine, report=lambda position: None, *, pieces=None, co
 
 
 
+def speaker_piece(row):
+    speaker = row['speaker_id']
+    sign = ('manual' if row['speaker_manual'] else 'unknown' if speaker is None else
+            'weak' if row['speaker_level'] == 'weak' else 'sure')
+    return dict(start_s=row['start'], end_s=row['end'] or row['start'], speaker=speaker, sign=sign)
+
+
 def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=lambda piece: None):
     with store(folder) as db:
         state = state_of(db)
@@ -416,16 +423,10 @@ def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=la
                 result['speaker'] = timeline.label(speaker) + ('?' if result['speaker_level'] == 'weak' else '')
                 return result
 
-            def piece(row):
-                speaker = row['speaker_id']
-                sign = ('manual' if row['speaker_manual'] else 'unknown' if speaker is None else
-                        'weak' if row['speaker_level'] == 'weak' else 'sure')
-                return dict(start_s=row['start'], end_s=row['end'] or row['start'], speaker=speaker, sign=sign)
-
             def progress(edge, timeline):
                 ready = []
                 while pending and (pending[0]['end'] or pending[0]['start']) * RATE <= edge:
-                    ready.append(piece(annotate(pending.popleft(), timeline)))
+                    ready.append(speaker_piece(annotate(pending.popleft(), timeline)))
                 emit(dict(job='speakers', at_s=edge / RATE, duration_s=duration, speakers=ready))
 
             with hold_source(state['source']), reader(state['source']['path']) as (_, blocks):
@@ -442,7 +443,7 @@ def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=la
                 code='speakers', message='Не удалось различить собеседников. Текст сохранён.')
             checkpoint(db, state)
             return 1
-        emit(dict(job='speakers', revise={'speakers': [piece(row) for row in result]}))
+        emit(dict(job='speakers', revise={'speakers': [speaker_piece(row) for row in result]}))
         return 0
 
 
@@ -536,13 +537,22 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                         return 0
                     rows = [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))]
                     if settings.get('diarization_models') and rows:
+                        emit(dict(job='speakers', state='working', duration_s=state['total']))
+                        pending = deque(rows)
+
+                        def progress(edge, timeline):
+                            ready = []
+                            while pending and (pending[0]['end'] or pending[0]['start']) * RATE <= edge:
+                                ready.extend(speaker_piece(part) for part in timeline.partition(pending.popleft()))
+                            emit(dict(job='speakers', at_s=edge / RATE, duration_s=state['total'], speakers=ready))
+
                         checkpoint(db, state)  # Forgets the place of an interrupted pass.
                         try:
                             engine = diarizer(settings)
                             report = voices_progress(db, state)
                             report(0)
                             with reader(path) as (_, blocks):
-                                rows = label(rows, blocks, engine, report)
+                                rows = label(rows, blocks, engine, report, pieces=progress)
                         except MediaError:
                             raise
                         except Exception:
@@ -553,6 +563,10 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 with db:
                     db.execute('DELETE FROM transcript')
                     db.execute('UPDATE state SET data = ?', (json.dumps(state, ensure_ascii=False),))
+                if not rows:
+                    emit(dict(job='speakers', state='skipped', reason='silence'))
+                elif settings.get('diarization_models') and not state['error']:
+                    emit(dict(job='speakers', revise={'speakers': [speaker_piece(row) for row in rows]}))
                 return 0
             except Exception as error:
                 # Only durable checkpoints may advance the cursor after a failed write.
@@ -619,7 +633,8 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
                         code = find_speakers(folder, settings, diarizer=loaded.diarizer,
                                              emit=lambda piece: emit(folder, piece))
                     else:
-                        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True)
+                        code = work(folder, settings, models=loaded.models, diarizer=loaded.diarizer, locked=True,
+                                    emit=lambda piece: emit(folder, piece))
                 if code or (imported(folder) or {}).get('error'):
                     loaded.speakers = None
             except Exception:
