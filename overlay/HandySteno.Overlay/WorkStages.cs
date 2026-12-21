@@ -87,7 +87,7 @@ public sealed class WorkStages : UserControl
         if (Visibility != Visibility.Visible || fading) return;
         if (!RayMotion.Current.Allows(RayRole.Morph)) { Hide(); return; }
         fading = true;
-        var fade = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(.4));
+        var fade = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(HandySteno.Motion.MotionTimings.Seconds("stages-fade")));
         fade.Completed += (_, _) => { if (fading) Hide(); };
         BeginAnimation(OpacityProperty, fade);
     }

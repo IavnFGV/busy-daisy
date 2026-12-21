@@ -50,6 +50,7 @@ public static class MotionTimings
             ["sign_grow"] = 0.45,
             ["edit_scene"] = 1.2,
             ["sweep"] = 1.6,
+            ["stages-fade"] = 0.35,
             ["sow_idle"] = 4,
             ["fade"] = 0.45,
             ["morph"] = 0.9,

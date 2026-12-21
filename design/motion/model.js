@@ -3841,25 +3841,25 @@ window.MOTION = {
      "id": "работает.ждёт",
      "text": "значок Muted, «ждёт» или «после текста», полоса пустая",
      "ref": "file-progress.html · case=warm",
-     "code": "нет"
+     "code": "WorkStages.cs"
     },
     {
      "id": "работает.идёт",
      "text": "по значку бежит свет лучей, полоса растёт с at_s, справа «22:32 из 48:00 · примерно 3 мин»",
      "ref": "file-progress.html · case=warm&at=150",
-     "code": "нет"
+     "code": "WorkStages.cs"
     },
     {
      "id": "работает.готово",
      "text": "значок и полоса цвета To, «готово» или «не нужно: речи нет»",
      "ref": "file-progress.html · case=silence",
-     "code": "нет"
+     "code": "WorkStages.cs"
     },
     {
      "id": "уходит",
      "text": "вся работа готова: блок затухает, внизу появляется плеер",
      "ref": "file-progress.html · конец",
-     "code": "нет"
+     "code": "WorkStages.cs"
     },
     {
      "id": "итог",
@@ -3880,7 +3880,7 @@ window.MOTION = {
      },
      "time": "none",
      "off": "то же",
-     "status": "макет"
+     "status": "есть"
     },
     {
      "id": "ES-2",
@@ -3893,7 +3893,7 @@ window.MOTION = {
      },
      "time": "none",
      "off": "без бегущего света",
-     "status": "макет"
+     "status": "есть"
     },
     {
      "id": "ES-3",
@@ -3906,7 +3906,7 @@ window.MOTION = {
      },
      "time": "none",
      "off": "то же",
-     "status": "макет"
+     "status": "есть"
     },
     {
      "id": "ES-4",
@@ -3919,7 +3919,7 @@ window.MOTION = {
      },
      "time": "none",
      "off": "то же",
-     "status": "макет"
+     "status": "есть"
     },
     {
      "id": "ES-5",
@@ -3932,7 +3932,7 @@ window.MOTION = {
      },
      "time": "stages-fade",
      "off": "сразу итог",
-     "status": "макет"
+     "status": "есть"
     },
     {
      "id": "ES-6",
@@ -3945,7 +3945,7 @@ window.MOTION = {
      },
      "time": "stages-fade",
      "off": "сразу итог",
-     "status": "макет"
+     "status": "есть"
     }
    ],
    "part": "window"
@@ -4751,7 +4751,7 @@ window.MOTION = {
   {
    "id": "stages-fade",
    "s": 0.35,
-   "where": "design/file-progress.html (#171)",
+   "where": "WorkStages.cs, MotionTimings.cs",
    "question": null,
    "part": "window"
   }
