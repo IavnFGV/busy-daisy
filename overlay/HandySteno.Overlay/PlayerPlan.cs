@@ -99,6 +99,21 @@ internal static class PlayerPlan
         return heard;
     }
 
+    public static bool PlaysUnroll(IReadOnlyList<double>? loudness) => loudness is { Count: > 0 };
+
+    public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
+        .Where(row => row.Utterance >= 0)
+        .Select(row =>
+        {
+            int? speaker = row.Mine ? 0 : row.Part.Speaker;
+            var sign = row.Part.Manual ? WorkSigns.Manual : speaker == null ? WorkSigns.Unknown
+                : row.Part.Overlap ? WorkSigns.Overlap
+                : row.Part.Certainty == "weak" ? WorkSigns.Weak : WorkSigns.Sure;
+            return new WorkSpeakerPiece(row.Start, row.End ?? length, speaker, null, sign);
+        })
+        .Where(piece => piece.EndS >= piece.StartS)
+        .ToArray();
+
     /// <summary>The speaker whose color the sign takes: whoever is heard now. Null for me or nobody known.</summary>
     public static int? Voice(IReadOnlyList<FeedRow> feed, double position) =>
         Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.End is not { } end || position <= end + 1)

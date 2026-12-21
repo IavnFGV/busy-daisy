@@ -18,6 +18,7 @@ internal sealed class RayFlight : FrameworkElement
     private RayTurn? last;
     private Flight? flight;
     private bool reverse;
+    private bool unroll;
     private TaskCompletionSource? completed;
 
     public RayFlight()
@@ -30,21 +31,23 @@ internal sealed class RayFlight : FrameworkElement
     public event Action<double>? Moved;
 
     public bool Flying => flight != null;
+    public bool Unrolling => Flying && unroll;
     public Task Completion => completed?.Task ?? Task.CompletedTask;
 
     /// <param name="center">Where the ring starts, in the coordinates of this layer.</param>
     /// <param name="line">The line of the player, found again each frame: the window may still be laying out.</param>
     /// <param name="height">Half height of a ray at its place along the recording.</param>
     public void Start(Point center, double radius, IReadOnlyList<RaySpeakerPart> speakers, Func<Rect?> line, Func<double, double> height, bool reverse = false,
-        Func<(double X, Color Fill)?>? knob = null)
+        Func<(double X, Color Fill)?>? knob = null, Func<Point?>? waiting = null)
     {
         Stop();
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
         var turn = reverse && last is { } opened ? opened : RayUnroll.Choose(last, Random.Shared);
         last = turn;
         this.reverse = reverse;
+        unroll = waiting == null;
         completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height, knob);
+        flight = new Flight(turn, center, radius, new RaySignState { Speakers = speakers }, line, height, knob, waiting);
         clock.Restart();
         (played, lastFrame) = (0, null);
         CompositionTarget.Rendering += Tick;
@@ -89,6 +92,22 @@ internal sealed class RayFlight : FrameworkElement
         if (flight is not { } f || f.Line() is not { } line) return;
         var palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("SoundOthers"), Argb("Ink"),
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray());
+        if (f.Waiting != null)
+        {
+            if (f.Waiting() is not { } destination) return;
+            var travel = RaySignShape.Smooth(Progress);
+            var center = f.Center + (destination - f.Center) * travel;
+            var radius = f.Radius + (8 - f.Radius) * travel;
+            var rays = RaySignShape.Ring(RaySignShape.LogoBars);
+            for (var i = 0; i < rays.Length; i++)
+            {
+                var ray = rays[i];
+                var color = palette.Speaker(f.Speakers.SpeakerAt((double)i / rays.Length)).Mix(palette.Accent, travel);
+                Stroke(context, ray with { X = center.X + ray.X * radius, Y = center.Y + ray.Y * radius,
+                    Half = ray.Half * radius, Width = ray.Width * radius }, color, 1);
+            }
+            return;
+        }
         var (inset, span, count) = RayUnroll.Track(line.Width);
         var place = new UnrollPlace(f.Center.X, f.Center.Y, line.Top + line.Height / 2 - 8, ActualHeight, line.Left + inset, span, count,
             Math.Min(2.2, span / count * .49), f.Knob?.Invoke() is { } at ? at.X : null);
@@ -149,5 +168,5 @@ internal sealed class RayFlight : FrameworkElement
     }
 
     private sealed record Flight(RayTurn Turn, Point Center, double Radius, RaySignState Speakers, Func<Rect?> Line, Func<double, double> Height,
-        Func<(double X, Color Fill)?>? Knob);
+        Func<(double X, Color Fill)?>? Knob, Func<Point?>? Waiting);
 }

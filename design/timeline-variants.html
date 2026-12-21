@@ -1,0 +1,503 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Фоновая работа · Стенограф</title>
+<style>
+:root{color-scheme:light;--page:#f0ede8;--surface:#fbfaf8;--raised:#fff;--ink:#171513;--muted:#635d57;--line:#d5d0ca;--accent:#2b46c4;--on-accent:#fff;--width:420px}
+:root[data-theme=dark]{color-scheme:dark;--page:#141312;--surface:#1d1c1b;--raised:#2a2827;--ink:#f6f3ef;--muted:#b3aba3;--line:#403d39;--accent:#9db0ff;--on-accent:#0c1433}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);background:var(--page);font:15px/1.45 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+header{padding:24px 20px 14px}
+h1{font-size:20px;margin:0 0 6px;font-weight:600}
+p{margin:0;color:var(--muted);font-size:13px}
+.tools{display:flex;flex-wrap:wrap;align-items:center;gap:12px 20px;margin-top:16px}
+label{display:inline-flex;align-items:center;gap:7px;font-size:13px;color:var(--muted)}
+select,button{font:inherit;font-size:13px;border:1px solid var(--line);border-radius:8px;background:var(--raised);color:var(--ink);min-height:34px;padding:0 10px}
+button{background:var(--accent);color:var(--on-accent);border:0;cursor:pointer;font-weight:600}
+input{accent-color:var(--accent)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+.scroll{overflow-x:auto;padding:0 20px 26px}
+table{border-collapse:separate;border-spacing:12px 10px;table-layout:fixed;width:max-content;margin-left:-12px}
+th,td{text-align:left;vertical-align:top;padding:0;font-weight:400}
+thead th{font-weight:600;font-size:17px;padding-bottom:2px}
+.row-title{width:156px;min-width:156px;max-width:156px;position:sticky;left:0;background:var(--page);z-index:1;vertical-align:middle;font-size:13px;font-weight:600;padding:8px 12px 8px 0}
+.column{width:var(--width)}
+.window{position:relative;width:var(--width);background:var(--surface);outline:1px solid var(--line);border-radius:8px;overflow:hidden}
+canvas{display:block;width:100%;height:51px}
+.status{height:13px;line-height:13px;padding:0 13px;color:var(--muted);font-size:13px;white-space:nowrap;letter-spacing:-.12px;font-variant-numeric:tabular-nums}
+.offline .status{position:relative;top:-23px}
+.list-row{margin-top:5px;width:372px;background:var(--surface);outline:1px solid var(--line);border-radius:6px;padding:6px 13px;font-size:13px;display:grid;grid-template-columns:1fr auto;gap:3px 8px;align-items:center}
+.list-row small{color:var(--muted);font-size:12px}
+.mini{display:flex;align-items:center;gap:2px;height:7px;grid-column:1/-1}
+.mini i{display:block;width:2px;border-radius:1px;background:var(--muted);opacity:.28}
+.notes{font-size:13px;color:var(--muted);max-width:var(--width);padding-top:4px}
+.notes strong{color:var(--ink);font-weight:600}
+.legend{margin-top:12px;display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;font-size:13px;color:var(--muted)}
+.legend i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;background:var(--swatch)}
+</style>
+</head>
+<body>
+<header>
+  <h1>Фоновая работа над записью</h1>
+  <p>Одна выдуманная запись на 40 минут, четыре варианта полосы в размере окна. Время работы ускорено. Справа можно прокрутить остальные столбцы.</p>
+  <div class="tools">
+    <label>Тема <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+    <label>Ширина окна <select id="width"><option>372</option><option selected>420</option><option>900</option></select></label>
+    <label><input id="reduced" type="checkbox"> Анимации Windows выключены</label>
+    <label>Скорость потока <input id="speed" type="range" min="0.25" max="3" step="0.25" value="1"><output id="rate">×1</output></label>
+    <button id="restart" type="button">Начать заново</button>
+  </div>
+  <div class="legend" id="legend"></div>
+</header>
+<div class="scroll" tabindex="0" aria-label="Сравнение вариантов, горизонтальная прокрутка">
+  <table id="matrix">
+    <thead><tr><th class="row-title" scope="col">Ситуация</th><th scope="col" class="column">A · Только полоса</th><th scope="col" class="column">B · Хвост ведёт</th><th scope="col" class="column">C · Ромашка и знаки</th><th scope="col" class="column">D · Сцена</th></tr></thead>
+    <tbody></tbody>
+    <tfoot><tr><th class="row-title" scope="row">Что выбрать</th>
+      <td class="notes"><strong>Самая тихая.</strong> Видно, сколько уже сделано. Две работы легко перепутать.</td>
+      <td class="notes"><strong>Живой край.</strong> Рисунок объясняет рост полосы. На узком окне две ромашки могут мешать друг другу.</td>
+      <td class="notes"><strong>Есть подсказки о голосах.</strong> Сомнительные места заметны. В 12 пикселях знаки трудно различить.</td>
+      <td class="notes"><strong>Две разные работы видны сразу.</strong> Трактор и ромашка рассказывают историю. Сцена отвлекает от текста записи.</td>
+    </tr></tfoot>
+  </table>
+</div>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TOTAL = 2400, TAU = Math.PI * 2, LOGO = 24, TAIL = TAU * 15 / LOGO;
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
+const clockText = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+const PAL = {
+  light: { s: ['#2b46c4', '#00808c', '#b53700'], rest: '#635d57', accent: '#2b46c4', to: '#00808c', paper: '#fbfaf8' },
+  dark: { s: ['#9db0ff', '#63d6d6', '#ff8a5c'], rest: '#b3aba3', accent: '#9db0ff', to: '#63d6d6', paper: '#1d1c1b' }
+};
+const palette = () => PAL[$('theme').value];
+
+/* Invented recording: 1000 peaks and speaker spans. */
+const changes = [
+  [0,1,'sure'], [98,2,'sure'], [195,1,'sure'], [283,2,'sure'], [379,3,'sure'],
+  [466,1,'sure'], [557,3,'weak'], [648,3,'sure'], [737,1,'sure'], [831,2,'sure'],
+  [921,null,'unknown'], [1012,3,'sure'], [1104,1,'overlap',3], [1194,2,'sure'],
+  [1287,1,'weak'], [1376,3,'sure'], [1470,1,'sure'], [1559,2,'manual'],
+  [1652,3,'sure'], [1741,null,'unknown'], [1834,1,'sure'], [1925,2,'weak'],
+  [2018,3,'sure'], [2108,2,'sure'], [2201,1,'sure']
+];
+const spans = changes.map(([start_s,speaker,sign,other], i) => ({
+  start_s, end_s: changes[i+1]?.[0] ?? TOTAL, speaker, sign,
+  ...(sign === 'overlap' ? {speakers:[speaker,other]} : {})
+}));
+const hash = i => { const x = Math.sin(i * 127.1 + 311.7) * 43758.5453; return x - Math.floor(x); };
+const vnoise = x => { const i = Math.floor(x); return lerp(hash(i),hash(i+1),ease(x-i)); };
+const peaks = Array.from({length:1000}, (_,i) => {
+  const t = (i+.5)*TOTAL/1000;
+  const dip = Math.min(1, ...spans.map(s => .12 + .88*ease(clamp(Math.abs(t-s.start_s)/9))));
+  return clamp((.08+.87*vnoise(t/11)) * dip);
+});
+
+const situations = ['Считается громкость','Разбираются голоса','Обе работы сразу','В очереди','Уступила звонку','Файл в облаке','Готово'];
+const rows = situations.map((title,i) => ({title, i, cells:[]}));
+const tbody = document.querySelector('tbody');
+for (const row of rows) {
+  const tr = tbody.insertRow();
+  const label = document.createElement('th');
+  label.className = 'row-title'; label.scope = 'row'; label.textContent = row.title;
+  tr.append(label);
+  for (let variant=0; variant<4; variant++) {
+    const td = tr.insertCell(); td.className = 'column';
+    td.innerHTML = `<div class="window${row.i===5?' offline':''}"><canvas></canvas><div class="status"></div></div>`;
+    const canvas = td.querySelector('canvas');
+    canvas.setAttribute('role','img'); canvas.setAttribute('aria-label',`${row.title}, вариант ${'ABCD'[variant]}`);
+    const cell = {variant,canvas,g:canvas.getContext('2d'),status:td.querySelector('.status')};
+    row.cells.push(cell);
+    if (row.i===3) {
+      const list = document.createElement('div'); list.className='list-row';
+      list.innerHTML='<span>Запись · 40:00</span><small>В очереди вторая</small><div class="mini" aria-hidden="true"></div>';
+      const mini=list.querySelector('.mini');
+      for(let j=0;j<86;j++) {const mark=document.createElement('i');mark.style.height='3px';mini.append(mark);}
+      td.append(list);
+    }
+  }
+}
+
+/* Transport. Each job advances at most once in a real 250 ms tick. */
+function job() { return {seq:0,state:'queued',reason:null,queue:0,at_s:0,duration_s:TOTAL,shown:0,lag:0}; }
+function send(row,name,at,state='working',reason=null,queue=0) {
+  const j=row.jobs[name];
+  at=clamp(at,0,TOTAL);
+  let add;
+  if(name==='loudness') {
+    const from=Math.round(j.at_s/TOTAL*1000), to=Math.round(at/TOTAL*1000);
+    add={from,values:peaks.slice(from,to)};
+  } else if(name==='speakers') {
+    add=spans.filter(s=>s.start_s<at && s.end_s>j.at_s).map(s=>({...s,start_s:Math.max(s.start_s,j.at_s),end_s:Math.min(s.end_s,at)}));
+  } else {
+    add=at>0 && j.at_s===0 ? [{file:'demo-cover.png',at_s:0,cover:true}] : [];
+  }
+  receive(row,{call:`demo-${row.i+1}`,job:name,seq:j.seq+1,state,reason,queue,at_s:at,duration_s:TOTAL,add});
+}
+function receive(row,m) {
+  const j=row.jobs[m.job];
+  if(m.seq<=j.seq) return;
+  Object.assign(j,{seq:m.seq,state:m.state,reason:m.reason,queue:m.queue,at_s:m.at_s,duration_s:m.duration_s});
+  if(m.job==='loudness') row.values.set(m.add.values,m.add.from);
+  if(m.job==='speakers') {
+    for(const span of m.add) {
+      const prev=row.voices.at(-1);
+      if(prev && prev.end_s===span.start_s && prev.speaker===span.speaker && prev.sign===span.sign && String(prev.speakers)===String(span.speakers)) prev.end_s=span.end_s;
+      else row.voices.push({...span});
+    }
+  }
+  if(m.job==='frames') row.frames.push(...m.add);
+}
+let elapsed=0, tickAt=0, last=0;
+function reset() {
+  elapsed=0;tickAt=0;
+  for(const row of rows) {
+    row.jobs={loudness:job(),speakers:job(),frames:job()};
+    row.values=new Float32Array(1000);row.voices=[];row.frames=[];row.fold=0;
+    const [l,v]=[[.18,0],[1,.15],[.30,.09],[0,0],[.44,.24],[0,0],[1,.965]][row.i];
+    const state=row.i===3?'queued':row.i===4?'skipped':row.i===5?'failed':'working';
+    const reason=row.i===4?'busy':row.i===5?'offline':null;
+    send(row,'loudness',l*TOTAL,l===1?'done':state,reason,row.i===3?2:0);
+    send(row,'speakers',v*TOTAL,row.i===0?'skipped':state,reason,row.i===3?2:0);
+    if(row.i!==3 && row.i!==5) send(row,'frames',TOTAL,'done');
+    for(const j of Object.values(row.jobs)) j.shown=j.at_s;
+  }
+}
+function advance(row,name,amount) {
+  const j=row.jobs[name];
+  if(j.state==='done')return;
+  const at=Math.min(TOTAL,j.at_s+amount);
+  send(row,name,at,at===TOTAL?'done':'working');
+}
+function batch(dt) {
+  elapsed+=dt;
+  for(const row of rows) {
+    const l=row.jobs.loudness, v=row.jobs.speakers;
+    switch(row.i) {
+      case 0: advance(row,'loudness',dt*100); break;
+      case 1: advance(row,'speakers',dt*42); break;
+      case 2:
+        // A short gap between chunks lets the second job catch the first.
+        if(elapsed%14<5 || l.at_s===TOTAL) advance(row,'loudness',dt*140);
+        advance(row,'speakers',Math.max(0,Math.min(dt*110,l.at_s-v.at_s)));
+        break;
+      case 4:
+        if(elapsed>=5 && elapsed%18<14) {
+          advance(row,'loudness',dt*100);
+          advance(row,'speakers',Math.max(0,Math.min(dt*42,l.at_s-v.at_s)));
+        } else if(l.state==='working'||v.state==='working') {
+          if(l.state!=='done')send(row,'loudness',l.at_s,'skipped','busy');
+          if(v.state!=='done')send(row,'speakers',v.at_s,'skipped','busy');
+        }
+        break;
+      case 6: advance(row,'speakers',dt*30); break;
+    }
+  }
+}
+
+/* Drawing helpers adapted from timeline-garden.html. */
+function stroke(g,x1,y1,x2,y2,color,alpha=1,width=2) {
+  g.globalAlpha=alpha;g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();
+}
+function rayLine(g,x,y,a,inner,outer,color,width) {
+  stroke(g,x+Math.sin(a)*inner,y-Math.cos(a)*inner,x+Math.sin(a)*outer,y-Math.cos(a)*outer,color,1,width);
+}
+function blend(a,b,t) {
+  const channels=[1,3,5].map(i=>Math.round(lerp(parseInt(a.slice(i,i+2),16),parseInt(b.slice(i,i+2),16),t)));
+  return `rgb(${channels.join(',')})`;
+}
+function drawDaisy(g,x,y,theta,peak,P,color,fold=0) {
+  const r=5.1+.5*peak;
+  for(let i=0;i<LOGO;i++) {
+    const a=TAIL+TAU*i/LOGO, h=.55+.35*crest(a)+.6*peak;
+    const p=ease(clamp(fold*1.35-i/LOGO*.35));
+    const world=a+theta;
+    const cx=lerp(x+Math.sin(world)*r,x,p),cy=lerp(y-Math.cos(world)*r,y-Math.cos(a)*10,p);
+    const angle=lerp(world,0,p), length=lerp(h,2,p);
+    g.globalAlpha=1-p;
+    stroke(g,cx-Math.sin(angle)*length,cy+Math.cos(angle)*length,cx+Math.sin(angle)*length,cy-Math.cos(angle)*length,
+      color||blend(P.accent,P.to,.5+.5*Math.sin(a)),1-p, .85);
+  }
+  const a=lerp(TAIL+theta,0,ease(fold));
+  const mx=x+Math.sin(a)*lerp(r+2,0,fold),my=y-Math.cos(a)*lerp(r+2,0,fold);
+  const len=lerp(1,12,ease(fold));
+  stroke(g,mx-Math.sin(a)*len,my+Math.cos(a)*len,mx+Math.sin(a)*len,my-Math.cos(a)*len,color||P.accent,1,lerp(1.3,8.5,fold));
+}
+// Original line-art tractor and garden signs, scaled to the compact scene.
+function drawWheel(g, cx, cy, r, a, spokes, color) {
+  g.globalAlpha = 0.95;
+  g.strokeStyle = color;
+  g.lineWidth = 1.7;
+  g.beginPath();
+  g.arc(cx, cy, r, 0, TAU);
+  g.stroke();
+  g.lineWidth = 1.25;
+  for (let i = 0; i < spokes; i++) {
+    const q = a + TAU * i / spokes, c = Math.cos(q), s = Math.sin(q);
+    g.beginPath();
+    g.moveTo(cx + c * r * 0.22, cy + s * r * 0.22);
+    g.lineTo(cx + c * r * 0.8, cy + s * r * 0.8);
+    g.stroke();
+  }
+  g.beginPath();
+  g.arc(cx, cy, 1.5, 0, TAU);
+  g.stroke();
+}
+
+// x is the planter tip on the ground; the body extends to the right, wheels touch y0.
+function drawTractor(g, x, y0, a1, a2, b, P) {
+  const c = P.rest;
+  const line = (x1, y1, x2, y2, alpha = 1, w = 1.9) => {
+    g.globalAlpha = alpha;
+    g.strokeStyle = c;
+    g.lineWidth = w;
+    g.beginPath();
+    g.moveTo(x + x1, y0 + y1);
+    g.lineTo(x + x2, y0 + y2);
+    g.stroke();
+  };
+  // rear fender
+  g.globalAlpha = .75;
+  g.strokeStyle = c;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.arc(x + 15, y0 - 9.5, 11.2, -Math.PI * .98, -Math.PI * .02);
+  g.stroke();
+  // body, nose, rear
+  line(8, -20, 40, -14);
+  line(40, -14, 42, -9);
+  line(8, -20, 8, -12);
+  // cabin and roof
+  line(11, -19, 11, -31);
+  line(11, -31, 22, -31);
+  line(22, -31, 22, -17.5);
+  line(9, -31.4, 24, -31.4);
+  // chimney
+  line(16, -31, 16, -38);
+  // planter arm behind, dips while planting
+  line(7, -19, 3, -8);
+  line(3, -8, 1.5, -1.5 + b * 1.2, 1, 1.8);
+  line(1.5, -1.5 + b * 1.2, 4.6, -0.7 + b * 1.2, 1, 1.8);
+  // wheels
+  drawWheel(g, x + 15, y0 - 9.5, 9.5, a1, 5, c);
+  drawWheel(g, x + 37, y0 - 6, 6, a2, 4, c);
+  g.globalAlpha = 1;
+}
+
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1) {
+  if (q <= 0) return;
+  const inner = 2.1 + 1.7 * q, outer = inner + Math.max(0, r - inner) * q;
+  for (let i = 0; i < petals; i++) {
+    const a = -Math.PI / 2 + TAU * i / petals, c = Math.cos(a), s = Math.sin(a);
+    stroke(g, x + c * inner, y + s * inner, x + c * outer, y + s * outer, color, alpha, 1.9);
+  }
+  g.globalAlpha = alpha * q;
+  g.strokeStyle = color;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.arc(x, y, 1.3 + q, 0, TAU);
+  g.stroke();
+}
+function drawBud(g, x, y, color, q) {
+  const w = 3.9 * q, h = 10.5 * q;
+  stroke(g, x - w, y, x, y - h, color, 1, 1.9);
+  stroke(g, x + w, y, x, y - h, color, 1, 1.9);
+  stroke(g, x - w, y - 0.3, x + w, y - 0.3, color, 1, 1.7);
+}
+function drawPot(g, x, y0, wTop, wBot, h, color, alpha = 1) {
+  if (h <= 0.4) return;
+  const top = y0 - h;
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(x - wTop / 2, top);
+  g.lineTo(x + wTop / 2, top);
+  g.lineTo(x + wBot / 2, y0);
+  g.lineTo(x - wBot / 2, y0);
+  g.closePath();
+  g.stroke();
+  stroke(g, x - wTop / 2 + 1, top + 2, x + wTop / 2 - 1, top + 2, color, alpha * 0.65, 1.3);
+}
+function drawFlag(g, x, y, color, q, rest) {
+  stroke(g, x, y + 9, x, y - 12, rest, 0.9, 1.4);
+  if (q <= 0) return;
+  g.globalAlpha = q;
+  g.strokeStyle = color;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(x, y - 12);
+  g.lineTo(x + 8, y - 8.6);
+  g.lineTo(x, y - 5.2);
+  g.stroke();
+}
+function drawSign(g, e, x, y0, P) {
+  const p = e.grow;
+  if (p <= 0) return;
+  const col = e.speaker ? P.s[e.speaker - 1] : P.rest;
+
+  if (e.kind === 'pot') {
+    drawPot(g, x, y0, 13, 8.6, 11 * ease(clamp(p / 0.55)), P.rest, 0.95);
+    return;
+  }
+  if (e.kind === 'duo') {
+    const ph = 9 * ease(clamp(p / 0.35));
+    drawPot(g, x, y0, 15, 10, ph, P.rest, 0.95);
+    const q = clamp((p - 0.3) / 0.7);
+    if (q > 0) {
+      const top = y0 - ph;
+      stroke(g, x - 2.2, top, x - 5, top - 13, P.rest, 0.9, 1.5);
+      stroke(g, x + 2.2, top, x + 5, top - 13, P.rest, 0.9, 1.5);
+      drawFlower(g, x - 5, top - 13, 6, 8, P.s[e.speaker - 1], q);
+      drawFlower(g, x + 5, top - 13, 6, 8, P.s[e.other - 1], q);
+    }
+    return;
+  }
+  const stem = (22 + 3 * (e.t % 7) / 7) * ease(clamp(p / 0.42));
+  if (stem > 0.5) stroke(g, x, y0, x, y0 - stem, P.rest, 0.85, 1.7);
+  const q = clamp((p - 0.36) / 0.64);
+  if (q <= 0) return;
+  const hy = y0 - stem;
+  if (e.kind === 'bud') {
+    drawBud(g, x, hy, col, q);
+    return;
+  }
+  const fresh = e.kind === 'new';
+  drawFlower(g, x, hy, fresh ? 8.8 : 7.6, fresh ? 11 : 9, col, q);
+  if (e.kind === 'manual') drawFlag(g, x + 8, hy, col, q, P.rest);
+  if (fresh && e.flash > 0) {
+    g.globalAlpha = e.flash * 0.55;
+    g.strokeStyle = col;
+    g.lineWidth = 1.6;
+    g.beginPath();
+    g.arc(x, hy, 10 + 15 * (1 - e.flash), 0, TAU);
+    g.stroke();
+  }
+}
+
+
+
+function signKind(span,seen) {
+  const first=span.speaker!==null&&!seen.has(span.speaker);
+  if(span.speaker!==null)seen.add(span.speaker);
+  if(span.sign==='sure')return first?'new':'flower';
+  return {weak:'bud',unknown:'pot',overlap:'duo',manual:'manual'}[span.sign];
+}
+function voiceAt(row,t) {return row.voices.find(s=>s.start_s<=t&&t<s.end_s);}
+function voiceColor(s,i,P) {
+  if(!s||s.speaker===null) return P.rest;
+  return P.s[(s.sign==='overlap'?s.speakers[i%2]:s.speaker)-1];
+}
+function marker(g,variant,x,y,peak,color,theta,P) {
+  if(variant===0) stroke(g,x,y-5,x,y+5,color,1,2);
+  else drawDaisy(g,x,y,theta,peak,P,color);
+}
+function follow(j,target,dt,snap) {
+  const gap=target-j.shown;
+  if(snap||Math.abs(gap)<.01){j.shown=target;j.lag=0;return;}
+  j.lag+=dt;
+  const rate=gap>2 ? (j.lag>2?14:7) : 3;
+  j.shown+=gap*(1-Math.exp(-rate*dt));
+}
+function step(row,dt,snap) {
+  const l=row.jobs.loudness,v=row.jobs.speakers;
+  follow(l,l.at_s,dt,snap);
+  follow(v,Math.min(v.at_s,l.shown),dt,snap);
+  if(l.state==='done'&&v.state==='done'&&l.shown>=TOTAL-.1&&v.shown>=TOTAL-.1)row.fold=snap?1:clamp(row.fold+dt/1.3);
+}
+function status(row) {
+  const l=row.jobs.loudness,v=row.jobs.speakers;
+  if(l.state==='failed')return 'Файл в облаке — откройте его, чтобы скачать';
+  if(l.state==='queued')return 'В очереди вторая';
+  if(l.reason==='busy'||v.reason==='busy')return 'Ждёт: идёт звонок';
+  if(row.i===0&&l.state==='done')return 'Громкость готова';
+  if(l.state==='done'&&v.state==='done')return 'Готово';
+  if(row.i===2 && l.state!=='done' && v.at_s>=l.at_s)return 'Голоса догнали громкость · ждут';
+  if(l.state!=='done'&&row.i!==0)return 'Считаю громкость · разбираю голоса';
+  if(l.state!=='done')return `Считаю громкость · ${clockText(l.shown)} из 40:00`;
+  return `Разбираю голоса · ${clockText(v.shown)} из 40:00`;
+}
+function paint(row,cell,snap) {
+  const {g,canvas,variant}=cell, P=palette(),w=Number($('width').value),h=51;
+  const dpr=window.devicePixelRatio||1;
+  if(canvas.width!==Math.round(w*dpr)||canvas.height!==Math.round(h*dpr)) {canvas.width=Math.round(w*dpr);canvas.height=Math.round(h*dpr);}
+  g.setTransform(canvas.width/w,0,0,canvas.height/h,0,0);g.clearRect(0,0,w,h);g.lineCap='round';g.lineJoin='round';g.globalAlpha=1;
+  const message=status(row);
+  if(cell.status.textContent!==message)cell.status.textContent=message;
+  const l=row.jobs.loudness,v=row.jobs.speakers;
+  if(l.state==='failed')return;
+  const span=w-26, x=t=>13+span*t/TOTAL, mid=35, count=Math.floor(span/4);
+  const queued=l.state==='queued', ready=row.fold>=1;
+  for(let i=0;i<count;i++) {
+    const fraction=(i+.5)/count,t=fraction*TOTAL;
+    const peak=t<=l.shown?row.values[Math.floor(fraction*1000)]:0;
+    const height=3+peak*29;
+    g.fillStyle=t<=v.shown?voiceColor(voiceAt(row,t),i,P):P.rest;
+    g.globalAlpha=t<=l.shown&&!queued?1:.22;
+    g.beginPath();g.roundRect(x(t)-1,mid-height/2,2,height,1);g.fill();
+  }
+  g.globalAlpha=1;
+  if(variant>=2&&!queued) {
+    const seen=new Set();
+    for(const s of row.voices) {
+      const kind=signKind(s,seen);
+      if(s.start_s>=v.shown||kind==='flower')continue;
+      const gx=x(s.start_s),scale=kind==='duo'?.36:kind==='manual'?.28:.32;
+      g.save();g.translate(gx,19);g.scale(scale,scale);
+      drawSign(g,{kind,speaker:s.speaker,other:s.speakers?.[1],t:s.start_s,grow:1,flash:0},0,0,P);
+      g.restore();
+    }
+  }
+  if(queued)return;
+  const peak=row.values[Math.min(999,Math.floor(l.shown/TOTAL*1000))];
+  const color=voiceColor(voiceAt(row,Math.max(0,v.shown-.1)),0,P);
+  if(ready) {stroke(g,13,mid-15,13,mid+15,P.paper,1,12.5);stroke(g,13,mid-12,13,mid+12,P.accent,1,8.5);return;}
+  if(snap)return;
+  if(row.fold>0) {
+    const p=clamp(row.fold/.55), rewind=ease(clamp((row.fold-.55)/.45));
+    const handleX=lerp(x(TOTAL),13,rewind);
+    if(variant===0)stroke(g,handleX,mid-lerp(5,12,p),handleX,mid+lerp(5,12,p),P.accent,1,lerp(2,8.5,p));
+    else drawDaisy(g,handleX,mid,x(TOTAL)/7,0,P,null,p);
+    return;
+  }
+  if(l.shown<TOTAL-.1)marker(g,variant,x(l.shown),mid,peak,P.accent,x(l.shown)/7,P);
+  if(row.i!==0&&v.shown<TOTAL-.1) {
+    if(variant===3) {
+      g.save();g.translate(clamp(x(v.shown),9,w-22),19);g.scale(.48,.48);
+      drawTractor(g,0,0,x(v.shown)/4.5,x(v.shown)/3,0,P);g.restore();
+    } else {
+      const y=l.shown<TOTAL-.1&&Math.abs(x(l.shown)-x(v.shown))<17?mid-12:mid;
+      marker(g,variant,x(v.shown),y,.2,color,x(v.shown)/7,P);
+    }
+  }
+}
+function theme() {
+  document.documentElement.dataset.theme=$('theme').value;
+  const P=palette();$('legend').innerHTML=P.s.map((s,i)=>`<span><i style="--swatch:${s}"></i>Собеседник ${i+1}</span>`).join('')+
+    `<span><i style="--swatch:${P.rest}"></i>Громкость без голосов</span><span>Цветок — новый голос · бутон — нужно проверить · горшочек — неизвестный голос · две ромашки — одновременно · флажок — вручную</span>`;
+}
+$('theme').onchange=theme;
+$('width').onchange=()=>document.documentElement.style.setProperty('--width',$('width').value+'px');
+$('speed').oninput=()=>$('rate').textContent='×'+$('speed').value;
+$('restart').onclick=reset;
+const reduced=matchMedia('(prefers-reduced-motion: reduce)');
+$('reduced').checked=reduced.matches;
+reduced.addEventListener('change',()=>{$('reduced').checked=reduced.matches;});
+function frame(now) {
+  const dt=last?Math.min(.1,(now-last)/1000):0;last=now;
+  if(!tickAt)tickAt=now;
+  if(now-tickAt>=250){batch(Math.min(1,(now-tickAt)/1000)*Number($('speed').value));tickAt=now;}
+  const snap=$('reduced').checked;
+  for(const row of rows){step(row,dt,snap);for(const cell of row.cells)paint(row,cell,snap);}
+  requestAnimationFrame(frame);
+}
+theme();reset();requestAnimationFrame(frame);
+</script>
+</body>
+</html>

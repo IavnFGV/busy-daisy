@@ -100,8 +100,8 @@ internal static class RayUnroll
                 rays[i] = rays[i] with { Y = rays[i].Y - lift * (1 - RaySignShape.Smooth(Clamp((landed[i] - .85) / .15))) };
         }
         var home = Radial(RaySignShape.TailAngle, 1.12, 1.26, .10, l.X, l.Cy, r);
-        // The tail becomes the knob of the player, where it stands.
-        var dest = new RayStroke(l.Knob ?? l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
+        // The tail becomes the knob of the player: the small tip under the scale.
+        var dest = new RayStroke(l.Knob ?? l.Start, l.Y + 35, Math.PI / 2, 3.5, 4);
         var tail = Fly(home, dest, RaySignShape.Smooth(Clamp((raw - .12) / .70)));
         var lowest = rays.Max(Bottom);
         var dip = RaySignShape.Smooth(Clamp(raw / (rolling ? .20 : .29)));

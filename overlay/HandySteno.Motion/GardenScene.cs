@@ -1,0 +1,284 @@
+using HandySteno.Client;
+
+namespace HandySteno.Motion;
+
+/// <summary>One recording's scene. Advance uses a caller-owned, monotonic time in seconds.</summary>
+public sealed class GardenScene
+{
+    private readonly ButtonHomeMotion home = new();
+    private readonly HeroMotion tractor = new(GardenModel.TR, "нет");
+    private readonly double?[] peaks = new double?[WorkJob.LoudnessLength];
+    private readonly Dictionary<string, string> jobs = new();
+    private string? call;
+    private double now, duration, at, silence, lastLook = double.NegativeInfinity, lastSmoke = double.NegativeInfinity;
+    private int received, sequence;
+    private bool animate = true, done, noSpeech, busy, failed, readyDeparture, speakerRequest;
+    private const double QuietPeak = .03;
+    private const double NormalSpeed = .25;
+
+    public IReadOnlyList<HeroFrame> Heroes => new[] { home.Frame(now), tractor.Frame(now) };
+    public double ReadySeconds => Math.Min(at, duration * received / peaks.Length);
+    public string? Message { get; private set; }
+    public bool Animate
+    {
+        get => animate;
+        set
+        {
+            if (animate == value) return;
+            animate = value;
+            if (!animate) Settle();
+            else if (!done && !failed)
+            {
+                // Restore the live state from the last data after motion is enabled.
+                if (jobs.GetValueOrDefault("loudness") == "working")
+                {
+                    home.Reconcile("работает", now);
+                    tractor.Reconcile("работает.пашет", now);
+                }
+                else if (busy)
+                {
+                    home.Reconcile("дома.ждёт", now);
+                    tractor.Reconcile("ждёт.звонка", now);
+                }
+                else if (jobs.GetValueOrDefault("loudness") == "queued")
+                {
+                    home.Reconcile("дома.ждёт", now);
+                    tractor.Reconcile("в очереди", now);
+                }
+                else
+                {
+                    home.Reconcile("дома", now);
+                    tractor.Reconcile("нет", now);
+                }
+            }
+        }
+    }
+
+    public void Apply(WorkUpdate update)
+    {
+        var work = update.Work;
+        if (call != null && call != work.Call) return;
+        call = work.Call;
+        if (work.Job is not ("loudness" or "text" or "speakers")) return;
+        jobs[work.Job] = work.State;
+        if (work.Job != "loudness")
+        {
+            if (work.Reason == "silence")
+            {
+                noSpeech = true;
+                if (!animate && done) Message = "Тихо — ничего не слышно";
+            }
+            if (work.Job == "speakers") speakerRequest = false;
+            if (animate) Resolve();
+            return;
+        }
+
+        if (work.Seq == 1 && (sequence > 1 || done) && !busy && tractor.State == "итог")
+        {
+            home.Reconcile("дома", now);
+            tractor.Reconcile("нет", now);
+            tractor.Position = 0;
+            Array.Clear(peaks);
+            received = 0;
+            at = 0;
+            done = failed = noSpeech = false;
+            silence = 0;
+            lastLook = lastSmoke = double.NegativeInfinity;
+            jobs.Remove("text");
+            jobs.Remove("speakers");
+        }
+        sequence = work.Seq;
+        if (work.DurationS is double length) duration = Math.Max(0, length);
+        if (work.AtS is double progress) at = Math.Clamp(Math.Max(at, progress), 0, duration);
+        if (update.AddedLoudnessFrom is int from)
+        {
+            for (int i = 0; i < update.AddedLoudness.Count; i++)
+                if (from + i >= 0 && from + i < peaks.Length)
+                    peaks[from + i] = update.AddedLoudness[i];
+            while (received < peaks.Length && peaks[received].HasValue) received++;
+        }
+        done = work.State == "done";
+        noSpeech |= work.Reason == "silence";
+        if (done) at = duration;
+        tractor.Position = Math.Min(tractor.Position, ReadySeconds);
+        if (!animate) { busy = work.State == "skipped" && work.Reason == "busy"; failed = work.State == "failed" || (work.State == "skipped" && !busy); UpdateMessage(work); Settle(); return; }
+
+        switch (work.State)
+        {
+            case "queued":
+                if (tractor.State == "нет") tractor.Take(1, now);
+                else if (tractor.State == "в очереди") tractor.Take(2, now);
+                if (home.State == "дома") home.Take(1, now);
+                break;
+            case "working":
+                Message = null;
+                if (busy)
+                {
+                    busy = false;
+                    if (tractor.State == "ждёт.звонка") tractor.Take(12, now);
+                    home.Depart(now);
+                }
+                else home.Depart(now);
+                if (tractor.State == "ждёт.данных" && ReadySeconds > tractor.Position) tractor.Take(6, now);
+                break;
+            case "done":
+                if (tractor.State == "ждёт.данных") tractor.Reconcile("работает.пашет", now);
+                if (home.State == "дома") { tractor.Take(20, now); Settle(); }
+                break;
+            case "failed":
+                failed = true;
+                Message = "Громкость посчитать не удалось";
+                if (Working) tractor.Take(16, now);
+                else tractor.Reconcile("итог", now, "failed_fade");
+                home.Interrupted(now);
+                break;
+            case "skipped" when work.Reason == "busy":
+                busy = true;
+                Message = "Ждёт: идёт звонок";
+                if (Working) tractor.Take(11, now);
+                else tractor.Reconcile("ждёт.звонка", now, "lift");
+                if (home.State == "работает") home.Return(12, now);
+                else home.Reconcile("дома.ждёт", now);
+                break;
+            case "skipped" when work.Reason is "offline" or "missing":
+                failed = true;
+                Message = work.Reason == "offline" ? "Файл в облаке — откройте его, чтобы скачать" : "Исходного файла нет";
+                if (tractor.State == "нет") tractor.Take(work.Reason == "offline" ? 17 : 18, now);
+                else if (tractor.State == "в очереди") tractor.Take(19, now);
+                else tractor.Reconcile("итог", now);
+                home.Reconcile("итог", now);
+                break;
+        }
+        Resolve();
+    }
+
+    public void OpenReady(double durationSeconds, IReadOnlyList<double> loudness)
+    {
+        if (call != null || jobs.Count != 0) throw new InvalidOperationException("Use a new scene for a ready recording.");
+        duration = at = Math.Max(0, durationSeconds);
+        received = Math.Min(peaks.Length, loudness.Count);
+        for (int i = 0; i < received; i++) peaks[i] = loudness[i];
+        done = true;
+        if (tractor.State == "нет") tractor.Take(20, now);
+        Settle();
+    }
+
+    public void ToggleSpeakers() => UserDeparture(15);
+    public void FindSpeakers() => UserDeparture(16);
+
+    private void UserDeparture(int transition)
+    {
+        if (!animate || home.State != "итог" || !done) return;
+        readyDeparture = true;
+        speakerRequest = transition == 16;
+        home.Take(transition, now);
+    }
+
+    private bool Working => tractor.State.StartsWith("работает.", StringComparison.Ordinal);
+    private bool DownstreamFinished => jobs.Where(j => j.Key is "text" or "speakers")
+        .All(j => j.Value is "done" or "failed" or "skipped");
+
+    private void Settle()
+    {
+        if (Working) tractor.Take(21, now);
+        tractor.Reconcile("итог", now);
+        home.Reconcile("итог", now);
+        readyDeparture = speakerRequest = false;
+        tractor.Position = ReadySeconds;
+        home.Position = 0;
+    }
+
+    private void UpdateMessage(WorkJob work)
+    {
+        Message = work.State switch
+        {
+            "failed" => "Громкость посчитать не удалось",
+            "skipped" when work.Reason == "busy" => "Ждёт: идёт звонок",
+            "skipped" when work.Reason == "offline" => "Файл в облаке — откройте его, чтобы скачать",
+            "skipped" when work.Reason == "missing" => "Исходного файла нет",
+            "done" when noSpeech => "Тихо — ничего не слышно",
+            _ => null
+        };
+    }
+
+    public void Advance(double nowSeconds)
+    {
+        if (!double.IsFinite(nowSeconds) || nowSeconds < now) throw new ArgumentOutOfRangeException(nameof(nowSeconds));
+        if (!animate) { now = nowSeconds; return; }
+        Resolve();
+        while (now < nowSeconds)
+        {
+            double next = nowSeconds;
+            if (home.LastEnd > now) next = Math.Min(next, home.LastEnd);
+            if (tractor.LastEnd > now) next = Math.Min(next, tractor.LastEnd);
+            if (tractor.State is "работает.смотрит" or "работает.курит")
+            {
+                double minimum = tractor.Entered + MotionTimings.Seconds(tractor.State == "работает.смотрит" ? "look_min" : "smoke_min");
+                if (minimum > now) next = Math.Min(next, minimum);
+            }
+            bool move = Working && home.State == "работает" && tractor.Complete(now) && !busy && !failed && tractor.Position < ReadySeconds;
+            double speed = duration * NormalSpeed;
+            if (ReadySeconds - tractor.Position > speed) speed *= MotionTimings.Seconds("tr_catchup");
+            if (move && speed > 0)
+            {
+                double bin = duration / peaks.Length;
+                int index = Math.Min(received - 1, (int)Math.Floor(tractor.Position / bin + 1e-9));
+                double boundary = Math.Min(ReadySeconds, (index + 1) * bin);
+                double distance = boundary - tractor.Position;
+                if (distance > 0) next = Math.Min(next, now + distance / speed);
+                double travelled = Math.Min(ReadySeconds - tractor.Position, speed * (next - now));
+                if (distance > 0 && next >= now + distance / speed) travelled = distance;
+                tractor.Position += travelled;
+                if (index >= 0 && peaks[index] < QuietPeak) silence += travelled;
+                else silence = 0;
+            }
+            now = next > now ? next : Math.Min(nowSeconds, Math.BitIncrement(now));
+            Resolve();
+        }
+    }
+
+    private void Resolve()
+    {
+        if (home.Advance(now, tractor.Position))
+        {
+            if (tractor.State == "нет") tractor.Take(3, now);
+            else if (tractor.State == "в очереди") tractor.Take(4, now);
+        }
+        if (readyDeparture && !speakerRequest && DownstreamFinished && home.State == "работает")
+        {
+            readyDeparture = false;
+            home.Return(7, now);
+        }
+        if (tractor.State == "в конце" && tractor.Complete(now) && DownstreamFinished)
+        {
+            tractor.Take(15, now);
+            if (home.State == "работает")
+            {
+                if (noSpeech) home.Return(11, now);
+                else home.Return(7, now);
+            }
+        }
+        if (!Working || !tractor.Complete(now) || busy || failed || home.State != "работает") return;
+        if (done && tractor.Position >= duration && received == peaks.Length)
+        {
+            if (noSpeech) { Message = "Тихо — ничего не слышно"; tractor.Take(14, now); }
+            else if (tractor.State == "работает.пашет") tractor.Take(13, now);
+            else { tractor.Reconcile("работает.пашет", now); tractor.Take(13, now); }
+            return;
+        }
+        double age = now - tractor.Entered;
+        switch (tractor.State)
+        {
+            case "работает.пашет" when silence >= MotionTimings.Seconds("silence_look") && now - lastLook >= MotionTimings.Seconds("look_cooldown"):
+                tractor.Take(7, now); lastLook = now; break;
+            case "работает.смотрит" when silence >= MotionTimings.Seconds("silence_smoke") && now - lastSmoke >= MotionTimings.Seconds("smoke_cooldown"):
+                tractor.Take(9, now); lastSmoke = now; break;
+            case "работает.смотрит" when silence == 0 && age >= MotionTimings.Seconds("look_min"):
+                tractor.Take(8, now); break;
+            case "работает.курит" when silence == 0 && age >= MotionTimings.Seconds("smoke_min"):
+                tractor.Take(10, now); break;
+            case "работает.пашет" when !done && tractor.Position >= ReadySeconds:
+                tractor.Take(5, now); break;
+        }
+    }
+}
