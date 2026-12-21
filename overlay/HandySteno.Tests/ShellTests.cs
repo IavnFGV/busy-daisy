@@ -115,6 +115,18 @@ public sealed class ShellTests
     }
 
     [Fact]
+    public void ANewPictureIsSentAlthoughTheStateIsTheSame()
+    {
+        var sent = new List<uint>();
+        var shell = new TrayShell(message => { sent.Add(message); return true; });
+        shell.Update((false, "a"), DateTime.UnixEpoch);
+        sent.Clear();
+        shell.Repaint();
+        Assert.Null(shell.Update((false, "a"), DateTime.UnixEpoch));
+        Assert.Equal([TrayShell.Modify], sent);
+    }
+
+    [Fact]
     public void TrayIsTriedMoreRarelyButANewStateAtOnce()
     {
         var sent = 0;
