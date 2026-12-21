@@ -16,6 +16,10 @@ public sealed class SendException(string message) : Exception(message);
 public sealed class Feedback
 {
     public const int MaxText = 20_000;
+    public const int MaxPictures = 5;
+    public const int MaxPicture = 5_000_000;
+    private const int MaxReport = 20_000_000 - 64 * 1024; // The hub counts the whole request, not only the archive.
+    private const string Pictures = "report-hub/screenshots/";
     private static readonly JsonSerializerOptions Readable = new(Journal.Json) { WriteIndented = true }; // The user reads it too.
     private readonly AppInfo app;
     private readonly Journal journal;
@@ -43,9 +47,24 @@ public sealed class Feedback
 
     public bool CanSend => address != null;
 
-    /// <summary>The whole report: the user's words, versions and outcomes from the journal. Nothing else is added.</summary>
-    public byte[] Build(bool problem, string text, string? contact)
+    public static bool TooLarge(byte[] report) => report.Length > MaxReport;
+
+    /// <summary>"png", "jpg" or "webp" by the content, null for anything else. The name of a file proves nothing.</summary>
+    public static string? PictureType(ReadOnlySpan<byte> picture) =>
+        picture.StartsWith(PngStart) ? "png"
+        : picture.StartsWith(JpegStart) ? "jpg"
+        : picture.Length >= 12 && picture.StartsWith("RIFF"u8) && picture[8..12].SequenceEqual("WEBP"u8) ? "webp" : null;
+
+    private static ReadOnlySpan<byte> PngStart => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    private static ReadOnlySpan<byte> JpegStart => [0xFF, 0xD8, 0xFF];
+
+    /// <summary>The whole report: the user's words and pictures, versions and outcomes from the journal. Nothing else is added.</summary>
+    /// <param name="pictures">Only what the user has attached, in the order on the screen.</param>
+    public byte[] Build(bool problem, string text, string? contact, IReadOnlyList<byte[]>? pictures = null)
     {
+        pictures ??= [];
+        if (pictures.Count > MaxPictures || pictures.Any(picture => picture.Length > MaxPicture || PictureType(picture) == null))
+            throw new ArgumentException("The hub would skip such a picture", nameof(pictures));
         var envelope = new
         {
             format = 1, app = app.Id, version = app.Version.Product, build = app.Version.Released ? app.Version.Build : (int?)null,
@@ -63,6 +82,12 @@ public sealed class Feedback
         {
             Write("report-hub/envelope.json", JsonSerializer.Serialize(envelope, Readable));
             Write("report-hub/events.jsonl", journal.Read());
+            for (var i = 0; i < pictures.Count; i++)
+            {
+                // Already compressed.
+                using var entry = zip.CreateEntry($"{Pictures}{i + 1:00}.{PictureType(pictures[i])}", CompressionLevel.NoCompression).Open();
+                entry.Write(pictures[i]);
+            }
 
             void Write(string name, string content)
             {
@@ -79,6 +104,8 @@ public sealed class Feedback
         using var zip = new ZipArchive(new MemoryStream(report));
         return string.Join("\n\n", zip.Entries.Select(entry =>
         {
+            if (entry.FullName.StartsWith(Pictures, StringComparison.Ordinal))
+                return $"{entry.FullName}\n(картинка, {Math.Max(1, entry.Length / 1000)} КБ)";
             using var reader = new StreamReader(entry.Open());
             var text = reader.ReadToEnd().Trim();
             return $"{entry.FullName}\n{(text == "" ? "(пусто)" : text)}";
