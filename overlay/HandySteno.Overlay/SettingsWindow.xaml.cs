@@ -239,6 +239,7 @@ public partial class SettingsWindow : Window
     {
         if (e.Key != Key.Escape) return;
         e.Handled = true;
+        if (FeedbackScreen.IsVisible && FeedbackScreen.CloseViewer()) return;
         Dismiss();
     }
 

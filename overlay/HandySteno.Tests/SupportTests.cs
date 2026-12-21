@@ -97,6 +97,35 @@ public sealed class SupportTests : IDisposable
         Assert.Equal(envelope.GetProperty("installation_id").GetString(), again.GetProperty("installation_id").GetString());
     }
 
+    private static readonly byte[] Png = [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 1], Jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 2],
+        WebP = [.. "RIFF"u8, 0, 0, 0, 0, .. "WEBP"u8, 3];
+
+    [Fact]
+    public void PicturesKeepTheirOrderAndNeedNoText()
+    {
+        var report = new Feedback(App(), new Journal(App()), Settings()).Build(true, "", null, [Jpeg, Png, WebP]);
+        using var zip = new ZipArchive(new MemoryStream(report));
+        Assert.Equal(["report-hub/screenshots/01.jpg", "report-hub/screenshots/02.png", "report-hub/screenshots/03.webp"],
+            zip.Entries.Skip(2).Select(entry => entry.FullName));
+        using var stored = new MemoryStream();
+        using (var second = zip.Entries[3].Open()) second.CopyTo(stored);
+        Assert.Equal(Png, stored.ToArray());
+        Assert.Equal("", JsonDocument.Parse(new StreamReader(zip.Entries[0].Open()).ReadToEnd()).RootElement.GetProperty("description").GetString());
+        Assert.Contains("report-hub/screenshots/02.png\n(картинка, 1 КБ)", Feedback.Describe(report));
+    }
+
+    [Fact]
+    public void PicturesTheHubWouldSkipAreRefused()
+    {
+        var feedback = new Feedback(App(), new Journal(App()), Settings());
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, [.. Enumerable.Repeat(Png, Feedback.MaxPictures + 1)]));
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, [[.. Png, .. new byte[Feedback.MaxPicture]]]));
+        Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, ["GIF89a"u8.ToArray()]));
+        byte[] large = [.. Png, .. new byte[Feedback.MaxPicture - Png.Length]];
+        Assert.False(Feedback.TooLarge(feedback.Build(true, "x", null, [large, large, large])));
+        Assert.True(Feedback.TooLarge(feedback.Build(true, "x", null, [large, large, large, large])));
+    }
+
     [Theory]
     [InlineData(HttpStatusCode.OK, null)]
     [InlineData(HttpStatusCode.Unauthorized, "ключ")]
