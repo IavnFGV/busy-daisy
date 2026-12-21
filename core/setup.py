@@ -172,7 +172,10 @@ def download_all(wanted, report, token=None):
 
 def run(command, problem):
     # Our own output may be a channel with JSON, so everything else goes to the error output.
-    if subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode:
+    code = subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode
+    if code:
+        # A crash in a library says nothing by itself.
+        print(f'{problem} Код {code & 0xFFFFFFFF:#x}', file=sys.stderr, flush=True)
         raise SetupError(problem)
 
 

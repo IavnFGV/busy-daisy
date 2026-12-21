@@ -3,7 +3,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import ssl
 import threading
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import urllib.error
 
 import setup
@@ -94,6 +94,16 @@ class DownloadTests(unittest.TestCase):
         with patch.object(setup.urllib.request.OpenerDirector, 'open', side_effect=refused), \
                 self.assertRaisesRegex(setup.SetupError, 'сертификат'):
             self.fetch('0' * 64)
+
+
+class ProcessorTests(unittest.TestCase):
+    def test_half_precision_is_avoided_only_where_it_crashes(self):
+        from recognition import cpu_options
+
+        for has, expected in ((['FP32', 'INT8', 'BF16'], None), (['FP32', 'FP16'], 'f32')):
+            core = Mock()
+            core.get_property.return_value = has
+            self.assertEqual(cpu_options(core, 4).get('INFERENCE_PRECISION_HINT'), expected)
 
 
 class ReadyMarkTests(unittest.TestCase):
