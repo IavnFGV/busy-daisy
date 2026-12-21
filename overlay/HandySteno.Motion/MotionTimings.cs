@@ -51,6 +51,7 @@ public static class MotionTimings
             ["edit_scene"] = 1.2,
             ["sweep"] = 1.6,
             ["stages-fade"] = 0.35,
+            ["zoom-in"] = 0.12,
             ["sow_idle"] = 4,
             ["fade"] = 0.45,
             ["morph"] = 0.9,

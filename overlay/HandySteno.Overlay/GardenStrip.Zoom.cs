@@ -334,7 +334,7 @@ public sealed partial class GardenStrip
 
     private void ZoomFrame(object? sender, EventArgs e)
     {
-        zoomMotion = Ease((Now - zoomStarted) / .12);
+        zoomMotion = Ease((Now - zoomStarted) / HandySteno.Motion.MotionTimings.Seconds("zoom-in"));
         if (!Animate || zoomMotion >= 1) StopZoomMotion();
         RefreshZoom();
     }

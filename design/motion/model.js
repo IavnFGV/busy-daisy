@@ -1974,6 +1974,153 @@ window.MOTION = {
    "part": "gardener"
   },
   {
+   "id": "LP",
+   "name": "Лупа шкалы",
+   "group": "Плеер",
+   "job": null,
+   "home": null,
+   "about": "Ctrl + наведение на шкалу плеера: над шкалой лупа (или шкала раздвигается — «рыбий глаз», выбор в меню шкалы). Увеличивает те же знаки, что на шкале, полного размера; раскладывает их только на свои ступени. Наведение на знак — подсказка «кто говорит», правый щелчок — меню собеседника из ленты.",
+   "states": [
+    {
+     "id": "дома",
+     "text": "лупы нет, обычная шкала",
+     "ref": "нет",
+     "code": "GardenStrip.Zoom.cs ResetZoom"
+    },
+    {
+     "id": "появляется",
+     "text": "лупа вырастает над шкалой у курсора",
+     "ref": "нет",
+     "code": "GardenStrip.Zoom.cs BeginZoomMotion"
+    },
+    {
+     "id": "следует",
+     "text": "лупа идёт за мышью по шкале; знаки те же, что на шкале, полного размера, на ступенях лупы",
+     "ref": "нет",
+     "code": "GardenStrip.Zoom.cs DrawZoomScale, GardenLayout.PlaceLoupe"
+    },
+    {
+     "id": "замерла",
+     "text": "картинка замерла: щелчок — перемотка, правый щелчок по знаку — меню собеседника",
+     "ref": "нет",
+     "code": "GardenStrip.Zoom.cs zoomFrozen"
+    },
+    {
+     "id": "меню",
+     "text": "открыто меню собеседника из ленты (FeedView) для реплик знака",
+     "ref": "нет",
+     "code": "GardenStrip.cs OpenMenu, FeedView.OpenSpeakerMenu"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "LP-1",
+     "from": "дома",
+     "to": "появляется",
+     "cause": {
+      "kind": "U",
+      "event": "ctrl+hover",
+      "text": "зажат Ctrl, мышь над шкалой"
+     },
+     "time": "zoom-in",
+     "off": "сразу следует",
+     "status": "есть"
+    },
+    {
+     "id": "LP-2",
+     "from": "появляется",
+     "to": "следует",
+     "cause": {
+      "kind": "T",
+      "event": "zoom-in",
+      "text": "лупа выросла"
+     },
+     "time": "zoom-in",
+     "off": "сразу",
+     "status": "есть"
+    },
+    {
+     "id": "LP-3",
+     "from": "следует",
+     "to": "замерла",
+     "cause": {
+      "kind": "U",
+      "event": "ctrl.hold",
+      "text": "мышь ушла с шкалы в лупу с зажатым Ctrl"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    },
+    {
+     "id": "LP-4",
+     "from": "замерла",
+     "to": "меню",
+     "cause": {
+      "kind": "U",
+      "event": "right-click.sign",
+      "text": "правый щелчок по знаку в лупе"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    },
+    {
+     "id": "LP-5",
+     "from": "меню",
+     "to": "замерла",
+     "cause": {
+      "kind": "U",
+      "event": "menu.closed",
+      "text": "меню закрыто, Ctrl ещё зажат"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    },
+    {
+     "id": "LP-6",
+     "from": "меню",
+     "to": "дома",
+     "cause": {
+      "kind": "U",
+      "event": "menu.closed",
+      "text": "меню закрыто, Ctrl отпущен"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    },
+    {
+     "id": "LP-7",
+     "from": "следует",
+     "to": "дома",
+     "cause": {
+      "kind": "U",
+      "event": "ctrl.up|leave",
+      "text": "Ctrl отпущен или мышь ушла"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    },
+    {
+     "id": "LP-8",
+     "from": "замерла",
+     "to": "дома",
+     "cause": {
+      "kind": "U",
+      "event": "ctrl.up|escape",
+      "text": "Ctrl отпущен или Esc"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "есть"
+    }
+   ],
+   "part": "gardener"
+  },
+  {
    "id": "SG",
    "name": "Знак записи (RaySign)",
    "group": "Знак и значки",
@@ -4107,6 +4254,15 @@ window.MOTION = {
    "part": "gardener"
   },
   {
+   "id": "И-LP",
+   "text": "Лупа показывает те же знаки, что шкала, того же вида и полного размера; если тесно — знаки делят ступени лупы, а не сжимаются и не сливаются в «двое сразу» (замечания автора 21.12).",
+   "heroes": [
+    "LP",
+    "ZN"
+   ],
+   "part": "gardener"
+  },
+  {
    "id": "И-W1",
    "text": "Окно, к которому летит ромашка, до конца полёта не видно на своём месте: раскладывается скрытым (Native.Cloak).",
    "heroes": [
@@ -4479,6 +4635,13 @@ window.MOTION = {
    "id": "fade",
    "s": 0.45,
    "where": "GardenStrip.Drawing.cs:208 (сбой гаснет)",
+   "question": null,
+   "part": "gardener"
+  },
+  {
+   "id": "zoom-in",
+   "s": 0.12,
+   "where": "GardenStrip.Zoom.cs ZoomFrame, MotionTimings.cs",
    "question": null,
    "part": "gardener"
   },
