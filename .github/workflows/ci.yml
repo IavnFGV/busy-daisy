@@ -5,6 +5,8 @@ on:
   push:
     branches: [master]
   pull_request:
+  schedule:
+    - cron: '17 5 * * *' # Only new-user: the files of the models may vanish without any change here.
   workflow_call:
     inputs:
       release:
@@ -23,7 +25,31 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Must never be skipped or made optional: when it fails, a new user cannot use the program at all (#184).
+  new-user:
+    runs-on: windows-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/cache/restore@v6
+        with:
+          path: |
+            runtime
+            ~/.nuget/packages
+          key: packaging-${{ hashFiles('requirements.txt', 'installer/fetch-*.ps1', 'overlay/**/*.csproj') }}
+      - name: Python and libraries of the program
+        shell: pwsh
+        run: |
+          ./installer/fetch-python.ps1
+          runtime/python/python.exe -X utf8 -B core/setup.py --libraries
+          if ($LASTEXITCODE) { throw 'libraries failed' }
+      - name: Every file of the models is still at its source
+        run: runtime/python/python.exe -X utf8 -B scripts/check_models.py
+      - name: Clean computer, download, break, continue, recognize
+        run: runtime/python/python.exe -X utf8 -B scripts/new_user_check.py
+
   check:
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
