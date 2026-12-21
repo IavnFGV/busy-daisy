@@ -35,6 +35,16 @@ class GigaVAD:
         return self.module.speech_timestamps(self.probabilities(samples), self.step, len(samples) / RATE)
 
 
+def cpu_options(core, threads):
+    options = {'INFERENCE_NUM_THREADS': threads}
+    # Half precision of server Xeons (AMX) kills the process with an illegal instruction on Windows.
+    # Ordinary processors have FP16 too, and it works there.
+    if ('XEON' in core.get_property('CPU', 'FULL_DEVICE_NAME').upper()
+            and 'FP16' in core.get_property('CPU', 'OPTIMIZATION_CAPABILITIES')):
+        options['INFERENCE_PRECISION_HINT'] = 'f32'
+    return options
+
+
 class Parakeet:
     def __init__(self, settings, progress=lambda done, total: None):
         import onnxruntime as ort
@@ -47,7 +57,7 @@ class Parakeet:
         self.core = ov.Core()
         self.encoding = threading.Lock()
         device = settings['encoder_device']
-        params = {'INFERENCE_NUM_THREADS': settings['asr_threads']}
+        params = cpu_options(self.core, settings['asr_threads'])
         options = ort.SessionOptions()
         options.intra_op_num_threads = 1
         self.pre = ort.InferenceSession(str(assets / 'nemo128.onnx'), options,

@@ -36,19 +36,12 @@ internal readonly record struct SignLife(double Phase, double Strength)
 
 internal readonly record struct SignHoverFrame(double Morph, SignLife Life = default, double Shake = 0)
 {
-    internal static SignHoverFrame Rest(bool header) => new(header ? 1 : 0);
+    internal static SignHoverFrame Rest => new(0);
 
-    internal static SignHoverFrame Cycle(double seconds, bool header, bool allowed, bool waveAllowed = true)
+    internal static SignHoverFrame Cycle(double seconds, bool allowed, bool waveAllowed = true)
     {
-        if (!allowed) return Rest(header);
+        if (!allowed) return Rest;
         var t = Math.Max(0, seconds) % 4.6;
-        if (header)
-        {
-            if (t < .6) return new(1 - Ease(t / .6));
-            if (t < 1.6) return new(0, Shake: ShakeAt(t - .6));
-            if (t < 2.2) return new(Ease((t - 1.6) / .6));
-            return new(1, LapAt(t - 2.2, waveAllowed));
-        }
         if (t < .6) return new(Ease(t / .6));
         if (t < 3) return new(1, LapAt(t - .6, waveAllowed));
         if (t < 3.6) return new(Ease((3.6 - t) / .6));
@@ -71,21 +64,20 @@ internal readonly record struct SignHoverFrame(double Morph, SignLife Life = def
         return new(seconds / SignLife.Lap, strength);
     }
 
-    internal SignHoverFrame Return(double seconds, bool header, bool allowed)
+    internal SignHoverFrame Return(double seconds, bool allowed)
     {
-        if (!allowed || seconds >= SignMorph.Duration) return Rest(header);
+        if (!allowed || seconds >= SignMorph.Duration) return Rest;
         var p = Ease(seconds / SignMorph.Duration);
-        var rest = Rest(header);
-        return new(Morph + (rest.Morph - Morph) * p,
+        return new(Morph * (1 - p),
             Life with { Strength = Life.Strength * (1 - p) }, Shake * (1 - p));
     }
 
-    internal SignHoverFrame Enter(double seconds, bool header, bool allowed, bool waveAllowed)
+    internal SignHoverFrame Enter(double seconds, bool allowed, bool waveAllowed)
     {
-        if (!allowed) return Rest(header);
-        if (seconds >= SignMorph.Duration) return Cycle(seconds, header, allowed, waveAllowed);
+        if (!allowed) return Rest;
+        if (seconds >= SignMorph.Duration) return Cycle(seconds, allowed, waveAllowed);
         var p = Ease(seconds / SignMorph.Duration);
-        return new(Morph + ((header ? 0 : 1) - Morph) * p,
+        return new(Morph + (1 - Morph) * p,
             Life with { Strength = waveAllowed ? Life.Strength * (1 - p) : 0 }, Shake * (1 - p));
     }
 }
