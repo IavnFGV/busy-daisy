@@ -3822,6 +3822,133 @@ window.MOTION = {
     }
    ],
    "part": "window"
+  },
+  {
+   "id": "ES",
+   "name": "Строки этапов нового файла",
+   "group": "Окна",
+   "job": null,
+   "home": "окно записи, над лентой реплик",
+   "about": "Временно, вместо грядки с героями, до #164 и #163: три строки «Громкость», «Текст», «Кто говорит» со значком из 24 лучей, полосой и временем до конца; сверху общее «Осталось примерно N мин» (#171).",
+   "states": [
+    {
+     "id": "дома",
+     "text": "блока нет: у записи нет незаконченной работы",
+     "ref": "нет",
+     "code": "нет"
+    },
+    {
+     "id": "работает.ждёт",
+     "text": "значок Muted, «ждёт» или «после текста», полоса пустая",
+     "ref": "file-progress.html · case=warm",
+     "code": "нет"
+    },
+    {
+     "id": "работает.идёт",
+     "text": "по значку бежит свет лучей, полоса растёт с at_s, справа «22:32 из 48:00 · примерно 3 мин»",
+     "ref": "file-progress.html · case=warm&at=150",
+     "code": "нет"
+    },
+    {
+     "id": "работает.готово",
+     "text": "значок и полоса цвета To, «готово» или «не нужно: речи нет»",
+     "ref": "file-progress.html · case=silence",
+     "code": "нет"
+    },
+    {
+     "id": "уходит",
+     "text": "вся работа готова: блок затухает, внизу появляется плеер",
+     "ref": "file-progress.html · конец",
+     "code": "нет"
+    },
+    {
+     "id": "итог",
+     "text": "обычная готовая запись с плеером",
+     "ref": "нет",
+     "code": "нет"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "ES-1",
+     "from": "дома",
+     "to": "работает.ждёт",
+     "cause": {
+      "kind": "W",
+      "event": "work.queued",
+      "text": "открыта запись с незаконченной работой loudness, text или speakers"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "макет"
+    },
+    {
+     "id": "ES-2",
+     "from": "работает.ждёт",
+     "to": "работает.идёт",
+     "cause": {
+      "kind": "W",
+      "event": "work.working",
+      "text": "этап начался"
+     },
+     "time": "none",
+     "off": "без бегущего света",
+     "status": "макет"
+    },
+    {
+     "id": "ES-3",
+     "from": "работает.идёт",
+     "to": "работает.готово",
+     "cause": {
+      "kind": "W",
+      "event": "work.done",
+      "text": "этап закончен, skipped или failed"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "макет"
+    },
+    {
+     "id": "ES-4",
+     "from": "работает.ждёт",
+     "to": "работает.готово",
+     "cause": {
+      "kind": "W",
+      "event": "work.skipped",
+      "text": "тихий файл: текст и голоса не нужны"
+     },
+     "time": "none",
+     "off": "то же",
+     "status": "макет"
+    },
+    {
+     "id": "ES-5",
+     "from": "работает.готово",
+     "to": "уходит",
+     "cause": {
+      "kind": "W",
+      "event": "work.done",
+      "text": "готовы все этапы loudness, text, speakers"
+     },
+     "time": "stages-fade",
+     "off": "сразу итог",
+     "status": "макет"
+    },
+    {
+     "id": "ES-6",
+     "from": "уходит",
+     "to": "итог",
+     "cause": {
+      "kind": "T",
+      "event": "stages-fade",
+      "text": "затухание закончилось"
+     },
+     "time": "stages-fade",
+     "off": "сразу итог",
+     "status": "макет"
+    }
+   ],
+   "part": "window"
   }
  ],
  "invariants": [
@@ -4618,6 +4745,13 @@ window.MOTION = {
    "id": "none",
    "s": 0,
    "where": "без движения",
+   "question": null,
+   "part": "window"
+  },
+  {
+   "id": "stages-fade",
+   "s": 0.35,
+   "where": "design/file-progress.html (#171)",
    "question": null,
    "part": "window"
   }
