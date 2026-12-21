@@ -552,6 +552,19 @@
      "off": "итог.серый",
      "status": "нет",
      "decision": "D-GD-4"
+    },
+    {
+     "id": "ZN-11",
+     "from": "итог",
+     "to": "итог",
+     "cause": {
+      "kind": "U",
+      "event": "указатель у шкалы",
+      "text": "ветерок: головка знака качается на стебле вместе с травой; щёлкать по-прежнему там, где знак стоит (#163)"
+     },
+     "time": "breeze",
+     "off": "без качания",
+     "status": "есть"
     }
    ]
   },
@@ -834,6 +847,12 @@
    "id": "grass_shake",
    "s": 0.45,
    "where": "plough.html:111 GRASS_SHAKE; GardenStrip.Drawing.cs:116",
+   "question": null
+  },
+  {
+   "id": "breeze",
+   "s": 1.0,
+   "where": "Breeze.cs",
    "question": null
   },
   {

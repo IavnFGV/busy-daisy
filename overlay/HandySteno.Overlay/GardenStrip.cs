@@ -251,6 +251,7 @@ public sealed partial class GardenStrip : FrameworkElement
             model.ClearResume();
             UpdateHome();
             Tick(false);
+            breeze.Calm();
             if (zoomAnimating) { StopZoomMotion(); RefreshZoom(); }
             InvalidateVisual();
         }
@@ -281,7 +282,8 @@ public sealed partial class GardenStrip : FrameworkElement
     private void Frame(object? sender, EventArgs e)
     {
         scene.Advance(Now);
-        bool moving = SceneMoving;
+        breeze.Advance(Now);
+        bool moving = SceneMoving || breeze.Blowing(Now);
         if (started && !ready && !busy && !stopped)
             ready = model.Finished && TractorFrame.State == "итог" && HomeFrame.State == "итог";
         if (failed && !ready) ready = !SceneMoving;

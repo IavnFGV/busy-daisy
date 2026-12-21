@@ -160,13 +160,7 @@ public sealed partial class GardenStrip
                 else
                 {
                     double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + Math.Tan(shake) * tip, -1, 1);
-                    var blade = new StreamGeometry();
-                    using (var ctx = blade.Open())
-                    {
-                        ctx.BeginFigure(new(x, baseY), false, false);
-                        ctx.QuadraticBezierTo(new(x + bend * .25, baseY - tip * .55), new(x + bend, baseY - tip), true, false);
-                    }
-                    dc.DrawGeometry(null, Pen(brush, 1.4), blade);
+                    Blade(dc, brush, 1.4, x, baseY, tip, bend, Wind(x));
                 }
             }
         }
@@ -221,7 +215,7 @@ public sealed partial class GardenStrip
                 Line(dc, Muted, .8, new(x, Ground), new(x, y));
                 dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
             }
-            else if (visibility > 0) DrawMark(dc, displayed, x, y, visibility);
+            else if (visibility > 0) DrawStanding(dc, displayed, x, Ground, y, 1, visibility, Wind(x));
             if (visibility > .5 && displaySpeakers)
             {
                 var bounds = new Rect(x - 10, y - 9, 20, 18);
@@ -353,6 +347,37 @@ public sealed partial class GardenStrip
             double angle = i * Math.Tau / count;
             dc.DrawEllipse(Ink, null, new(x + Math.Cos(angle) * (count == 1 ? 0 : 1.7), y + Math.Sin(angle) * (count == 1 ? 0 : 1.7)), .65, .65);
         }
+    }
+
+    private static void Blade(DrawingContext dc, Brush brush, double width, double x, double ground, double tip, double bend, double wind)
+    {
+        bend += wind * tip * .8;
+        if (bend == 0) { Line(dc, brush, width, new(x, ground), new(x, ground - tip)); return; }
+        Curve(dc, brush, width, new(x, ground), new(x + bend, ground - tip * (1 - .25 * wind * wind)));
+    }
+
+    // Grows straight up and bends towards the top.
+    private static void Curve(DrawingContext dc, Brush brush, double width, Point root, Point top)
+    {
+        var shape = new StreamGeometry();
+        using (var ctx = shape.Open())
+        {
+            ctx.BeginFigure(root, false, false);
+            ctx.QuadraticBezierTo(new(root.X + (top.X - root.X) * .25, root.Y + (top.Y - root.Y) * .55), top, true, false);
+        }
+        dc.DrawGeometry(null, Pen(brush, width), shape);
+    }
+
+    /// <summary>A sign on its stem in the wind. Clicks still go to the place where it rests.</summary>
+    private void DrawStanding(DrawingContext dc, GardenMark mark, double x, double ground, double y, double size, double visibility, double wind)
+    {
+        double head = x + wind * (ground - y) * .3;
+        Curve(dc, mark.Speaker is { } id ? ColorFor(id) : Muted, .8, new(x, ground), new(head, mark.Speaker == null ? y + 7.5 * size * visibility : y));
+        dc.PushTransform(new RotateTransform(wind * 20, head, y));
+        dc.PushTransform(new ScaleTransform(size, size, head, y));
+        DrawMark(dc, mark, head, y, visibility, stem: false);
+        dc.Pop();
+        dc.Pop();
     }
 
     /// <summary>A question mark of short rays in all the colors: it may be anybody.</summary>

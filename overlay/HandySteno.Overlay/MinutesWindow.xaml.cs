@@ -102,7 +102,11 @@ public partial class MinutesWindow : Window
             focusHeading = true;
             Draw();
         };
-        Flight.Moved += p => Player.Opacity = Flight.Unrolling ? RayUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
+        Flight.Moved += p =>
+        {
+            Player.Opacity = Flight.Unrolling ? RayUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
+            Player.Garden.Sheltered = Flight.Flying;
+        };
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
         liveTimer.Tick += (_, _) => app.Guard(DrawLive);
