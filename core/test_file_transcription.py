@@ -825,6 +825,28 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
                 self.assertEqual(service.utterances, before)
                 self.assertTrue(self.events.state['session']['read_only'])
 
+    def test_models_report_their_stages_while_loading_only(self):
+        import file_transcription
+
+        folder = self.make_import()
+        seen = []
+
+        def models(_):
+            for name in ('speech', 'text'):
+                file_transcription.report(name, 'loading', 0, 0)
+                seen.append(status(imported(folder))['stages'])
+                file_transcription.report(name, 'ready')
+            file_transcription.report('text', 'loading', 2, 5)  # Inside the throttle: not written yet, the state is kept.
+            return Speech(), Words()
+
+        self.assertEqual(transcribe(folder, self.settings, models=models, diarizer=lambda _: Speakers()), 0)
+        self.assertEqual(seen[0], [dict(id='speech', state='loading', done=0, total=0), dict(id='text', state='waiting', done=0, total=0)])
+        self.assertEqual(seen[1][0]['state'], 'ready')
+        self.assertEqual(seen[1][1]['state'], 'loading')
+        self.assertIsNone(status(imported(folder))['stages'])
+        self.assertNotIn('stages', imported(folder))
+        file_transcription.report('speech', 'loading')  # Nobody listens: nothing happens.
+
     def test_loading_speech_speakers_and_progress_are_durable_and_ordered(self):
         folder = self.make_import()
         seen = []

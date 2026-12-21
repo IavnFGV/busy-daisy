@@ -45,7 +45,6 @@ public partial class OverlayWindow : Window
     private TrayIcon? tray;
     private TrayMenu? trayMenu;
     private string failure = "";
-    private IReadOnlyList<Stage>? drawnStages;
     private IReadOnlyList<MinutesModel>? offered;
     private readonly Listening sound;
     private readonly FileDesk files;
@@ -296,11 +295,11 @@ public partial class OverlayWindow : Window
         else
         {
             Feed.Visibility = Visibility.Visible;
-            Show(StageList, true);
+            Loading.StagesShown = true;
             DrawLoading(phase == Phase.Loading);
         }
         // The progress percent changes every tick: only the saving phase itself is news.
-        Announce.Changed(LoadingText, phase == Phase.Saving ? "saving" : "", ref loadingTold); // a key, not the text with its percent
+        Announce.Changed(Loading.Label, phase == Phase.Saving ? "saving" : "", ref loadingTold); // a key, not the text with its percent
         Feed.Draw(Loading.Visibility == Visibility.Visible);
         var newer = support.Updates.State == UpdateState.Available;
         Show(VersionButton, idle);
@@ -429,8 +428,7 @@ public partial class OverlayWindow : Window
         else if (Loading.Visibility == Visibility.Visible && !Loading.HasAnimatedProperties)
         {
             // The ring closes and gathers into the logo before the conversation takes its place.
-            LoadingRing.Share = 1;
-            LoadingText.Text = "100%";
+            Loading.Complete();
             var motion = RayMotion.Current.Allows(RayRole.Morph);
             var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(motion ? 350 : 0))
                 { BeginTime = TimeSpan.FromMilliseconds(motion ? 1600 : 0) };
@@ -479,7 +477,7 @@ public partial class OverlayWindow : Window
         SetupSystemRing.Push(system);
         BarMicRing.Push(mic);
         BarSystemRing.Push(system);
-        LoadingRing.Push(Math.Max(mic, system));
+        Loading.Ring.Push(Math.Max(mic, system));
         if (Meters.IsVisible || BarRings.IsVisible) DrawSoundState();
     }
 
@@ -535,49 +533,8 @@ public partial class OverlayWindow : Window
 
     private void DrawStages()
     {
-        if (ReferenceEquals(drawnStages, client.Stages)) return;
-        drawnStages = client.Stages;
-        StageList.Children.Clear();
-        double done = 0, total = 0;
-        foreach (var stage in client.Stages)
-        {
-            var steps = Math.Max(1, stage.Total);
-            total += steps;
-            done += stage.State is "ready" or "failed" ? steps : stage.Done;
-            var title = stage.Id switch
-            {
-                "speech" => "Поиск речи",
-                "text" => "Расшифровка",
-                "speakers" => "Различение голосов",
-                _ => stage.Id,
-            };
-            var state = stage.State switch
-            {
-                "loading" when stage.Total > 0 => $"{stage.Done} из {stage.Total}",
-                "loading" => "загружаем",
-                "ready" => "готово",
-                "failed" => "не загрузилось",
-                _ => "ждёт",
-            };
-            var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
-            var detail = new TextBlock { Text = state };
-            var color = stage.State switch { "failed" => "Warning", "loading" => "AccentText", _ => "Muted" };
-            detail.SetResourceReference(TextBlock.ForegroundProperty, color);
-            DockPanel.SetDock(detail, Dock.Right);
-            var mark = new Ellipse { Width = 10, Height = 10, StrokeThickness = 2, Margin = new Thickness(0, 1, 10, 0) };
-            mark.SetResourceReference(Shape.StrokeProperty, color);
-            if (stage.State == "ready") mark.SetResourceReference(Shape.FillProperty, color);
-            row.Children.Add(detail);
-            row.Children.Add(mark);
-            row.Children.Add(new TextBlock { Text = title });
-            StageList.Children.Add(row);
-        }
-        var share = total > 0 ? done / total : 0;
-        if (done > 0) share = Math.Max(share, LoadingRing.Share); // A stage may learn its size late. The ring must not go back.
-        LoadingRing.Share = share;
-        LoadingText.Text = $"{Math.Round(share * 100)}%";
-        LoadingText.FontSize = 26;
-        Show(LoadingHint, true);
+        Loading.Draw(client.Stages);
+        Loading.Hint = "Говорить уже можно: звук пишется, текст догонит.";
     }
 
     private IEnumerable<string> ProblemList()
@@ -914,17 +871,16 @@ public partial class OverlayWindow : Window
     private void ShowSavingRing(IReadOnlyList<(Rect Bounds, ImageSource Image)> rings)
     {
         Loading.BeginAnimation(OpacityProperty, null);
-        LoadingRing.Share = 1;
-        LoadingText.Text = "Сохраняем звонок";
-        LoadingText.FontSize = 18; // Words, not a number: they must fit inside the ring.
-        Show(LoadingHint, false); // It is about the start of a call.
+        Loading.Ring.Share = 1;
+        Loading.Say("Сохраняем звонок", 18); // Words, not a number: they must fit inside the ring.
+        Loading.Hint = ""; // It is about the start of a call.
         Show(Loading, true);
-        Show(StageList, false);
+        Loading.StagesShown = false;
         // The loading panel has no background: the conversation must not show through the ring (#132).
         Feed.Visibility = Visibility.Hidden;
         if (rings.Count == 0) return;
         UpdateLayout();
-        gathering = DesktopFlight.Gather(rings, LoadingRing);
+        gathering = DesktopFlight.Gather(rings, Loading.Ring);
     }
 
     private List<(Rect Bounds, ImageSource Image)> CaptureSoundRings()
@@ -952,7 +908,7 @@ public partial class OverlayWindow : Window
             }
             await gathering;
             if (closing || client.Busy || client.Past) return;
-            await Minutes().CallSaved(this, LoadingRing, meeting, HideCall);
+            await Minutes().CallSaved(this, Loading.Ring, meeting, HideCall);
         }
         catch (CoreException error) { Fail(error.Message); }
         finally

@@ -77,8 +77,9 @@ def status(state):
     ready = state['done'] if state['stage'] == 'speech' else state.get('voices') if state['stage'] == 'speakers' else None
     if ready is not None and state['total'] is not None and state['total'] > 0:
         progress = min(100, max(0, 100 * ready / RATE / state['total']))
+    stages = state.get('stages') if state['stage'] == 'loading' else None
     return dict(processed_s=state['done'] / RATE, duration_s=state['total'], error=state['error'],
-                stage=state['stage'], progress=progress)
+                stage=state['stage'], progress=progress, stages=stages)
 
 
 def has_import(folder):
@@ -445,8 +446,30 @@ def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=la
         return 0
 
 
+_reporting = threading.local()
+
+
+def report(name, state, done=0, total=0):
+    """Says how one model is loading, to whoever is listening in this thread (see transcribe)."""
+    hook = getattr(_reporting, 'hook', None)
+    if hook:
+        hook(name, state, done, total)
+
+
 def models_for(settings):
-    return GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']), Parakeet(settings)
+    name = 'speech'
+    try:
+        report(name, 'loading')
+        vad = GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads'])
+        report(name, 'ready')
+        name = 'text'
+        report(name, 'loading')
+        model = Parakeet(settings, lambda done, total: report('text', 'loading', done, total))
+        report(name, 'ready')
+        return vad, model
+    except Exception:
+        report(name, 'failed')
+        raise
 
 
 def speaker_models(settings):
@@ -456,6 +479,26 @@ def speaker_models(settings):
 
 def diarizer_for(settings):
     return OnlineDiarization(speaker_models(settings), **settings.get('diarization_options', {}))
+
+
+def stage_reporter(db, state, interval_s=0.25):
+    """Writes the state of each model into the file state; the size of a model is written no more than four times a second."""
+    written = [0.0]
+
+    def hook(name, stage, done, total):
+        for item in state['stages']:
+            if item['id'] == name:
+                moved = item['state'] != stage
+                item.update(state=stage, done=done, total=total)
+                break
+        else:
+            return
+        now = time.monotonic()
+        if moved or now - written[0] >= interval_s:
+            written[0] = now
+            checkpoint(db, state)
+
+    return hook
 
 
 def transcribe(folder, settings, *, reader=open_sound, models=models_for, diarizer=diarizer_for, speech_only=False,
@@ -478,8 +521,14 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                         with reader(path) as (duration, blocks):
                             state['total'] = duration
                             state['stage'] = 'loading'
+                            state['stages'] = [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
                             checkpoint(db, state)
-                            loaded = models(settings)
+                            _reporting.hook = stage_reporter(db, state)
+                            try:
+                                loaded = models(settings)
+                            finally:
+                                _reporting.hook = None
+                                state.pop('stages', None)
                             state['stage'] = 'speech'
                             checkpoint(db, state)
                             recognize(db, state, blocks, *loaded, emit=emit)

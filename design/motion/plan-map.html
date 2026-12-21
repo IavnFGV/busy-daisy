@@ -74,7 +74,7 @@ small{display:block;color:var(--mute);margin-top:18px}
 <script>
 {
 // Updated by Claude as work moves. status: done, work, ready, wait, stuck, goal. Source: design/motion/plan.md
-const stamp = "21 декабря, 3 ночи";
+const stamp = "21 декабря, утро";
 const lanes = ["Сначала","Модель","Помощники по эталону","Решения автора","Модуль","Перенос","Новые герои","Цель"];
 // Packet = tasks sharing one context, done in one session.
 const packs = [
@@ -122,9 +122,9 @@ const tasks = [
   {id:"5.3", t:"Тест сценариев work", p:"P6", s:"done"},
   {id:"5.4", t:"Один механизм домов и полётов", p:"P6", s:"done"},
   {id:"6.1", t:"Тракторист в модуль (#147)", p:"P7", s:"done"},
-  {id:"6.2", t:"Садовник, revise, выбор сохраняется (#148)", p:"P7", s:"ready"},
-  {id:"6.3", t:"Концы, очередь, речи нет (#150, #155)", p:"P7", s:"wait"},
-  {id:"6.4", t:"Грядка в master, #161 закрыть", p:"P7", s:"wait", who:"Claude"},
+  {id:"6.2", t:"Садовник, revise, выбор сохраняется (#148)", p:"P7", s:"done"},
+  {id:"6.3", t:"Концы, очередь, речи нет (#150, #155)", p:"P7", s:"done"},
+  {id:"6.4", t:"Грядка в master, #161 закрыть", p:"P7", s:"done", who:"PR #168, #169; #161 закрыть после проверки"},
   {id:"6.5", t:"Агроном и «Текст» (#164)", p:"P8", s:"wait", who:"ждёт text в ядре"},
   {id:"6.6", t:"Кнопка «Кто говорит» (#162)", p:"P8", s:"wait", who:"ждёт значок"},
   {id:"6.7", t:"Увеличение, пересадка, ветерок (#163)", p:"P8", s:"wait"},
