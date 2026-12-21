@@ -71,6 +71,22 @@ class MinutesTests(unittest.TestCase):
         self.assertEqual((view['A1']['owner'], view['A1']['due']), (dict(speaker=2, label='Вера'), 'завтра'))
         self.assertEqual(view['D1']['cancelled']['utterance'], 2)
 
+    def test_answer_without_its_question_brings_the_question(self):
+        rejected = self.apply(dict(do='answer', id='new', question_turn=0, text='Вера', turn=1),
+                              dict(do='answer', id='Q7', question_turn=0, text='Вера позвонит', turn=1),
+                              dict(do='answer', id='new', question_turn=0, text='', turn=1),
+                              dict(do='answer', id='new', question_turn=55, text='Да', turn=1),
+                              dict(do='answer', id='new', question_turn=2, text='Да', turn=77))
+        self.assertEqual(rejected, ['item', 'turn', 'turn'])
+        self.assertEqual(self.minutes.verdicts, ['ok, question added', 'ok', 'item', 'turn', 'turn'])
+        self.assertEqual([(x['id'], x['text'], x['answer']['text'], x['answer']['utterance']) for x in self.minutes.view()],
+                         [('Q1', 'Кто позвонит в парк?', 'Вера позвонит', 1)])
+
+    def test_words_for_nothing_are_no_owner_and_no_deadline(self):
+        self.apply(add('action', 'Позвонить в парк', 1, owner='None', due='None'), add('action', 'Купить стойки', 2, owner='null', due='N/A'))
+        self.apply(dict(do='update', id='A1', turn=1, due='null'))
+        self.assertEqual([(x['owner'], x['due']) for x in self.minutes.view()], [(None, None), (None, None)])
+
     def test_names_follow_rename_merge_and_correction(self):
         self.apply(add('action', 'Позвонить в парк', 0, owner='S2'), add('decision', 'Серые стойки', 2))
         self.assertEqual((self.item('A1')['label'], self.item('A1')['owner']['label']), ('Я', 'Вера'))
@@ -497,6 +513,23 @@ class KeeperTests(unittest.TestCase):
         self.keeper.update_now()
         self.work()
         self.assertEqual(self.keeper.state(), 'done')
+
+    def test_every_request_and_what_became_of_it_is_logged(self):
+        answer = dict(changes=[dict(do='answer', id='new', question_turn=0, text='Завтра', turn=1), dict(do='answer', id='Q9', text='Да', turn=1)])
+        self.keeper.turn_on(Script(answer, DOWN), LOCAL, earlier=True)
+        self.say(0, 'Когда?')
+        self.say(1, 'Завтра', 1)
+        self.keeper.update_now()
+        self.work()
+        self.say(2, 'Ещё', 1)
+        self.keeper.update_now()
+        self.work()
+        rows = [json.loads(row) for row in (self.folder / 'minutes-log.jsonl').read_text(encoding='utf-8').splitlines()]
+        self.assertEqual([(row['kind'], row['changes'], row['answer']) for row in rows], [('step', ['ok, question added', 'id'], answer), ('step', [], None)])
+        self.assertEqual((rows[0]['model'], rows[0]['tokens_in'], rows[1]['error']['code']), ('m', 10, 'unavailable'))
+        self.assertIn('NEW TURNS:\n0 S0 | Когда?', rows[0]['text'])
+        self.assertEqual(self.keeper.status()['rejected'], dict(id=1))
+        self.assertIsNone(self.notices['minutes_log'])
 
     def test_files_are_whole_and_follow_names(self):
         self.keeper.save()

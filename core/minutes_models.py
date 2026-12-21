@@ -29,9 +29,10 @@ CHECK_TEXT = 'Return the JSON object now.'
 class ModelError(Exception):
     """`retry` tells if the same request may work later without the user."""
 
-    def __init__(self, code, message, retry=True, after=0, tokens=(0, 0)):
+    def __init__(self, code, message, retry=True, after=0, tokens=(0, 0), raw=None):
         super().__init__(message)
         self.code, self.message, self.retry, self.after, self.tokens = code, message, retry, after, tokens
+        self.raw = raw  # What the model said, for the log of this computer only.
 
 
 class Stopped(Exception):
@@ -185,8 +186,8 @@ def post(request, url, body, headers, timeout, place='cloud'):
         timer.cancel()
 
 
-def bad_answer(tokens=(0, 0)):
-    return ModelError('bad_answer', 'Модель ответила неразборчиво.', tokens=tokens)
+def bad_answer(tokens=(0, 0), raw=None):
+    return ModelError('bad_answer', 'Модель ответила неразборчиво.', tokens=tokens, raw=raw)
 
 
 def bare(text):
@@ -200,9 +201,9 @@ def answer_json(text, tokens):
     try:
         data = json.loads(text)
     except (TypeError, ValueError):
-        raise bad_answer(tokens) from None
+        raise bad_answer(tokens, text) from None
     if not isinstance(data, dict):
-        raise bad_answer(tokens)
+        raise bad_answer(tokens, text)
     return data, *tokens
 
 
@@ -468,7 +469,8 @@ class Ollama:
         message = data.get('message')
         tokens = count(data.get('prompt_eval_count')), count(data.get('eval_count'))
         if data.get('done_reason') != 'stop' or not isinstance(message, dict):
-            raise bad_answer(tokens)
+            content = message.get('content') if isinstance(message, dict) else None
+            raise bad_answer(tokens, f"done_reason={data.get('done_reason')}\n{content}")
         return answer_json(message.get('content'), tokens)
 
 
