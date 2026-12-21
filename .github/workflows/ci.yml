@@ -73,6 +73,7 @@ jobs:
       - name: Core tests
         working-directory: core
         run: python -B -m unittest
+      - run: python -B scripts/test_watch_models.py
       - name: Client, updates and feedback tests
         run: dotnet test overlay/HandySteno.Tests -nologo
       - name: Package
@@ -120,9 +121,33 @@ jobs:
       - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
-        if: inputs.release
+        if: inputs.release || contains(github.event.pull_request.labels.*.name, 'full-path')
         with:
           name: setup
           path: dist/*-setup.exe
           if-no-files-found: error
           retention-days: 7
+
+  # The real installer on a clean computer, up to recognized speech; then the same with the models already there.
+  # Before every release, and in a pull request with the label full-path. Nothing is published without it.
+  full-path:
+    needs: check
+    if: inputs.release || contains(github.event.pull_request.labels.*.name, 'full-path')
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: setup
+          path: dist
+      - name: The previous release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download --repo $env:GITHUB_REPOSITORY --dir dist/previous --pattern '*-setup.exe'
+          if ($LASTEXITCODE) { throw 'Could not download the previous installer' }
+      - name: Install, download, recognize, update with the models in place
+        shell: powershell
+        run: ./installer/new-user.ps1 -SetupPath (Get-Item dist/*-setup.exe).FullName -PreviousSetup (Get-Item dist/previous/*-setup.exe).FullName
