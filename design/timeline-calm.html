@@ -1,0 +1,173 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Спокойная шкала</title>
+<meta name="claude:search" content="Макет шкалы записи в Стенографе: сколько знаков собеседников ставить над громкостью и как показать, что голос не узнан. Сверху шкала как сейчас и новая на том же выдуманном разговоре, ниже три живых варианта знака «не понятно, кто». Можно переключать и наводить мышь.">
+<style>
+:root{color-scheme:light dark;--page:light-dark(#f0ede8,#141312);--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--on:light-dark(#fff,#0c1433);
+--s1:light-dark(#1f5fd0,#8fb8ff);--s2:light-dark(#00736a,#63d6c6);--s3:light-dark(#ad1f69,#ff9ccb);--s4:light-dark(#805300,#f2c357);--s5:light-dark(#6b3fc4,#c6adff);--s6:light-dark(#9c3a1c,#ffab8f)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--page);color:var(--ink);font:16px/1.5 "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:auto;padding:32px 16px 56px}
+h1{font-size:clamp(28px,4vw,38px);line-height:1.1;margin:0 0 8px;font-weight:600}
+h2{font-size:22px;line-height:1.2;margin:44px 0 6px;font-weight:600}
+p{max-width:70ch;margin:0 0 14px}
+.sub{color:var(--muted);font-size:14px}
+.win{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin:12px 0}
+.cap{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;font-weight:600}
+.cap span{font-weight:400;color:var(--muted);font-size:14px}
+canvas{display:block;width:100%}
+.tip{min-height:22px;font-size:14px;color:var(--muted)}
+.pick{display:flex;flex-wrap:wrap;gap:3px;background:var(--line);border-radius:11px;padding:3px;width:fit-content;max-width:100%;margin:10px 0}
+button{font:inherit;font-size:15px;color:var(--ink);background:none;border:0;border-radius:9px;min-height:44px;padding:4px 14px;cursor:pointer}
+button[aria-pressed=true]{background:var(--raised);font-weight:600}
+button:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.three{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:14px}
+.card{background:var(--surface);border-radius:14px;padding:16px;border:1px solid var(--line);display:flex;flex-direction:column}
+.card h3{margin:0 0 4px;font-size:17px}.card p{font-size:15px;flex:1}
+.card button{background:var(--accent);color:var(--on);font-weight:600;align-self:start}
+</style>
+</head>
+<body>
+<main>
+<h1>Одна ромашка на поворот разговора</h1>
+<p>Один и тот же разговор: 51 минута, шесть человек. Сверху шкала как сейчас, снизу новая. Разговор выдуманный, но реплики в нём такие же частые, как в настоящих.</p>
+
+<div class="win"><div class="cap">Сейчас <span id="nOld"></span></div><canvas id="old" height="118" aria-label="Шкала как сейчас"></canvas></div>
+<div class="win"><div class="cap">Новая <span id="nNew"></span></div><canvas id="new" height="118" aria-label="Новая шкала"></canvas><div class="tip" id="tip">Наведите мышь на шкалу: здесь появится, кто говорит.</div></div>
+
+<h2>Сколько ромашек</h2>
+<div class="pick" id="rule">
+<button data-v="turn" aria-pressed="true">Где разговор перешёл к другому</button>
+<button data-v="one" aria-pressed="false">По одной на человека</button>
+<button data-v="none" aria-pressed="false">Ни одной, только цвет травы</button>
+</div>
+<p id="ruleText"></p>
+
+<h2>Когда не понятно, кто говорит</h2>
+<p>Короткое «угу» остаётся просто серой травинкой, без знака. Знак появляется, только если неузнанный голос говорил дольше двух секунд. Нажмите «Показать»: голос узнали или вы назвали человека сами.</p>
+<div class="three" id="cards"></div>
+
+<h2>Что убрать со шкалы</h2>
+<p>Остаётся один знак и одно правило: <b>ромашка — человек, её цвет — кто это</b>. Горшочек, ящичек, бутон и табличка исчезают. «Похоже на…», «говорят вместе» и «назначен вручную» видны словами при наведении и в самом разговоре.</p>
+</main>
+<script>
+{
+const $=i=>document.getElementById(i), TAU=Math.PI*2, W0=1130, D=51*60;
+const css=n=>{const e=document.createElement('i');e.style.color=`var(--${n})`;document.body.append(e);const c=getComputedStyle(e).color;e.remove();return c};
+let C={};const colors=()=>{C={0:css('muted'),ink:css('ink'),muted:css('muted'),line:css('line'),accent:css('accent')};for(let i=1;i<7;i++)C[i]=css('s'+i)};
+const calm=matchMedia('(prefers-reduced-motion: reduce)').matches;
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const names=['','Вера','Олег','Нина','Павел','Соня','Глеб'];
+
+// An invented talk: stretches led by one person, with short replies of the others between.
+const rows=[];{
+  const share=[[1,.37],[2,.36],[3,.14],[4,.07],[5,.03],[6,.03]];
+  const who=not=>{for(;;){let r=rnd();for(const [s,p] of share){if((r-=p)<0){if(s!==not)return s;break}}}};
+  let t=0,lead=1,left=150,longs=0;
+  while(t<D-5){
+    if(left<=0){lead=who(lead);left=60+rnd()*260}
+    let d=3+rnd()*22;rows.push({a:t,b:Math.min(D,t+d),s:lead,k:rnd()<.07?'weak':rnd()<.07?'overlap':'sure'});t+=d;left-=d;
+    const r=rnd();
+    if(r<.42){d=.3+rnd()*.7;rows.push({a:t,b:t+d,s:0,k:'unknown'});t+=d}
+    else if(r<.9){d=.8+rnd()*3;rows.push({a:t,b:t+d,s:who(lead),k:rnd()<.12?'manual':'sure'});t+=d}
+    if(longs<6&&t>D*(longs+.55)/6){d=9+rnd()*14;rows.push({a:t,b:t+d,s:0,k:'unknown',long:1});t+=d;longs++}
+    t+=rnd()*.8;
+  }
+}
+const at=t=>{let r=null;for(const x of rows){if(x.a<=t+.01)r=x;else break}return r};
+
+// The rule of today: a sign at every change, up to four floors.
+function oldMarks(w){
+  const out=[],last=[];let p=null;
+  for(const r of rows){
+    const same=p&&r.k==='sure'&&p.k==='sure'&&p.s===r.s;p=r;if(same)continue;
+    const x=r.a/D*w;
+    for(let l=0;l<4;l++)if(last[l]===undefined||x-last[l]>=14){last[l]=x;out.push({x,l,r});break}
+  }
+  return out;
+}
+function lead(a,b){const m={};for(const r of rows){const o=Math.min(b,r.b)-Math.max(a,r.a);if(o>0&&r.s)m[r.s]=(m[r.s]||0)+o}return +(Object.entries(m).sort((x,y)=>y[1]-x[1])[0]||[0])[0]}
+function newMarks(w,rule){
+  const out=[];
+  if(rule==='turn'){const n=Math.max(4,Math.floor(w/40));let p=0;for(let i=0;i<n;i++){const s=lead(D*i/n,D*(i+1)/n);if(s&&s!==p){out.push({x:w*(i+.5)/n,s});p=s}}}
+  if(rule==='one')for(let s=1;s<7;s++){const r=rows.filter(r=>r.s===s).sort((a,b)=>(b.b-b.a)-(a.b-a.a))[0];if(r)out.push({x:(r.a+r.b)/2/D*w,s})}
+  return out;
+}
+const unknowns=w=>rows.filter(r=>r.long).map(r=>({x:(r.a+r.b)/2/D*w,s:0}));
+
+const line=(g,x1,y1,x2,y2,c,wd=1.4,al=1)=>{g.globalAlpha=al;g.strokeStyle=c;g.lineWidth=wd;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke();g.globalAlpha=1};
+const dot=(g,x,y,r,c,al=1)=>{g.globalAlpha=al;g.fillStyle=c;g.beginPath();g.arc(x,y,r,0,TAU);g.fill();g.globalAlpha=1};
+const mix=(a,b,p)=>a+(b-a)*p, ease=p=>{p=Math.max(0,Math.min(1,p));return p*p*(3-2*p)};
+function daisy(g,x,y,R,c,n=12,grow=1){for(let i=0;i<n;i++){const a=i/n*TAU,r=R*(.86+.14*Math.cos(a*3));line(g,x+Math.cos(a)*R*.45,y+Math.sin(a)*R*.45,x+Math.cos(a)*mix(R*.45,r,grow),y+Math.sin(a)*mix(R*.45,r,grow),c,Math.max(1.3,R*.11))}}
+
+// How an unrecognized voice looks. q: 0 unknown, 1 recognized. t: seconds.
+const variants={
+ fluff:{name:'Одуванчик',text:'Серый пушок вместо лепестков. Голос узнали — пушинки сдувает, и раскрывается цветная ромашка.',
+  draw(g,x,y,R,q,t,c){
+   const blow=ease(q/.6),open=ease((q-.45)/.55),n=R>20?20:10;
+   if(blow<1)for(let i=0;i<n;i++){const a=i/n*TAU,sw=calm?0:Math.sin(t*1.4+i)*.05,l=R*(.95+.05*Math.sin(i*5)),k=Math.max(0,blow*1.5-(i%5)*.1),dx=k*k*R*3.2,dy=-k*R*(.7+.35*Math.sin(i*3)),al=.85*(1-Math.min(1,k));
+     const ex=x+Math.cos(a+sw)*l+dx,ey=y+Math.sin(a+sw)*l+dy;line(g,x+Math.cos(a)*R*.18+dx,y+Math.sin(a)*R*.18+dy,ex,ey,C.muted,Math.max(.7,R*.03),al*.6);dot(g,ex,ey,Math.max(1,R*.075),C.muted,al)}
+   if(open<1)dot(g,x,y,Math.max(1.2,R*.12),C.muted,1-open);
+   if(open>0)daisy(g,x,y,R*open,c,12,open)}},
+ dots:{name:'Кружок из точек',text:'Лучи ещё не выросли: только бледные точки, как у тишины в кольцах звука. Узнали — из каждой точки вырастает лепесток.',
+  draw(g,x,y,R,q,t,c){const n=12;for(let i=0;i<n;i++){const a=i/n*TAU,p=ease(q*1.7-i/n*.7),b=calm?.7:.45+.4*Math.max(0,Math.cos(a-t*1.6)),r1=R*mix(.72,.45,p),r2=R*mix(.72,.86+.14*Math.cos(a*3),p);
+   if(p<.02)dot(g,x+Math.cos(a)*r1,y+Math.sin(a)*r1,Math.max(1,R*.07),C.muted,b);else line(g,x+Math.cos(a)*r1,y+Math.sin(a)*r1,x+Math.cos(a)*r2,y+Math.sin(a)*r2,p<.5?C.muted:c,Math.max(1.3,R*.11))}}},
+ ask:{name:'Лучи складываются в вопрос',text:'Те же лучи стоят знаком «?». Узнали — разлетаются и собираются в ромашку.',
+  draw(g,x,y,R,q,t,c){const n=12,p=ease(q),w=calm?0:Math.sin(t*1.8)*.08*(1-p);
+   for(let i=0;i<n;i++){let hx,hy,ha;if(i<8){const a=-Math.PI*1.0+i/7*Math.PI*1.45;hx=Math.cos(a)*R*.46;hy=-R*.38+Math.sin(a)*R*.46;ha=a+Math.PI/2}else if(i<11){hx=0;hy=R*(.17+(i-8)*.16);ha=Math.PI/2}else{hx=0;hy=R*.9;ha=Math.PI/2}
+    const a=i/n*TAU,fx=Math.cos(a)*R*.68,fy=Math.sin(a)*R*.68,cx=mix(hx,fx,p),cy=mix(hy,fy,p),an=mix(ha,a+(a<ha-Math.PI?TAU:0),p),l=mix(i===11?.02:.09,.23,p)*R,X=x+cx*Math.cos(w)-cy*Math.sin(w),Y=y+cx*Math.sin(w)+cy*Math.cos(w);
+    line(g,X-Math.cos(an+w)*l,Y-Math.sin(an+w)*l,X+Math.cos(an+w)*l,Y+Math.sin(an+w)*l,p<.5?C.muted:c,Math.max(1.3,R*.11))}}}
+};
+let rule='turn',unk='fluff',hover=null;
+
+function setup(cv,h){const w=cv.clientWidth,r=devicePixelRatio||1;if(cv.width!==Math.round(w*r)||cv.height!==Math.round(h*r)){cv.width=Math.round(w*r);cv.height=Math.round(h*r);cv.style.height=h+'px'}const g=cv.getContext('2d');g.setTransform(r,0,0,r,0,0);g.clearRect(0,0,w,h);g.lineCap='round';return[g,w]}
+function grass(g,w,y,main){const n=Math.floor(w/3.2);for(let i=0;i<n;i++){const t=(i+.5)/n*D,r=at(t),h=4+10*Math.abs(Math.sin(i*.31)*Math.cos(i*.077))+4*Math.abs(Math.sin(i*1.7)),s=r&&t<=r.b?r.s:0;line(g,(i+.5)/n*w,y,(i+.5)/n*w+(i%2?.6:-.6),y-h,C[s],1.6,s?1:.55)}line(g,0,y+1,w,y+1,C.muted,.7,.6)}
+function drawOld(){
+  const [g,w]=setup($('old'),118),m=oldMarks(w);grass(g,w,112);
+  for(const {x,l,r} of m){const y=78-l*19;const px=Math.max(8,Math.min(w-8,x));line(g,px,96,px,y+7,C[r.s],.8,.7);
+    if(r.k==='unknown'){g.strokeStyle=C.muted;g.lineWidth=1.1;g.strokeRect(px-5,y-3,10,4);g.beginPath();g.moveTo(px-4,y+1);g.lineTo(px-3,y+7);g.lineTo(px+3,y+7);g.lineTo(px+4,y+1);g.stroke()}
+    else if(r.k==='weak'){g.strokeStyle=C[r.s];g.lineWidth=1.2;g.beginPath();g.ellipse(px,y,3,6,0,0,TAU);g.stroke()}
+    else if(r.k==='overlap'){daisy(g,px-4,y,5,C[r.s],8);daisy(g,px+4,y,5,C[r.s%6+1],8)}
+    else{daisy(g,px,y,6.5,C[r.s],10);if(r.k==='manual'){g.strokeStyle=C.ink;g.lineWidth=1;g.strokeRect(px+3,y+4,7,4)}}}
+  $('nOld').textContent=`знаков: ${m.length}, пять разных видов, четыре этажа`;
+}
+function drawNew(t){
+  const [g,w]=setup($('new'),118),m=newMarks(w,rule),u=rule==='none'?[]:unknowns(w);grass(g,w,112);
+  const all=[...m,...u].sort((a,b)=>a.x-b.x);
+  // Unknown signs give way: they stand lower than the daisies, so the two never overlap.
+  for(const k of all){const px=Math.max(13,Math.min(w-13,k.x)),R=k.s?11:7,y=k.s?48:78;
+    line(g,px,93,px,y+R,C[k.s],k.s?1.2:.9,.75);
+    if(k.s)daisy(g,px,y,R,C[k.s],12);else variants[unk].draw(g,px,y,R,0,t,C[3])}
+  if(hover!==null){line(g,hover*w,20,hover*w,112,C.ink,1,.5)}
+  $('nNew').textContent=rule==='none'?'знаков нет':`ромашек: ${m.length}, «не понятно кто»: ${u.length}`;
+}
+const texts={turn:'Ромашка встаёт там, где разговор надолго перешёл к другому человеку. Короткие реплики видны цветом травы. Приблизили шкалу — ромашек на том же месте становится больше.',one:'У каждого человека одна ромашка, над его самой длинной репликой. Самое тихое, но не видно, как разговор переходил от одного к другому.',none:'Над шкалой пусто. Кто говорил, видно только по цвету. Садовнику тогда нечего сажать.'};
+const pick=(box,cb)=>box.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;for(const x of box.querySelectorAll('button'))x.setAttribute('aria-pressed',x===b);cb(b.dataset.v)});
+pick($('rule'),v=>{rule=v;$('ruleText').textContent=texts[v]});$('ruleText').textContent=texts.turn;
+
+const cards=Object.entries(variants).map(([id,v],i)=>{
+  const el=document.createElement('div');el.className='card';el.innerHTML=`<canvas aria-hidden="true"></canvas><h3>${v.name}</h3><p>${v.text}</p><button type="button">Показать</button>`;$('cards').append(el);
+  const s={id,v,cv:el.querySelector('canvas'),from:null,c:i+1};
+  el.querySelector('button').onclick=()=>{s.from=performance.now();unk=id};return s});
+const kind={weak:'Похоже, ',overlap:'Говорят вместе: ',manual:'Назначен вручную: ',sure:'',unknown:''},clock=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+$('new').addEventListener('pointermove',e=>{const b=$('new').getBoundingClientRect();hover=Math.max(0,Math.min(1,(e.clientX-b.left)/b.width));const r=at(hover*D);$('tip').textContent=`${clock(hover*D)} · ${!r||!r.s?'не понятно, кто говорит':kind[r.k]+names[r.s]+(r.k==='overlap'?' и '+names[r.s%6+1]:'')}`});
+$('new').addEventListener('pointerleave',()=>hover=null);
+let shown=0;
+function frame(now){
+  if(now-shown>30){shown=now;const t=now/1000;drawNew(t);
+    for(const s of cards){const [g,w]=setup(s.cv,150);let q=0;if(s.from!==null){const p=(now-s.from)/1000;q=calm?(p<3?1:0):p<1.6?p/1.6:p<3.6?1:0;if(p>3.6)s.from=null}
+      line(g,w/2,146,w/2,62+44*mix(1,.92,q),q>.5?C[s.c]:C.muted,2.2);s.v.draw(g,w/2,62,44,q,t,C[s.c])}}
+  requestAnimationFrame(frame)}
+const redo=()=>{colors();drawOld()};
+const ro=new ResizeObserver(drawOld);redo();ro.observe($('old'));
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',redo);
+const mo=new MutationObserver(redo);mo.observe(document.documentElement,{attributes:true,attributeFilter:['data-theme']});
+requestAnimationFrame(frame);
+}
+</script>
+</body>
+</html>
