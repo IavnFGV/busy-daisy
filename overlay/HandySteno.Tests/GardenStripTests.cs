@@ -32,6 +32,34 @@ public class GardenStripTests
         Assert.Empty(PlayerPlan.RowsForMark([unrelated], pieces));
     }
 
+    [Theory]
+    [InlineData(4, 4, true)]
+    [InlineData(4, 5, false)]
+    [InlineData(null, null, true)]
+    [InlineData(4, null, false)]
+    public void MarkOpensSpeakerMenuDirectlyForOneSpeaker(int? first, int? second, bool direct)
+    {
+        var part = new Part(0, 2, 3, "Test", first, "Speaker", null, null, false, false, false, false);
+        var row = new FeedRow(1, "system", 0, part);
+        var next = new FeedRow(2, "system", 0, part with { Speaker = second });
+        Assert.Equal(direct, PlayerPlan.HasSingleSpeaker([row, next]));
+        Assert.True(PlayerPlan.HasSingleSpeaker([row]));
+        Assert.False(PlayerPlan.HasSingleSpeaker([]));
+    }
+
+    [Theory]
+    [InlineData(1, "Только эта реплика")]
+    [InlineData(2, "Эти 2 реплики")]
+    [InlineData(4, "Эти 4 реплики")]
+    [InlineData(5, "Эти 5 реплик")]
+    [InlineData(11, "Эти 11 реплик")]
+    [InlineData(14, "Эти 14 реплик")]
+    [InlineData(21, "Эти 21 реплика")]
+    [InlineData(22, "Эти 22 реплики")]
+    [InlineData(112, "Эти 112 реплик")]
+    public void SpeakerMenuTitleUsesRussianPlural(int count, string title) =>
+        Assert.Equal(title, PlayerPlan.SpeakerMenuTitle(count));
+
     [Fact]
     public void ConfirmedReadyRevisionStartsGardenerEdit()
     {

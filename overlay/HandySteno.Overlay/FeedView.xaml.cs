@@ -298,12 +298,13 @@ public partial class FeedView : UserControl
     {
         var button = (Button)sender;
         var row = (FeedRow)button.DataContext;
-        OpenSpeakerMenu(row, this, button.TranslatePoint(default, this), button.RenderSize);
+        OpenSpeakerMenu([row], this, button.TranslatePoint(default, this), button.RenderSize);
     }
 
-    internal void OpenSpeakerMenu(FeedRow row, UIElement target, Point at, Size size = default, Action? closed = null)
+    internal void OpenSpeakerMenu(IReadOnlyList<FeedRow> rows, UIElement target, Point at, Size size = default, Action? closed = null)
     {
         CloseMenu();
+        var row = rows[0];
         corrected = row;
         menuTarget = target;
         if (closed != null)
@@ -341,11 +342,11 @@ public partial class FeedView : UserControl
         }
         if (client.File != null && current is { Id: not 0 })
             AddChoice("Это я", 0, () => client.MarkMeAsync(current.Id));
-        AddTitle("Только эта реплика");
+        AddTitle(PlayerPlan.SpeakerMenuTitle(rows.Count));
         foreach (var (speaker, key) in others)
-            AddChoice(speaker.Name, speaker.Id, () => client.AssignAsync(row, speaker.Id), key);
-        AddChoice("Новый собеседник", null, () => client.AssignNewAsync(row));
-        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => client.AssignAsync(row, null));
+            AddChoice(speaker.Name, speaker.Id, () => AssignRows(rows, speaker.Id), key);
+        AddChoice("Новый собеседник", null, () => AssignNewRows(rows));
+        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => AssignRows(rows, null));
         if (current != null && others.Count > 0)
         {
             AddTitle("Это тот же человек, что и");
@@ -353,6 +354,23 @@ public partial class FeedView : UserControl
                 AddChoice(speaker.Name, speaker.Id, () => client.MergeAsync(current.Id, speaker.Id));
         }
         OpenMenuAt(target, at, size, first ?? MenuItems.Children.OfType<Button>().First());
+    }
+
+    private async Task AssignRows(IReadOnlyList<FeedRow> rows, int? speaker)
+    {
+        foreach (var row in rows)
+            await client.AssignAsync(row, speaker);
+    }
+
+    private async Task AssignNewRows(IReadOnlyList<FeedRow> rows)
+    {
+        var first = rows[0];
+        if (!await client.AssignNewAsync(first) || rows.Count == 1) return;
+        var updated = client.Feed.FirstOrDefault(row => row.Call == first.Call &&
+            row.Utterance == first.Utterance && row.Part.Offset == first.Part.Offset);
+        if (updated?.Part.Speaker is not int speaker || speaker == first.Part.Speaker)
+            throw new CoreException("Не удалось определить нового собеседника.");
+        await AssignRows(rows.Skip(1).ToArray(), speaker);
     }
 
     private void OpenMenuAt(UIElement target, Point at, Size size, Control? first)

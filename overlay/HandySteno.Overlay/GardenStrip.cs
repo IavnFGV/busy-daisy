@@ -332,7 +332,7 @@ public sealed partial class GardenStrip : FrameworkElement
         if (SpeakerFeed is { } feed)
         {
             var rows = feed.RowsFor(mark);
-            if (rows.Count == 1) OpenRow(rows[0]);
+            if (PlayerPlan.HasSingleSpeaker(rows)) OpenRows(rows);
             else if (rows.Count > 1)
             {
                 var times = ContextMenus.Create(this, position: point);
@@ -351,14 +351,14 @@ public sealed partial class GardenStrip : FrameworkElement
                 foreach (var row in rows)
                 {
                     var item = new MenuItem { Header = $"{CallTime.Format(row.Start)} — {row.Part.Label}" };
-                    item.Click += (_, _) => Dispatcher.BeginInvoke(() => OpenRow(row));
+                    item.Click += (_, _) => Dispatcher.BeginInvoke(() => OpenRows([row]));
                     times.Items.Add(item);
                 }
                 times.IsOpen = true;
             }
             return;
 
-            void OpenRow(FeedRow row) => feed.OpenSpeakerMenu(row, this, point, closed: () =>
+            void OpenRows(IReadOnlyList<FeedRow> selected) => feed.OpenSpeakerMenu(selected, this, point, closed: () =>
             {
                 if (!Ctrl) ResetZoom();
                 Focus();
