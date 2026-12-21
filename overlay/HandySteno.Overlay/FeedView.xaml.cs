@@ -81,6 +81,9 @@ public partial class FeedView : UserControl
         Show(MicDraft, client.MicDraft != "");
         Show(EmptyText, client.Feed.Count == 0 && !loading);
         EmptyText.Text = client.Phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
+        // A ready record without speech says so in the empty conversation.
+        if (client.Phase == Phase.Done && client.NoSpeech is { } reason)
+            EmptyText.Text = NoSpeech.Window(reason) ?? EmptyText.Text;
         Playable = listening.Choice.Playable;
         DrawButtons();
     }
