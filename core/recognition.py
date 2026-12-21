@@ -38,7 +38,9 @@ class GigaVAD:
 def cpu_options(core, threads):
     options = {'INFERENCE_NUM_THREADS': threads}
     # Half precision of server Xeons (AMX) kills the process with an illegal instruction on Windows.
-    if 'FP16' in core.get_property('CPU', 'OPTIMIZATION_CAPABILITIES'):
+    # Ordinary processors have FP16 too, and it works there.
+    if ('XEON' in core.get_property('CPU', 'FULL_DEVICE_NAME').upper()
+            and 'FP16' in core.get_property('CPU', 'OPTIMIZATION_CAPABILITIES')):
         options['INFERENCE_PRECISION_HINT'] = 'f32'
     return options
 
