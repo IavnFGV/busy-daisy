@@ -21,10 +21,15 @@ button{cursor:pointer}
 .body{flex:1;position:relative;overflow:hidden}
 .foot{height:28px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;align-items:center;padding:0 15px}
 /* work panel */
-.work{position:absolute;left:0;right:0;top:0;padding:18px 15px;transition:transform .6s cubic-bezier(.3,0,.2,1),opacity .4s}
+.work{position:absolute;inset:0;display:flex;flex-direction:column;padding:12px 15px 0;transition:transform .6s cubic-bezier(.3,0,.2,1),opacity .4s}
 .total{font-size:17px;font-weight:600;margin:0 0 2px}
 .total-sub{font-size:13px;color:var(--muted);margin-bottom:16px}
-.row{display:grid;grid-template-columns:34px 1fr auto;gap:4px 10px;align-items:center;margin-bottom:16px}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:2px 8px;align-items:center;margin-bottom:8px}
+.row .name{font-size:13px}.track{height:4px!important}
+#rows{border-bottom:1px solid var(--line);padding-bottom:4px}
+.livefeed{flex:1;overflow:hidden;padding-top:10px;line-height:1.5;display:flex;flex-direction:column;justify-content:flex-end}
+.livefeed p{margin:0 0 10px}
+.total{font-size:15px}.total-sub{margin-bottom:8px}
 .row canvas{grid-row:1/3}
 .row .name{font-size:15px}
 .row .state{font-size:13px;color:var(--muted);text-align:right;white-space:nowrap}
@@ -38,7 +43,15 @@ button{cursor:pointer}
 .feed .t{color:var(--muted);font-size:13px;margin-right:6px}
 /* loading ring */
 .loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .4s}
-.loading div{font-size:13px;color:var(--muted)}
+.loading{justify-content:flex-start;padding:16px 14px 0;align-items:stretch}
+.ringbox{position:relative;height:220px;display:flex;justify-content:center;margin-bottom:14px}
+.ringbox span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:26px;font-weight:600}
+.stagelist .s{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:15px}
+.stagelist .s em{margin-left:auto;font-style:normal;font-size:15px;color:var(--muted)}
+.stagelist .s.on em{color:var(--accent)}
+.stagelist .s b{width:10px;height:10px;border-radius:5px;border:2px solid var(--muted)}
+.stagelist .s.on b{border-color:var(--accent)}.stagelist .s.ok b{background:var(--muted)}
+.hint{font-size:13px;color:var(--muted);margin-top:10px}
 /* done: text + player */
 .done-view{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;transition:opacity .5s .3s;pointer-events:none}
 .done-view .feed{flex:1;overflow:auto;padding:14px 15px;line-height:1.5}
@@ -46,7 +59,7 @@ button{cursor:pointer}
 .player{border-top:1px solid var(--line);padding:8px 15px;display:flex;align-items:center;gap:10px}
 .player canvas{flex:1;height:36px}
 .play{width:32px;height:32px;border-radius:16px;border:1.6px solid var(--accent);display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:12px}
-.finished .work{transform:translateY(470px) scaleY(.15);opacity:0}
+.finished #rows,.finished .total,.finished .total-sub{display:none}.finished .work{opacity:0}
 .finished .done-view{opacity:1;pointer-events:auto}
 .notes{max-width:760px;margin:24px auto 0;font-size:13px;color:var(--muted)}
 .notes li{margin-bottom:6px}
@@ -55,7 +68,7 @@ button{cursor:pointer}
 <body>
 <main>
 <h1>Новый файл: ход работы по этапам</h1>
-<p class="lead">Решение автора от 21 декабря 2026 года (#171): сначала простой рабочий вид. Видно, какой этап идёт, где он на шкале и сколько примерно осталось у каждого этапа и у всей работы. Загрузка моделей — кольцом, как при старте стенографии (#170). Текст по ходу свёрнут. В конце панель уходит в плеер, место занимает текст. Герои грядки здесь только значками в строках: крупную сценку доделаем потом.</p>
+<p class="lead">Решение автора от 21 декабря 2026 года (#171): сначала простой рабочий вид. Видно, какой этап идёт, где он на шкале и сколько примерно осталось у каждого этапа и у всей работы. Загрузка моделей — кольцом, как при старте стенографии (#170). Открывается обычное окно записи: реплики пишутся в него по ходу, сверху только индикаторы этапов. В конце индикаторы уходят, внизу появляется плеер. Герои грядки здесь только значками в строках: крупную сценку доделаем потом.</p>
 <div class="controls">
   <label>Тема <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
   <label>Ширина <select id="width"><option>372</option><option selected>420</option><option>900</option></select></label>
@@ -71,12 +84,12 @@ button{cursor:pointer}
   <div class="win" id="win">
     <div class="bar"><b>Созвон с подрядчиком.mp4</b></div>
     <div class="body">
-      <div class="loading" id="loading"><canvas id="ring" width="160" height="160" style="width:80px;height:80px"></canvas><div>Загружаем модели</div></div>
+      <div class="loading" id="loading"><div class="ringbox"><canvas id="ring" width="440" height="440" style="width:220px;height:220px"></canvas><span id="ringPct">0%</span></div><div class="stagelist" id="stageList"></div><div class="hint">Как при начале стенограммы: те же кольцо и этапы.</div></div>
       <div class="work" id="work">
         <div class="total" id="total">Считаем, сколько осталось…</div>
         <div class="total-sub" id="totalSub">Запись 48 мин. Можно закрыть окно: работа продолжится.</div>
         <div id="rows"></div>
-        <div class="textfold" id="fold"><span id="foldHead">▸ Текст по ходу: 0 реплик</span><div class="feed" id="feed"></div></div>
+        <div class="livefeed" id="feed"></div>
       </div>
       <div class="done-view">
         <div class="feed" id="finalFeed"></div>
@@ -133,7 +146,7 @@ function build() {
   $('rows').innerHTML = '';
   for (const s of STAGES) {
     const r = document.createElement('div'); r.className = 'row wait'; r.id = 'row-' + s.id;
-    r.innerHTML = `<canvas width="68" height="68" style="width:34px;height:34px"></canvas><span class="name">${s.name}</span><span class="state">ждёт</span><span class="track"><i style="width:0"></i></span>`;
+    r.innerHTML = `<canvas width="44" height="44" style="width:22px;height:22px"></canvas><span class="name">${s.name}</span><span class="state">ждёт</span><span class="track"><i style="width:0"></i></span>`;
     r.title = s.who;
     $('rows').appendChild(r);
   }
@@ -147,7 +160,7 @@ function restart() {
   $('win').classList.remove('finished');
   $('loading').style.opacity = st.load > .4 ? 1 : 0;
   $('work').style.opacity = st.load > .4 ? 0 : 1;
-  $('fold').classList.remove('open'); $('feed').innerHTML = ''; $('foot').textContent = 'В работе';
+  $('feed').innerHTML = ''; $('foot').textContent = 'В работе';
   build(); last = performance.now(); raf = requestAnimationFrame(tick);
 }
 
@@ -164,7 +177,13 @@ function tick(now) {
   st.t += dt;
   const accent = css('--accent'), to = css('--to'), muted = css('--muted');
   if (st.t < st.load) {
-    rays($('ring'), 72, accent, p => { const d = (p - st.t * .6 % 1 + 1) % 1; return d < .3 ? 1 - d / .3 : 0; }, 0, 44, 76);
+    const share = st.t / st.load;
+    rays($('ring'), 72, accent, p => p <= share ? 1 : 0, 0, 120, 210);
+    $('ringPct').textContent = Math.round(share * 100) + '%';
+    $('stageList').innerHTML = [['Поиск речи', 0, .25], ['Расшифровка', .25, .75], ['Различение голосов', .75, 1]].map(([n, a, b]) => {
+      const c = share >= b ? 'ok' : share >= a ? 'on' : '';
+      const w = share >= b ? 'готово' : share >= a ? (b - a > .3 ? Math.round((share - a) / (b - a) * 5) + ' из 5' : 'загружаем') : 'ждёт';
+      return `<div class="s ${c}"><b></b>${n}<em>${w}</em></div>`; }).join('');
     raf = requestAnimationFrame(tick); return;
   }
   $('loading').style.opacity = 0; $('work').style.opacity = 1;
@@ -176,8 +195,8 @@ function tick(now) {
     if (T.state !== 'done' && L.at > 5) step(T, STAGES[1].rate, L.state === 'done' ? DUR : L.at);
     if (S.state !== 'done' && T.at > 30) step(S, STAGES[2].rate, T.state === 'done' ? DUR : T.at);
     const n = Math.floor(T.at / 25);
-    while (st.lines < n) { const p = document.createElement('div'); p.innerHTML = `<span class="t">${clock(st.lines * 25)}</span>${LINES[st.lines % LINES.length]}`; $('feed').appendChild(p); st.lines++; }
-    $('foldHead').textContent = ($('fold').classList.contains('open') ? '▾' : '▸') + ' Текст по ходу: ' + st.lines + ' реплик';
+    while (st.lines < n) { const p = document.createElement('p'); p.innerHTML = `<span style="color:var(--muted);font-size:13px">${clock(st.lines * 25)}${S.at > st.lines * 25 ? ' · ' + (st.lines % 2 ? 'Собеседник 1' : 'Вы') : ''}</span><br>${LINES[st.lines % LINES.length]}`; $('feed').appendChild(p); st.lines++; }
+    [...$('feed').children].forEach((p, i) => { if (S.at > i * 25 && !p.dataset.who) { p.dataset.who = 1; p.firstChild.textContent = clock(i * 25) + ' · ' + (i % 2 ? 'Собеседник 1' : 'Вы'); } });
   }
   // rows
   let total = 0, unknown = false;
@@ -212,7 +231,6 @@ function finish() {
   setTimeout(() => $('win').classList.add('finished'), 700);
 }
 
-$('fold').onclick = () => $('fold').classList.toggle('open');
 $('theme').onchange = e => { document.body.className = e.target.value === 'dark' ? 'dark' : ''; };
 $('width').onchange = e => { $('win').style.width = e.target.value + 'px'; };
 $('case').onchange = restart; $('restart').onclick = restart;
