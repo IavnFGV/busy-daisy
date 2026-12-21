@@ -27,6 +27,9 @@ public partial class FeedView : UserControl
     private ScrollViewer? scroll;
     private (string? Call, int Utterance, int Offset, double Top)? reading;
     private FeedRow? corrected;
+    private UIElement? menuTarget;
+
+    internal IReadOnlyList<FeedRow> RowsFor(GardenMark mark) => PlayerPlan.RowsForMark(client.Feed, mark.Pieces);
 
     public FeedView() => InitializeComponent();
 
@@ -295,7 +298,21 @@ public partial class FeedView : UserControl
     {
         var button = (Button)sender;
         var row = (FeedRow)button.DataContext;
+        OpenSpeakerMenu([row], this, button.TranslatePoint(default, this), button.RenderSize);
+    }
+
+    internal void OpenSpeakerMenu(IReadOnlyList<FeedRow> rows, UIElement target, Point at, Size size = default, Action? closed = null)
+    {
+        CloseMenu();
+        var row = rows[0];
         corrected = row;
+        menuTarget = target;
+        if (closed != null)
+        {
+            EventHandler handler = null!;
+            handler = (_, _) => { SpeakerPopup.Closed -= handler; closed(); };
+            SpeakerPopup.Closed += handler;
+        }
         var current = client.Speakers.FirstOrDefault(speaker => speaker.Id == row.Part.Speaker);
         var others = client.Speakers.Select((speaker, i) => (speaker, key: i < 9 ? $"{i + 1}" : ""))
             .Where(item => item.speaker != current).ToList();
@@ -303,7 +320,7 @@ public partial class FeedView : UserControl
         if (client.ReadOnly || client.File is { State: not "done" })
         {
             AddTitle("Распознавание ещё идёт, текст только для чтения. Собеседников можно будет назвать, когда файл распознается целиком.");
-            OpenMenuAt(button, null);
+            OpenMenuAt(target, at, size, null);
             return;
         }
         Control? first = null;
@@ -325,25 +342,42 @@ public partial class FeedView : UserControl
         }
         if (client.File != null && current is { Id: not 0 })
             AddChoice("Это я", 0, () => client.MarkMeAsync(current.Id));
-        AddTitle("Только эта реплика");
+        AddTitle(PlayerPlan.SpeakerMenuTitle(rows.Count));
         foreach (var (speaker, key) in others)
-            AddChoice(speaker.Name, speaker.Id, () => client.AssignAsync(row, speaker.Id), key);
-        AddChoice("Новый собеседник", null, () => client.AssignNewAsync(row));
-        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => client.AssignAsync(row, null));
+            AddChoice(speaker.Name, speaker.Id, () => AssignRows(rows, speaker.Id), key);
+        AddChoice("Новый собеседник", null, () => AssignNewRows(rows));
+        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => AssignRows(rows, null));
         if (current != null && others.Count > 0)
         {
             AddTitle("Это тот же человек, что и");
             foreach (var (speaker, _) in others)
                 AddChoice(speaker.Name, speaker.Id, () => client.MergeAsync(current.Id, speaker.Id));
         }
-        OpenMenuAt(button, first ?? MenuItems.Children.OfType<Button>().First());
+        OpenMenuAt(target, at, size, first ?? MenuItems.Children.OfType<Button>().First());
     }
 
-    private void OpenMenuAt(Button button, Control? first)
+    private async Task AssignRows(IReadOnlyList<FeedRow> rows, int? speaker)
+    {
+        foreach (var row in rows)
+            await client.AssignAsync(row, speaker);
+    }
+
+    private async Task AssignNewRows(IReadOnlyList<FeedRow> rows)
+    {
+        var first = rows[0];
+        if (!await client.AssignNewAsync(first) || rows.Count == 1) return;
+        var updated = client.Feed.FirstOrDefault(row => row.Call == first.Call &&
+            row.Utterance == first.Utterance && row.Part.Offset == first.Part.Offset);
+        if (updated?.Part.Speaker is not int speaker || speaker == first.Part.Speaker)
+            throw new CoreException("Не удалось определить нового собеседника.");
+        await AssignRows(rows.Skip(1).ToArray(), speaker);
+    }
+
+    private void OpenMenuAt(UIElement target, Point at, Size size, Control? first)
     {
         // Rows are redrawn during the call, so the menu is tied to a place and not to the button.
-        SpeakerPopup.PlacementTarget = this;
-        SpeakerPopup.PlacementRectangle = new Rect(button.TranslatePoint(default, this), button.RenderSize);
+        SpeakerPopup.PlacementTarget = target;
+        SpeakerPopup.PlacementRectangle = new Rect(at, size);
         SpeakerPopup.IsOpen = true;
         if (first != null) Dispatcher.BeginInvoke(() => { first.Focus(); (first as TextBox)?.SelectAll(); }, DispatcherPriority.Input);
     }
@@ -358,6 +392,7 @@ public partial class FeedView : UserControl
     /// <summary>The keyboard goes back to the row, which may have been drawn again while the menu was open.</summary>
     private void ReturnFocus()
     {
+        if (menuTarget != this) { menuTarget?.Focus(); return; }
         if (corrected is not { } was || !Window.GetWindow(this)!.IsActive) return;
         var row = client.Feed.FirstOrDefault(row => row.Call == was.Call && row.Utterance == was.Utterance && row.Part.Offset == was.Part.Offset);
         if (row != null && FeedList.ItemContainerGenerator.ContainerFromItem(row) is ContentPresenter place &&

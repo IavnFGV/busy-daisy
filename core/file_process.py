@@ -145,8 +145,9 @@ class Worker(subprocess.Popen):
 class Job:
     """One request on a shared worker."""
 
-    def __init__(self, workers, worker, request):
+    def __init__(self, workers, worker, request, cold=False):
         self.workers, self.worker, self.request = workers, worker, request
+        self.cold = cold
         self.closed = False
         self.result = None
 
@@ -199,9 +200,19 @@ class Workers:
         self.started = 0
         self.spawning = False
 
-    def __call__(self, folder, settings):
+    def _healthy(self, settings):
+        worker = self.worker
+        if worker is None or self.tainted or worker.poll() is not None:
+            return False
         wanted = json.dumps({key: value for key, value in settings.items() if key != 'find_speakers'},
                             default=os.fspath, sort_keys=True)
+        return worker.settings == wanted and all(job.poll() in (None, 0) for job in self.jobs)
+
+    def warm(self, settings):
+        with self.lock:
+            return self._healthy(settings)
+
+    def __call__(self, folder, settings):
         with self.lock:
             if self.spawning:
                 return None
@@ -211,9 +222,7 @@ class Workers:
                 self.retiring = None
             worker = self.worker
             if worker is not None:
-                healthy = (not self.tainted and worker.settings == wanted and worker.poll() is None
-                           and all(job.poll() in (None, 0) for job in self.jobs))
-                if healthy and len(self.jobs) < 2:
+                if self._healthy(settings) and len(self.jobs) < 2:
                     self.parked = None
                     job = Job(self, worker, worker.ask(folder, settings))
                     self.jobs.add(job)
@@ -236,7 +245,7 @@ class Workers:
             self.worker = worker
             self.tainted = False
             self.started += 1
-            job = Job(self, worker, worker.request)
+            job = Job(self, worker, worker.request, cold=True)
             self.jobs.add(job)
             return job
 

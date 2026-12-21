@@ -69,6 +69,7 @@ public partial class MinutesWindow : Window
         };
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
+        listening.SpeakerFeed = Feed;
         Feed.SearchChanged += (index, count) =>
         {
             SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
@@ -114,8 +115,9 @@ public partial class MinutesWindow : Window
         listening.Failed += message => { if (IsVisible) Fail(message); };
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
+        client.WorkChanged += OnStageWork;
         app.ThemeChanged += Draw;
-        Closed += (_, _) => { app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
+        Closed += (_, _) => { client.WorkChanged -= OnStageWork; app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
         IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
         {
@@ -547,6 +549,11 @@ public partial class MinutesWindow : Window
     internal void RefreshArchive() =>
         CallsPage.Refresh(calls && IsVisible && WindowState != WindowState.Minimized, starting());
 
+    private void OnStageWork(object? sender, WorkUpdate update)
+    {
+        if (update.Work.Call == client.Id) Dispatcher.BeginInvoke(() => app.Guard(Draw));
+    }
+
     private void Draw()
     {
         if (client.Project) listening.Follow();
@@ -568,6 +575,10 @@ public partial class MinutesWindow : Window
             if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         }
         var partial = !calls && Partial;
+        var loadingFile = client.File is { State: "running", Stage: "loading" };
+        var processingFile = client.File != null && !loadingFile && WorkStages.Active(client);
+        if (processingFile) reading = client.Id;
+        if (loadingFile && !client.Detached) reading = null;
         if (!calls && intakeShown == client.Id && client.Id != null && !partial && finishing == null && reading != client.Id)
         {
             // It has just become ready under the eyes of the user.
@@ -631,7 +642,7 @@ public partial class MinutesWindow : Window
         Show(CallsPage, calls);
         Show(Intake, intake);
         if (intake) Intake.Draw();
-        Show(ReadOnlyNote, !calls && !intake && partial);
+        Show(ReadOnlyNote, !calls && !intake && partial && !processingFile);
         Announce.Changed(ReadOnlyText, ReadOnlyNote.Visibility == Visibility.Visible ? ReadOnlyText.Text : "", ref readOnlyTold);
         var recovered = calls ? client.Recovered.FirstOrDefault() : null;
         Show(RecoveredNote, recovered != null);
@@ -640,11 +651,12 @@ public partial class MinutesWindow : Window
         Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
-        Show(Player, !calls && !intake && client.Phase == Phase.Done);
+        Show(Player, !calls && !intake && !processingFile && client.Phase == Phase.Done);
         Player.Draw();
         Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
         DrawReadingLayout();
+        Stages.Draw(client, !calls && !intake && !client.Project && client.File != null);
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
         Show(CopyTalkButton, client.Feed.Count > 0);

@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Новый файл: ход работы по этапам (#170, #171)</title>
+<style>
+:root{--paper:#fbfaf8;--raised:#fff;--ink:#171513;--muted:#635d57;--line:#dedad5;--accent:#2b46c4;--to:#00808c;--tint:#eef1fc;--warn:#b53700}
+.dark{--paper:#1d1c1b;--raised:#272625;--ink:#f6f3ef;--muted:#b3aba3;--line:#47433f;--accent:#9db0ff;--to:#63d6d6;--tint:#2a2f45;--warn:#ff8a5c}
+*{box-sizing:border-box}
+body{margin:0;font:15px "Segoe UI Variable","Segoe UI",sans-serif;background:var(--paper);color:var(--ink)}
+main{max-width:1100px;margin:0 auto;padding:24px}
+h1{font-size:20px;font-weight:600;margin:0 0 6px}
+p.lead{color:var(--muted);font-size:13px;margin:0 0 16px;max-width:760px}
+.controls{display:flex;flex-wrap:wrap;gap:14px;align-items:center;font-size:13px;color:var(--muted);margin-bottom:18px}
+select,button{font:inherit;color:var(--ink);background:var(--raised);border:1px solid var(--line);border-radius:9px;padding:5px 10px}
+button{cursor:pointer}
+.stage{display:flex;justify-content:center}
+.win{background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 8px 30px #0002;height:600px;display:flex;flex-direction:column;overflow:hidden;transition:width .3s}
+.bar{height:40px;display:flex;align-items:center;padding:0 15px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);gap:8px}
+.bar b{color:var(--ink);font-weight:600;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.body{flex:1;position:relative;overflow:hidden}
+.foot{height:28px;border-top:1px solid var(--line);font-size:13px;color:var(--muted);display:flex;align-items:center;padding:0 15px}
+/* work panel */
+.work{position:absolute;inset:0;display:flex;flex-direction:column;padding:12px 15px 0;transition:transform .6s cubic-bezier(.3,0,.2,1),opacity .4s}
+.total{font-size:17px;font-weight:600;margin:0 0 2px}
+.total-sub{font-size:13px;color:var(--muted);margin-bottom:16px}
+.row{display:grid;grid-template-columns:22px 1fr auto;gap:2px 8px;align-items:center;margin-bottom:8px}
+.row .name{font-size:13px}.track{height:4px!important}
+#rows{border-bottom:1px solid var(--line);padding-bottom:4px}
+.livefeed{flex:1;overflow:hidden;padding-top:10px;line-height:1.5;display:flex;flex-direction:column;justify-content:flex-end}
+.livefeed p{margin:0 0 10px}
+.total{font-size:15px}.total-sub{margin-bottom:8px}
+.row canvas{grid-row:1/3}
+.row .name{font-size:15px}
+.row .state{font-size:13px;color:var(--muted);text-align:right;white-space:nowrap}
+.track{grid-column:2/4;height:8px;border-radius:4px;background:var(--line);position:relative;overflow:hidden}
+.track i{position:absolute;left:0;top:0;bottom:0;border-radius:4px;background:var(--accent);transition:width .25s linear}
+.row.wait .name{color:var(--muted)}
+.row.done .track i{background:var(--to)}
+.textfold{border-top:1px solid var(--line);padding-top:10px;font-size:13px;color:var(--muted);cursor:pointer;user-select:none}
+.textfold .feed{display:none;margin-top:8px;max-height:200px;overflow:auto;color:var(--ink);font-size:15px;line-height:1.45}
+.textfold.open .feed{display:block}
+.feed .t{color:var(--muted);font-size:13px;margin-right:6px}
+/* loading ring */
+.loading{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;transition:opacity .4s}
+.loading{justify-content:flex-start;padding:16px 14px 0;align-items:stretch}
+.ringbox{position:relative;height:220px;display:flex;justify-content:center;margin-bottom:14px}
+.ringbox span{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%);font-size:26px;font-weight:600}
+.stagelist .s{display:flex;align-items:center;gap:10px;margin:8px 0;font-size:15px}
+.stagelist .s em{margin-left:auto;font-style:normal;font-size:15px;color:var(--muted)}
+.stagelist .s.on em{color:var(--accent)}
+.stagelist .s b{width:10px;height:10px;border-radius:5px;border:2px solid var(--muted)}
+.stagelist .s.on b{border-color:var(--accent)}.stagelist .s.ok b{background:var(--muted)}
+.hint{font-size:13px;color:var(--muted);margin-top:10px}
+/* done: text + player */
+.done-view{position:absolute;inset:0;display:flex;flex-direction:column;opacity:0;transition:opacity .5s .3s;pointer-events:none}
+.done-view .feed{flex:1;overflow:auto;padding:14px 15px;line-height:1.5}
+.done-view .feed p{margin:0 0 10px}
+.player{border-top:1px solid var(--line);padding:8px 15px;display:flex;align-items:center;gap:10px}
+.player canvas{flex:1;height:36px}
+.play{width:32px;height:32px;border-radius:16px;border:1.6px solid var(--accent);display:flex;align-items:center;justify-content:center;color:var(--accent);font-size:12px}
+.finished #rows,.finished .total,.finished .total-sub{display:none}.finished .work{opacity:0}
+.finished .done-view{opacity:1;pointer-events:auto}
+.notes{max-width:760px;margin:24px auto 0;font-size:13px;color:var(--muted)}
+.notes li{margin-bottom:6px}
+</style>
+</head>
+<body>
+<main>
+<h1>Новый файл: ход работы по этапам</h1>
+<p class="lead">Решение автора от 21 декабря 2026 года (#171): сначала простой рабочий вид. Видно, какой этап идёт, где он на шкале и сколько примерно осталось у каждого этапа и у всей работы. Загрузка моделей — кольцом, как при старте стенографии (#170). Открывается обычное окно записи: реплики пишутся в него по ходу, сверху только индикаторы этапов. В конце индикаторы уходят, внизу появляется плеер. Герои грядки здесь только значками в строках: крупную сценку доделаем потом.</p>
+<div class="controls">
+  <label>Тема <select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Ширина <select id="width"><option>372</option><option selected>420</option><option>900</option></select></label>
+  <label>Случай <select id="case">
+    <option value="new" selected>Новый файл, модели не загружены</option>
+    <option value="warm">Модели уже загружены (нет кольца)</option>
+    <option value="silence">Весь файл тихий</option>
+  </select></label>
+  <label>Скорость <select id="speed"><option value="1">×1</option><option value="4" selected>×4</option><option value="12">×12</option></select></label>
+  <button id="restart">Заново</button>
+</div>
+<div class="stage">
+  <div class="win" id="win">
+    <div class="bar"><b>Созвон с подрядчиком.mp4</b></div>
+    <div class="body">
+      <div class="loading" id="loading"><div class="ringbox"><canvas id="ring" width="440" height="440" style="width:220px;height:220px"></canvas><span id="ringPct">0%</span></div><div class="stagelist" id="stageList"></div><div class="hint">Как при начале стенограммы: те же кольцо и этапы.</div></div>
+      <div class="work" id="work">
+        <div class="total" id="total">Считаем, сколько осталось…</div>
+        <div class="total-sub" id="totalSub">Запись 48 мин. Можно закрыть окно: работа продолжится.</div>
+        <div id="rows"></div>
+        <div class="livefeed" id="feed"></div>
+      </div>
+      <div class="done-view">
+        <div class="feed" id="finalFeed"></div>
+        <div class="player"><div class="play">▶</div><canvas id="wave" width="800" height="72"></canvas></div>
+      </div>
+    </div>
+    <div class="foot" id="foot">В работе</div>
+  </div>
+</div>
+<ul class="notes">
+  <li><b>Время до конца</b> окно считает само по скорости этапа (<code>at_s</code> за последние ~20 с), ядро менять не нужно. Первые секунды — «считаем». Пишем всегда «примерно», округляем до минуты, меньше минуты — «меньше минуты».</li>
+  <li><b>Общее время</b> — по самому позднему этапу: голоса не обгоняют текст, текст не обгоняет громкость (<code>docs/work-order.md</code>). Ждущий этап — «после текста».</li>
+  <li><b>Тихий файл</b>: громкость готова, текст и голоса — «не нужно: речи нет», итог «Тихо — ничего не слышно».</li>
+  <li><b>Кольцо загрузки</b> появляется только если загрузка длится дольше 0,4 с, чтобы не мелькало.</li>
+  <li>Потом точечно: крупные герои вместо значков, грядка как шкала этапов, агроном (#164).</li>
+</ul>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const DUR = 48 * 60;
+const STAGES = [
+  { id: 'loudness', name: 'Громкость', who: 'Тракторист', rate: 40 },
+  { id: 'text', name: 'Текст', who: 'Агроном', rate: 9 },
+  { id: 'speakers', name: 'Кто говорит', who: 'Садовник', rate: 14 },
+];
+const LINES = ['Давайте начнём с графика поставки.', 'По бетону у нас задержка на неделю.', 'Тогда сдвигаем монолит на понедельник.', 'Я пришлю обновлённую смету сегодня.', 'Нужно ещё согласовать вывоз грунта.', 'Хорошо, тогда созвонимся в четверг.'];
+let st, raf, last;
+
+function css(name) { return getComputedStyle(document.body).getPropertyValue(name).trim(); }
+
+function rays(cv, n, color, lit, spin, rIn, rOut) {
+  const g = cv.getContext('2d'), w = cv.width, c = w / 2;
+  g.clearRect(0, 0, w, w); g.lineCap = 'round';
+  for (let i = 0; i < n; i++) {
+    const a = i / n * Math.PI * 2 + spin;
+    const on = lit(i / n);
+    g.strokeStyle = color; g.globalAlpha = .18 + .82 * on;
+    g.lineWidth = w / 40;
+    const r2 = rIn + (rOut - rIn) * (.55 + .45 * on);
+    g.beginPath(); g.moveTo(c + Math.sin(a) * rIn, c - Math.cos(a) * rIn); g.lineTo(c + Math.sin(a) * r2, c - Math.cos(a) * r2); g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function fmt(s) {
+  if (s == null) return 'считаем…';
+  if (s < 60) return 'меньше минуты';
+  return 'примерно ' + Math.round(s / 60) + ' мин';
+}
+function clock(s) { const m = Math.floor(s / 60); return m + ':' + String(Math.floor(s % 60)).padStart(2, '0'); }
+
+function build() {
+  $('rows').innerHTML = '';
+  for (const s of STAGES) {
+    const r = document.createElement('div'); r.className = 'row wait'; r.id = 'row-' + s.id;
+    r.innerHTML = `<canvas width="44" height="44" style="width:22px;height:22px"></canvas><span class="name">${s.name}</span><span class="state">ждёт</span><span class="track"><i style="width:0"></i></span>`;
+    r.title = s.who;
+    $('rows').appendChild(r);
+  }
+}
+
+function restart() {
+  cancelAnimationFrame(raf);
+  const c = $('case').value;
+  st = { t: 0, load: c === 'new' ? 3.5 : 0, silence: c === 'silence', jobs: {}, lines: 0, done: false };
+  for (const s of STAGES) st.jobs[s.id] = { at: 0, state: 'wait', hist: [] };
+  $('win').classList.remove('finished');
+  $('loading').style.opacity = st.load > .4 ? 1 : 0;
+  $('work').style.opacity = st.load > .4 ? 0 : 1;
+  $('feed').innerHTML = ''; $('foot').textContent = 'В работе';
+  build(); last = performance.now(); raf = requestAnimationFrame(tick);
+}
+
+function eta(j, s) {
+  if (j.state === 'done') return 0;
+  const h = j.hist; if (h.length < 2 || h[h.length - 1][0] - h[0][0] < 3) return null;
+  const [t0, a0] = h[0], [t1, a1] = h[h.length - 1];
+  const v = (a1 - a0) / (t1 - t0); if (v <= 0) return null;
+  return (DUR - j.at) / v;
+}
+
+function tick(now) {
+  const dt = Math.min(.1, (now - last) / 1000) * Number($('speed').value); last = now;
+  st.t += dt;
+  const accent = css('--accent'), to = css('--to'), muted = css('--muted');
+  if (st.t < st.load) {
+    const share = st.t / st.load;
+    rays($('ring'), 72, accent, p => p <= share ? 1 : 0, 0, 120, 210);
+    $('ringPct').textContent = Math.round(share * 100) + '%';
+    $('stageList').innerHTML = [['Поиск речи', 0, .25], ['Расшифровка', .25, .75], ['Различение голосов', .75, 1]].map(([n, a, b]) => {
+      const c = share >= b ? 'ok' : share >= a ? 'on' : '';
+      const w = share >= b ? 'готово' : share >= a ? (b - a > .3 ? Math.round((share - a) / (b - a) * 5) + ' из 5' : 'загружаем') : 'ждёт';
+      return `<div class="s ${c}"><b></b>${n}<em>${w}</em></div>`; }).join('');
+    raf = requestAnimationFrame(tick); return;
+  }
+  $('loading').style.opacity = 0; $('work').style.opacity = 1;
+  const L = st.jobs.loudness, T = st.jobs.text, S = st.jobs.speakers;
+  const step = (j, rate, cap) => { j.state = 'run'; j.at = Math.min(cap, j.at + rate * dt); j.hist.push([st.t, j.at]); while (j.hist.length > 2 && st.t - j.hist[0][0] > 20) j.hist.shift(); if (j.at >= DUR) j.state = 'done'; };
+  if (L.state !== 'done') step(L, STAGES[0].rate, DUR);
+  if (st.silence) { if (L.state === 'done') { T.state = S.state = 'skip'; } }
+  else {
+    if (T.state !== 'done' && L.at > 5) step(T, STAGES[1].rate, L.state === 'done' ? DUR : L.at);
+    if (S.state !== 'done' && T.at > 30) step(S, STAGES[2].rate, T.state === 'done' ? DUR : T.at);
+    const n = Math.floor(T.at / 25);
+    while (st.lines < n) { const p = document.createElement('p'); p.innerHTML = `<span style="color:var(--muted);font-size:13px">${clock(st.lines * 25)}${S.at > st.lines * 25 ? ' · ' + (st.lines % 2 ? 'Собеседник 1' : 'Вы') : ''}</span><br>${LINES[st.lines % LINES.length]}`; $('feed').appendChild(p); st.lines++; }
+    [...$('feed').children].forEach((p, i) => { if (S.at > i * 25 && !p.dataset.who) { p.dataset.who = 1; p.firstChild.textContent = clock(i * 25) + ' · ' + (i % 2 ? 'Собеседник 1' : 'Вы'); } });
+  }
+  // rows
+  let total = 0, unknown = false;
+  STAGES.forEach((s, i) => {
+    const j = st.jobs[s.id], r = $('row-' + s.id);
+    r.className = 'row ' + (j.state === 'done' ? 'done' : j.state === 'run' ? 'run' : 'wait');
+    r.querySelector('i').style.width = (j.at / DUR * 100) + '%';
+    let txt;
+    if (j.state === 'done') txt = 'готово';
+    else if (j.state === 'skip') txt = 'не нужно: речи нет';
+    else if (j.state === 'wait') txt = i === 2 ? 'после текста' : 'ждёт';
+    else { const e = eta(j, s); if (e == null) unknown = true; else total = Math.max(total, e); txt = clock(j.at) + ' из ' + clock(DUR) + ' · ' + fmt(e); }
+    r.querySelector('.state').textContent = txt;
+    const lit = j.state === 'done' ? () => 1 : j.state === 'run' ? p => { const d = (p - st.t * .8 % 1 + 1) % 1; return d < .35 ? 1 - d / .35 : .15; } : () => 0;
+    rays(r.querySelector('canvas'), 24, j.state === 'done' ? to : j.state === 'run' ? accent : muted, lit, 0, 14, 30);
+  });
+  if (S.state === 'wait' && !st.silence) unknown = true;
+  const all = st.silence ? L.state === 'done' : S.state === 'done';
+  $('total').textContent = all ? 'Готово' : unknown ? 'Считаем, сколько осталось…' : 'Осталось ' + fmt(total);
+  if (all && !st.done) finish();
+  else raf = requestAnimationFrame(tick);
+}
+
+function finish() {
+  st.done = true;
+  const f = $('finalFeed'); f.innerHTML = '';
+  if (st.silence) f.innerHTML = '<p style="color:var(--muted)">Тихо — ничего не слышно.</p>';
+  else for (let i = 0; i < 14; i++) f.innerHTML += `<p><span style="color:var(--muted);font-size:13px">${clock(i * 25)} · ${i % 2 ? 'Собеседник 1' : 'Вы'}</span><br>${LINES[i % LINES.length]}</p>`;
+  const cv = $('wave'), g = cv.getContext('2d'); g.clearRect(0, 0, cv.width, cv.height); g.fillStyle = css('--muted');
+  for (let x = 0; x < cv.width; x += 4) { const h = st.silence ? 2 : 6 + 26 * Math.abs(Math.sin(x * .05) * Math.sin(x * .013)); g.fillRect(x, 36 - h / 2, 2, h); }
+  $('foot').textContent = 'Готово';
+  setTimeout(() => $('win').classList.add('finished'), 700);
+}
+
+$('theme').onchange = e => { document.body.className = e.target.value === 'dark' ? 'dark' : ''; };
+$('width').onchange = e => { $('win').style.width = e.target.value + 'px'; };
+$('case').onchange = restart; $('restart').onclick = restart;
+$('win').style.width = '420px';
+// #case=warm&at=120&theme=dark opens the mockup at a given moment.
+const q = new URLSearchParams(location.hash.slice(1));
+if (q.get('case')) $('case').value = q.get('case');
+if (q.get('theme')) { $('theme').value = q.get('theme'); $('theme').onchange({ target: $('theme') }); }
+restart();
+if (q.get('at')) {
+  cancelAnimationFrame(raf);
+  const sp = $('speed').value; $('speed').value = '1';
+  for (let k = 0; k < Number(q.get('at')) * 10 && !st.done; k++) { last = 0; tick(100); cancelAnimationFrame(raf); }
+  $('speed').value = sp;
+  if (!st.done) { last = performance.now(); raf = requestAnimationFrame(tick); }
+}
+</script>
+</body>
+</html>

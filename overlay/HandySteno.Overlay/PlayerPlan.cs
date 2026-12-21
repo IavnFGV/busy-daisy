@@ -101,6 +101,27 @@ internal static class PlayerPlan
 
     public static bool PlaysUnroll(IReadOnlyList<double>? loudness) => loudness is { Count: > 0 };
 
+    internal static IReadOnlyList<FeedRow> RowsForMark(IEnumerable<FeedRow> feed, IReadOnlyList<WorkSpeakerPiece> pieces)
+    {
+        var starts = pieces.Select(piece => piece.StartS).ToHashSet();
+        return feed.Where(row => row.Utterance >= 0 && starts.Contains(row.Start)).OrderBy(row => row.Start).ToArray();
+    }
+
+    internal static bool HasSingleSpeaker(IReadOnlyList<FeedRow> rows) =>
+        rows.Count > 0 && rows.All(row => row.Part.Speaker == rows[0].Part.Speaker);
+
+    internal static string SpeakerMenuTitle(int count)
+    {
+        if (count == 1) return "Только эта реплика";
+        var noun = count % 100 is >= 11 and <= 14 ? "реплик" : (count % 10) switch
+        {
+            1 => "реплика",
+            2 or 3 or 4 => "реплики",
+            _ => "реплик",
+        };
+        return $"Эти {count} {noun}";
+    }
+
     public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
         .Where(row => row.Utterance >= 0)
         .Select(row =>

@@ -21,11 +21,7 @@ public partial class PlayerBar : UserControl
     private double gardenLength;
     private int demoGardenCursor;
     private readonly GardenFeed gardenFeed = new();
-    private bool gardenLive, workSubscribed;
-    // The seek bar covers the garden: it shows the sign's words itself and keeps its own between.
-    private object? seekTip;
-    private string? signTip;
-
+    private bool gardenLive, workSubscribed, gardenFeedReady;
     public GardenStrip Garden => GardenView;
 
     public PlayerBar()
@@ -53,11 +49,8 @@ public partial class PlayerBar : UserControl
         Garden.PlayerChanged += UpdateGardenState;
         Seek.Loaded += (_, _) => UpdateKnob();
         Seams.SizeChanged += (_, _) => DrawSeams();
-        Seek.PreviewMouseRightButtonDown += ForwardGardenRight;
-        Seek.PreviewMouseRightButtonUp += ForwardGardenRight;
-        seekTip = Seek.ToolTip;
-        Seek.MouseMove += (_, e) => ShowSignTip(Garden.LabelAt(e.GetPosition(Garden)));
-        Seek.MouseLeave += (_, _) => ShowSignTip(null);
+        Seek.PreviewMouseMove += (_, e) => ToolTipService.SetIsEnabled(Seek, Garden.LabelAt(e.GetPosition(Garden)) == null);
+        Seek.MouseLeave += (_, _) => ToolTipService.SetIsEnabled(Seek, true);
         IsVisibleChanged += (_, _) =>
         {
             if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
@@ -76,6 +69,7 @@ public partial class PlayerBar : UserControl
     internal void Use(Listening value, CallClient call, bool showVideo = true)
     {
         (listening, client) = (value, call);
+        Garden.SpeakerFeed = listening.SpeakerFeed;
         videoButton = showVideo;
         listening.Changed += Draw;
         listening.Moved += Place;
@@ -163,7 +157,7 @@ public partial class PlayerBar : UserControl
             gardenCall = client.Id;
             gardenPeaks = null;
             demoGardenCursor = 0;
-            gardenLive = false;
+            gardenLive = gardenFeedReady = false;
             Glyph.ResetHome();
             Garden.ResetForPlayer();
             if (client.NoSpeech is { } reason && GardenDemoPlayback.Current?.Contains(client.Id) != true) Garden.ShowNoSpeech(reason);
@@ -173,20 +167,32 @@ public partial class PlayerBar : UserControl
             demoGardenCursor = demo.Draw(Garden, id, demoGardenCursor);
             return;
         }
-        // The live scene owns the garden until the call is opened again.
+        // The live scene owns the garden; edits to the finished feed revise its signs.
         if (gardenLive)
         {
+            var current = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
+            if (client.Phase == Phase.Done && gardenFeedReady && !gardenSpeakers.SequenceEqual(current))
+                Garden.ReviseReady(current);
+            gardenFeedReady = client.Phase == Phase.Done;
+            gardenSpeakers = current;
+            if (gardenFeedReady)
+            {
+                var rows = client.Feed.ToArray();
+                Garden.ReadyVoice = position => PlayerPlan.Voice(rows, position);
+            }
             if (client.NoSpeech is { } liveReason) Garden.ShowNoSpeech(liveReason);
             return;
         }
         if (client.Loudness is not { Count: > 0 } peaks) return;
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
         if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
+        bool revise = ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length;
         gardenPeaks = peaks;
         gardenLength = listening.Length;
         gardenSpeakers = speakers;
         var feed = client.Feed.ToArray();
-        Garden.ShowReady(peaks.Count == GardenData.Count ? peaks : Enumerable.Range(0, GardenData.Count)
+        if (revise) Garden.ReviseReady(speakers);
+        else Garden.ShowReady(peaks.Count == GardenData.Count ? peaks : Enumerable.Range(0, GardenData.Count)
             .Select(i => peaks[(int)((i + .5) / GardenData.Count * peaks.Count)]).ToArray(), speakers, gardenLength);
         Garden.ReadyVoice = position => PlayerPlan.Voice(feed, position);
         // ShowReady clears the status; no speech stays said.
@@ -196,17 +202,6 @@ public partial class PlayerBar : UserControl
     private void ToggleSpeakers(object sender, RoutedEventArgs e)
     {
         if (GardenView != null) Garden.ShowSpeakers = SpeakersCheck.IsChecked == true;
-    }
-
-    private void ForwardGardenRight(object sender, MouseButtonEventArgs e)
-    {
-        var routed = new MouseButtonEventArgs(e.MouseDevice, e.Timestamp, e.ChangedButton)
-        {
-            RoutedEvent = e.RoutedEvent == PreviewMouseRightButtonDownEvent ? MouseRightButtonDownEvent : MouseRightButtonUpEvent,
-            Source = Garden
-        };
-        Garden.RaiseEvent(routed);
-        e.Handled = routed.Handled;
     }
 
     private void UpdateGardenState()
@@ -226,13 +221,6 @@ public partial class PlayerBar : UserControl
             if (Seek.Template.FindName(name, Seek) is RepeatButton track) track.Opacity = Garden.FishActive ? 0 : 1;
     }
 
-    private void ShowSignTip(string? label)
-    {
-        if (label == signTip) return;
-        signTip = label;
-        Seek.ToolTip = label ?? seekTip;
-    }
-
     private void Place()
     {
         if (!IsVisible) return;
@@ -241,9 +229,8 @@ public partial class PlayerBar : UserControl
         Garden.RefreshZoomPosition();
         if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)
         {
-            seekTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
+            Seek.ToolTip = $"{item.Index + 1}. {Shelf.Title(item)} · {CallTime.Format(position - item.StartS)}" +
                 (listening.Choice.Message is { } why ? $". {why}" : "");
-            if (signTip == null) Seek.ToolTip = seekTip;
         }
         NowText.Text = CallTime.Format(dragging ? Seek.Value : position);
         if (!dragging)

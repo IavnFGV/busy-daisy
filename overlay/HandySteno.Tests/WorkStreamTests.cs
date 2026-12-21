@@ -195,7 +195,10 @@ public sealed class WorkStreamTests
         try
         {
             channel.Lines.Writer.TryWrite(Work("c1", "text", 1, "working",
-                """{"speakers":[{"start_s":0.0,"end_s":1.0,"speaker":0,"sign":"sure"}]}"""));
+                """{"text":[{"start_s":0.0,"end_s":1.0}]}""", "\"at_s\":695.0,\"duration_s\":3096.0"));
+            var text = await Next(updates);
+            Assert.Equal("text", text.Work.Job);
+            Assert.Equal(695.0, text.Work.AtS);
             channel.Lines.Writer.TryWrite(Work("c1", "mystery", 1, "failed", extra: "\"reason\":\"error\""));
             channel.Lines.Writer.TryWrite(Work("c1", "speakers", 1, "working",
                 """{"future":{"x":1},"speakers":[{"start_s":0.0,"end_s":1.0,"speaker":0,"sign":"sure"}]}"""));
@@ -206,7 +209,7 @@ public sealed class WorkStreamTests
             Assert.False(updates.Reader.TryRead(out _));
             Assert.Null(client.Broken);
             Assert.False(client.CoreLost);
-            Assert.False(client.Works.ContainsKey(("c1", "text")));
+            Assert.True(client.Works.ContainsKey(("c1", "text")));
             Assert.False(client.Works.ContainsKey(("c1", "mystery")));
         }
         finally

@@ -188,6 +188,7 @@
                                 <TextBlock Text="Разговор" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
+                            <local:WorkStages x:Name="Stages" DockPanel.Dock="Top"/>
                             <local:FeedView x:Name="Feed"/>
                         </DockPanel>
                     </Border>

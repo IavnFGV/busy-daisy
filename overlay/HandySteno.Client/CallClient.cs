@@ -13,7 +13,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
 {
     private static readonly JsonSerializerOptions Json = new() { PropertyNamingPolicy = JsonNamingPolicy.SnakeCaseLower };
     private static readonly PropertyChangedEventArgs Everything = new(null);
-    private static readonly HashSet<string> KnownWorkJobs = ["loudness", "frames", "speakers"];
+    private static readonly HashSet<string> KnownWorkJobs = ["loudness", "text", "frames", "speakers"];
     private readonly Dictionary<int, TaskCompletionSource<JsonElement>> waiting = [];
     private readonly Dictionary<(string Call, string Job), WorkJob> works = [];
     private readonly HashSet<string> snapshotCalls = [];

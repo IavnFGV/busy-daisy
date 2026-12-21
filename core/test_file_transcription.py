@@ -847,6 +847,64 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertNotIn('stages', imported(folder))
         file_transcription.report('speech', 'loading')  # Nobody listens: nothing happens.
 
+    def test_loaded_models_do_not_publish_loading_stages(self):
+        first, second = self.make_import(), self.make_import()
+        loaded = Loaded(lambda _: (Speech(), Words()))
+        self.assertEqual(transcribe(first, self.settings, models=loaded.models, speech_only=True), 0)
+        data = imported(second)
+        data['stages'] = [dict(id='speech', state='loading', done=1, total=2)]
+        with store(second) as db:
+            checkpoint(db, data)
+        seen = []
+
+        def capture(db, state, rows=()):
+            seen.append('stages' in state)
+            checkpoint(db, state, rows)
+
+        with patch('file_transcription.checkpoint', side_effect=capture):
+            self.assertEqual(transcribe(second, self.settings, models=loaded.models, speech_only=True), 0)
+        self.assertTrue(seen)
+        self.assertFalse(any(seen))
+
+    def test_file_queue_reports_model_stages_from_first_cold_running_only(self):
+        _, jobs = self.manual_queue()
+        jobs.start = Workers(spawn=FakeWorker)
+        reports = Mock()
+        jobs.report = reports
+        first, second = self.make_import(), self.make_import()
+        jobs.enqueue(first, imported(first))
+        expected = [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
+        self.assertEqual(reports.call_args.args[0]['stages'], expected)
+        jobs.tick()
+        jobs.tick()  # The worker has not written its first checkpoint yet.
+        self.assertEqual(jobs.last['stages'], expected)
+        data = imported(first)
+        progress = [dict(expected[0], state='loading', done=1, total=2), expected[1]]
+        data['stages'] = progress
+        with store(first) as db:
+            checkpoint(db, data)
+        jobs.tick()
+        self.assertEqual(jobs.last['stages'], progress)
+        self.set_stage(first, 'speech')
+        jobs.tick()
+        self.assertIsNone(jobs.last['stages'])
+        self.complete(first, jobs.process)
+        jobs.tick()
+
+        reports.reset_mock()
+        data = imported(second)
+        data['stages'] = expected
+        with store(second) as db:
+            checkpoint(db, data)
+        jobs.enqueue(second, imported(second))
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(jobs.start.started, 1)
+        self.complete(second, jobs.process)
+        jobs.tick()
+        self.assertTrue(reports.call_args_list)
+        self.assertTrue(all(call.args[0]['stages'] is None for call in reports.call_args_list))
+
     def test_loading_speech_speakers_and_progress_are_durable_and_ordered(self):
         folder = self.make_import()
         seen = []
@@ -977,6 +1035,82 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             Revising.calls = 0
             label(rows, iter(blocks), Revising(), complete=lambda timeline: [])
             self.assertEqual(Revising.calls, 1)
+
+    def test_new_file_streams_speakers_after_text(self):
+        service, jobs = self.manual_queue()
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        process.poll.return_value = None
+        jobs.start = Mock(return_value=process)
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual([item['state'] for item in self.events.work_updates
+                          if item['job'] == 'speakers' and item['call'] == call], ['queued'])
+        replies = []
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Speakers()):
+            serve_files([json.dumps(dict(id=1, folder=str(folder), settings=dict(diarization_models='fake')))],
+                        replies.append, loaded=Loaded(lambda _: (Speech(), Words()), lambda _: object()))
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        for reply in replies[:-1]:
+            process.work.put(reply['work'])
+        process.poll.return_value = 0
+        jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call]
+        voices = [item for item in messages if item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in voices[:2]], ['queued', 'working'])
+        self.assertEqual(voices[1]['duration_s'], 39)
+        self.assertLess(next(i for i, item in enumerate(messages) if item['job'] == 'text' and item['state'] == 'done'),
+                        messages.index(voices[1]))
+        self.assertTrue(any(item.get('add', {}).get('speakers') for item in voices[2:-1]))
+        self.assertEqual(voices[-1]['state'], 'done')
+        self.assertEqual(voices[-1]['revise']['speakers'], [
+            dict(start_s=row['start'], end_s=row['end'], speaker=row['speaker_id'],
+                 sign='unknown' if row['speaker_id'] is None else 'weak' if row['speaker_level'] == 'weak' else 'sure')
+            for row in load_utterances(folder / 'session.json')])
+
+    def test_new_silent_file_skips_speakers(self):
+        service, jobs = self.manual_queue()
+        call = service.import_file(str(self.path))['call']
+        jobs.start = Mock(side_effect=AssertionError('silent file started'))
+        with patch('file_jobs.no_speech', return_value='silence'):
+            jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in messages], ['queued', 'skipped'])
+        self.assertEqual(messages[-1]['reason'], 'silence')
+        jobs.start.assert_not_called()
+
+    def test_new_file_speakers_retry_then_fail(self):
+        service, jobs = self.manual_queue()
+        first, second = Mock(), Mock()
+        for process in (first, second):
+            process.worker = process
+            process.work = SimpleQueue()
+            process.poll.return_value = None
+        first.kill.side_effect = lambda: setattr(first.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[first, second])
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), speech_only=True), 0)
+        first.work.put(dict(call=call, job='text', state='done'))
+        first.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        jobs.live = False
+        jobs.tick()
+        second.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        self.assertEqual(transcribe(folder, self.settings, diarizer=Mock(side_effect=RuntimeError)), 0)
+        second.poll.return_value = 0
+        jobs.tick()
+        voices = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([(item['state'], item.get('reason'), item['seq']) for item in voices],
+                         [('queued', None, 1), ('working', None, 2), ('skipped', 'busy', 3),
+                          ('queued', None, 1), ('working', None, 2), ('failed', 'error', 3)])
+        self.assertEqual(imported(folder)['stage'], 'done')
+        self.assertEqual(imported(folder)['error']['code'], 'speakers')
 
     def test_find_speakers_command_and_live_retry(self):
         service, jobs = self.manual_queue()
@@ -1707,6 +1841,7 @@ class WorkerPoolTests(unittest.TestCase):
         workers = self.pool()
         for folder in ('a', 'b', 'c'):
             job = workers(folder, dict(device='NPU'))
+            self.assertEqual(job.cold, folder == 'a')
             job.worker.results[job.request[0]] = 0
             self.assertEqual(job.poll(), 0)
             job.close()
@@ -1729,6 +1864,7 @@ class WorkerPoolTests(unittest.TestCase):
         job.close()
         self.assertTrue(self.spawned[0].closed)
         job = workers('b', {})
+        self.assertTrue(job.cold)
         job.stop_group()
         job.kill()
         self.assertEqual(job.poll(), KILLED)
@@ -1737,7 +1873,7 @@ class WorkerPoolTests(unittest.TestCase):
         job = workers('c', {})
         job.worker.results[job.request[0]] = 0
         job.close()
-        workers('d', dict(device='CPU'))
+        self.assertTrue(workers('d', dict(device='CPU')).cold)
         self.assertTrue(self.spawned[2].closed)
         self.assertEqual(len(self.spawned), 4)
 
