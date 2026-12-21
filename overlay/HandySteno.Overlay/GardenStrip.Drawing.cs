@@ -11,6 +11,7 @@ public sealed partial class GardenStrip
     private Brush Ink = Brushes.Black, Muted = Brushes.Gray, Accent = Brushes.Black;
     private readonly Dictionary<int, Brush> speakerColors = new();
     private readonly Dictionary<string, Brush> palette = new();
+    private Brush[] rainbow = [];
     private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Dictionary<double, Pen>> Pens = new();
     private static readonly Geometry TractorBody = FrozenShape("M-10,-10 Q-10,-19 0,-19 Q8,-19 10,-11 M-6,-19 V-27 Q-6,-29 -3,-29 H6 Q9,-29 9,-26 V-17 M-10,-29 Q1,-31 12,-29 M7,-26 V-20 M10,-17 H18 Q23,-17 23,-12 V-7 H10 M20,-14 V-10 M15,-17 V-23 Q15,-25 17,-25 H18");
     private static readonly Geometry MowerBody = FrozenShape("M23,-7 L29,-3 H35 M23,-3 H35 M23,-3 V0 M26,-3 V0 M29,-3 V0 M32,-3 V0 M35,-3 V0");
@@ -28,6 +29,7 @@ public sealed partial class GardenStrip
         speakerColors.Clear();
         palette["Ink"] = Ink;
         palette["Muted"] = Muted;
+        rainbow = [.. Enumerable.Range(1, 6).Select(i => (Brush)FindResource($"Speaker{i}"))];
         foreach (int id in Speakers)
         {
             string key = SpeakerBrush.Key(id);
@@ -65,6 +67,30 @@ public sealed partial class GardenStrip
             new Typeface("Segoe UI"), size, brush ?? Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         { MaxTextWidth = Math.Max(1, ActualWidth - x - 5) };
         dc.DrawText(label, new Point(x, y));
+    }
+
+    private Brush BarBrush(int bar, bool final, Dictionary<double, SignFrame> signs) =>
+        final && ReadyVoice != null ? ColorFor(barVoices[bar])
+        : barPieces[bar] is { } piece && signs.TryGetValue(piece.StartS, out var sign) && sign.Motion.State is not ("нет" or "итог.серый")
+            ? ColorFor(sign.Piece.Speaker ?? (sign.Piece.Speakers is { Length: > 0 } ? sign.Piece.Speakers[0] : null))
+            : Muted;
+
+    /// <summary>The blades exactly as the ready scale draws them: the unroll of the ring lands on them.</summary>
+    internal RayGrass? Grass(UIElement layer)
+    {
+        if (!IsVisible || ActualWidth <= 0) return null;
+        EnsureLayout();
+        ReadTheme();
+        var signs = RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS);
+        int bars = barPieces.Length;
+        var tips = new double[bars];
+        var colors = new Color[bars];
+        for (int i = 0; i < bars; i++)
+        {
+            tips[i] = model.Peak(Math.Min(GardenData.Count - 1, (int)((i + .5) / bars * GardenData.Count))) * 20;
+            colors[i] = (BarBrush(i, true, signs) as SolidColorBrush)?.Color ?? System.Windows.Media.Colors.Gray;
+        }
+        return new(TranslatePoint(new Point(Left, Ground + 13), layer), Span, tips, colors);
     }
 
     protected override void OnRender(DrawingContext dc)
@@ -112,11 +138,7 @@ public sealed partial class GardenStrip
             if (fraction > progress || index >= model.Received) continue;
             double x = Left + Span * fraction;
             double height = model.Peak(index) * 20;
-            var piece = barPieces[i];
-            Brush brush = final && ReadyVoice != null ? ColorFor(barVoices[i])
-                : piece != null && signFrames.TryGetValue(piece.StartS, out var barSign) && barSign.Motion.State is not ("нет" or "итог.серый")
-                    ? ColorFor(barSign.Piece.Speaker ?? (barSign.Piece.Speakers is { Length: > 0 } ? barSign.Piece.Speakers[0] : null))
-                    : Muted;
+            var brush = BarBrush(i, final, signFrames);
             double rise = stopped ? 0 : final ? 1 : GardenData.WaveRise(wave, fraction);
             double baseY = Mix(RopeY(fraction), Ground + 13, rise);
             double shake = 0;
@@ -149,9 +171,18 @@ public sealed partial class GardenStrip
             }
         }
 
+        // A sign that is being taken away has no place among the marks any more.
+        foreach (var gone in RibbonFrame.Signs.Where(s => s is { Gone: true, Previous: not null } && s.Motion.State is ("стоит.на_ленте" or "уходит")))
+        {
+            if (!displaySpeakers || marks.Any(m => m.Start == gone.Piece.StartS)) continue;
+            var old = new GardenMark(0, 0, null, [gone.Previous!]).As(gone.Previous!);
+            double left = gone.Motion.State == "уходит" ? 1 - Ease(gone.Motion.Progress) : 1;
+            if (left > 0) DrawMark(dc, old, X(gone.Previous!.StartS), Mix(Ground, SignY(old.Level), left), left);
+        }
         foreach (var mark in marks)
         {
-            if (!signFrames.TryGetValue(mark.Pieces[0].StartS, out var sign) || sign.Motion.State == "нет") continue;
+            if (!signFrames.TryGetValue(mark.Start, out var sign) || sign.Motion.State == "нет") continue;
+            if (sign.Fresh && sign.Motion.State is ("стоит.на_ленте" or "уходит")) continue;
             double x = Left + mark.X;
             double f = mark.X / Span;
             double visibility = displaySpeakers || leaving && final ? 1 : 0;
@@ -163,11 +194,11 @@ public sealed partial class GardenStrip
                 if (flight >= 1) continue;
                 if (flight > 0)
                 {
-                    double top = Ribbon - mark.Level * 16;
+                    double top = SignY(mark.Level);
                     double lift = Ease(flight);
                     double fx = Mix(x, mowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
                     Line(dc, Muted, .8, new(x, Ground), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
-                    DrawMark(dc, mark, fx, fy, 1 - .45 * lift, now, stem: false);
+                    DrawMark(dc, mark, fx, fy, 1 - .45 * lift, stem: false);
                     continue;
                 }
                 visibility = 1;
@@ -182,18 +213,15 @@ public sealed partial class GardenStrip
                 "растёт.до_ленты" => Ease(frame.Progress),
                 _ => frame.TransitionId == "ZN-6" ? 1 : 0
             };
-            double y = Mix(Ground, Mix(Ground - 10, Ribbon - mark.Level * 16, growth), visibility);
-            var displayed = mark;
-            if (sign.Piece != mark.Pieces[0] && mark.Pieces.Count == 1)
-                displayed = GardenLayout.Place([sign.Piece], model.Duration, Span, 19).FirstOrDefault() ?? mark;
-            if (sign.Previous is { } previous && frame.State != "растёт")
-                displayed = GardenLayout.Place([previous], model.Duration, Span, 19).FirstOrDefault() ?? mark;
+            var displayed = sign.Previous is { } previous && frame.State != "растёт" ? mark.As(previous)
+                : sign.Piece != mark.Pieces[0] ? mark.As(sign.Piece) : mark;
+            double y = Mix(Ground, Mix(Ground - 10, SignY(displayed.Level), growth), visibility);
             if (frame.State == "итог.серый")
             {
                 Line(dc, Muted, .8, new(x, Ground), new(x, y));
                 dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
             }
-            else if (visibility > 0) DrawMark(dc, displayed, x, y, visibility, now);
+            else if (visibility > 0) DrawMark(dc, displayed, x, y, visibility);
             if (visibility > .5 && displaySpeakers)
             {
                 var bounds = new Rect(x - 10, y - 9, 20, 18);
@@ -280,20 +308,6 @@ public sealed partial class GardenStrip
         if (Home == null) Daisy(dc, Left, Ground - 9, 8, [Accent], 24);
     }
 
-    private static bool HasUnknown(GardenMark mark)
-    {
-        var piece = mark.Pieces[0];
-        return piece.Sign == WorkSigns.Unknown || piece.Speaker == null && (piece.Speakers == null || piece.Speakers.Length == 0);
-    }
-
-    private static bool SamePlace(GardenMark a, GardenMark b)
-    {
-        foreach (var p in a.Pieces)
-            foreach (var q in b.Pieces)
-                if (p.StartS == q.StartS) return true;
-        return false;
-    }
-
     private static void Daisy(DrawingContext dc, double x, double y, double radius, IReadOnlyList<Brush> colors, int count)
     {
         if (radius <= 0) return;
@@ -320,43 +334,41 @@ public sealed partial class GardenStrip
         }
     }
 
-    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, double now, bool stem = true)
+    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, bool stem = true)
     {
-        var colors = new Brush[Math.Max(1, mark.Speakers.Count)];
-        colors[0] = Muted;
-        for (int i = 0; i < mark.Speakers.Count; i++) colors[i] = ColorFor(mark.Speakers[i]);
-        if (stem) Line(dc, colors[0], .8, new(x, Ground), new(x, y));
-        if (mark.Sign == WorkSigns.Unknown)
+        if (mark.Speaker is not { } speaker)
         {
-            var people = Speakers;
-            int count = Math.Clamp(people.Length, 1, 5);
-            dc.DrawRectangle(null, Pen(Muted), new Rect(x - count * 1.8, y + 1, count * 3.6, 4));
-            for (int i = 0; i < count; i++)
-            {
-                var brush = people.Length == 0 ? Muted : ColorFor(people[(i + (people.Length > 5 ? (int)(now * 2) : 0)) % people.Length]);
-                Daisy(dc, x + (i - (count - 1) / 2.0) * 3.6, y, 2.1 * visibility, [brush], 8);
-            }
+            if (stem) Line(dc, Muted, .8, new(x, Ground), new(x, y + 7.5 * visibility));
+            Question(dc, x, y, visibility);
+            return;
         }
-        else if (mark.Sign == WorkSigns.Manual)
+        var color = ColorFor(speaker);
+        if (stem) Line(dc, color, .8, new(x, Ground), new(x, y));
+        Daisy(dc, x, y, 6 * visibility, [color], 12);
+        // The seventh speaker and later share the colors of the first six.
+        if (Math.Abs(speaker) <= 6) return;
+        int count = 1 + (Math.Abs(speaker) - 7) / 6 % 5;
+        for (int i = 0; i < count; i++)
         {
-            Line(dc, colors[0], 1, new(x, y + 4), new(x, y - 5), new(x + 6, y - 3), new(x, y));
+            double angle = i * Math.Tau / count;
+            dc.DrawEllipse(Ink, null, new(x + Math.Cos(angle) * (count == 1 ? 0 : 1.7), y + Math.Sin(angle) * (count == 1 ? 0 : 1.7)), .65, .65);
         }
-        else
+    }
+
+    /// <summary>A question mark of short rays in all the colors: it may be anybody.</summary>
+    private void Question(DrawingContext dc, double x, double y, double size)
+    {
+        if (size <= 0) return;
+        const int arc = 6;
+        Point On(double part)
         {
-            Daisy(dc, x, y, 5 * visibility, colors, 12);
-            if (mark.Sign == WorkSigns.Overlap && HasUnknown(mark)) dc.DrawEllipse(Muted, null, new(x, y), 1.4, 1.4);
-            foreach (int id in mark.Speakers)
-                if (Math.Abs(id) > 6)
-                {
-                    int count = 1 + (Math.Abs(id) - 7) / 6 % 5;
-                    for (int i = 0; i < count; i++)
-                    {
-                        double angle = i * Math.Tau / count;
-                        dc.DrawEllipse(Ink, null, new(x + Math.Cos(angle) * (count == 1 ? 0 : 1.7), y + Math.Sin(angle) * (count == 1 ? 0 : 1.7)), .65, .65);
-                    }
-                }
-            if (mark.Sign == WorkSigns.Weak) Text(dc, "?", x + 5, y - 9, 9);
+            double angle = Math.PI * (1 + 1.45 * part);
+            return new(x + 3.3 * size * Math.Cos(angle), y + size * (-2.6 + 3.3 * Math.Sin(angle)));
         }
+        double width = Math.Round(Math.Max(.6, 1.7 * size), 1);
+        for (int i = 0; i < arc; i++) Line(dc, rainbow[i], width, On((i + .08) / arc), On((i + .92) / arc));
+        Line(dc, rainbow[0], width, new(x, y + 1.1 * size), new(x, y + 2.6 * size));
+        dc.DrawEllipse(rainbow[2], null, new(x, y + 5.6 * size), size, size);
     }
 
     private void Tractor(DrawingContext dc, double x, double ground, double angle, double depth, double reveal, bool reverse, bool passenger, bool mower = false)
@@ -447,7 +459,7 @@ public sealed partial class GardenStrip
         dc.DrawEllipse(null, Pen(Ink, 1.2), new(nod * .5, (moving ? -13 : -12) + nod), 3.5, 3.8);
         dc.DrawEllipse(Ink, null, new(1.2 + nod * .5, -14 + nod), .55, .55);
         dc.PushTransform(new TranslateTransform(nod * .5, nod));
-        dc.DrawGeometry(null, Pen(Ink, .8), emotion == WorkSigns.Sure ? SureFace : emotion == WorkSigns.Weak ? WeakFace : ListeningFace);
+        dc.DrawGeometry(null, Pen(Ink, .8), emotion is WorkSigns.Weak or WorkSigns.Unknown ? WeakFace : emotion != null ? SureFace : ListeningFace);
         dc.Pop();
         Line(dc, Accent, 1.4, new(0, -9), new(0, -4), new(-2 - step, 0));
         Line(dc, Accent, 1.4, new(0, -4), new(2 + step, 0));
@@ -472,17 +484,7 @@ public sealed partial class GardenStrip
         DrawBoxFlowers(dc, -21, -7);
         if (pose != GardenerPose.Stand) { }
         else if (!moving && !busy) Text(dc, "…", 4, -25, 10);
-        else if (emotion == WorkSigns.Weak) Text(dc, "?", 4, -25, 10);
-        else if (emotion == WorkSigns.Unknown)
-        {
-            for (int i = 0; i < 3; i++)
-            {
-                double a = now * 4 + i * Math.Tau / 3;
-                double sx = 7 * Math.Cos(a), sy = -14 + 6 * Math.Sin(a);
-                Line(dc, Accent, .7, new(sx - 1.5, sy), new(sx + 1.5, sy));
-                Line(dc, Accent, .7, new(sx, sy - 1.5), new(sx, sy + 1.5));
-            }
-        }
+        else if (emotion is WorkSigns.Weak or WorkSigns.Unknown) Text(dc, "?", 4, -25, 10);
         dc.Pop();
     }
 

@@ -233,21 +233,24 @@ public sealed class RecordingsListTests
     public void RingUnrollsIntoTheLineOfThePlayerInUnderASecond()
     {
         Assert.InRange(RayUnroll.Seconds, .8, .9);
-        var (inset, span, count) = RayUnroll.Track(600);
-        Assert.Equal(0, count % 24);
-        Assert.InRange(span, 1, 580);
-        Assert.Equal(600, inset * 2 + span, 6);
-        var place = new UnrollPlace(100, 100, 492, 600, 50 + inset, span, count, 2);
+        // As many rays as blades: not a whole number of rays for each of the 24 bars of the sign.
+        const double span = 574;
+        const int count = 287;
+        var place = new UnrollPlace(100, 100, 492, 600, 63, span, count, 1.4);
         foreach (var turn in Enum.GetValues<RayTurn>())
         {
             var start = RayUnroll.At(turn, 0, place, 20, _ => 4);
             // At first the rays stand on the ring of the row.
             Assert.All(start.Rays.Where(ray => ray.Opacity > .5), ray => Assert.InRange(double.Hypot(ray.X - 100, ray.Y - 100), 8, 30));
             var end = RayUnroll.At(turn, 1, place, 20, _ => 4);
-            Assert.All(end.Rays, ray =>
+            Assert.Equal(count, end.Rays.Length);
+            Assert.All(end.Rays.Select((ray, i) => (ray, i)), item =>
             {
-                Assert.Equal(500, ray.Y, 3);
-                Assert.InRange(ray.X, place.Start - .1, place.Start + span + .1);
+                var (ray, i) = item;
+                // Every ray ends as its own blade, standing on the ground.
+                Assert.Equal(500, ray.Y + ray.Half, 3);
+                Assert.Equal(place.Start + span * (i + .5) / count, ray.X, 3);
+                Assert.Equal(1, Math.Abs(Math.Sin(ray.Angle)), 6);
                 Assert.Equal(4, ray.Half, 3);
             });
             Assert.Equal(place.Start, end.Tail.X, 3);

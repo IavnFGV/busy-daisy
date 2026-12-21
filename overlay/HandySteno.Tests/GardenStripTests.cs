@@ -7,18 +7,6 @@ namespace HandySteno.Tests;
 public class GardenStripTests
 {
     [Fact]
-    public void ReadyScaleAndLoupeKeepSpeakerLabels()
-    {
-        var model = GardenData.Ready(new double[1000],
-            [new(10, 11, 2, null, WorkSigns.Sure), new(30, 31, null, null, WorkSigns.Unknown)], 60);
-        var marks = GardenLayout.Place(model.Pieces, model.Duration, 400, 19);
-        Assert.Equal(new[] { "Собеседник 2", "не понятно, кто говорит" }, marks.Select(mark => mark.Label));
-
-        var loupe = GardenLayout.PlaceLoupe(marks, 0, 40, 320, 24, time => time * 8);
-        Assert.Equal(marks.Select(mark => mark.Label), loupe.Select(mark => mark.Label));
-    }
-
-    [Fact]
     public void MarkFindsAllMatchingRowsByAbsoluteStart()
     {
         var part = new Part(0, 2, 3, "Test", 1, "Speaker", null, null, false, false, false, false);

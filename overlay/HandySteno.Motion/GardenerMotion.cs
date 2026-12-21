@@ -2,15 +2,22 @@
 
 namespace HandySteno.Motion;
 
-public sealed record SignFrame(WorkSpeakerPiece Piece, WorkSpeakerPiece? Previous, HeroFrame Motion);
+/// <param name="Fresh">Nothing stood here before: there is nothing to show until it grows.</param>
+/// <param name="Gone">The sign is taken away and nothing is planted instead.</param>
+public sealed record SignFrame(WorkSpeakerPiece Piece, WorkSpeakerPiece? Previous, HeroFrame Motion, bool Fresh = false, bool Gone = false);
 
-internal sealed class GardenerMotion
+/// <param name="choose">Starts of the pieces that get a sign, out of all pieces of the given duration. Null: every piece.</param>
+internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, double, IReadOnlySet<double>?> choose)
 {
     private readonly HeroMotion gardener = new(GardenModel.GD, "дома");
     private readonly HeroMotion ribbon = new(GardenModel.ZN, "итог");
     private sealed record Sign(WorkSpeakerPiece Piece, HeroMotion Motion)
     {
         public WorkSpeakerPiece? Previous { get; set; }
+        public bool Fresh { get; set; }
+        public bool Gone { get; set; }
+        public bool Passed { get; set; } // Walked by without planting.
+        public void Done() { Previous = null; Fresh = Gone = false; }
     }
     private readonly SortedDictionary<double, Sign> signs = new();
     private readonly Queue<double> replant = new();
@@ -18,9 +25,10 @@ internal sealed class GardenerMotion
     private double lastPieces, now, limit, duration;
     private double returnFrom;
     private double? activeReplant;
+    private IReadOnlySet<double>? stops;
     public HeroFrame Frame => gardener.Frame(now);
     public HeroFrame Ribbon => ribbon.Frame(now) with { Signs = Signs };
-    public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now))).ToArray();
+    public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now), s.Fresh, s.Gone)).ToArray();
     public bool Moving => gardener.State.StartsWith("работает.") && (gardener.State != "работает.думает" || ready && requested) || !gardener.Complete(now) || !ribbon.Complete(now) || signs.Values.Any(s => !s.Motion.Complete(now));
     public double NextEnd => signs.Values.Select(s => s.Motion.LastEnd).Append(gardener.LastEnd).Append(ribbon.LastEnd).Where(t => t > now).DefaultIfEmpty(double.PositiveInfinity).Min();
 
@@ -30,6 +38,7 @@ internal sealed class GardenerMotion
         duration = length;
         limit = length;
         foreach (var piece in pieces) Add(piece);
+        Choose();
         Settle();
     }
 
@@ -38,6 +47,22 @@ internal sealed class GardenerMotion
         if (signs.ContainsKey(piece.StartS)) return;
         var motion = new HeroMotion(GardenModel.ZN, "нет") { Position = piece.StartS };
         signs.Add(piece.StartS, new Sign(piece, motion));
+    }
+
+    private bool IsStop(double start) => stops?.Contains(start) ?? true;
+
+    /// <summary>Call when the pieces, the duration or the width of the scale have changed.</summary>
+    public void Choose()
+    {
+        stops = choose(signs.Values.Select(s => s.Piece).ToArray(), duration);
+        foreach (var sign in signs.Values.Where(s => s.Passed && IsStop(s.Piece.StartS)))
+        {
+            // The speaker went on talking after the gardener had passed: the daisy comes up by itself.
+            sign.Passed = false;
+            if (!gardener.State.StartsWith("работает.")) continue;
+            sign.Motion.Reconcile("нет", now);
+            sign.Motion.Take(1, now);
+        }
     }
 
     public void Find()
@@ -59,7 +84,7 @@ internal sealed class GardenerMotion
         failed = work.State == "failed";
         finished = work.State == "done";
         foreach (var piece in update.AddedSpeakers) Add(piece);
-        if (update.AddedSpeakers.Count > 0) lastPieces = now;
+        if (update.AddedSpeakers.Count > 0) { lastPieces = now; Choose(); }
         if (update.RevisedSpeakers is { } revised) Revise(revised);
         if (animate && gardener.State == "итог") StartReadyEdit();
         if (!animate) { Settle(); return; }
@@ -73,24 +98,29 @@ internal sealed class GardenerMotion
         if (wasBusy && work.State == "working" && gardener.State == "ждёт") gardener.Take(12, now);
     }
 
-    private static bool SameLook(WorkSpeakerPiece a, WorkSpeakerPiece b) => a.Sign == b.Sign && a.Speaker == b.Speaker && (a.Speakers ?? []).SequenceEqual(b.Speakers ?? []);
+    private static bool SameLook(WorkSpeakerPiece a, WorkSpeakerPiece b) => a.SureVoice == b.SureVoice;
 
     private void Revise(IReadOnlyList<WorkSpeakerPiece> pieces)
     {
         var before = signs.Values.ToArray();
+        var stood = stops;
+        bool Stood(double start) => stood?.Contains(start) ?? true;
         signs.Clear();
         replant.Clear();
         activeReplant = null;
+        foreach (var piece in pieces) Add(piece);
+        Choose();
         foreach (var piece in pieces)
         {
-            Add(piece);
             var sign = signs[piece.StartS];
             var old = before.FirstOrDefault(s => s.Piece.StartS == piece.StartS)
                 ?? before.LastOrDefault(s => s.Piece.StartS < piece.StartS && s.Piece.EndS > piece.StartS);
             if (old == null || old.Motion.State == "нет") continue;
             sign.Motion.Reconcile("стоит.на_ленте", now);
-            if (SameLook(old.Piece, piece)) sign.Motion.Take(7, now);
-            else { sign.Previous = old.Piece; replant.Enqueue(piece.StartS); }
+            bool here = IsStop(piece.StartS), was = Stood(old.Piece.StartS) && (stood == null || old.Piece.StartS == piece.StartS);
+            if (here == was && (!here || SameLook(old.Piece, piece))) { sign.Motion.Take(7, now); continue; }
+            (sign.Previous, sign.Fresh, sign.Gone) = (was ? old.Piece : null, !was, !here);
+            replant.Enqueue(piece.StartS);
         }
     }
 
@@ -144,7 +174,7 @@ internal sealed class GardenerMotion
         foreach (var sign in signs.Values)
         {
             sign.Motion.Reconcile(failed && sign.Motion.State is "нет" or "итог.серый" ? "итог.серый" : "итог", now);
-            sign.Previous = null;
+            sign.Done();
         }
         replant.Clear(); activeReplant = null;
     }
@@ -158,7 +188,8 @@ internal sealed class GardenerMotion
     public void Advance(double time, double tractor, double length, bool split, bool animate)
     {
         double dt = time - now;
-        now = time; limit = tractor; duration = length;
+        now = time; limit = tractor;
+        if (duration != length) { duration = length; Choose(); }
         gardener.Position = Math.Min(gardener.Position, limit);
         if (!animate) { Settle(); return; }
         foreach (var sign in signs.Values)
@@ -167,13 +198,20 @@ internal sealed class GardenerMotion
             if (!m.Complete(now)) continue;
             if (m.State == "растёт")
             {
-                if (m.TransitionId == "ZN-6") { m.Reconcile("итог", now); sign.Previous = null; }
+                if (m.TransitionId == "ZN-6") { m.Reconcile("итог", now); sign.Done(); }
                 else m.Take(2, now);
             }
+            else if (m.State == "уходит" && sign.Gone) { m.Reconcile("итог", now); sign.Done(); }
             else if (m.State == "уходит") m.Take(6, now);
             else if (m.State == "растёт.до_ленты") m.Take(4, now);
         }
         if (busy || failed) return;
+        if (gardener.State.StartsWith("работает."))
+            foreach (var sign in signs.Values.Where(s => s.Motion.State == "нет" && s.Piece.StartS <= gardener.Position && !IsStop(s.Piece.StartS)))
+            {
+                sign.Motion.Reconcile("итог", now);
+                sign.Passed = true;
+            }
         if (!ready && split && gardener.State == "дома") gardener.Take(1, now);
         if (gardener.TransitionId == "GD-18")
         {
@@ -213,7 +251,7 @@ internal sealed class GardenerMotion
             return;
         }
         if (gardener.State != "работает.идёт") return;
-        var unplanted = signs.Values.FirstOrDefault(s => s.Motion.State == "нет" && s.Piece.StartS <= target);
+        var unplanted = signs.Values.FirstOrDefault(s => s.Motion.State == "нет" && s.Piece.StartS <= target && IsStop(s.Piece.StartS));
         double stop = unplanted == null ? target : Math.Min(target, unplanted.Piece.StartS);
         gardener.Position = Math.Min(stop, gardener.Position + duration * .4 * dt);
         if (unplanted != null && gardener.Position >= unplanted.Piece.StartS)
