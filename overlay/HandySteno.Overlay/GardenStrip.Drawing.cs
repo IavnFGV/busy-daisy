@@ -134,8 +134,10 @@ public sealed partial class GardenStrip
         var strip = new Strip(final, stopped, wave, sweep, displaySpeakers, leaving, mowing, mowFrom, mowTo, mowX,
             model.Duration > 0 ? Position / model.Duration : 0, ribbon.Signs.ToDictionary(s => s.Piece.StartS));
         int bars = barPieces.Length;
+        // The ribbon becomes the ground where the grass has risen, so no line crosses the grass.
         for (int i = 0; i < bars; i++)
-            dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, strip.RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, strip.RopeY((double)(i + 1) / bars)));
+            if (strip.Rise((i + .5) / bars) < 1 || !Grown((i + .5) / bars, strip.Progress))
+                dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, strip.RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, strip.RopeY((double)(i + 1) / bars)));
         tiled = Still;
         if (tiled) { PlaceTiles(strip); return; }
         ClearTiles();
@@ -147,7 +149,7 @@ public sealed partial class GardenStrip
             if (!displaySpeakers || marks.Any(m => m.Start == gone.Piece.StartS)) continue;
             var old = new GardenMark(0, 0, null, [gone.Previous!]).As(gone.Previous!);
             double left = gone.Motion.State == "уходит" ? 1 - Ease(gone.Motion.Progress) : 1;
-            if (left > 0) DrawMark(dc, old, X(gone.Previous!.StartS), Mix(Ground, SignY(old.Level), left), left);
+            if (left > 0) DrawMark(dc, old, X(gone.Previous!.StartS), Mix(Ground, SignY(old.Level), left), left, root: strip.Root((X(gone.Previous!.StartS) - Left) / Span));
         }
         for (int i = 0; i < marks.Count; i++)
             if (DrawSign(dc, strip, marks[i], selectedSign == hits.Count) is { } bounds) hits.Add((marks[i], bounds));
@@ -229,22 +231,29 @@ public sealed partial class GardenStrip
     private sealed record Strip(bool Final, bool Stopped, double Wave, double Sweep, bool Speakers, bool Leaving,
         bool Mowing, double MowFrom, double MowTo, double MowX, double Progress, Dictionary<double, SignFrame> Signs)
     {
+        public double Rise(double fraction) => Stopped ? 0 : Final ? 1 : GardenData.WaveRise(Wave, fraction);
+        /// <summary>Where the stems stand: on the ribbon, and on the ground with the grass when it has risen.</summary>
+        public double Root(double fraction) => Mix(RopeY(fraction), Ground + 13, Rise(fraction));
         public double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((Wave * 1.2 - fraction) * 5)), 2);
     }
+
+    private static int PeakAt(double fraction) => Math.Clamp((int)(fraction * GardenData.Count), 0, GardenData.Count - 1);
+    private bool Grown(double fraction, double progress) => fraction <= progress && PeakAt(fraction) < model.Received;
 
     private void DrawGrass(DrawingContext dc, Strip s, int from, int to)
     {
         int bars = barPieces.Length;
+        double knob = X(PlaybackTime);
         for (int i = from; i < to; i++)
         {
             double fraction = (i + .5) / bars;
-            int index = Math.Min(GardenData.Count - 1, (int)(fraction * GardenData.Count));
-            if (fraction > s.Progress || index >= model.Received) continue;
+            int index = PeakAt(fraction);
+            if (!Grown(fraction, s.Progress)) continue;
             double x = Left + Span * fraction;
             double height = model.Peak(index) * 20;
             var brush = BarBrush(i, s.Final, s.Signs);
-            double rise = s.Stopped ? 0 : s.Final ? 1 : GardenData.WaveRise(s.Wave, fraction);
-            double baseY = Mix(s.RopeY(fraction), Ground + 13, rise);
+            double rise = s.Rise(fraction);
+            double baseY = s.Root(fraction);
             double shake = 0;
             if (s.Sweep < 1 && nearestChange[i] >= 0)
             {
@@ -260,14 +269,34 @@ public sealed partial class GardenStrip
             if (rise > 0)
             {
                 double tip = Mix(0, height, rise);
-                if (tip < .6) dc.DrawEllipse(brush, null, new(x, baseY), .65, .65);
-                else
-                {
-                    double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + Math.Tan(shake) * tip, -1, 1);
-                    Blade(dc, brush, 1.4, x, baseY, tip, bend, Wind(x));
-                }
+                Grow(dc, brush, x, baseY, tip, Lean(i, tip, Math.Tan(shake) * tip), Wind(x), 1, rise < 1 ? 0 : knob - x);
             }
         }
+    }
+
+    private static double Lean(int blade, double tip, double shake = 0) =>
+        tip < 5 ? 0 : Math.Clamp((blade % 2 == 0 ? .7 : -.7) + shake, -1, 1);
+
+    /// <summary>One blade of the scale, the loupe and the fisheye alike. The played place mows it as it goes past.</summary>
+    private static void Grow(DrawingContext dc, Brush brush, double x, double ground, double tip, double lean, double wind, double size, double past)
+    {
+        if (tip < .6) { dc.DrawEllipse(brush, null, new(x, ground), .65, .65); return; }
+        double width = Math.Round(1.4 * size, 1), stubble = GrassPlan.Stubble * size, top = GrassPlan.Top(past);
+        if (top >= 1 || tip <= stubble) { Blade(dc, brush, width, x, ground, tip, lean, wind); return; }
+        Blade(dc, Pale(brush, top), width, x, ground, tip, lean, wind);
+        double part = stubble / tip;
+        Blade(dc, brush, width, x, ground, stubble, lean * part, wind * part);
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<Brush, Dictionary<double, Brush>> Tops = new();
+    private static Brush Pale(Brush brush, double opacity)
+    {
+        var shades = Tops.GetOrCreateValue(brush);
+        if (shades.TryGetValue(opacity, out var pale)) return pale;
+        pale = brush.Clone();
+        pale.Opacity = brush.Opacity * opacity;
+        pale.Freeze();
+        return shades[opacity] = pale;
     }
 
     /// <summary>Returns the place for clicks, when the sign is there to be clicked.</summary>
@@ -276,7 +305,7 @@ public sealed partial class GardenStrip
         if (!s.Signs.TryGetValue(mark.Start, out var sign) || sign.Motion.State == "нет") return null;
         if (sign.Fresh && sign.Motion.State is ("стоит.на_ленте" or "уходит")) return null;
         double x = Left + mark.X;
-        double f = mark.X / Span;
+        double f = mark.X / Span, root = s.Root(f);
         double visibility = s.Speakers || s.Leaving && s.Final ? 1 : 0;
         if (s.Sweep < 1 && s.Speakers) visibility = Ease((s.Sweep - f * .7) / .3);
         if (s.Mowing)
@@ -289,7 +318,7 @@ public sealed partial class GardenStrip
                 double top = SignY(mark.Level);
                 double lift = Ease(flight);
                 double fx = Mix(x, s.MowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
-                Line(dc, Muted, .8, new(x, Ground), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
+                Line(dc, Muted, .8, new(x, root), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
                 DrawMark(dc, mark, fx, fy, 1 - .45 * lift, stem: false);
                 return null;
             }
@@ -310,10 +339,10 @@ public sealed partial class GardenStrip
         double y = Mix(Ground, Mix(Ground - 10, SignY(displayed.Level), growth), visibility);
         if (frame.State == "итог.серый")
         {
-            Line(dc, Muted, .8, new(x, Ground), new(x, y));
+            Line(dc, Muted, .8, new(x, root), new(x, y));
             dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
         }
-        else if (visibility > 0) DrawStanding(dc, displayed, x, Ground, y, 1, visibility, Wind(x));
+        else if (visibility > 0) DrawStanding(dc, displayed, x, root, y, 1, visibility, Wind(x));
         if (visibility > .5 && s.Speakers)
         {
             var bounds = new Rect(x - 10, y - 9, 20, 18);
@@ -354,16 +383,16 @@ public sealed partial class GardenStrip
         }
     }
 
-    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, bool stem = true)
+    private void DrawMark(DrawingContext dc, GardenMark mark, double x, double y, double visibility, bool stem = true, double root = Ground)
     {
         if (mark.Speaker is not { } speaker)
         {
-            if (stem) Line(dc, Muted, .8, new(x, Ground), new(x, y + 7.5 * visibility));
+            if (stem) Line(dc, Muted, .8, new(x, root), new(x, y + 7.5 * visibility));
             Question(dc, x, y, visibility);
             return;
         }
         var color = ColorFor(speaker);
-        if (stem) Line(dc, color, .8, new(x, Ground), new(x, y));
+        if (stem) Line(dc, color, .8, new(x, root), new(x, y));
         Daisy(dc, x, y, 6 * visibility, [color], 12);
         // The seventh speaker and later share the colors of the first six.
         if (Math.Abs(speaker) <= 6) return;
@@ -377,8 +406,9 @@ public sealed partial class GardenStrip
 
     private static void Blade(DrawingContext dc, Brush brush, double width, double x, double ground, double tip, double bend, double wind)
     {
+        // At rest the lean is under a pixel or so: a straight line looks the same and costs far less than a curve.
+        if (wind == 0) { Line(dc, brush, width, new(x, ground), new(x + bend, ground - tip)); return; }
         bend += wind * tip * .8;
-        if (bend == 0) { Line(dc, brush, width, new(x, ground), new(x, ground - tip)); return; }
         Curve(dc, brush, width, new(x, ground), new(x + bend, ground - tip * (1 - .25 * wind * wind)));
     }
 

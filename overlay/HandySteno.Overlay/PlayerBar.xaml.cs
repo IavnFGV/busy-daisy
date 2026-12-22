@@ -242,12 +242,11 @@ public partial class PlayerBar : UserControl
     {
         if (Knob is not { } knob) return;
         knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
-        double shift = Garden.FishActive ? 13 + Math.Max(0, Seek.ActualWidth - 26) * Garden.ScaleFraction(Seek.Value)
+        // The slider keeps half a knob at its ends, the grass has its own margins: the tip stands where the grass is mown.
+        double shift = Garden.Measured ? 13 + Math.Max(0, Seek.ActualWidth - 26) * Garden.ScaleFraction(Seek.Value)
             - (8 + Math.Max(0, Seek.ActualWidth - 16) * Seek.Value / Seek.Maximum) : 0;
         if (knob.RenderTransform is not System.Windows.Media.TranslateTransform place || place.X != shift)
             knob.RenderTransform = new System.Windows.Media.TranslateTransform(shift, 0);
-        foreach (var name in new[] { "PlayedTrack", "RemainingTrack" })
-            if (Seek.Template.FindName(name, Seek) is RepeatButton track) track.Opacity = Garden.FishActive ? 0 : 1;
     }
 
     private void Place()

@@ -15,23 +15,20 @@
                         <Grid Background="Transparent" Height="44">
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton x:Name="PlayedTrack" Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Grid Background="Transparent">
-                                                    <Border Height="4" Margin="13,0,0,0" CornerRadius="2" Background="{DynamicResource Accent}"/>
-                                                </Grid>
+                                                <!-- Only for clicks: the mown grass shows what has been played. -->
+                                                <Border Background="Transparent"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.DecreaseRepeatButton>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton x:Name="RemainingTrack" Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
-                                                <Grid Background="Transparent">
-                                                    <Border Height="4" Margin="0,0,13,0" CornerRadius="2" Background="{DynamicResource Line}"/>
-                                                </Grid>
+                                                <Border Background="Transparent"/>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>

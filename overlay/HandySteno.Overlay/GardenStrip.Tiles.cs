@@ -71,6 +71,19 @@ public sealed partial class GardenStrip
         bool Near(double x) => tile.From - BreezeEdge < x && x < tile.To + BreezeEdge;
     }
 
+    private double mownTo = Left;
+
+    /// <summary>Without wind (a pause, no animation) nothing else draws the grass that the played place went over.</summary>
+    private void MowTo(double x)
+    {
+        if (Math.Abs(x - mownTo) < .5) return;
+        double from = Math.Min(x, mownTo) - GrassPlan.Edge, to = Math.Max(x, mownTo);
+        mownTo = x;
+        if (!tiled || layoutDirty || cachedSpan != Span) { InvalidateVisual(); return; }
+        foreach (var tile in tiles)
+            if (tile.To >= from && tile.From <= to) tile.Paint();
+    }
+
     /// <summary>One frame of the breeze.</summary>
     private void Sway()
     {
