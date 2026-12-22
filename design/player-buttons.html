@@ -65,7 +65,8 @@ button{border:0;background:none;border-radius:9px;padding:6px 11px;min-height:36
   <button id="cart" aria-label="Открыть список собеседников" title="Список собеседников" hidden></button>
   <canvas id="scene"></canvas><div class="status"><span id="status" role="status"></span></div></div>
 </div><div id="float"></div></div>
-<h2>Значки крупно: наведите мышь</h2><div class="cards"><div id="whoCards"></div><div id="textCards"></div></div>
+<h2>Значки крупно: наведите мышь</h2><div class="cards"><div id="whoCards"></div></div>
+<div class="cards" id="textCards" style="margin-top:10px"></div>
 </main>
 <script>
 'use strict';
@@ -560,11 +561,15 @@ function drawAgronomist(g, a, x, ground) {
 }
 // ---------- Text icons: the same rays; the tail always means something ----------
 // who 1: a line of text, it flies out of `from`; who 2: the head of the stethoscope, it beats while it listens.
+// Two slim ear tubes with tips turned inwards, they meet in a fork. x0 is the axis, r the half width, y0..y1 the height.
+const ears=(x0,r,y0,y1)=>[-1,1].map(d=>({who:4,pts:smoothPts([[x0+d*r*.62,y0],[x0+d*r*.95,y0+(y1-y0)*.13],[x0+d*r,y0+(y1-y0)*.42],[x0+d*r*.66,y0+(y1-y0)*.75],[x0+d*r*.08,y1]])}));
+const page=(l,t,r,b,rows)=>{const c=(r-l)*.3,m=(r-l)*.22,h=(b-t-c)/(rows+.4);return[{who:3,pts:[[l,b],[l,t],[r-c,t],[r,t+c],[r,b],[l,b]]},...Array.from({length:rows},(_,i)=>({who:1,pts:[[l+m,t+c+h*(i+.45)],[i===rows-1?l+(r-l)*.55:r-m,t+c+h*(i+.45)]]}))]};
 const TEXTS=[
- {name:'Фонендоскоп и листочек',about:'Слушает — рядом появляется листок, и слова ложатся на него строчками. Хвостик — трубка к головке.',n:44,from:[-.4,.6],corner:[.06,.84],tail:[-.62,-.02,-.62,.32],shapes:()=>[{pts:smoothPts([[-.92,-.9],[-.95,-.5],[-.84,-.16],[-.62,-.04],[-.4,-.16],[-.29,-.5],[-.32,-.9]])},{who:2,pts:circlePts(-.62,.6,.25)},
-  {who:3,pts:[[.06,.84],[.06,-.8],[.64,-.8],[.94,-.5],[.94,.84],[.06,.84]]},{who:1,pts:[[.26,-.36],[.74,-.36]]},{who:1,pts:[[.26,-.04],[.74,-.04]]},{who:1,pts:[[.26,.28],[.74,.28]]},{who:1,pts:[[.26,.58],[.54,.58]]}]}
+ {name:'Обнимает листок',about:'Трубка проходит под листком и слушает его с другой стороны.',n:64,from:[.7,.5],corner:[.7,.3],tail:[-.62,.02,-.62,.32],shapes:()=>[...ears(-.62,.32,-.95,-.02),{who:4,pts:smoothPts([[-.62,.38],[-.56,.68],[-.3,.88],[.1,.92],[.46,.86]])},{who:2,pts:circlePts(.66,.72,.2)},...page(-.02,-.9,.84,.42,3)]},
+ {name:'Плавная трубка',about:'Тонкие дужки, трубка мягко уходит вниз и ложится головкой к листку.',n:62,from:[-.04,.66],corner:[.2,.6],tail:[-.6,.06,-.6,.36],shapes:()=>[...ears(-.6,.34,-.95,.02),{who:4,pts:smoothPts([[-.6,.42],[-.58,.66],[-.42,.86],[-.2,.84]])},{who:2,pts:circlePts(-.02,.7,.18)},...page(.2,-.86,.94,.42,3)]},
+ {name:'Росчерк',about:'Трубка с петелькой, как росчерк пера: слушает и пишет.',n:66,from:[.16,.74],corner:[.2,.5],tail:[-.6,-.04,-.6,.2],shapes:()=>[...ears(-.6,.34,-.95,-.08),{who:4,pts:smoothPts([[-.6,.26],[-.52,.56],[-.6,.84],[-.8,.82],[-.8,.6],[-.52,.58],[-.2,.8],[.02,.8]])},{who:2,pts:circlePts(.2,.74,.17)},...page(.2,-.88,.94,.4,3)]}
 ];
-function textIcon(v,cx,cy,size){const d=TEXTS[v],k=size/2,w=.09;const f=r=>({x:cx+r.x*k,y:cy+r.y*k,a:r.a,h:r.h*k,w:w*k,who:0,part:r.who,u:r.x});const [a,b,c,e]=d.tail;
+function textIcon(v,cx,cy,size){const d=TEXTS[v],k=size/2,w=.07;const f=r=>({x:cx+r.x*k,y:cy+r.y*k,a:r.a,h:r.h*k,w:(r.who===1?.08:w)*k,who:0,part:r.who,u:r.x});const [a,b,c,e]=d.tail;
  return{rays:cut(d.shapes(),d.n??48,w).map(f),tail:f(segmentRay(a,b,c,e)),micCount:0,p:0}}
 // ---------- Two dancers: the daisy goes from hand to hand and never flies ----------
 VARIANTS[2]={name:'Человечки передают ромашку',about:'Как в танце: один подаётся корпусом и отдаёт ромашку в руки, потом второй отдаёт обратно.',dance:true};
@@ -747,7 +752,7 @@ $('stage').addEventListener('pointerdown',e=>{const h=e.target.closest('#float h
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened){opened=false;hot=null;panel();feed();$('who').focus()}});
 function dress(){document.documentElement.classList.toggle('dark',$('theme').value==='dark');$('win').className='win '+$('width').value;panel();feed();cards()}
 for(const i of ['theme','width','place','open','pct'])$(i).onchange=dress;$('record').onchange=$('again').onclick=reset;
-const swatches=[];function cards(){swatches.length=0;for(const [b,box,list] of [['who','whoCards',VARIANTS],['text','textCards',TEXTS]]){$(box).innerHTML=list.map((v,i)=>i!==kind[b]?'':`<button class="card" data-b="${b}" data-i="${i}" aria-pressed="${kind[b]===i}"><canvas width="88" height="88" style="width:44px;height:44px"></canvas><canvas width="320" height="320" style="width:160px;height:160px"></canvas><b>${v.name}</b><small>${v.about.replace(/ (Проще всех|Ромашка крупная|Нос и губы).*/,'')}</small></button>`).join('');
+const swatches=[];function cards(){swatches.length=0;for(const [b,box,list] of [['who','whoCards',VARIANTS],['text','textCards',TEXTS]]){$(box).innerHTML=list.map((v,i)=>b==='who'&&i!==kind[b]?'':`<button class="card" data-b="${b}" data-i="${i}" aria-pressed="${kind[b]===i}"><canvas width="88" height="88" style="width:44px;height:44px"></canvas><canvas width="320" height="320" style="width:160px;height:160px"></canvas><b>${v.name}</b><small>${v.about.replace(/ (Проще всех|Ромашка крупная|Нос и губы).*/,'')}</small></button>`).join('');
  $(box).querySelectorAll('.card').forEach(c=>{const s={c,b,i:+c.dataset.i,h:null};swatches.push(s);c.onmouseenter=c.onfocus=()=>{s.h=enter(s.h,turnOf(b,s.i))};c.onmouseleave=c.onblur=()=>{leave(s.h)};c.onclick=()=>{kind[b]=s.i;$(box).querySelectorAll('.card').forEach(o=>o.setAttribute('aria-pressed',o===c))}})}}
 function frame(){if(!query.has('t'))clock=performance.now()/1000;
  for(const b of Object.keys(jobs))if(phase(jobs[b]).n==='end'){if(b==='who')voices=true;if(b==='text')words=true;if(b==='play')ground=true;delete jobs[b];panel();feed()}
