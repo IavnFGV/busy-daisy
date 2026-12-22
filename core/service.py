@@ -16,7 +16,7 @@ from uuid import uuid4
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled
+from archive import Busy, PastSession, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -119,6 +119,9 @@ class CallService:
         self.desk = Desk(self.lock)
         self.keeper = None
         self.keepers = []
+        self.queue_keeper = None
+        self.queue_thread = None
+        self.queue_starting = False
         self.checking = {}
         self.refreshing = threading.Lock()
         self.reading_events = threading.Lock()
@@ -140,7 +143,7 @@ class CallService:
         recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
                           session=None, notices=notices, recovered=recovered, recordings=recordings and recordings.state(),
-                          minutes_models=self.connections.state(), file_job=None, file_jobs=[],
+                          minutes_models=self.connections.state(), file_job=None, file_jobs=[], minutes_queue=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
@@ -152,6 +155,7 @@ class CallService:
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
                              start_mic_check=self.start_mic_check, answer_mic_check=self.answer_mic_check,
                              cancel_mic_check=self.cancel_mic_check,
+                             start_minutes_queue=self.start_minutes_queue, stop_minutes_queue=self.stop_minutes_queue,
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
                              list_calls=self.list_calls, open_call=self.open_call, read_call=self.read_call, close_read_call=self.close_read_call, edit_read_call=self.edit_read_call, delete_call=self.delete_call, restore_call=self.restore_call,
@@ -472,13 +476,22 @@ class CallService:
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
+        with self.lock:
+            self.queue_starting = True
+            if self.queue_keeper is not None:
+                self.queue_keeper.close()
         try:
             with self.media_jobs.live_start() if self.media_jobs else nullcontext():
                 with self.file_jobs.live_start() if self.file_jobs else nullcontext():
                     session = self.open_session(chosen)
-        except OSError as error:
-            raise CommandError('storage', f'Не удалось создать папку записи ({type(error).__name__}).') from error
+        except Exception as error:
+            with self.lock:
+                self.queue_starting = False
+            if isinstance(error, OSError):
+                raise CommandError('storage', f'Не удалось создать папку записи ({type(error).__name__}).') from error
+            raise
         with self.lock:
+            self.queue_starting = False
             self.session = session
             self.utterances = {}
             if self.keeper is not None:
@@ -1354,6 +1367,9 @@ class CallService:
         """The whole folder: sound, text and minutes."""
         folder = self.call_folder(call)
         with self.lock:
+            if (self.queue_keeper is not None and self.queue_keeper.folder == folder
+                    or any(item['call'] == call and item['state'] == 'running' for item in self.state['minutes_queue'])):
+                raise CommandError('busy', 'Сначала остановите составление протокола.')
             if folder in self.reading_calls:
                 raise CommandError('busy', 'Сначала закройте окно записи.')
             if self.file_jobs is not None and self.file_jobs.busy(folder):
@@ -1587,6 +1603,150 @@ class CallService:
         self.publish_models()
         self.publish_options()
 
+    def publish_minutes_queue(self):
+        self.send(type='minutes_queue', minutes_queue=deepcopy(self.state['minutes_queue']))
+
+    def start_minutes_queue(self, calls, provider, model=None, consent=False, address=None, place=None):
+        if not isinstance(calls, list) or not calls or not all(isinstance(call, str) for call in calls):
+            raise CommandError('bad_arguments', 'Выберите записи.')
+        with self.lock:
+            if self.recordings is None:
+                raise CommandError('unavailable', 'Здесь прошлых звонков нет.')
+            if self.queue_thread is not None and self.queue_thread.is_alive():
+                raise CommandError('busy', 'Очередь протоколов уже работает.')
+            if not all(isinstance(value, str) and value for value in (model, address, place)):
+                raise CommandError('no_consent', 'Выберите модель и подтвердите очередь.')
+            self.open_model(provider, model, consent, address, place)
+            self.state['minutes_queue'] = [dict(call=call, state='waiting', reason=None) for call in dict.fromkeys(calls)]
+            self.publish_minutes_queue()
+            self.queue_thread = threading.Thread(target=self.run_minutes_queue,
+                args=(self.recordings.folder, provider, model, consent, address, place), daemon=True, name='minutes queue')
+            self.queue_thread.start()
+        return True
+
+    def stop_minutes_queue(self, call=None):
+        with self.lock:
+            for item in self.state['minutes_queue']:
+                if (call is None or item['call'] == call) and item['state'] in ('waiting', 'running'):
+                    if item['state'] == 'running' and self.queue_keeper is not None:
+                        self.queue_keeper.close()
+                    item.update(state='stopped', reason='Остановлено пользователем.')
+            self.publish_minutes_queue()
+        return True
+
+    def run_minutes_queue(self, root, provider, model, consent, address, place):
+        for item in self.state['minutes_queue']:
+            while not self.closed:
+                with self.lock:
+                    if item['state'] != 'waiting':
+                        break
+                    blocked = self.active or self.queue_starting
+                    if not blocked:
+                        item.update(state='running', reason=None)
+                        self.publish_minutes_queue()
+                    elif item['reason'] is None:
+                        item['reason'] = 'Идёт звонок.'
+                        self.publish_minutes_queue()
+                if blocked:
+                    time.sleep(.1)
+                    continue
+                try:
+                    state, reason = self.queue_record(item, root, provider, model, consent, address, place)
+                except CommandError as error:
+                    state, reason = 'failed', str(error)
+                except Exception as error:
+                    state, reason = 'failed', f'Не удалось составить протокол ({type(error).__name__}).'
+                with self.lock:
+                    if self.closed or item['state'] == 'stopped':
+                        break
+                    item.update(state=state, reason=reason)
+                    self.publish_minutes_queue()
+                if state == 'done' and not self.closed:
+                    with suppress(CommandError):
+                        self.list_calls()
+        if not self.closed:
+            with suppress(CommandError):
+                self.list_calls()
+
+    def queue_record(self, item, root, provider, model, consent, address, place):
+        if self.recordings.folder != root:
+            return 'skipped', 'Папка записей изменилась.'
+        folder = find_call(root, item['call'])
+        if folder is None:
+            return 'skipped', 'Запись больше недоступна.'
+        if is_away(folder.stat()) or any(is_away(info) for info in files(folder).values()):
+            return 'skipped', 'Запись находится только в OneDrive.'
+        with recording_lock(folder) as free:
+            if not free:
+                return 'skipped', 'Запись занята.'
+            with self.lock:
+                if item['state'] == 'stopped':
+                    return 'stopped', None
+                if self.active or self.queue_starting:
+                    return 'waiting', 'Идёт звонок.'
+                if any((folder / name).exists() for name in ('minutes.json', 'minutes.txt')):
+                    return 'skipped', 'Протокол уже есть.'
+                if any(k.folder == folder and (k.job or k.model or k.worth_saving()) for k in self.keepers):
+                    return 'skipped', 'Протокол уже составляется.'
+                if self.file_jobs and self.file_jobs.busy(folder):
+                    return 'skipped', 'Запись ещё обрабатывается.'
+            session = PastSession(folder)
+            if session.file and session.file['stage'] != 'done':
+                return 'skipped', 'Расшифровка ещё не готова.'
+            rows = {key: dict(id=key, track=parts[0]['track'], parts=[wire_part(row) for row in parts])
+                    for key, parts in session.rows()}
+            if not rows:
+                return 'skipped', 'Нет текста разговора.'
+            with self.lock:
+                if item['state'] == 'stopped' or self.closed:
+                    return 'stopped', None
+                if self.active or self.queue_starting:
+                    return 'waiting', 'Идёт звонок.'
+                if any((folder / name).exists() for name in ('minutes.json', 'minutes.txt')):
+                    return 'skipped', 'Протокол уже есть.'
+                if any(k.folder == folder and (k.job or k.model or k.worth_saving()) for k in self.keepers):
+                    return 'skipped', 'Протокол уже составляется.'
+                connection, info = self.open_model(provider, model, consent, address, place)
+
+                def progress(status, _):
+                    reason = status['error'] and status['error']['message']
+                    if item['state'] == 'running' and reason != item['reason']:
+                        item['reason'] = reason
+                        self.publish_minutes_queue()
+
+                keeper = Keeper(rows, lambda: session.clock.target()[0] / RATE, progress,
+                                self.notice, folder, self.desk, self.connections.step_s,
+                                allow=self.connections.allow, paid=self.paid)
+                keeper.queue_record = True
+                keeper.tune(self.state['minutes_options']['every_s'], self.state['minutes_options']['detail'])
+                keeper.finish()
+                keeper.turn_on(connection, info, True)
+                if not keeper.allowed():
+                    return 'skipped', 'Нет текста разговора.'
+                keeper.retire()
+                keeper.start()
+                self.queue_keeper = keeper
+            try:
+                keeper.thread.join()
+                with self.lock:
+                    if keeper.complete:
+                        if keeper.save_conflict:
+                            return 'skipped', 'Протокол появился во время составления.'
+                        if keeper.dirty:
+                            return 'failed', 'Не удалось сохранить протокол.'
+                        if self.session is not None and self.session.folder == folder:
+                            data = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
+                            if self.keeper is None:
+                                self.keep(self.session)
+                            self.keeper.reopen(data)
+                        return 'done', None
+                    if keeper.closed:
+                        return 'waiting', 'Идёт звонок.'
+                    return 'failed', keeper.error.message if keeper.error else 'Не удалось составить протокол.'
+            finally:
+                with self.lock:
+                    self.queue_keeper = None
+
     def start_minutes(self, provider, model=None, consent=False, earlier=False, address=None, place=None, call=None):
         """Also changes the model. `earlier` allows to send what was said before this moment.
 
@@ -1602,6 +1762,8 @@ class CallService:
         opened = self.open_model(provider, model, consent, address, place)
         self.publish_options()
         with self.lock:
+            if self.queue_keeper is not None and self.queue_keeper.folder == session.folder:
+                raise CommandError('busy', 'Протокол этой записи уже составляется.')
             if self.session is not session:
                 raise CommandError('no_session', 'Эта запись уже закрыта.')
             if call is not None and self.state['session']['id'] != call:
@@ -1942,6 +2104,8 @@ class CallService:
             self.microphone.stop_watch()
         with self.lock:
             self.closed = True
+            if self.queue_keeper is not None:
+                self.queue_keeper.close()
             for keeper in self.keepers:
                 keeper.close()
             for request in self.checking.values():
@@ -1960,6 +2124,8 @@ class CallService:
         finally:
             if self.microphone is not None:
                 self.microphone.release()
+        if self.queue_thread is not None:
+            self.queue_thread.join(2)
         for keeper in self.keepers:
             keeper.thread.join(2)  # Looking up an address cannot be broken off, and the thread is a daemon.
             keeper.save()

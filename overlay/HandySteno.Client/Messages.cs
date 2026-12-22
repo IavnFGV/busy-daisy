@@ -69,6 +69,11 @@ public sealed record MinutesStatus(
     public bool Cloud => Place != "local";
 }
 
+public sealed record MinutesQueueItem(string Call, string State, string? Reason)
+{
+    public bool Active => State is "waiting" or "running";
+}
+
 public sealed record MinutesError(string Code, string Message);
 public sealed record MinutesUsage(int Requests, double? CostUsd);
 /// <summary>Turns on the minutes. Consent: the text of this call may leave the computer, but only to the address, the model

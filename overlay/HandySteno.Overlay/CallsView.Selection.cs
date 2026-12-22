@@ -1,5 +1,6 @@
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Automation;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Threading;
@@ -26,6 +27,7 @@ public partial class CallsView
     private void Select(SavedCall call)
     {
         if (changingRow) return;
+        QueueQuestion.Visibility = Visibility.Collapsed;
         selection.Choose(call.Id, VisibleIds().ToArray(), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
         Draw();
     }
@@ -57,7 +59,15 @@ public partial class CallsView
     /// <summary>Ctrl+A, Delete and Esc work wherever the focus is in the window with the list.</summary>
     private void SelectionKeys(object sender, KeyEventArgs e)
     {
-        if (!IsVisible || changingRow || asked != null || Keyboard.FocusedElement is TextBoxBase or MenuItem or ComboBox) return;
+        if (!IsVisible || changingRow || asked != null) return;
+        if (e.Key == Key.Escape && QueueQuestion.Visibility == Visibility.Visible)
+        {
+            if (QueueModel.IsDropDownOpen) QueueModel.IsDropDownOpen = false;
+            CloseQueueQuestion();
+            e.Handled = true;
+            return;
+        }
+        if (Keyboard.FocusedElement is TextBoxBase or MenuItem or ComboBox) return;
         if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) SelectAll();
         else if (e.Key == Key.Escape && asking) CancelQuestion();
         else if (e.Key == Key.Escape && selection.Ids.Count > 0) DropSelection();
@@ -72,6 +82,7 @@ public partial class CallsView
     {
         var lost = SelectionBar.IsKeyboardFocusWithin || SelectionQuestion.IsKeyboardFocusWithin;
         selection.Clear();
+        QueueQuestion.Visibility = Visibility.Collapsed;
         asking = false;
         Draw();
         if (lost) FocusFirst();
@@ -82,6 +93,7 @@ public partial class CallsView
     internal void AskSelected()
     {
         if (changingRow || asking || selection.Ids.Count == 0) return;
+        QueueQuestion.Visibility = Visibility.Collapsed;
         (asking, askedFromRow) = (true, false);
         WithRecords.IsChecked = true;
         Draw();
@@ -124,6 +136,8 @@ public partial class CallsView
         SelectionQuestion.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
         SelectionText.Text = records.Count + projects.Count == 0 ? "" : $"Выбрано: {BulkDelete.Count(records.Count, projects.Count)}";
         Announce.Changed(SelectionText, SelectionText.Text, ref selectionTold);
+        QueueMinutesButton.Visibility = records.Count > 1 || projects.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        QueueMinutesButton.IsEnabled = !client.MinutesQueue.Any(item => item.Active);
         GatherButton.Visibility = BulkDelete.CanGather(calls, selection.Ids) && !client.Busy ? Visibility.Visible : Visibility.Collapsed;
         if (!asking)
         {
@@ -137,6 +151,129 @@ public partial class CallsView
         QuestionText.Text = BulkDelete.Details(plan, records.Concat(projects).Count(call => !visible.Contains(call.Id)));
         QuestionDelete.Visibility = plan.Nothing ? Visibility.Collapsed : Visibility.Visible;
         Announce.Changed(QuestionTitle, QuestionTitle.Text + QuestionText.Text, ref questionTold);
+    }
+
+    private SavedCall[] queueCalls = [];
+    private MinutesModel[] queueModels = [];
+    private MinutesModel? SelectedQueueModel => QueueModel.SelectedIndex is var index && index >= 0 && index < queueModels.Length ? queueModels[index] : null;
+    private Action? queueReturnFocus;
+    private string? queueTold;
+    private IReadOnlyList<MinutesQueueItem>? drawnQueue;
+    private IReadOnlyList<SavedCall>? drawnQueueCalls;
+
+    private void AskQueueMinutes(object sender, RoutedEventArgs e)
+    {
+        var (records, projects) = BulkDelete.Chosen(client.Calls ?? [], selection.Ids);
+        AskQueue(records.Concat(projects.SelectMany(project => project.Items ?? [])), () => QueueMinutesButton.Focus());
+    }
+
+    private void AskQueue(IEnumerable<SavedCall> calls, Action returnFocus)
+    {
+        queueReturnFocus = returnFocus;
+        var chosen = calls.DistinctBy(call => call.Id).ToArray();
+        queueCalls = chosen.Where(call => !call.Missing && !call.Away && (call.File == null || call.File.State == "done")).ToArray();
+        QueueQuestion.Visibility = Visibility.Visible;
+        var unsplit = queueCalls.Count(call => !call.Minutes && (call.Parts is not { Count: > 0 } || call.Parts.Any(part => part.Speaker == null)));
+        QueueQuestionText.Text = queueCalls.Length == 0 ? "Нет готовых записей для протокола."
+            : $"Составить протоколы для {BulkDelete.Records(queueCalls.Length, genitive: true)}? Готовые протоколы будут пропущены.";
+        if (chosen.Length > queueCalls.Length) QueueQuestionText.Text += $" Недоступных или ещё не готовых записей: {chosen.Length - queueCalls.Length}.";
+        if (unsplit > 0) QueueQuestionText.Text += $" У {BulkDelete.Records(unsplit, genitive: true)} собеседники ещё не полностью разобраны. Можно продолжить.";
+        queueModels = client.MinutesModels.Where(model => model.Ready).ToArray();
+        QueueModel.ItemsSource = queueModels.Select(model => model.Name).ToArray();
+        QueueModel.SelectedIndex = 0;
+        DrawQueueConsent();
+        Dispatcher.BeginInvoke(() => { if (QueueQuestion.IsVisible) QueueCancel.Focus(); }, DispatcherPriority.Input);
+    }
+
+    private void QueueModelChanged(object sender, SelectionChangedEventArgs e) => DrawQueueConsent();
+
+    private void DrawQueueConsent()
+    {
+        if (QueueConfirm == null) return;
+        var model = SelectedQueueModel;
+        QueueConfirm.IsEnabled = model != null && queueCalls.Length > 0;
+        QueueConfirm.Content = model is { Cloud: true } ? "Разрешить и составить" : "Составить протоколы";
+        QueueConsentText.Text = model == null ? "Настройте подключение к модели." : model.Cloud
+            ? $"Разрешить отправку текста {BulkDelete.Records(queueCalls.Length, genitive: true)} в {model.Name} ({model.Model}), {model.Address}?"
+            : $"Модель {model.Model}: текст этих записей остаётся на компьютере.";
+    }
+
+    private void CancelQueueMinutes(object sender, RoutedEventArgs e) => CloseQueueQuestion();
+
+    private void CloseQueueQuestion()
+    {
+        QueueQuestion.Visibility = Visibility.Collapsed;
+        queueReturnFocus?.Invoke();
+        queueReturnFocus = null;
+    }
+
+    private void ConfirmQueueMinutes(object sender, RoutedEventArgs e)
+    {
+        if (queueCalls.Length == 0 || SelectedQueueModel is not { } model) return;
+        var ids = queueCalls.Select(call => call.Id).ToArray();
+        QueueQuestion.Visibility = Visibility.Collapsed;
+        run(async () =>
+        {
+            if (await client.StartMinutesQueueAsync(ids, MinutesRequest.For(model)))
+            {
+                selection.Clear();
+                Choose(ShelfFilter.Working);
+            }
+        });
+    }
+
+    private void StopQueueMinutes(object sender, RoutedEventArgs e)
+    {
+        if (client.MinutesQueue.Any(item => item.Active))
+            run(() => client.StopMinutesQueueAsync());
+        else
+        {
+            client.HideMinutesQueue();
+            Draw();
+            FocusFirst();
+        }
+    }
+
+    private void DrawMinutesQueue()
+    {
+        var queue = client.VisibleMinutesQueue;
+        QueueProgress.Visibility = filter == ShelfFilter.Working && queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (QueueProgress.Visibility != Visibility.Visible)
+        {
+            drawnQueue = null;
+            queueTold = null;
+            return;
+        }
+        if (ReferenceEquals(drawnQueue, queue) && ReferenceEquals(drawnQueueCalls, client.Calls)) return;
+        (drawnQueue, drawnQueueCalls) = (queue, client.Calls);
+        var names = AllWork().ToDictionary(item => item.Call.Id, item => Shelf.Title(item.Call));
+        var active = queue.Count(item => item.Active);
+        QueueSummary.Text = active > 0 ? $"Протоколы · осталось: {BulkDelete.Records(active)}" : "Очередь завершена";
+        if (queue.FirstOrDefault(item => item.State == "running") is { } current)
+            QueueSummary.Text += $" · сейчас: {names.GetValueOrDefault(current.Call, current.Call)}";
+        QueueStop.Content = active > 0 ? "Остановить очередь" : "Скрыть";
+        QueueRows.Children.Clear();
+        foreach (var item in queue)
+        {
+            var row = new DockPanel();
+            if (item.Active)
+            {
+                var stop = new Button { Content = "Убрать" };
+                AutomationProperties.SetName(stop, $"Убрать из очереди: {names.GetValueOrDefault(item.Call, item.Call)}");
+                stop.Click += (_, _) => run(() => client.StopMinutesQueueAsync(item.Call));
+                DockPanel.SetDock(stop, Dock.Right);
+                row.Children.Add(stop);
+            }
+            var state = item.State switch { "waiting" => "Ждёт", "running" => "Составляется", "done" => "Готово", "failed" => "Сбой", "skipped" => "Пропущено", _ => "Остановлено" };
+            var description = state;
+            if (item.Reason is { Length: > 0 } reason)
+                description = reason.StartsWith(state) ? reason : $"{state} — {reason}";
+            row.Children.Add(new TextBlock { Text = $"{names.GetValueOrDefault(item.Call, item.Call)} · {description}", TextWrapping = TextWrapping.Wrap, VerticalAlignment = VerticalAlignment.Center });
+            QueueRows.Children.Add(row);
+        }
+        var status = string.Join(". ", QueueRows.Children.OfType<DockPanel>()
+            .Select(row => row.Children.OfType<TextBlock>().Single().Text));
+        Announce.Changed(QueueSummary, QueueSummary.Text + ". " + status, ref queueTold);
     }
 
     private BulkPlan Plan() => BulkDelete.Plan(client.Calls ?? [], selection.Ids, projectsKeep, Reason);

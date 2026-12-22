@@ -1,11 +1,15 @@
 import json
 from pathlib import Path
 import unittest
+import threading
+import time
 from unittest.mock import patch
 
 from archive import erase
+from demo import DEVICES, DemoSession
 from diarization import default_speaker
 from file_transcription import checkpoint, create_import, state_of, store
+from minutes_models import ModelError, Stopped
 from projects import Projects
 from recording_info import write_info
 from recording_media import write_media
@@ -58,6 +62,137 @@ class ProjectTests(unittest.TestCase):
         with self.assertRaises(CommandError) as error:
             self.service.command(command, args)
         self.assertEqual(error.exception.code, code)
+
+    def queue_model(self, answers):
+        asked = []
+        info = dict(id='ollama', name='Ollama', provider='ollama', model='fake', place='local', address='127.0.0.1', key=None)
+        class Model:
+            address = info['address']
+            def ask(self, rules, text, request):
+                asked.append(text)
+                answer = answers.pop(0)
+                if isinstance(answer, Exception):
+                    raise answer
+                if callable(answer):
+                    answer = answer(request)
+                return answer, 0, 0
+            def cost(self, *_):
+                return 0
+        self.enterContext(patch.object(self.service.connections, 'describe', return_value=info))
+        self.enterContext(patch.object(self.service.connections, 'open', return_value=Model()))
+        self.enterContext(patch.object(self.service.connections, 'allow'))
+        self.enterContext(patch.object(self.service, 'paid'))
+        return asked, dict(provider='ollama', model='fake', address='127.0.0.1', place='local')
+
+    def queue_states(self):
+        return [item['state'] for item in self.service.state['minutes_queue']]
+
+    def join_queue(self):
+        self.service.queue_thread.join(8)
+        self.assertFalse(self.service.queue_thread.is_alive())
+
+    def test_minutes_queue_skips_saved_and_continues_after_failure(self):
+        empty = dict(topics=[], questions=[], decisions=[], actions=[])
+        asked, model = self.queue_model([empty, ModelError('internal', 'Сбой', retry=False), empty])
+        calls = [self.call() for _ in range(4)]
+        saved = self.recordings.folder / calls[0] / 'minutes.json'
+        saved.write_text('{}', encoding='utf-8')
+        self.service.start_minutes_queue(calls, **model)
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['skipped', 'done', 'failed', 'done'])
+        self.assertEqual(len(asked), 3)
+        self.assertEqual(saved.read_text(encoding='utf-8'), '{}')
+        self.assertTrue((self.recordings.folder / calls[3] / 'minutes.json').exists())
+
+    def test_minutes_queue_preserves_protocol_created_during_request(self):
+        call = self.call()
+        saved = self.recordings.folder / call / 'minutes.json'
+        def answered(request):
+            saved.write_text('{}', encoding='utf-8')
+            return dict(topics=[], questions=[], decisions=[], actions=[])
+        asked, model = self.queue_model([answered])
+        self.service.start_minutes_queue([call], **model)
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['skipped'])
+        self.assertEqual(len(asked), 1)
+        self.assertEqual(saved.read_text(encoding='utf-8'), '{}')
+
+    def test_minutes_queue_consent_required_for_cloud(self):
+        calls = [self.call(), self.call()]
+        empty = dict(topics=[], questions=[], decisions=[], actions=[])
+        asked, model = self.queue_model([empty])
+        model.update(provider='gemini', place='cloud')
+        self.service.connections.describe.return_value.update(place='cloud', id='gemini', key='none')
+        self.refuse('no_consent', 'start_minutes_queue', calls=calls, **model)
+        self.refuse('no_key', 'start_minutes_queue', calls=calls, consent=True, **model)
+        self.assertEqual(self.queue_states(), [])
+        self.service.connections.open.assert_not_called()
+        self.service.connections.describe.return_value.update(key='saved')
+        self.service.start_minutes_queue(calls[:1], consent=True, **model)
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['done'])
+        self.refuse('no_consent', 'start_minutes_queue', calls=calls[1:], **model)
+        self.assertEqual(len(asked), 1)
+
+    def test_minutes_queue_waits_for_call_and_stop(self):
+        asked, model = self.queue_model([])
+        calls = [self.call(), self.call()]
+        with patch.object(self.service, 'list_calls'), patch.object(CallService, 'active', new_callable=unittest.mock.PropertyMock, return_value=True):
+            self.service.start_minutes_queue(calls, **model)
+            self.service.stop_minutes_queue(calls[0])
+            self.assertEqual(self.queue_states(), ['stopped', 'waiting'])
+            self.service.stop_minutes_queue()
+            self.join_queue()
+        self.assertEqual(self.queue_states(), ['stopped', 'stopped'])
+        self.assertEqual(asked, [])
+
+    def test_minutes_queue_removes_running_record_and_continues(self):
+        empty = dict(topics=[], questions=[], decisions=[], actions=[])
+        started = threading.Event()
+        def interrupted(request):
+            started.set()
+            until = time.monotonic() + 5
+            while time.monotonic() < until:
+                if self.service.queue_keeper.closed:
+                    raise Stopped
+                time.sleep(.01)
+            raise AssertionError('Request was not stopped')
+        asked, model = self.queue_model([interrupted, empty])
+        calls = [self.call(), self.call()]
+        self.service.start_minutes_queue(calls, **model)
+        self.assertTrue(started.wait(5))
+        self.service.stop_minutes_queue(calls[0])
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['stopped', 'done'])
+        self.assertEqual(len(asked), 2)
+        self.assertFalse((self.recordings.folder / calls[0] / 'minutes.json').exists())
+
+    def test_minutes_queue_resumes_after_live_call(self):
+        empty = dict(topics=[], questions=[], decisions=[], actions=[])
+        started = threading.Event()
+        def interrupted(request):
+            started.set()
+            until = time.monotonic() + 5
+            while time.monotonic() < until:
+                if self.service.queue_keeper.closed:
+                    raise Stopped
+                time.sleep(.01)
+            raise AssertionError('Request was not stopped')
+        asked, model = self.queue_model([interrupted, empty, empty])
+        calls = [self.call(), self.call()]
+        self.service.open_session = lambda _: DemoSession(self.recordings.folder, pace=1)
+        self.service.list_devices = lambda: DEVICES
+        self.service.refresh_devices()
+        self.service.start_minutes_queue(calls, **model)
+        self.assertTrue(started.wait(5))
+        self.service.start(mic='1', system='2')
+        self.assertTrue(self.mirror.wait(lambda mirror: mirror.state['minutes_queue'][0]['state'] == 'waiting'))
+        self.assertEqual(len(asked), 1)
+        self.service.stop()
+        self.assertTrue(self.mirror.wait(lambda mirror: mirror.state['session']['phase'] == 'done'))
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['done', 'done'])
+        self.assertEqual(len(asked), 3)
 
     def test_create_natural_order_common_title_and_reload(self):
         ten, two, one = [self.call(f'Курс {n}') for n in (10, 2, 1)]

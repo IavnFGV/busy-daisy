@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -94,6 +94,23 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>Null when this core cannot switch it.</summary>
     public Microphone? Microphone { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
+    public IReadOnlyList<MinutesQueueItem> MinutesQueue { get; private set; } = [];
+    private bool minutesQueueHidden;
+    public IReadOnlyList<MinutesQueueItem> VisibleMinutesQueue => minutesQueueHidden ? [] : MinutesQueue;
+
+    public void HideMinutesQueue()
+    {
+        if (MinutesQueue.Count == 0 || MinutesQueue.Any(item => item.Active)) return;
+        minutesQueueHidden = true;
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    private void SetMinutesQueue(IReadOnlyList<MinutesQueueItem> queue)
+    {
+        if (!MinutesQueue.SequenceEqual(queue) || queue.Any(item => item.Active))
+            minutesQueueHidden = false;
+        MinutesQueue = queue;
+    }
     public IReadOnlyList<MinutesModel> MinutesModels { get; private set; } = [];
     /// <summary>Null when this core has no such choices.</summary>
     public MinutesOptions? MinutesOptions { get; private set; }
@@ -115,7 +132,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         minutesState is "updating" or "finishing" or "retrying";
 
     /// <summary>A call, a file or the minutes are under way: closing the last window only hides it.</summary>
-    public bool Working => WorkingOn(Phase, FileJob is { Active: true }, Minutes?.State);
+    public bool Working => MinutesQueue.Any(item => item.Active) || WorkingOn(Phase, FileJob is { Active: true }, Minutes?.State);
     public bool Installing => installing;
 
     public bool TryBeginUpdate()
@@ -195,6 +212,11 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <param name="call">The recording the user has agreed for: the core refuses if another one is open by now.</param>
     public Task<bool> StartMinutesAsync(MinutesRequest request, bool earlier, string? call = null) =>
         Command("start_minutes", new { request.Provider, request.Consent, request.Address, request.Model, request.Place, earlier, call });
+
+    public Task<bool> StartMinutesQueueAsync(IEnumerable<string> calls, MinutesRequest request) =>
+        Command("start_minutes_queue", new { calls = calls.ToArray(), request.Provider, request.Consent, request.Address, request.Model, request.Place });
+
+    public Task<bool> StopMinutesQueueAsync(string? call = null) => Command("stop_minutes_queue", new { call });
 
     public Task<bool> StopMinutesAsync() => Command("stop_minutes", new { });
     public Task<bool> PauseMinutesAsync() => Command("pause_minutes", new { });
@@ -393,6 +415,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
+                SetMinutesQueue(state.TryGetProperty("minutes_queue", out _) ? Read<MinutesQueueItem[]>(state, "minutes_queue") : []);
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 // Unfinished work missing from a new snapshot ended while we were away.
                 foreach (var key in works.Where(pair => pair.Value.State is "queued" or "working").Select(pair => pair.Key).ToList())
@@ -428,6 +451,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                     message.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
                     MicrophoneLogged?.Invoke(name.GetString()!, details.Clone());
                 return;
+            case "minutes_queue": SetMinutesQueue(Read<MinutesQueueItem[]>(message, "minutes_queue")); break;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
             case "file_jobs": FileJobs = message.GetProperty("file_jobs").Deserialize<FileWork[]>(Json) ?? []; break;

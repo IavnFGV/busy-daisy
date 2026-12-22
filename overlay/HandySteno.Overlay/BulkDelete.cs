@@ -51,7 +51,7 @@ internal static class BulkDelete
         return projects.Count == 0 && records.Count >= 2 && records.All(call => call.Project == null);
     }
 
-    private static string Records(int count) => $"{count} {MinutesText.Plural(count, "запись", "записи", "записей")}";
+    public static string Records(int count, bool genitive = false) => $"{count} {MinutesText.Plural(count, genitive ? "записи" : "запись", genitive ? "записей" : "записи", "записей")}";
     private static string Projects(int count) => $"{count} {MinutesText.Plural(count, "проект", "проекта", "проектов")}";
 
     public static string Count(int records, int projects) =>

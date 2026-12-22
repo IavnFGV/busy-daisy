@@ -90,6 +90,7 @@ internal sealed partial class RecordingsDemo
         {
             if (gardenCheck) await CheckGardenStream();
             else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
+            else if (Environment.GetCommandLineArgs().Contains("--minutes-queue-check")) await CheckMinutesQueue();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -655,7 +656,7 @@ internal sealed partial class RecordingsDemo
         };
     }
 
-    private void Finish(string id)
+    private void Finish(string id, bool openSession = true)
     {
         var job = jobs[id];
         (job["state"], job["stage"], job["processed_s"], job["progress"]) = ("done", "done", job["duration_s"], null);
@@ -664,7 +665,7 @@ internal sealed partial class RecordingsDemo
         ((Dictionary<string, object?>)call["file"]!)["state"] = "done";
         ((Dictionary<string, object?>)call["file"]!)["stage"] = "done";
         core.Say(new { type = "file_jobs", file_jobs = Jobs() });
-        core.Say(new { type = "session_started", session = Session(id) });
+        if (openSession) core.Say(new { type = "session_started", session = Session(id) });
     }
 
     private static double Seconds(string at) => at.Split(':').Aggregate(0.0, (sum, part) => sum * 60 + double.Parse(part));
@@ -704,6 +705,42 @@ internal sealed partial class RecordingsDemo
     private sealed class DemoCore(RecordingsDemo demo) : ICoreChannel
     {
         private Dictionary<string, object?>? deleted;
+        private readonly List<MinutesQueueItem> minutesQueue = [];
+        private int queueGeneration;
+        private void QueueChanged() => Say(new { type = "minutes_queue", minutes_queue = minutesQueue.Select(item => new { call = item.Call, state = item.State, reason = item.Reason }).ToArray() });
+
+        private async Task RunQueue(int generation)
+        {
+            for (var i = 0; i < minutesQueue.Count && generation == queueGeneration; i++)
+            {
+                if (!minutesQueue[i].Active) continue;
+                var item = minutesQueue[i];
+                var call = demo.Find(item.Call);
+                if (call.GetValueOrDefault("minutes") is true)
+                {
+                    minutesQueue[i] = item with { State = "skipped", Reason = "Протокол уже есть." };
+                    QueueChanged();
+                    continue;
+                }
+                minutesQueue[i] = item with { State = "running" };
+                QueueChanged();
+                if (demo.queueSteps != null) await demo.queueSteps.WaitAsync();
+                else await Task.Delay(1800);
+                if (generation != queueGeneration) return;
+                if (!minutesQueue[i].Active) continue;
+                if (item.Call == "20000000-zvuk")
+                {
+                    minutesQueue[i] = item with { State = "failed", Reason = "Модель не ответила." };
+                    QueueChanged();
+                    continue;
+                }
+                minutesQueue[i] = item with { State = "done" };
+                demo.composed.Add(item.Call);
+                call["minutes"] = true;
+                QueueChanged();
+                Say(new { type = "calls", calls = demo.Library() });
+            }
+        }
         private readonly Channel<string> lines = Channel.CreateUnbounded<string>();
 
         public void Say(object message) => lines.Writer.TryWrite(JsonSerializer.Serialize(message));
@@ -741,6 +778,25 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
+                    break;
+                case "start_minutes_queue":
+                    if (args.GetProperty("provider").GetString() != "ollama" && !args.GetProperty("consent").GetBoolean())
+                    {
+                        reply = new { type = "reply", id, ok = false, error = new { code = "no_consent", message = "Нужно согласие на эти записи." } };
+                        break;
+                    }
+                    if (minutesQueue.Any(item => item.Active)) break;
+                    minutesQueue.Clear();
+                    minutesQueue.AddRange(args.GetProperty("calls").EnumerateArray().Select(call => new MinutesQueueItem(call.GetString()!, "waiting", null)));
+                    QueueChanged();
+                    _ = RunQueue(++queueGeneration);
+                    break;
+                case "stop_minutes_queue":
+                    var stopId = args.TryGetProperty("call", out var queuedCall) ? queuedCall.GetString() : null;
+                    for (var i = 0; i < minutesQueue.Count; i++)
+                        if (minutesQueue[i].Active && (stopId == null || stopId == minutesQueue[i].Call))
+                            minutesQueue[i] = minutesQueue[i] with { State = "stopped", Reason = "Остановлено пользователем." };
+                    QueueChanged();
                     break;
                 case "start_minutes":
                     reply = demo.Compose(args, id);

@@ -129,11 +129,20 @@ public partial class CallsView : UserControl
     private void DrawWorking()
     {
         var working = AllWork().Where(item => Shelf.InWork(item.Work)).ToList();
-        if (working.Count == 0 && filter == ShelfFilter.Working) filter = ShelfFilter.All;
-        WorkingButton.Visibility = working.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
-        if (working.Count == 0) return;
-        WorkingText.Text = $"В работе · {working.Count}";
-        AutomationProperties.SetName(WorkingButton, $"В работе: {working.Count}");
+        var queue = client.VisibleMinutesQueue;
+        var count = working.Count + queue.Count(item => item.Active);
+        DrawMinutesQueue();
+        if (working.Count == 0 && queue.Count == 0 && filter == ShelfFilter.Working) filter = ShelfFilter.All;
+        WorkingButton.Visibility = working.Count > 0 || queue.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        WorkingText.Text = $"В работе · {count}";
+        AutomationProperties.SetName(WorkingButton, $"В работе: {count}");
+        if (working.Count == 0)
+        {
+            var current = queue.FirstOrDefault(item => item.State == "running") ?? queue.FirstOrDefault(item => item.Active) ?? queue.FirstOrDefault();
+            if (current != null && AllWork().FirstOrDefault(item => item.Call.Id == current.Call).Call is { } queued)
+                WorkingSign.State = Shelf.Sign(queued, null);
+            return;
+        }
         var (call, work) = working.FirstOrDefault(item => item.Work is { State: "running" }) is { Call: not null } running ? running : working[0];
         WorkingSign.State = Shelf.Sign(call, work);
     }
@@ -303,7 +312,7 @@ public partial class CallsView : UserControl
             : null;
 
         DrawVd();
-        Note.Text = client.Busy ? "Идёт запись звонка. Прежние записи можно открыть в новом окне без звука, файлы подождут в очереди." : "";
+        Note.Text = client.Busy ? "Идёт запись звонка. Прежние записи можно открыть в новом окне без звука, файлы и протоколы подождут в очереди." : "";
         Note.Visibility = Note.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         var now = DateTime.Now;
         var calls = client.Calls ?? [];
@@ -312,6 +321,7 @@ public partial class CallsView : UserControl
             ? [Shelf.Queue(calls, call => files.Of(call.Id, call.File) ?? files.Job(call.Id), client.FileJobs)]
             : Shelf.Group(calls, filter, now);
         DrawEmpty(calls.Count, shelf.Count);
+        if (filter == ShelfFilter.Working && client.VisibleMinutesQueue.Count > 0) Empty.Visibility = Visibility.Collapsed;
 
         foreach (var gone in rows.Keys.Except(calls.SelectMany(call => new[] { call.Id }.Concat(call.Items?.Select(item => item.Id) ?? []))).ToList()) rows.Remove(gone);
         var wanted = new List<UIElement>();
@@ -719,6 +729,7 @@ public partial class CallsView : UserControl
             if (call.Sort == Kinds.Project)
             {
                 Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
+                Add("Составить протоколы", () => list.AskQueue(call.Items ?? [], () => list.FocusRow(id)), !list.client.MinutesQueue.Any(item => item.Active));
                 Line();
                 Add("Разобрать проект — записи останутся", () => list.run(() => list.client.DissolveProjectAsync(id)));
                 Add("Удалить вместе с записями…", () => list.DeleteProject(call), call.Items?.Any(item => list.IsSeparate?.Invoke(item.Id) == true) != true);
