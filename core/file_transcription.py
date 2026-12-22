@@ -20,7 +20,7 @@ from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, Parakeet
-from segment import OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
+from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
 
 
@@ -29,6 +29,8 @@ REVISE_EVERY_S = 1.0
 SEGMENT_STATE = ('offset', 'edge', 'speech_start', 'low', 'origin', 'last_draft', 'seam')
 CHECKPOINT = 2 * RATE
 VOICES_REPORT_S = 1
+GAP_PADS_S = (1.0, 0.3, 2.0)  # Other sound around a gap often lets the same model hear it.
+GAP_SLACK_S = 0.3
 
 
 @contextmanager
@@ -507,6 +509,93 @@ def diarizer_for(settings):
     return OnlineDiarization(speaker_models(settings), **settings.get('diarization_options', {}))
 
 
+def unheard(rows):
+    """Replies the model has left without a word."""
+    return [index for index, row in enumerate(rows) if not row['text'] and not row['words']]
+
+
+def fill_gap(model, row, before, after, sound, origin):
+    """The words said inside this gap, or nothing. Neighbours are heard only for context, their words stay as they are."""
+    lo = round((row['speech_start'] if row.get('speech_start') is not None else row['start']) * RATE)
+    end = row['speech_end'] if row.get('speech_end') is not None else row['end']
+    hi = round(end * RATE) if end is not None else lo
+    if hi <= lo:
+        return []
+    slack = round(GAP_SLACK_S * RATE)
+    for pad in GAP_PADS_S:
+        pad = max(0, min(round(pad * RATE), (LIMIT - (hi - lo)) // 2))
+        first = max(origin, lo - pad)
+        words = [word for word in model.decode(sound[first - origin:hi + pad - origin], first)
+                 if lo - slack <= (word.start + (word.end or word.start)) / 2 <= hi + slack
+                 and word.start >= before and (word.end or word.start) <= after]
+        if words:
+            return words
+    return []
+
+
+def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None):
+    """Listens again only to what has not been understood in a ready recording. Nothing is written until all is heard."""
+    state = imported(folder)
+    path = folder / 'session.json'
+    local_attributes(path, strict=True)
+    rows = load_utterances(path)
+    margin = round(max(GAP_PADS_S) * RATE)
+
+    def span(row):
+        start = row['speech_start'] if row.get('speech_start') is not None else row['start']
+        end = row['speech_end'] if row.get('speech_end') is not None else row['end']
+        return round(start * RATE), round((end if end is not None else start) * RATE)
+
+    gaps = deque(sorted(unheard(rows), key=lambda index: span(rows[index])))
+    if not gaps:
+        return 0
+    total = max(span(rows[index])[1] for index in gaps) / RATE
+    emit(dict(job='text', at_s=0, duration_s=total))
+    spoken = sorted((round(word['start'] * RATE), round((word['end'] or word['start']) * RATE))
+                    for row in rows for word in row['words'])
+    starts = [start for start, _ in spoken]
+    result = list(rows)
+    with hold_source(state['source']):
+        _, model = models(settings)
+        with reader(state['source']['path']) as (_, blocks):
+            kept, origin, position = deque(), 0, 0
+
+            def ready():
+                sound = np.concatenate(kept) if kept else EMPTY_PCM
+                while gaps and (ended or span(rows[gaps[0]])[1] + margin <= position):
+                    index = gaps.popleft()
+                    row = rows[index]
+                    lo, hi = span(row)
+                    place = bisect_right(starts, lo)
+                    words = fill_gap(model, row, spoken[place - 1][1] if place else 0,
+                                     starts[place] if place < len(starts) else hi + margin, sound, origin)
+                    if words:
+                        last = words[-1]
+                        result[index] = {**row, 'start': words[0].start / RATE,
+                                         'end': last.end / RATE if last.end is not None else row['end'],
+                                         'text': text(words), 'words': [seconds(word) for word in words],
+                                         'status': 'ok', 'empty_chunks': 0, 'incomplete': False}
+                    emit(dict(job='text', at_s=min(total, hi / RATE), duration_s=total))
+
+            ended = False
+            for block in blocks:
+                kept.append(block)
+                position += len(block)
+                if gaps:
+                    needed = span(rows[gaps[0]])[0] - margin
+                    while kept and origin + len(kept[0]) <= needed:
+                        origin += len(kept.popleft())
+                    if span(rows[gaps[0]])[1] + margin <= position:
+                        ready()
+                if not gaps:
+                    break
+            ended = True
+            ready()
+    if result != rows:
+        write_transcript(folder, result)
+    return 0
+
+
 def waiting_stages():
     return [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
 
@@ -816,14 +905,17 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
             try:
                 folder, settings = request_of(message)
                 only_voices = message.get('find_speakers', False)
-                following = {'following': {}} if work is transcribe and settings.get('diarization_models') and not only_voices else {}
+                only_gaps = message.get('find_text', False)
+                following = {'following': {}} if work is transcribe and settings.get('diarization_models') and not only_voices and not only_gaps else {}
                 with ExitStack() as lock:
                     code = 2
                     if lock.enter_context(recording_lock(folder)):
-                        code = 0 if only_voices else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
+                        code = 0 if only_voices else fill_gaps(
+                            folder, settings, models=loaded.models, emit=lambda piece, folder=folder: emit(folder, piece)
+                        ) if only_gaps else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
                                     speech_only=True, locked=True, emit=lambda piece, folder=folder: emit(folder, piece),
                                     **following)
-                    if not code and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
+                    if not code and not only_gaps and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
                         if not only_voices:
                             emit(folder, dict(job='text', state='done'))
                         # The file stays locked while it waits for the other thread.

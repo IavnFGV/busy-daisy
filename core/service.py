@@ -164,7 +164,7 @@ class CallService:
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
-                             resume_file=self.resume_file, find_speakers=self.find_speakers, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
+                             resume_file=self.resume_file, find_speakers=self.find_speakers, find_text=self.find_text, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
                              create_project=self.create_project, rename_project=self.rename_project,
                              add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
@@ -676,7 +676,13 @@ class CallService:
             except (*FILE_STORAGE, ValueError, TypeError) as error:
                 raise CommandError('storage', 'Не удалось сохранить данные записи.') from error
 
+    def find_text(self, call):
+        return self.repeat_file('find_text', call)
+
     def find_speakers(self, call):
+        return self.repeat_file('find_speakers', call)
+
+    def repeat_file(self, command, call):
         def enqueue(action):
             folder = self.call_folder(call)
             with self.lock:
@@ -685,7 +691,7 @@ class CallService:
                 if self.media_jobs and self.media_jobs.folder == folder:
                     self.media_jobs.defer()
                 return action(folder)
-        return self.file_action('find_speakers', enqueue)
+        return self.file_action(command, enqueue)
 
     def speakers_ready(self, folder):
         latest = PastSession(folder)

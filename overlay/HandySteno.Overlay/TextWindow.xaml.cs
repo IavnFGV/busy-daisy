@@ -19,6 +19,7 @@ public partial class TextWindow : Window
     private readonly string title;
     private readonly string? call;
     private string? drawn, told;
+    private int? before;
 
     internal TextWindow(CallClient client, Listening listening, Action<Func<Task>> run, Action<FeedRow> show, string title)
     {
@@ -38,10 +39,18 @@ public partial class TextWindow : Window
         var empty = !client.Feed.Any(row => row.Utterance >= 0);
         var stopped = progress == null && client.File is { State: "paused" or "failed" };
         Sign.Share = waits ? null : progress;
+        StopButton.ToolTip = client.File is { State: "done" } ? "Перестать слушать. Текст останется прежним." : "Перестать распознавать. Готовый текст останется, продолжить можно потом.";
         StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         ShareText.Text = waits ? "Ждёт очереди" : $"{Math.Round((progress ?? 0) * 100)} %";
         ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
-        StateText.Text = progress != null ? waits ? "Готовое появится здесь же." : "Слушаем и записываем."
+        var again = client.File is { State: "done" };
+        if (progress != null && again) before ??= gaps.Count;
+        AgainButton.Visibility = again && progress == null && !client.Busy && gaps.Any(gap => !gap.Partly) ? Visibility.Visible : Visibility.Collapsed;
+        var result = progress == null ? client.Works.GetValueOrDefault((call!, "text"))?.State : null;
+        StateText.Text = progress != null && again ? "Слушаем непонятные места. Остальной текст не меняется."
+            : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count)
+            : before != null && result == "failed" ? "Не получилось. Текст остался прежним."
+            : progress != null ? waits ? "Готовое появится здесь же." : "Слушаем и записываем."
             : stopped ? "Распознано не до конца. Продолжить можно внизу окна записи."
             : empty ? "В этой записи нет речи."
             : gaps.Count > 0 ? $"Не распознано: {TextPlan.Places(gaps.Count)}" : "Распознано всё";
@@ -101,6 +110,12 @@ public partial class TextWindow : Window
         catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.Content = "Не удалось"; }
         await Task.Delay(1500);
         SaveButton.Content = "Сохранить в файл";
+    }
+
+    private void Again(object sender, RoutedEventArgs e)
+    {
+        before = null;
+        if (call is { } id) run(() => client.FindTextAsync(id));
     }
 
     private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }

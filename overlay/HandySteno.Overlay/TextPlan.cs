@@ -26,6 +26,12 @@ internal static class TextPlan
             .OrderBy(row => row.Start)
             .Select(row => new TextGap(row, row.Start, row.End is { } end && end > row.Start ? end - row.Start : null, row.Part.Text != ""))];
 
+    /// <summary>What came out of hearing the unclear places again.</summary>
+    /// <param name="before">How many there were.</param>
+    public static string Heard(int before, int now) => before > now
+        ? $"Распознали ещё {Places(before - now)}." + (now > 0 ? $" Осталось: {now}." : " Теперь распознано всё.")
+        : "Послушали ещё раз: слов там не разобрать.";
+
     public static string Places(int count) => $"{count} {MinutesText.Plural(count, "место", "места", "мест")}";
 
     public static string Seconds(double length) => $"{Math.Max(1, Math.Round(length))} с";
