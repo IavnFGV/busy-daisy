@@ -175,12 +175,16 @@ internal sealed class PlayerDemo
                 window.Player.Garden.ShowZoomForShot(13, 20);
                 await Task.Delay(150);
                 Save($"player-{theme}-zoom-{mode}.png", includeZoom: true);
+                await window.Player.Garden.BlowForShot(13);
+                Save($"player-{theme}-breeze-{mode}.png", includeZoom: true);
             }
         }
         finally
         {
             window.Player.Garden.ResetZoom();
             app.ChooseScaleZoom(previousZoom);
+            for (var wait = 0; window.Player.Garden.IsMoving && wait < 30; wait++) await Task.Delay(100);
+            if (window.Player.Garden.IsMoving) throw new InvalidOperationException("Ветерок не затих");
             listening.Go(previousPosition);
         }
 

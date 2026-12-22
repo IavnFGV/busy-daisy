@@ -96,6 +96,7 @@ public static class GardenModel
             new("ZN-8", "итог", "скрыт", "U", "галочка «Собеседники» снята", "sweep"),
             new("ZN-9", "скрыт", "итог", "U", "галочка «Собеседники» поставлена", "sweep"),
             new("ZN-10", "нет", "итог.серый", "W", "speakers.failed", "fade"),
+            new("ZN-11", "итог", "итог", "U", "указатель у шкалы", "breeze"),
         }));
 
     public static IReadOnlyList<MotionHeroDefinition> Heroes { get; } = Array.AsReadOnly(new[] { HM, TR, GD, ZN });
