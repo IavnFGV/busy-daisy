@@ -852,8 +852,8 @@
   },
   {
    "id": "sweep",
-   "s": 2,
-   "where": "GardenStrip.Drawing.cs Strip: проезд 1,55 с, как .65 ширины в секунду в plough.html, и 0,45 с последнему знаку",
+   "s": 2.95,
+   "where": "GardenStrip.Drawing.cs Strip: проезд 2,5 с (просьба автора 22.12, в plough.html около 1,5) и 0,45 с последнему знаку",
    "question": null
   },
   {
