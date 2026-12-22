@@ -68,6 +68,71 @@ public sealed class VideoTests
     }
 
     [Fact]
+    public void NearestFrameIsNullWhenThereAreNoFrames()
+    {
+        Assert.Null(FramePlan.Nearest(null, 12));
+        Assert.Null(FramePlan.Nearest([], 12));
+    }
+
+    [Fact]
+    public void NearestFrameWithOneFrameAlwaysTakesIt()
+    {
+        var only = new RecordingFrame("frame-00.jpg", 30, true);
+        foreach (var time in new[] { -5d, 0d, 30d, 95d })
+            Assert.Equal(only, FramePlan.Nearest([only], time));
+    }
+
+    [Fact]
+    public void NearestFrameBeforeFirstAndAfterLastTakesTheEnd()
+    {
+        RecordingFrame[] frames =
+        [
+            new("a.jpg", 10, false),
+            new("b.jpg", 30, false),
+            new("c.jpg", 50, false),
+        ];
+        Assert.Equal(frames[0], FramePlan.Nearest(frames, 0));
+        Assert.Equal(frames[2], FramePlan.Nearest(frames, 70));
+    }
+
+    [Fact]
+    public void NearestFrameExactlyInTheMiddleTakesTheEarlierOne()
+    {
+        RecordingFrame[] frames =
+        [
+            new("a.jpg", 0, false),
+            new("b.jpg", 10, false),
+        ];
+        Assert.Equal(frames[0], FramePlan.Nearest(frames, 5));
+        Assert.Equal(frames[1], FramePlan.Nearest(frames, 5.1));
+        Assert.Equal(frames[0], FramePlan.Nearest(frames, 4.9));
+    }
+
+    [Fact]
+    public void NearestFrameIsOrderIndependentAndPrefersEarlierOnEqualTimes()
+    {
+        RecordingFrame[] frames =
+        [
+            new("late.jpg", 30, false),
+            new("early.jpg", 10, false),
+            new("same.jpg", 10, false),
+        ];
+        Assert.Equal(frames[1], FramePlan.Nearest(frames, 18));
+        Assert.Equal(frames[1], FramePlan.Nearest(frames, 20));
+    }
+
+    [Fact]
+    public void FrameCardStaysInsideWindowAndClearsTheLoupe()
+    {
+        Assert.Equal(6, FramePlan.CardLeft(20, 172, 6, 366));
+        Assert.Equal(194, FramePlan.CardLeft(300, 172, 6, 366));
+        Assert.Equal(-42, FramePlan.CardTop(90, 122, -300, 400));
+        Assert.Equal(-296, FramePlan.CardTop(90, 122, -300, 400, clearAbove: -164));
+        Assert.Equal(-300, FramePlan.CardTop(-250, 122, -300, 400));
+        Assert.Equal(278, FramePlan.CardTop(500, 122, -300, 400));
+    }
+
+    [Fact]
     public async Task ClientReadsKindAndTitleAndClearsThemForOlderSessions()
     {
         var core = new MinutesTests.Core();

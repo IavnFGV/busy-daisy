@@ -33,6 +33,7 @@ public sealed partial class GardenStrip
     internal void ResetForPlayer()
     {
         ResetZoom();
+        HideAllFrames();
         Tick(false);
         model = new GardenData();
         ResetScene();
