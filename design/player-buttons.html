@@ -655,7 +655,7 @@ function route(){const out=[],speed=SPAN()/6.5;let x=X(0),t=0;const add=(act,d,t
 function planted(w,r){const m={};let far=X(0);for(const s of r.out){if(w<s.t)break;const q=clamp((w-s.t)/s.d);if(s.act==='walk'&&s.dir>0)far=Math.max(far,lerp(s.a,s.b,q));
  if(s.act==='plant')m[s.k]={sp:s.sp,q:ease(q)};if(s.act==='dig')m[s.k]=q<.45?{...m[s.k],q:1-ease(q/.45),old:true}:{sp:s.sp,q:ease((q-.45)/.55)}}
  return{m,far}}
-const F=.4,Y=.8,M=.45,TEXT=7,PLOUGH=7,BOARD=.9,RIDE=4,SKY=106;
+const F=.4,Y=.8,M=.45,TEXT=7,PLOUGH=7,BOARD=.9,RIDE=5.1,DRIVE=4/RIDE,SKY=106;
 const meet=()=>Math.max(...Object.values(jobs).filter(j=>j.crew).map(j=>j.at+F+Y+M+j.d))+.7;
 const OVER=['stay','board','ride','back','home','open','end'];
 function phase(j){const a=clock-j.at;if(a<0)return{n:'wait',q:0};let t=a;
@@ -694,8 +694,9 @@ function paint(){const c=$('scene'),d=devicePixelRatio||1;W=$('player').clientWi
  const jw=jobs.who,jt=jobs.text,jp=jobs.play,r=route(),pw=jw?phase(jw):null,pt=jt?phase(jt):null,pp=jp?phase(jp):null;
  const w=!jw?(voices?1e9:-1):pw.n==='work'?pw.t:OVER.includes(pw.n)?1e9:-1,see=planted(w,r),far=w>=r.total?X(1)+9:w<0?0:see.far;
  const ploughX=!jp||pp.n==='end'?1e9:pp.n==='work'?X(pp.q):OVER.includes(pp.n)?1e9:X(0);
- const crew=jp?.crew,left=X(0)+34,ride=pp?.n==='ride'?ease(pp.q):0,flying=pp?.n==='ride'||pp?.n==='back',tx=!pp?0:pp.n==='ride'?lerp(X(1)-50,left,ride):pp.n==='board'?lerp(X(1)-20,X(1)-50,ease(pp.q)):left;
- const up=pp?.n==='ride'?lerp(GROUND,SKY,ease(clamp(pp.q/.14))):SKY,front=!crew||['back','home','open','end'].includes(pp.n)?-1e9:pp.n==='ride'?tx+54:1e9;
+ const crew=jp?.crew,left=X(0)+34,ride=pp?.n==='ride'?ease(clamp(pp.q/DRIVE)):0,last=pp?.n==='ride'?ease(clamp((pp.q-DRIVE)/(1-DRIVE)/.88)):0,flying=pp?.n==='ride'||pp?.n==='back',tx=!pp?0:pp.n==='ride'?lerp(X(1)-50,left,ride):pp.n==='board'?lerp(X(1)-20,X(1)-50,ease(pp.q)):left;
+ const up=pp?.n==='ride'?lerp(GROUND,SKY,ease(clamp(pp.q/.14))):SKY,front=!crew||['back','home','open','end'].includes(pp.n)?-1e9:pp.n==='ride'?lerp(tx+54,X(0)-50,last):1e9;
+ const facing=last>.12?-1:1;
  // Water wakes the grass up: it rises behind the crew.
  const riseAt=x=>ease(clamp((x-front)/46)),wet=!crew;
  // Furrow down while ploughing, grass up when it is ready.
@@ -709,15 +710,17 @@ function paint(){const c=$('scene'),d=devicePixelRatio||1;W=$('player').clientWi
   at(flying&&crew?up:GROUND,()=>{drawTractor(g,x,0,n==='work'?loud(pp.q):0,q,state.colorPhase,Math.abs(turn)<.06?.06:turn,!(crew&&(flying||n==='board')));drawWheelDaisy(g,x,GROUND-ROLL_R,x/ROLL_R,q,state.colorPhase)})}}
  const seat=(k)=>({x:tx+22+k*21,y:(flying?up:GROUND)}),stand=pp?.n==='board',sits=crew&&flying;
  if(crew&&(stand||sits)){const a=stand?ease(clamp(pp.q*2-1)):pp.n==='back'?1-pp.q:1;g.globalAlpha=1;for(const k of [0,1]){const c=seat(k);at(c.y,()=>drawCart(g,c.x,GROUND,8,a,state.colorPhase))}
-  if(pp.n==='ride'){const c=seat(1),cx=c.x+9,cy=c.y-19;outline(g,`M ${cx-3} ${cy-3} h 6 l -1 6 h -4 Z M ${cx+3} ${cy+1} l 5 -4`,30,1,tractorColor(),1.4);
-   g.fillStyle=P.to;for(let i=0;i<22;i++){const z=(clock*1.5+i/22)%1,spread=(i*7%11)/11;g.globalAlpha=.85*(1-z*.4);g.beginPath();g.ellipse(cx+8+z*(4+spread*22),cy-3+z*z*(BASE-cy-8),.9,1.7,0,0,TAU);g.fill()}g.globalAlpha=1}}
+  if(pp.n==='ride'){const c=seat(1),aim=lerp(c.x+32,X(0)-2,last),side=lerp(1,-1,ease(clamp(last*4))),cx=c.x+9*side,cy=c.y-19,over=clamp((cx-aim)/50);
+   // The start of the strip is under the tractor: the last stream goes over it.
+   g.save();g.translate(cx,cy);g.scale(Math.abs(side)<.08?.08:side,1);outline(g,`M -3 -3 h 6 l -1 6 h -4 Z M 3 1 l 5 -4`,30,1,tractorColor(),1.4);g.restore();
+   const x0=cx+8*side,y0=cy-3,off=clamp((1-pp.q)*RIDE/.15);g.fillStyle=P.to;for(let i=0;i<22;i++){const z=(clock*1.5+i/22)%1,land=aim+((i*7%11)/11-.5)*22,near=4*side*(1-over);g.globalAlpha=.85*(1-z*.4)*off;g.beginPath();g.ellipse(x0+near*z+(land-x0-near)*z,lerp(y0,BASE-8,lerp(z*z,z*z*z,over*.3))-95*over*z*(1-z),.9,1.7,0,0,TAU);g.fill()}g.globalAlpha=1}}
  // Two friends in the carts: only what is above the side of a cart is seen.
  const rider=(k,q,from,draw)=>{const c=seat(k),z=stand?ease(q):1,x=lerp(from,c.x,z),y=lerp(GROUND,c.y-7,z)-(stand?26*Math.sin(Math.PI*z):0);g.save();if(z>.85){g.beginPath();g.rect(0,0,W,c.y-9.5);g.clip()}draw(x,y);g.restore()};
  if(jt){const n=pt.n,e=crew?X(1)-48:X(1)-6;hero(g,'text',jt,crew?seat(0).x:e,crew?SKY-6:GROUND);if(n==='morph')drawAgronomistMorph(g,X(0)+4,GROUND,pt.q);if(n==='back')drawAgronomistMorph(g,crew?seat(0).x:e,crew?SKY-6:GROUND,1-pt.q);
   const calm=x=>({bend:0,shrug:0,gait:0,walk:0,question:-99});if(n==='stay')drawAgronomist(g,calm(),e,GROUND);if(n==='board'||n==='ride')rider(0,clamp(pt.q*1.5),e,(x,y)=>drawAgronomist(g,calm(),x,y));
   if(n==='work'){const c=Math.max(8,Math.round(SPAN()/30)),s=pt.q*c,k=Math.floor(s),z=s-k,step=ease(clamp(z/.5)),x=lerp(X(0)+4,e,(k+step)/c),bend=z<.5?ease(clamp(1-z*5))*(k?1:0):ease(clamp((z-.5)*5));drawAgronomist(g,{bend,shrug:0,gait:z<.5?1:0,walk:x,question:-99},x,GROUND);over(g,x,jt)}}
  if(jw){const n=pw.n,last=r.out[r.out.length-1].b,end=crew?seat(1).x:last;hero(g,'who',jw,end,crew?SKY-6:GROUND);if(n==='morph')drawGardenerMorph(g,X(0)+4,GROUND,1,pw.q,state.colorPhase);if(n==='back'){g.save();if(crew){g.beginPath();g.rect(0,0,end+9,H);g.clip()}drawGardenerMorph(g,end,crew?SKY-6:GROUND,-1,1-pw.q,state.colorPhase);g.restore()}
-  if(n==='stay')drawWalker(g,last,GROUND,1,0,false,state.colorPhase);if(n==='board'||n==='ride')rider(1,clamp(pw.q*1.5-.5*(n==='board')),last,(x,y)=>drawWalker(g,x,y,1,0,false,state.colorPhase,n==='ride'?{x:x+7,y:y-10}:null,n==='board'&&pw.q<.34));
+  if(n==='stay')drawWalker(g,last,GROUND,1,0,false,state.colorPhase);if(n==='board'||n==='ride')rider(1,clamp(pw.q*1.5-.5*(n==='board')),last,(x,y)=>drawWalker(g,x,y,facing,0,false,state.colorPhase,n==='ride'?{x:x+7*facing,y:y-10}:null,n==='board'&&pw.q<.34));
   if(n==='work'){const s=r.out.findLast(s=>pw.t>=s.t),q=clamp((pw.t-s.t)/s.d),x=lerp(s.a,s.b,q),dig=s.act==='plant'||s.act==='dig';const reach=s.act==='think'?{x:x+s.dir*3,y:GROUND-9.5}:dig?{x:x+s.dir*8,y:GROUND-4+3*Math.abs(Math.sin(q*Math.PI*(s.act==='dig'?3:1)))}:null;
    drawWalker(g,x,GROUND,s.dir,x,s.act==='walk',state.colorPhase,reach);if(s.act==='think')dots(g,x+7,GROUND-24);over(g,x,jw)}}
  const ready=voices&&(!jw||phase(jw).n==='end');$('cart').hidden=!(ready&&$('open').value==='cart');if(!$('cart').hidden){const x=X(1)-16;drawCart(g,x,GROUND,8,1,state.colorPhase);$('cart').style.left=x-30+'px';$('cart').style.top=GROUND-34+'px'}
