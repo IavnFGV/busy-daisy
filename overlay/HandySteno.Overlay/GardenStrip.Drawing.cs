@@ -108,7 +108,7 @@ public sealed partial class GardenStrip
         hits.Clear();
         EnsureLayout();
         ReadTheme();
-        if (FishActive && CurrentZoom is { } zoom) { DrawFish(dc, zoom); return; }
+        if (FishActive && CurrentZoom is { } zoom) { tiled = false; ClearTiles(); DrawFish(dc, zoom); return; }
         var now = Now;
         bool motion = Animate;
         var tractor = TractorFrame;
@@ -117,120 +117,40 @@ public sealed partial class GardenStrip
         bool merging = hm.State == "превращается.слияние";
         bool pulling = hm.State == "работает.трос";
         bool returningHome = hm.State is "возвращается" or "разворачивается" or "итог";
-        double returnProgress = returning ? Ease(hm.Progress) : merging || pulling || returningHome ? 1 : 0;
         double wave = pulling ? hm.Progress : returningHome ? 1 : 0;
         double pull = pulling ? Ease(hm.Progress) : returningHome ? 1 : 0;
         bool final = ready || !motion && !failed;
-        double sweep = RibbonFrame.Progress;
-        double sweepAge = sweep * MotionTimings.Seconds("sweep");
+        var ribbon = RibbonFrame;
+        double sweep = ribbon.Progress;
         var home = Home?.Invoke();
         var homeState = GardenHomeMotion.At(hm);
         bool inFlight = home != null && homeState.Place is GardenHomePlace.Leaving or GardenHomePlace.Returning;
         bool leaving = inFlight && homeState.Place == GardenHomePlace.Leaving;
-        bool displaySpeakers = RibbonFrame.State != "скрыт";
+        bool displaySpeakers = ribbon.State != "скрыт";
         bool mowing = !leaving && sweep < 1 && !displaySpeakers;
         double mowFrom = Left - 10, mowTo = ActualWidth + 45;
         double mowX = Mix(mowFrom, mowTo, sweep);
         
-        double progress = model.Duration > 0 ? Position / model.Duration : 0;
-        double ribbonProgress = final ? 1 : returnProgress;
-        double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((wave * 1.2 - fraction) * 5)), 2);
-        var signFrames = RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS);
+        var strip = new Strip(final, stopped, wave, sweep, displaySpeakers, leaving, mowing, mowFrom, mowTo, mowX,
+            model.Duration > 0 ? Position / model.Duration : 0, ribbon.Signs.ToDictionary(s => s.Piece.StartS));
         int bars = barPieces.Length;
         for (int i = 0; i < bars; i++)
-            dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, RopeY((double)(i + 1) / bars)));
-        for (int i = 0; i < bars; i++)
-        {
-            double fraction = (i + .5) / bars;
-            int index = Math.Min(GardenData.Count - 1, (int)(fraction * GardenData.Count));
-            if (fraction > progress || index >= model.Received) continue;
-            double x = Left + Span * fraction;
-            double height = model.Peak(index) * 20;
-            var brush = BarBrush(i, final, signFrames);
-            double rise = stopped ? 0 : final ? 1 : GardenData.WaveRise(wave, fraction);
-            double baseY = Mix(RopeY(fraction), Ground + 13, rise);
-            double shake = 0;
-            if (sweep < 1 && nearestChange[i] >= 0)
-            {
-                double origin = nearestChange[i];
-                double t = (sweepAge - origin * .8 - Math.Abs(origin - fraction) * .25) / MotionTimings.Seconds("grass_shake");
-                if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
-            }
-            if (rise < 1)
-            {
-                double crest = 0;
-                Line(dc, brush, 1.5, new(x, RopeY(fraction)), new(x, RopeY(fraction) + model.Depth(index) * (1 - rise) + 2 * crest));
-            }
-            if (rise > 0)
-            {
-                double tip = Mix(0, height, rise);
-                if (tip < .6) dc.DrawEllipse(brush, null, new(x, baseY), .65, .65);
-                else
-                {
-                    double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + Math.Tan(shake) * tip, -1, 1);
-                    Blade(dc, brush, 1.4, x, baseY, tip, bend, Wind(x));
-                }
-            }
-        }
+            dc.DrawLine(Pen(Muted, .6), new(Left + Span * i / bars, strip.RopeY((double)i / bars)), new(Left + Span * (i + 1) / bars, strip.RopeY((double)(i + 1) / bars)));
+        tiled = Still;
+        if (tiled) { PlaceTiles(strip); return; }
+        ClearTiles();
+        DrawGrass(dc, strip, 0, bars);
 
         // A sign that is being taken away has no place among the marks any more.
-        foreach (var gone in RibbonFrame.Signs.Where(s => s is { Gone: true, Previous: not null } && s.Motion.State is ("стоит.на_ленте" or "уходит")))
+        foreach (var gone in ribbon.Signs.Where(s => s is { Gone: true, Previous: not null } && s.Motion.State is ("стоит.на_ленте" or "уходит")))
         {
             if (!displaySpeakers || marks.Any(m => m.Start == gone.Piece.StartS)) continue;
             var old = new GardenMark(0, 0, null, [gone.Previous!]).As(gone.Previous!);
             double left = gone.Motion.State == "уходит" ? 1 - Ease(gone.Motion.Progress) : 1;
             if (left > 0) DrawMark(dc, old, X(gone.Previous!.StartS), Mix(Ground, SignY(old.Level), left), left);
         }
-        foreach (var mark in marks)
-        {
-            if (!signFrames.TryGetValue(mark.Start, out var sign) || sign.Motion.State == "нет") continue;
-            if (sign.Fresh && sign.Motion.State is ("стоит.на_ленте" or "уходит")) continue;
-            double x = Left + mark.X;
-            double f = mark.X / Span;
-            double visibility = displaySpeakers || leaving && final ? 1 : 0;
-            if (sweep < 1 && displaySpeakers) visibility = Ease((sweep - f * .7) / .3);
-            if (mowing)
-            {
-                // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
-                double flight = (sweep - (x - 29 - mowFrom) / (mowTo - mowFrom)) * MotionTimings.Seconds("sweep") / MotionTimings.Seconds("grow");
-                if (flight >= 1) continue;
-                if (flight > 0)
-                {
-                    double top = SignY(mark.Level);
-                    double lift = Ease(flight);
-                    double fx = Mix(x, mowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
-                    Line(dc, Muted, .8, new(x, Ground), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
-                    DrawMark(dc, mark, fx, fy, 1 - .45 * lift, stem: false);
-                    continue;
-                }
-                visibility = 1;
-            }
-            var frame = sign.Motion;
-            if (frame.State == "растёт") visibility *= Ease(frame.Progress);
-            if (frame.State == "уходит") visibility *= 1 - Ease(frame.Progress);
-            if (visibility <= 0) continue;
-            double growth = frame.State switch
-            {
-                "стоит.на_ленте" or "итог" or "итог.серый" or "уходит" => 1,
-                "растёт.до_ленты" => Ease(frame.Progress),
-                _ => frame.TransitionId == "ZN-6" ? 1 : 0
-            };
-            var displayed = sign.Previous is { } previous && frame.State != "растёт" ? mark.As(previous)
-                : sign.Piece != mark.Pieces[0] ? mark.As(sign.Piece) : mark;
-            double y = Mix(Ground, Mix(Ground - 10, SignY(displayed.Level), growth), visibility);
-            if (frame.State == "итог.серый")
-            {
-                Line(dc, Muted, .8, new(x, Ground), new(x, y));
-                dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
-            }
-            else if (visibility > 0) DrawStanding(dc, displayed, x, Ground, y, 1, visibility, Wind(x));
-            if (visibility > .5 && displaySpeakers)
-            {
-                var bounds = new Rect(x - 10, y - 9, 20, 18);
-                if (IsKeyboardFocused && selectedSign == hits.Count) dc.DrawRoundedRectangle(null, Pen(Ink), bounds, 3, 3);
-                hits.Add((mark, bounds));
-            }
-        }
+        for (int i = 0; i < marks.Count; i++)
+            if (DrawSign(dc, strip, marks[i], selectedSign == hits.Count) is { } bounds) hits.Add((marks[i], bounds));
 
         if (!motion && (!started || stopped && !ready)) WaitingDaisy(dc);
         if (motion)
@@ -264,12 +184,12 @@ public sealed partial class GardenStrip
                     var center = new Point(Left, Mix(Ground - 9, Ground + 6, pull));
                     DrawHomeRing(dc, center, Accent);
                     var tail = new Vector(Math.Sin(RaySignShape.TailAngle), -Math.Cos(RaySignShape.TailAngle)) * (8 * 1.26);
-                    Line(dc, Accent, 1, center + tail, new Point(Left, RopeY(0)));
+                    Line(dc, Accent, 1, center + tail, new Point(Left, strip.RopeY(0)));
                 }
                 else if (tractor.State != "итог")
                 {
                     double intro = tractor.TransitionId is "TR-3" or "TR-4" ? Ease(tractor.Progress) : 1;
-                    double normalDepth = model.Depth((int)(progress * 999));
+                    double normalDepth = model.Depth((int)(strip.Progress * 999));
                     double depth = tractor.State is "в конце" or "ждёт.звонка"
                         ? Mix(normalDepth, -2.5, Ease(tractor.Progress))
                         : tractor.TransitionId == "TR-12" ? Mix(-2.5, normalDepth, Ease(tractor.Progress)) : normalDepth;
@@ -303,6 +223,104 @@ public sealed partial class GardenStrip
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
         string message = status.Length > 0 ? status : scene.Message ?? "";
         if (!Embedded && message.Length > 0) Text(dc, message, Left, 2, 11);
+    }
+
+    /// <summary>What one picture of the whole scale needs, taken from the scene once.</summary>
+    private sealed record Strip(bool Final, bool Stopped, double Wave, double Sweep, bool Speakers, bool Leaving,
+        bool Mowing, double MowFrom, double MowTo, double MowX, double Progress, Dictionary<double, SignFrame> Signs)
+    {
+        public double RopeY(double fraction) => Ground - 6 * Math.Pow(Math.Sin(Math.PI * Unit((Wave * 1.2 - fraction) * 5)), 2);
+    }
+
+    private void DrawGrass(DrawingContext dc, Strip s, int from, int to)
+    {
+        int bars = barPieces.Length;
+        for (int i = from; i < to; i++)
+        {
+            double fraction = (i + .5) / bars;
+            int index = Math.Min(GardenData.Count - 1, (int)(fraction * GardenData.Count));
+            if (fraction > s.Progress || index >= model.Received) continue;
+            double x = Left + Span * fraction;
+            double height = model.Peak(index) * 20;
+            var brush = BarBrush(i, s.Final, s.Signs);
+            double rise = s.Stopped ? 0 : s.Final ? 1 : GardenData.WaveRise(s.Wave, fraction);
+            double baseY = Mix(s.RopeY(fraction), Ground + 13, rise);
+            double shake = 0;
+            if (s.Sweep < 1 && nearestChange[i] >= 0)
+            {
+                double origin = nearestChange[i];
+                double t = (s.Sweep * MotionTimings.Seconds("sweep") - origin * .8 - Math.Abs(origin - fraction) * .25) / MotionTimings.Seconds("grass_shake");
+                if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
+            }
+            if (rise < 1)
+            {
+                double crest = 0;
+                Line(dc, brush, 1.5, new(x, s.RopeY(fraction)), new(x, s.RopeY(fraction) + model.Depth(index) * (1 - rise) + 2 * crest));
+            }
+            if (rise > 0)
+            {
+                double tip = Mix(0, height, rise);
+                if (tip < .6) dc.DrawEllipse(brush, null, new(x, baseY), .65, .65);
+                else
+                {
+                    double bend = tip < 5 ? 0 : Math.Clamp((i % 2 == 0 ? .7 : -.7) + Math.Tan(shake) * tip, -1, 1);
+                    Blade(dc, brush, 1.4, x, baseY, tip, bend, Wind(x));
+                }
+            }
+        }
+    }
+
+    /// <summary>Returns the place for clicks, when the sign is there to be clicked.</summary>
+    private Rect? DrawSign(DrawingContext dc, Strip s, GardenMark mark, bool selected)
+    {
+        if (!s.Signs.TryGetValue(mark.Start, out var sign) || sign.Motion.State == "нет") return null;
+        if (sign.Fresh && sign.Motion.State is ("стоит.на_ленте" or "уходит")) return null;
+        double x = Left + mark.X;
+        double f = mark.X / Span;
+        double visibility = s.Speakers || s.Leaving && s.Final ? 1 : 0;
+        if (s.Sweep < 1 && s.Speakers) visibility = Ease((s.Sweep - f * .7) / .3);
+        if (s.Mowing)
+        {
+            // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
+            double flight = (s.Sweep - (x - 29 - s.MowFrom) / (s.MowTo - s.MowFrom)) * MotionTimings.Seconds("sweep") / MotionTimings.Seconds("grow");
+            if (flight >= 1) return null;
+            if (flight > 0)
+            {
+                double top = SignY(mark.Level);
+                double lift = Ease(flight);
+                double fx = Mix(x, s.MowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
+                Line(dc, Muted, .8, new(x, Ground), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
+                DrawMark(dc, mark, fx, fy, 1 - .45 * lift, stem: false);
+                return null;
+            }
+            visibility = 1;
+        }
+        var frame = sign.Motion;
+        if (frame.State == "растёт") visibility *= Ease(frame.Progress);
+        if (frame.State == "уходит") visibility *= 1 - Ease(frame.Progress);
+        if (visibility <= 0) return null;
+        double growth = frame.State switch
+        {
+            "стоит.на_ленте" or "итог" or "итог.серый" or "уходит" => 1,
+            "растёт.до_ленты" => Ease(frame.Progress),
+            _ => frame.TransitionId == "ZN-6" ? 1 : 0
+        };
+        var displayed = sign.Previous is { } previous && frame.State != "растёт" ? mark.As(previous)
+            : sign.Piece != mark.Pieces[0] ? mark.As(sign.Piece) : mark;
+        double y = Mix(Ground, Mix(Ground - 10, SignY(displayed.Level), growth), visibility);
+        if (frame.State == "итог.серый")
+        {
+            Line(dc, Muted, .8, new(x, Ground), new(x, y));
+            dc.DrawEllipse(Muted, null, new(x, y), 3, 3);
+        }
+        else if (visibility > 0) DrawStanding(dc, displayed, x, Ground, y, 1, visibility, Wind(x));
+        if (visibility > .5 && s.Speakers)
+        {
+            var bounds = new Rect(x - 10, y - 9, 20, 18);
+            if (IsKeyboardFocused && selected) dc.DrawRoundedRectangle(null, Pen(Ink), bounds, 3, 3);
+            return bounds;
+        }
+        return null;
     }
 
     private void WaitingDaisy(DrawingContext dc)
@@ -373,6 +391,7 @@ public sealed partial class GardenStrip
             ctx.BeginFigure(root, false, false);
             ctx.QuadraticBezierTo(new(root.X + (top.X - root.X) * .25, root.Y + (top.Y - root.Y) * .55), top, true, false);
         }
+        shape.Freeze();
         dc.DrawGeometry(null, Pen(brush, width), shape);
     }
 

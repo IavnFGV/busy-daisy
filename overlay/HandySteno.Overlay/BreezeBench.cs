@@ -85,7 +85,7 @@ internal sealed class BreezeBench(MinutesWindow window)
         }
         var peaks = Enumerable.Range(0, GardenData.Count).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray();
         garden.ShowReady(peaks, PlayerPlan.GardenSpeakers(rows, length), length);
-        garden.ReadyVoice = position => PlayerPlan.Voice(rows, position);
+        garden.ReadyVoice = PlayerPlan.VoiceOf(rows);
     }
 
     private async Task<string> Measure(GardenStrip garden, double y)

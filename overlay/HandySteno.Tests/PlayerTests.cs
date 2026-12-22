@@ -172,4 +172,22 @@ public sealed class PlayerTests
         var crossings = middle.Zip(middle.Skip(1)).Count(pair => pair.First < 0 != pair.Second < 0);
         Assert.InRange(crossings * (double)rate / middle.Length, 2 * 220 * .95, 2 * 220 * 1.05);
     }
+
+    [Fact]
+    public void QuickVoiceAnswersLikeTheSearchThroughTheFeed()
+    {
+        var random = new Random(3);
+        for (int round = 0; round < 30; round++)
+        {
+            // Overlapping rows, out of order, some without an end, a name or on the microphone.
+            var feed = Enumerable.Range(0, round * 2).Select(i =>
+            {
+                double start = random.Next(60);
+                var part = new Part(0, start, random.Next(6) == 0 ? null : start + random.Next(12), "", random.Next(5) == 0 ? null : random.Next(1, 4), "", null, null, false, false, false, false);
+                return new FeedRow(i, random.Next(3) == 0 ? Tracks.Mic : Tracks.System, i, part);
+            }).ToArray();
+            var quick = PlayerPlan.VoiceOf(feed);
+            for (double at = -1; at < 80; at += .25) Assert.Equal(PlayerPlan.Voice(feed, at), quick(at));
+        }
+    }
 }

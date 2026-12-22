@@ -205,7 +205,7 @@ public partial class PlayerBar : UserControl
             if (gardenFeedReady)
             {
                 var rows = client.Feed.ToArray();
-                Garden.ReadyVoice = position => PlayerPlan.Voice(rows, position);
+                Garden.ReadyVoice = PlayerPlan.VoiceOf(rows);
             }
             if (client.NoSpeech is { } liveReason) Garden.ShowNoSpeech(liveReason);
             return;
@@ -221,7 +221,7 @@ public partial class PlayerBar : UserControl
         if (revise) Garden.ReviseReady(speakers);
         else Garden.ShowReady(peaks.Count == GardenData.Count ? peaks : Enumerable.Range(0, GardenData.Count)
             .Select(i => peaks[(int)((i + .5) / GardenData.Count * peaks.Count)]).ToArray(), speakers, gardenLength);
-        Garden.ReadyVoice = position => PlayerPlan.Voice(feed, position);
+        Garden.ReadyVoice = PlayerPlan.VoiceOf(feed);
         // ShowReady clears the status; no speech stays said.
         if (client.NoSpeech is { } noSpeech) Garden.ShowNoSpeech(noSpeech);
     }
@@ -243,7 +243,8 @@ public partial class PlayerBar : UserControl
         knob.Opacity = Garden.Waiting && Seek.Value == 0 ? 0 : 1;
         double shift = Garden.FishActive ? 13 + Math.Max(0, Seek.ActualWidth - 26) * Garden.ScaleFraction(Seek.Value)
             - (8 + Math.Max(0, Seek.ActualWidth - 16) * Seek.Value / Seek.Maximum) : 0;
-        knob.RenderTransform = new System.Windows.Media.TranslateTransform(shift, 0);
+        if (knob.RenderTransform is not System.Windows.Media.TranslateTransform place || place.X != shift)
+            knob.RenderTransform = new System.Windows.Media.TranslateTransform(shift, 0);
         foreach (var name in new[] { "PlayedTrack", "RemainingTrack" })
             if (Seek.Template.FindName(name, Seek) is RepeatButton track) track.Opacity = Garden.FishActive ? 0 : 1;
     }

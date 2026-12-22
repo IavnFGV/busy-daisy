@@ -75,4 +75,15 @@ public class BreezeTests
         Assert.False(wind.Blowing(now));
         Assert.Equal(0, wind.At(0, 0, 80));
     }
+
+    [Fact]
+    public void WhereTheWindIsCutOffNothingWasSeen()
+    {
+        var (wind, _, _) = Wave(900);
+        double edge = 80 * Breeze.Edge;
+        Assert.Equal(0, wind.At(edge, edge, 80));
+        Assert.Equal(0, wind.At(-edge, edge, 80));
+        // The tallest blade is 20 px and bends by 0.8 of its height in full wind.
+        Assert.InRange(Math.Exp(-Breeze.Edge * Breeze.Edge) * 20 * .8, 0, .03);
+    }
 }

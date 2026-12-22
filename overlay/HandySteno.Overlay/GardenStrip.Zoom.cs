@@ -376,7 +376,7 @@ public sealed partial class GardenStrip
             zoomPicture.Opacity = zoomMotion;
             zoomPicture.InvalidateVisual();
         }
-        InvalidateVisual();
+        if (Fish) InvalidateVisual();
         ZoomChanged?.Invoke();
     }
 
@@ -406,8 +406,9 @@ public sealed partial class GardenStrip
             if (t < 0 || t > model.Duration) continue;
             int index = Math.Clamp((int)(t / model.Duration * GardenData.Count), 0, GardenData.Count - 1);
             if (index >= model.Received) continue;
-            var piece = model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t);
-            var brush = ColorFor(ReadyVoice != null ? ReadyVoice(t) : piece?.Speaker ?? piece?.SureVoice);
+            int? voice = ReadyVoice != null ? ReadyVoice(t)
+                : model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t) is { } piece ? piece.Speaker ?? piece.SureVoice : null;
+            var brush = ColorFor(voice);
             double magnification = Math.Min(1.6, Size(t));
             double height = model.Peak(index) * 20 * magnification;
             if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
@@ -418,7 +419,8 @@ public sealed partial class GardenStrip
         double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
         double step = 12 + 6 * largest;
         bool twoRows = box.Height - 32 - 5 * largest >= step;
-        var planted = model.Pieces.Where(p => p.StartS <= gardener).ToArray();
+        double reached = gardener;
+        var planted = model.Pieces.Where(p => p.StartS <= reached).ToArray();
         var zoomMarks = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size,
             fish ? 0 : Math.Max(0, zoom.Start), fish ? model.Duration : Math.Min(model.Duration, zoom.End));
         foreach (var mark in zoomMarks)

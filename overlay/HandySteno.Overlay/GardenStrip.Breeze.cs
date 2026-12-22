@@ -21,7 +21,7 @@ public sealed partial class GardenStrip
         }
     }
 
-    private double Wind(double x) => breeze.At(x - (pointerOnLoupe ? X(cursorTime) : pointerX), x, BreezeRadius);
+    private double Wind(double x) => breeze.At(x - HandX, x, BreezeRadius);
 
     private void Blow(Point p)
     {

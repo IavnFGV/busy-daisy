@@ -25,7 +25,13 @@ public sealed class GardenScene
     public Func<IReadOnlyList<WorkSpeakerPiece>, double, IReadOnlySet<double>>? ChooseSigns { get; init; }
     public void SignsMoved() => gardener.Choose();
 
-    public IReadOnlyList<HeroFrame> Heroes => new[] { home.Frame(now), tractor.Frame(now), gardener.Frame, gardener.Ribbon };
+    public IReadOnlyList<HeroFrame> Heroes => new[] { Home, Tractor, Gardener, Ribbon };
+    // Every call builds a new frame, and the ribbon one for each sign too: take it once for a picture.
+    public HeroFrame Home => home.Frame(now);
+    public HeroFrame Tractor => tractor.Frame(now);
+    public HeroFrame Gardener => gardener.Frame;
+    public HeroFrame Ribbon => gardener.Ribbon;
+    public bool HeroesMoving => home.Progress(now) < 1 || tractor.Progress(now) < 1 || gardener.HeroesMoving;
     public IReadOnlyList<SignFrame> Signs => gardener.Signs;
     public bool GardenerMoving => gardener.Moving;
     public double ReadySeconds => Math.Min(at, duration * received / peaks.Length);

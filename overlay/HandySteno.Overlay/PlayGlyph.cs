@@ -28,6 +28,7 @@ internal sealed class PlayGlyph : FrameworkElement
 
     internal void ShowHome(GardenHomeFrame frame)
     {
+        var before = (home, claimed, alreadyFolded);
         if (frame.Place == GardenHomePlace.Leaving && home.Place == GardenHomePlace.Home)
         {
             alreadyFolded = home.Fold == 1 && !claimed;
@@ -35,7 +36,8 @@ internal sealed class PlayGlyph : FrameworkElement
         }
         if (frame.Place == GardenHomePlace.Home && frame.Fold == 0) claimed = false;
         home = frame;
-        InvalidateVisual();
+        // The breeze over the scale repeats the same frame.
+        if (before != (home, claimed, alreadyFolded)) InvalidateVisual();
     }
     private TimeSpan? lastFrame;
 
