@@ -23,6 +23,9 @@ public sealed record GardenMark(double X, int Level, int? Speaker, IReadOnlyList
     public GardenMark As(WorkSpeakerPiece piece) => this with { Speaker = piece.SureVoice, Level = piece.SureVoice == null ? 0 : 1 };
 }
 
+/// <summary>How high a sign stands in the zoom: those of the scale as there, those seen only in the zoom low, at the grass.</summary>
+public enum GardenRow { New, Question, Daisy }
+
 /// <summary>
 /// Chooses the few places worth a sign. A sign at every change of speaker made a jungle of a real talk (#197):
 /// 160-250 signs for half an hour. Pure, no WPF.
@@ -92,6 +95,31 @@ public static class GardenLayout
             else questions.Add(new(x, 0, null, run));
         }
         return [.. daisies.Concat(questions).OrderBy(m => m.X)];
+    }
+
+    /// <summary>
+    /// The signs of a zoomed part: every sign of the scale that starts there, and between them the ones the zoom has room for.
+    /// A stretch that began before the part keeps its daisy there: it is not pulled in to the edge.
+    /// </summary>
+    /// <param name="closer">What <see cref="Place(IReadOnlyList{WorkSpeakerPiece}, double, double, Func{double, double}, Func{double, double}, double, double)"/> found for the part.</param>
+    /// <param name="signOffset">How far a sign of the scale stands aside from its moment, px.</param>
+    internal static IReadOnlyList<(GardenMark Mark, GardenRow Row)> Zoomed(IReadOnlyList<GardenMark> scale, IReadOnlyList<GardenMark> closer,
+        double signWidth, Func<double, double> position, Func<double, double> size, double from, double to, Func<GardenMark, double> signOffset)
+    {
+        var known = new List<(GardenMark Mark, GardenRow Row)>();
+        foreach (var mark in scale.Where(m => m.Start >= from && m.Start <= to))
+        {
+            var row = mark.Speaker == null ? GardenRow.Question : GardenRow.Daisy;
+            double x = position(mark.Start) + signOffset(mark);
+            // At the rim of the fisheye the scale is squeezed: heads must not pile up there.
+            if (known.FindLastIndex(k => k.Row == row) is var last and >= 0 && x - known[last].Mark.X < signWidth * .7) continue;
+            known.Add((mark with { X = x }, row));
+        }
+        var added = closer.Where(m => m.Start >= from && m.Start <= to && size(m.Start) > 1.05
+            // A tall stem may pass by a low head, but not through it; the row of questions is too near for that.
+            && known.All(k => k.Mark.Start != m.Start
+                && Math.Abs(k.Mark.X - m.X) >= signWidth * size(m.Start) * (k.Row == GardenRow.Question ? 1 : .55)));
+        return [.. added.Select(m => (m, GardenRow.New)).Concat(known)];
     }
 
     private static IEnumerable<List<WorkSpeakerPiece>> Unclear(IEnumerable<WorkSpeakerPiece> pieces)

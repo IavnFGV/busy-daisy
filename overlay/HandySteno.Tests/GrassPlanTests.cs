@@ -1,4 +1,6 @@
-using HandySteno.Overlay;
+using System.Globalization;
+using System.Text.Json;
+using HandySteno.Motion;
 using Xunit;
 
 namespace HandySteno.Tests;
@@ -30,6 +32,16 @@ public sealed class GrassPlanTests
         Assert.All(Enumerable.Range(0, 30), bar => Assert.True(GrassPlan.Shown(bar, 2)));
         Assert.Equal([1, 4, 7], Enumerable.Range(0, 9).Where(bar => GrassPlan.Shown(bar, .4)));
         Assert.Equal([4], Enumerable.Range(0, 9).Where(bar => GrassPlan.Shown(bar, .15)));
+    }
+
+    [Fact]
+    public void TheMotionModelSaysHowTheGrassIsMown()
+    {
+        using var model = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "motion-model.json")));
+        var text = model.RootElement.GetProperty("heroes").EnumerateArray().Single(h => h.GetProperty("id").GetString() == "FU")
+            .GetProperty("transitions").EnumerateArray().Single(t => t.GetProperty("id").GetString() == "FU-9").GetProperty("cause").GetProperty("text").GetString();
+        Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"стерня {GrassPlan.Stubble} точки"), text);
+        Assert.Contains(string.Create(CultureInfo.InvariantCulture, $"за {GrassPlan.Edge} точек бледнеет до {GrassPlan.PaleTop * 100:0} %"), text);
     }
 
     [Fact]
