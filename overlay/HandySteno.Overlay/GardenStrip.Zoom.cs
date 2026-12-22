@@ -1,0 +1,480 @@
+using System.Windows.Controls.Primitives;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Documents;
+using System.Windows.Input;
+using System.Windows.Media;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+public sealed partial class GardenStrip
+{
+    private Window? zoomOwner;
+    private ZoomAdorner? zoomPicture;
+    private AdornerLayer? zoomLayer;
+    private double? zoomCenter;
+    private double zoomWindow = ScaleZoom.DefaultWindow, cursorTime;
+    private GardenMark? pressedSign;
+    private bool zoomFrozen, zoomDragging, escapeZoom, enteredLoupe, zoomAnimating;
+    private double zoomMotion = 1, zoomStarted, dragTime;
+    private readonly List<(GardenMark Mark, Rect Bounds)> loupeHits = [];
+    internal event Action? ZoomChanged;
+    internal Action<double>? ZoomSeek { get; set; }
+    internal Action<double>? ZoomPreview { get; set; }
+    internal double PlaybackTime { get; set; }
+    private bool Fish => (Application.Current as App)?.Options.ScaleZoomMode == "fisheye";
+    private ScaleZoom? CurrentZoom => zoomCenter is double center && model.Duration > 0 ? new(model.Duration, center, zoomWindow, zoomMotion) : null;
+    internal bool FishActive => Fish && CurrentZoom != null;
+    internal double ScaleFraction(double time) => FishActive ? CurrentZoom!.Warp(time) : model.Duration > 0 ? Math.Clamp(time / model.Duration, 0, 1) : 0;
+    internal const string FrozenZoomHint = "Картинка замерла: щелчок — перемотка, по ромашке или вопросу — собеседник. Отпустите Ctrl — снова по шкале";
+    internal string ZoomHint => zoomFrozen ? FrozenZoomHint
+        : "Зажмите Ctrl, чтобы выбрать на картинке · Ctrl + колесо — крупнее или мельче";
+
+    internal void ShowZoomForShot(double center, double seconds)
+    {
+        ResetZoom();
+        zoomCenter = cursorTime = center;
+        zoomWindow = ScaleZoom.ClampWindow(seconds);
+        zoomFrozen = true;
+        RefreshZoom();
+    }
+
+    private Rect LoupeBounds
+    {
+        get
+        {
+            double width = Math.Min(340, Span);
+            double x = Left + Span * (zoomCenter ?? 0) / Math.Max(double.Epsilon, model.Duration);
+            double top = Embedded ? -164 : -138;
+            if (zoomOwner != null) top = Math.Max(top, -TranslatePoint(new Point(), zoomOwner).Y + 4);
+            return new Rect(Math.Clamp(x - width / 2, Left, Left + Span - width), top, width, 112);
+        }
+    }
+
+    private void ZoomVisibility(object sender, DependencyPropertyChangedEventArgs e)
+    {
+        if (!IsVisible) ResetZoom();
+    }
+
+    private void AttachZoom()
+    {
+        zoomOwner = Window.GetWindow(this);
+        if (zoomOwner == null) return;
+        zoomOwner.PreviewMouseMove += ZoomMove;
+        zoomOwner.PreviewMouseDown += ZoomDown;
+        zoomOwner.PreviewMouseUp += ZoomUp;
+        zoomOwner.PreviewMouseWheel += ZoomWheel;
+        zoomOwner.PreviewKeyDown += ZoomKeyDown;
+        zoomOwner.PreviewKeyUp += ZoomKeyUp;
+        zoomOwner.MouseLeave += ZoomLeave;
+        zoomOwner.Deactivated += ZoomLeave;
+        LostMouseCapture += ZoomCaptureLost;
+        if (Application.Current is App app)
+        {
+            app.ScaleZoomChanged += ResetZoom;
+            app.ThemeChanged += RefreshZoomPosition;
+        }
+    }
+
+    private void DetachZoom()
+    {
+        if (zoomOwner == null) return;
+        zoomOwner.PreviewMouseMove -= ZoomMove;
+        zoomOwner.PreviewMouseDown -= ZoomDown;
+        zoomOwner.PreviewMouseUp -= ZoomUp;
+        zoomOwner.PreviewMouseWheel -= ZoomWheel;
+        zoomOwner.PreviewKeyDown -= ZoomKeyDown;
+        zoomOwner.PreviewKeyUp -= ZoomKeyUp;
+        zoomOwner.MouseLeave -= ZoomLeave;
+        zoomOwner.Deactivated -= ZoomLeave;
+        LostMouseCapture -= ZoomCaptureLost;
+        if (Application.Current is App app)
+        {
+            app.ScaleZoomChanged -= ResetZoom;
+            app.ThemeChanged -= RefreshZoomPosition;
+        }
+        if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
+        ResetZoom();
+        zoomOwner = null;
+    }
+
+    // Both the slider and the loupe can cover the strip, so show the sign tip explicitly.
+    private ToolTip? signTip;
+
+    private void ShowSignTip(GardenMark? mark)
+    {
+        if (mark == null) { if (signTip != null) signTip.IsOpen = false; return; }
+        signTip ??= new ToolTip { Placement = PlacementMode.Mouse, PlacementTarget = this, IsHitTestVisible = false };
+        var label = Label(mark);
+        if (signTip.IsOpen && Equals(signTip.Content, label)) return;
+        signTip.IsOpen = false;
+        signTip.Content = label;
+        signTip.IsOpen = true;
+    }
+
+    private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
+    private bool OnLoupe(Point p) => !Fish && CurrentZoom != null && LoupeBounds.Contains(p);
+    private bool Ctrl => (Keyboard.Modifiers & ModifierKeys.Control) != 0;
+    private GardenMark? SignAt(Point p) => OnLoupe(p) ? loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark : Hit(p);
+    private double TimeAt(Point p)
+    {
+        if (OnLoupe(p))
+        {
+            var box = LoupeBounds;
+            return CurrentZoom!.LoupeTime((p.X - box.Left - 10) / Math.Max(1, box.Width - 20));
+        }
+        double f = Math.Clamp((p.X - Left) / Span, 0, 1);
+        return FishActive ? CurrentZoom!.Unwarp(f) : f * model.Duration;
+    }
+
+    private void ZoomMove(object sender, MouseEventArgs e)
+    {
+        if (!IsVisible || SignMenuOpen) return;
+        if (!Ctrl) escapeZoom = false;
+        var p = e.GetPosition(this);
+        Blow(p);
+        if (zoomDragging)
+        {
+            ShowSignTip(null);
+            dragTime = TimeAt(p);
+            (ZoomPreview ?? ZoomSeek)?.Invoke(dragTime);
+            return;
+        }
+        if (OnLoupe(p) && zoomFrozen)
+        {
+            enteredLoupe = true;
+            cursorTime = TimeAt(p);
+            ShowSignTip(loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark);
+            RefreshZoom();
+            return;
+        }
+        if (enteredLoupe && !OnLoupe(p))
+        {
+            ResetZoom();
+            escapeZoom = Ctrl;
+        }
+        if (!OnScale(p))
+        {
+            ShowSignTip(null);
+            // Keep the picture while crossing from the scale to the frozen loupe.
+            if (zoomFrozen && !Fish && p.Y < 0 && p.Y >= LoupeBounds.Top && p.X >= LoupeBounds.Left && p.X <= LoupeBounds.Right) return;
+            ResetZoom();
+            return;
+        }
+        if (Mouse.LeftButton == MouseButtonState.Pressed) { ShowSignTip(null); return; }
+        ShowSignTip(Hit(p));
+        if (!zoomFrozen)
+        {
+            if (zoomCenter == null) BeginZoomMotion();
+            zoomCenter = Math.Clamp((p.X - Left) / Span, 0, 1) * model.Duration;
+            cursorTime = zoomCenter.Value;
+            zoomFrozen = Ctrl && !escapeZoom;
+            if (zoomFrozen) StopZoomMotion();
+        }
+        else cursorTime = TimeAt(p);
+        RefreshZoom();
+    }
+
+    private void ZoomDown(object sender, MouseButtonEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        if (OnScale(p) || OnLoupe(p)) ShowSignTip(null);
+        if (e.ChangedButton != MouseButton.Left || ZoomSeek == null || !OnScale(p) && !OnLoupe(p)) return;
+        if (!FishActive && !OnLoupe(p) && Embedded && p.Y >= 77) return;
+        if (OnLoupe(p) && !zoomFrozen) return;
+        // A sign is a button: it opens the menu of its speaker when the mouse is released.
+        pressedSign = SpeakerFeed != null || SpeakerPicked != null ? SignAt(p) : null;
+        if (pressedSign != null) { e.Handled = true; return; }
+        if (FishActive && OnScale(p) && CaptureMouse())
+        {
+            zoomDragging = true;
+            StopZoomMotion(complete: false);
+            dragTime = TimeAt(p);
+            (ZoomPreview ?? ZoomSeek)(dragTime);
+        }
+        else ZoomSeek(TimeAt(p));
+        e.Handled = true;
+    }
+
+    private void ZoomUp(object sender, MouseButtonEventArgs e)
+    {
+        if (e.ChangedButton == MouseButton.Left && zoomDragging)
+        {
+            dragTime = TimeAt(e.GetPosition(this));
+            FinishZoomDrag();
+            ReleaseMouseCapture();
+            e.Handled = true;
+        }
+        var pressed = pressedSign;
+        if (e.ChangedButton == MouseButton.Left) pressedSign = null;
+        if (e.ChangedButton != MouseButton.Right && pressed == null) return;
+        var p = e.GetPosition(this);
+        if (!OnScale(p) && !(zoomFrozen && OnLoupe(p))) return;
+        var mark = SignAt(p);
+        if (pressed != null && mark?.Start != pressed.Start) return;
+        if (mark != null)
+        {
+            ShowSignTip(null);
+            if (!OnLoupe(p))
+            {
+                Focus();
+                selectedSign = hits.FindIndex(h => h.Mark == mark);
+            }
+            OpenMenu(p, mark);
+        }
+        else
+        {
+            var menu = ContextMenus.Create(this, position: p);
+            menu.Items.Add(new MenuItem { Header = "Увеличение шкалы", IsEnabled = false });
+            foreach (var (mode, title) in new[] { ("loupe", "Лупа над шкалой"), ("fisheye", "Шкала раздвигается") })
+            {
+                bool selected = Fish == (mode == "fisheye");
+                var item = new MenuItem { Header = (selected ? "✓  " : "    ") + title, IsCheckable = true, IsChecked = selected };
+                item.Click += (_, _) => (Application.Current as App)?.ChooseScaleZoom(mode);
+                menu.Items.Add(item);
+            }
+            menu.Closed += (_, _) => ResetZoom();
+            signMenu = menu;
+            menu.Closed += (_, _) => signMenu = null;
+            menu.IsOpen = true;
+        }
+        e.Handled = true;
+    }
+
+    private void ZoomWheel(object sender, MouseWheelEventArgs e)
+    {
+        var p = e.GetPosition(this);
+        if (!Ctrl || !OnScale(p) && !OnLoupe(p)) return;
+        e.Handled = true;
+        if (zoomDragging) return;
+        zoomWindow = ScaleZoom.Wheel(zoomWindow, e.Delta);
+        if (zoomCenter == null && OnScale(p)) zoomCenter = cursorTime = TimeAt(p);
+        if (!escapeZoom) zoomFrozen = true;
+        StopZoomMotion();
+        RefreshZoom();
+    }
+
+    private void ZoomKeyDown(object sender, KeyEventArgs e)
+    {
+        if (zoomCenter == null) return;
+        if (e.Key is Key.LeftCtrl or Key.RightCtrl && !e.IsRepeat && !zoomDragging)
+        {
+            StopZoomMotion();
+            zoomFrozen = true;
+            RefreshZoom();
+        }
+        if (e.Key == Key.Escape && !SignMenuOpen)
+        {
+            escapeZoom = Ctrl;
+            ResetZoom();
+            e.Handled = true;
+        }
+    }
+
+    private void ZoomKeyUp(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.LeftCtrl or Key.RightCtrl) || Ctrl || zoomDragging) return;
+        escapeZoom = false;
+        if (!SignMenuOpen)
+        {
+            ResetZoom();
+            if (OnScale(Mouse.GetPosition(this)))
+            {
+                zoomCenter = TimeAt(Mouse.GetPosition(this));
+                cursorTime = zoomCenter.Value;
+                RefreshZoom();
+            }
+        }
+    }
+
+    private void ZoomCaptureLost(object sender, MouseEventArgs e)
+    {
+        if (zoomDragging) FinishZoomDrag();
+    }
+
+    private void FinishZoomDrag()
+    {
+        zoomDragging = false;
+        ZoomSeek?.Invoke(dragTime);
+        if (!Ctrl) zoomFrozen = false;
+        StopZoomMotion();
+        RefreshZoom();
+    }
+
+    private void ZoomLeave(object? sender, EventArgs e)
+    {
+        if (!zoomDragging && !SignMenuOpen) ResetZoom();
+    }
+
+    internal void ResetZoom()
+    {
+        ShowSignTip(null);
+        if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
+        if (zoomCenter == null && zoomPicture == null) return;
+        zoomCenter = null;
+        zoomFrozen = enteredLoupe = false;
+        StopZoomMotion();
+        if (zoomPicture != null)
+        {
+            zoomLayer?.Remove(zoomPicture);
+            zoomPicture = null;
+        }
+        InvalidateVisual();
+        ZoomChanged?.Invoke();
+    }
+
+    private void BeginZoomMotion()
+    {
+        if (!Animate || zoomAnimating) return;
+        zoomMotion = 0;
+        zoomStarted = Now;
+        zoomAnimating = true;
+        CompositionTarget.Rendering += ZoomFrame;
+    }
+
+    private void StopZoomMotion(bool complete = true)
+    {
+        if (complete) zoomMotion = 1;
+        if (!zoomAnimating) return;
+        zoomAnimating = false;
+        CompositionTarget.Rendering -= ZoomFrame;
+    }
+
+    private void ZoomFrame(object? sender, EventArgs e)
+    {
+        zoomMotion = Ease((Now - zoomStarted) / HandySteno.Motion.MotionTimings.Seconds("zoom-in"));
+        if (!Animate || zoomMotion >= 1) StopZoomMotion();
+        RefreshZoom();
+    }
+
+    private void RefreshZoom()
+    {
+        if (CurrentZoom == null) return;
+        if (!Fish && zoomPicture == null && AdornerLayer.GetAdornerLayer(this) is { } layer)
+        {
+            zoomLayer = layer;
+            zoomPicture = new ZoomAdorner(this);
+            layer.Add(zoomPicture);
+        }
+        if (zoomPicture != null)
+        {
+            zoomPicture.Opacity = zoomMotion;
+            zoomPicture.InvalidateVisual();
+        }
+        InvalidateVisual();
+        ZoomChanged?.Invoke();
+    }
+
+    internal void RefreshZoomPosition()
+    {
+        if (FishActive) InvalidateVisual();
+        if (zoomPicture != null)
+        {
+            zoomPicture.Opacity = zoomMotion;
+            zoomPicture.InvalidateVisual();
+        }
+    }
+
+    private void DrawZoomScale(DrawingContext dc, ScaleZoom zoom, Rect box, bool fish, List<(GardenMark Mark, Rect Bounds)> targets)
+    {
+        targets.Clear();
+        double width = Math.Max(1, box.Width);
+        double ground = box.Bottom;
+        double Map(double t) => box.Left + width * (fish ? zoom.Warp(t) : zoom.LoupeFraction(t));
+        double Size(double t) => fish ? zoom.SignSize(t) : zoom.LoupeSize;
+        double hand = fish ? pointerX : Map(cursorTime);
+        double Air(double x) => breeze.At(x - hand, x, fish ? BreezeRadius : BreezeRadius * 1.4);
+        for (double x = box.Left; x <= box.Right; x += fish ? 2 : 3)
+        {
+            double fraction = (x - box.Left) / width;
+            double t = fish ? zoom.Unwarp(fraction) : zoom.Start + fraction * zoom.Window;
+            if (t < 0 || t > model.Duration) continue;
+            int index = Math.Clamp((int)(t / model.Duration * GardenData.Count), 0, GardenData.Count - 1);
+            if (index >= model.Received) continue;
+            var piece = model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t);
+            var brush = ColorFor(ReadyVoice != null ? ReadyVoice(t) : piece?.Speaker ?? piece?.SureVoice);
+            double magnification = Math.Min(1.6, Size(t));
+            double height = model.Peak(index) * 20 * magnification;
+            if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
+            else Blade(dc, brush, Math.Round(1.4 * magnification, 1), x, ground, height, 0, Air(x));
+        }
+        if (!showSpeakers) return;
+        EnsureLayout();
+        double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
+        double step = 12 + 6 * largest;
+        bool twoRows = box.Height - 32 - 5 * largest >= step;
+        var planted = model.Pieces.Where(p => p.StartS <= gardener).ToArray();
+        var zoomMarks = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size,
+            fish ? 0 : Math.Max(0, zoom.Start), fish ? model.Duration : Math.Min(model.Duration, zoom.End));
+        foreach (var mark in zoomMarks)
+        {
+            double x = box.Left + mark.X;
+            double size = Size(mark.Start);
+            double y = ground - 28 - (twoRows ? mark.Level * step : 0);
+            DrawStanding(dc, mark, x, ground, y, size, 1, Air(x));
+            targets.Add((mark, new Rect(x - 9 * size, y - 9 * size, 18 * size, 18 * size)));
+        }
+    }
+
+    private void DrawFish(DrawingContext dc, ScaleZoom zoom)
+    {
+        if (Embedded)
+        {
+            double played = Left + Span * zoom.Warp(PlaybackTime);
+            Line(dc, (Brush)FindResource("Line"), 4, new(Left, 99), new(Left + Span, 99));
+            if (played > Left) Line(dc, Accent, 4, new(Left, 99), new(played, 99));
+        }
+        DrawZoomScale(dc, zoom, new Rect(Left, 22, Span, 87), true, hits);
+        double x = Left + Span * zoom.Warp(cursorTime);
+        dc.PushOpacity(.55);
+        Line(dc, Muted, .8, new(x, Ground - 6), new(x, Ground + 30));
+        dc.Pop();
+        if (!Embedded) DrawZoomTip(dc, Left + Span * zoom.Warp(PlaybackTime), 130);
+        Text(dc, CallTime.Format(cursorTime), Math.Clamp(x - 20, Left, Math.Max(Left, ActualWidth - 60)), 2, 12);
+    }
+
+    private void DrawZoomTip(DrawingContext dc, double x, double bottom)
+    {
+        var tip = new StreamGeometry();
+        using (var ctx = tip.Open())
+        {
+            ctx.BeginFigure(new(x - 5, bottom), true, true);
+            ctx.LineTo(new(x, bottom - 7), true, false);
+            ctx.LineTo(new(x + 5, bottom), true, false);
+        }
+        dc.DrawGeometry(Accent, null, tip);
+    }
+
+    private sealed class ZoomAdorner(GardenStrip owner) : Adorner(owner)
+    {
+        protected override HitTestResult? HitTestCore(PointHitTestParameters hit) =>
+            owner.zoomFrozen && owner.LoupeBounds.Contains(hit.HitPoint) ? new PointHitTestResult(this, hit.HitPoint) : null;
+
+        protected override void OnRender(DrawingContext dc)
+        {
+            if (owner.CurrentZoom is not { } zoom || owner.Fish) return;
+            owner.ReadTheme();
+            var box = owner.LoupeBounds;
+            var edge = owner.zoomFrozen ? owner.Accent : (Brush)owner.FindResource("Line");
+            double x = Left + owner.Span * zoom.Center / zoom.Duration;
+            var dash = new Pen(owner.zoomFrozen ? owner.Accent : owner.Muted, 1) { DashStyle = DashStyles.Dash };
+            dc.DrawLine(dash, new Point(x, box.Bottom), new Point(x, Ground - 26));
+            dc.DrawRoundedRectangle((Brush)owner.FindResource("Raised"), Pen(edge, owner.zoomFrozen ? 1.5 : 1), box, 7, 7);
+            dc.PushClip(new RectangleGeometry(box));
+            var scale = new Rect(box.Left + 10, box.Top + 22, Math.Max(1, box.Width - 20), 65);
+            owner.DrawZoomScale(dc, zoom, scale, false, owner.loupeHits);
+            double cursor = scale.Left + scale.Width * zoom.LoupeFraction(owner.cursorTime);
+            Line(dc, owner.Ink, .7, new(cursor, box.Top + 20), new(cursor, scale.Bottom));
+            owner.Text(dc, CallTime.Format(owner.cursorTime), Math.Clamp(cursor - 20, box.Left + 5, box.Right - 48), box.Top + 4, 12);
+            owner.Text(dc, CallTime.Format(Math.Max(0, zoom.Start)), scale.Left, box.Bottom - 19, 11, owner.Muted);
+            owner.Text(dc, CallTime.Format(Math.Min(zoom.Duration, zoom.End)), box.Right - 48, box.Bottom - 19, 11, owner.Muted);
+            if (owner.PlaybackTime >= zoom.Start && owner.PlaybackTime <= zoom.End)
+            {
+                double px = scale.Left + scale.Width * zoom.LoupeFraction(owner.PlaybackTime);
+                owner.DrawZoomTip(dc, px, box.Bottom - 3);
+            }
+            dc.Pop();
+        }
+    }
+}

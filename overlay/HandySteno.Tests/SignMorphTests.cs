@@ -6,6 +6,47 @@ namespace HandySteno.Tests;
 public class SignMorphTests
 {
     [Fact]
+    public void HoverReturnsToTheIconAfterOneLapAndRepeats()
+    {
+        SignHoverFrame At(double t) => SignHoverFrame.Cycle(t, true);
+        Assert.Equal(1, At(.6).Morph);
+        Assert.Equal(.5, At(1.8).Life.Phase, 8);
+        Assert.Equal(1, At(1.8).Life.Strength);
+        Assert.Equal(1, At(3).Morph);
+        Assert.Equal(0, At(3.6).Morph);
+        Assert.Equal(0, At(4.2).Shake);
+        Assert.Equal(.5, At(4.9).Morph, 8);
+    }
+
+    [Fact]
+    public void ShakeHasDampedOscillationsAndStops()
+    {
+        double Shake(double t) => SignHoverFrame.Cycle(3.6 + t, true).Shake;
+        Assert.True(Shake(.04) > 0);
+        Assert.True(Shake(.12) < 0);
+        Assert.True(Shake(.20) > 0);
+        Assert.True(Math.Abs(Shake(.04)) > Math.Abs(Shake(.12)));
+        Assert.True(Math.Abs(Shake(.12)) > Math.Abs(Shake(.20)));
+        for (var i = 0; i <= 40; i++) Assert.InRange(Shake(i / 100.0), -6, 6);
+        Assert.Equal(0, Shake(.4), 8);
+    }
+
+    [Theory]
+    [InlineData(.3)]
+    [InlineData(1.8)]
+    [InlineData(3.7)]
+    public void LeaveFromAnyPhaseReturnsToRest(double time)
+    {
+        var current = SignHoverFrame.Cycle(time, true);
+        Assert.Equal(current, current.Return(0, true));
+        var middle = current.Return(.3, true);
+        Assert.Equal(current.Morph / 2, middle.Morph, 8);
+        Assert.Equal(SignHoverFrame.Rest, current.Return(.6, true));
+        Assert.Equal(SignHoverFrame.Rest, current.Return(0, false));
+        Assert.Equal(SignHoverFrame.Rest, SignHoverFrame.Cycle(time, false));
+    }
+
+    [Fact]
     public void ButtonHoverEntersLeavesAndReverses()
     {
         var hovering = SignMorph.Icon.Hover(true, true);

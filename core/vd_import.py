@@ -25,15 +25,38 @@ LOCK = '.vd-import'
 NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
 
 
-def default_workspace(environ=None):
+def installed_at():
+    """Where the user put Video Descriptor when installing it (any drive), from its uninstall entry; None if unknown."""
+    try:
+        import winreg
+    except ImportError:
+        return None
+    key = r'Software\Microsoft\Windows\CurrentVersion\Uninstall'
+    for hive in (winreg.HKEY_CURRENT_USER, winreg.HKEY_LOCAL_MACHINE):
+        with suppress(OSError), winreg.OpenKey(hive, key) as apps:
+            for i in range(winreg.QueryInfoKey(apps)[0]):
+                with suppress(OSError), winreg.OpenKey(apps, winreg.EnumKey(apps, i)) as app:
+                    if winreg.QueryValueEx(app, 'DisplayName')[0] == 'Video Descriptor':
+                        place = winreg.QueryValueEx(app, 'InstallLocation')[0]
+                        if place:
+                            return Path(place)
+    return None
+
+
+def default_workspace(environ=None, installed=installed_at):
     """Where the installed Video Descriptor keeps its records, or None."""
     environ = os.environ if environ is None else environ
     appdata = environ.get('LOCALAPPDATA')
-    if not appdata:
-        return None
-    app = Path(appdata) / 'Programs' / 'VideoDescriptor' / 'windows-app'
-    configs = [app / 'config.example.json', environ.get('VIDEO_DESCRIPTOR_CONFIG') or app / 'config.local.json']
-    return vd_library.find_workspace(appdata, configs)
+    roots = [Path(appdata) / 'Programs' / 'VideoDescriptor'] if appdata else []
+    # The installer lets the user choose the folder, e.g. D:\Programs\VideoDescriptor.
+    if (chosen := installed()) is not None and chosen not in roots:
+        roots.append(chosen)
+    for root in roots:
+        app = root / 'windows-app'
+        configs = [app / 'config.example.json', environ.get('VIDEO_DESCRIPTOR_CONFIG') or app / 'config.local.json']
+        if (found := vd_library.find_workspace(None, configs, app / 'runtime' / 'workspace')) is not None:
+            return found
+    return None
 
 
 def read_ledger(root):
@@ -161,7 +184,7 @@ def write_record(root, record, data):
     return folder, note
 
 
-def run(workspace, root):
+def run(workspace, root, on_moved=None):
     """Moves what has not been moved yet. One unreadable record never stops the rest."""
     if overlap(workspace, root):
         raise ValueError('Папка записей совпадает с папкой Video Descriptor. Выберите другую папку записей.')
@@ -171,10 +194,10 @@ def run(workspace, root):
     with recording_lock(root / LOCK) as free:
         if not free:
             raise Busy
-        return moving(workspace, root)
+        return moving(workspace, root, on_moved)
 
 
-def moving(workspace, root):
+def moving(workspace, root, on_moved=None):
     ledger = read_ledger(root) or dict(records={}, projects={})
     for key, name in marked(root).items():
         ledger['records'].setdefault(key, name)
@@ -212,6 +235,8 @@ def moving(workspace, root):
         ledger['records'][key] = folder.name
         write_ledger(root, ledger)
         report['moved'] += 1
+        if on_moved:
+            on_moved(folder)
         if note:
             report['notes'].append(dict(title=name, reason=note))
     report['projects'] = move_projects(workspace, root, ledger, report)

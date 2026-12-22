@@ -19,6 +19,7 @@ internal sealed class Listening
     private string? shown;
     private FileSource? shownSource;
     private VideoWindow? video;
+    internal FeedView? SpeakerFeed { get; set; }
     private double position, speed = 1, partStart;
     private SavedCall? CurrentItem => client.Project ? ProjectTimeline.At(client.Items, position) : null;
     private string? SoundFolder => client.Project ? CurrentItem?.Folder : client.Folder;

@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Анимации: план</title>
+<meta name="claude:search" content="Карта хода работ над анимациями: задачи в рамках-пакетах: задачи с общим контекстом, которые делает одна сессия Claude или одного помощника, и цель справа, связанные плавными линиями зависимостей. Цвет карточки показывает, сделана задача, идёт, готова к работе или ждёт другую. Похоже на канбан-доску с графом и полосой прогресса.">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Figtree:wght@400;600;800&display=swap">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#f6f7f9,#0f1217);--card:light-dark(#fff,#181c23);--ink:light-dark(#14171c,#eceff4);--mute:light-dark(#6b7280,#94a0ae);--line:light-dark(#e3e6eb,#262c35);
+--done:#16a34a;--work:#f59e0b;--ready:#2563eb;--wait:light-dark(#a3abb6,#56606c);--stuck:#dc2626;--goal:#7c3aed}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow-x:clip}
+main{max-width:1600px;margin:0 auto;padding:28px 16px 48px}
+header{display:flex;flex-wrap:wrap;align-items:end;justify-content:space-between;gap:16px;margin-bottom:14px}
+h1{font-size:clamp(30px,4.5vw,46px);line-height:1.05;font-weight:800;margin:0}
+.big{font-size:clamp(40px,6vw,64px);font-weight:800;line-height:1;color:var(--done)}
+.big span{font-size:.45em;color:var(--mute);font-weight:600}
+.sub{color:var(--mute);margin:6px 0 0}
+.aim{background:var(--card);border:1px solid var(--line);border-left:4px solid var(--goal);border-radius:12px;padding:12px 16px;margin:0 0 16px}
+.aim b{display:block;margin-bottom:4px}
+.aim ol{margin:0;padding-left:20px;color:var(--mute)}
+.bar{display:flex;gap:3px;height:10px;margin:0 0 10px}
+.bar i{display:block;border-radius:5px}
+.keys{display:flex;flex-wrap:wrap;gap:6px 20px;font-size:14px;color:var(--mute);margin-bottom:22px}
+.keys b{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:7px}
+.board{position:relative;overflow-x:auto;padding-bottom:6px}
+.lanes{position:relative;display:grid;grid-template-columns:repeat(8,minmax(180px,1fr));gap:26px;min-width:1560px}
+.pack{position:relative;z-index:1;border:1.5px solid var(--line);border-radius:16px;padding:10px;display:flex;flex-direction:column;gap:10px;background:color-mix(in srgb,var(--card) 45%,transparent)}
+.pack h4{margin:0;font-size:15px}
+.pack p{margin:-8px 0 0;font-size:12px;color:var(--mute);line-height:1.35}
+.lane h3{margin:0 0 10px;font-size:13px;font-weight:600;color:var(--mute)}
+.lane{display:flex;flex-direction:column;gap:12px}
+.card{position:relative;z-index:1;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:10px 12px 10px 16px;box-shadow:0 1px 2px rgb(0 0 0/.05)}
+.card::before{content:"";position:absolute;left:0;top:12px;bottom:12px;width:4px;border-radius:0 4px 4px 0;background:var(--c)}
+.card .n{font-size:12px;font-weight:600;color:var(--c)}
+.card .t{font-weight:600;line-height:1.25;margin:2px 0 4px;font-size:15px}
+.card .w{font-size:13px;color:var(--mute)}
+.card.done{opacity:.78}
+.card.work{border-color:var(--work);box-shadow:0 0 0 3px color-mix(in srgb,var(--work) 22%,transparent)}
+.card.wait{background:transparent;border-style:dashed}
+.card.goal{border-color:var(--goal);box-shadow:0 0 0 3px color-mix(in srgb,var(--goal) 22%,transparent)}
+svg.links{position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:0}
+h2{font-size:20px;margin:30px 0 10px}
+.now{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:12px}
+.now div{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
+.now b{display:block}
+.now span{color:var(--mute);font-size:14px}
+small{display:block;color:var(--mute);margin-top:18px}
+@media (prefers-reduced-motion:no-preference){.card.work::after{content:"";position:absolute;right:12px;top:14px;width:8px;height:8px;border-radius:50%;background:var(--work);animation:p 1.6s infinite}@keyframes p{50%{opacity:.25}}}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div><h1>Анимации: план</h1><p class="sub" id="sub"></p></div>
+  <div class="big" id="big"></div>
+</header>
+<div class="aim"><b>К чему идём</b><ol>
+<li>Каждая анимация программы, не только грядка, записана строкой модели: герой, состояние, переход, причина, кадр эталона, метод в коде, время. Перехода без причины нет.</li>
+<li>Агент получает ссылку на узел дерева референсов, а не просьбу «нарисуй трактор».</li>
+<li>Граф показывает тупики и переходы без причины.</li>
+<li>Грядка с трактористом, агрономом и садовником работает в программе на одном модуле, тест прогоняет сценарии <code>work</code>.</li>
+</ol><p style="margin:8px 0 0;color:var(--mute);font-size:14px">Рамка — пакет: задачи с общим контекстом делает одна сессия, чтобы не тратить лимит на перечитывание базы. Однотипное параллельное — форками Claude.</p></div>
+<div class="bar" id="bar"></div>
+<div class="keys" id="keys"></div>
+<div class="board" id="board"><div class="lanes" id="lanes"></div></div>
+<h2>Сейчас в работе и можно брать</h2>
+<div class="now" id="now"></div>
+<small id="stamp"></small>
+</main>
+<script>
+{
+// Updated by Claude as work moves. status: done, work, ready, wait, stuck, goal. Source: design/motion/plan.md
+const stamp = "21 декабря, утро";
+const lanes = ["Сначала","Модель","Помощники по эталону","Решения автора","Модуль","Перенос","Новые герои","Цель"];
+// Packet = tasks sharing one context, done in one session.
+const packs = [
+  {id:"P1", t:"П1 Опись", who:"3 субагента", ctx:"весь код и макеты", lane:0},
+  {id:"P9", t:"П9 Отдельно", who:"OpenCode", ctx:"один файл", lane:0},
+  {id:"P10", t:"П10 Навыки правок", who:"Claude, эта сессия", ctx:"чтобы правки не обходили описание", lane:3},
+  {id:"P2", t:"П2 Модель", who:"Claude, эта сессия · 2.2–2.4 форками", ctx:"опись уже в беседе", lane:1},
+  {id:"P4", t:"П4 Эталон plough", who:"Antigravity, одна сессия", ctx:"plough.html и копии", lane:2},
+  {id:"P5", t:"П5 Граф", who:"Antigravity, одна сессия", ctx:"model.json", lane:2},
+  {id:"P3", t:"П3 Решения и обход", who:"автор, Claude", ctx:"модель, граф, программа", lane:3},
+  {id:"P6", t:"П6 Модуль", who:"Codex, одна сессия", ctx:"модель, garden-wpf", lane:4},
+  {id:"P7", t:"П7 Перенос грядки", who:"Codex, одна сессия · 6.4 Claude", ctx:"модуль, garden-wpf", lane:5},
+  {id:"P8", t:"П8 Новые герои", who:"Codex, одна сессия", ctx:"модуль с грядкой", lane:6},
+  {id:"PL", t:"Позже", who:"", ctx:"", lane:6},
+  {id:"PG", t:"Цель", who:"", ctx:"", lane:7},
+];
+const tasks = [
+  {id:"1.1", t:"Анимации окна в master", p:"P1", s:"done"},
+  {id:"1.2", t:"Грядка в garden-wpf", p:"P1", s:"done"},
+  {id:"1.3", t:"Макеты и их статус", p:"P1", s:"done"},
+  {id:"0.1", t:"Подсветка слов слушается выключателя", p:"P9", s:"done", who:"Claude · PR #167"},
+  {id:"1.4", t:"Опись: мешает плану или не трогаем", p:"P2", s:"done"},
+  {id:"2.1", t:"Словарь и форма строки", p:"P2", s:"done"},
+  {id:"2.2", t:"Тракторист", p:"P2", s:"done", who:"форк"},
+  {id:"2.3", t:"Садовник и знаки", p:"P2", s:"done", who:"форк"},
+  {id:"2.4", t:"Агроном и ростки (#164)", p:"P2", s:"done", who:"форк"},
+  {id:"2.5", t:"Дома-кнопки, полёты, возврат", p:"P2", s:"done"},
+  {id:"2.6", t:"Концы без макета, художник", p:"P2", s:"done"},
+  {id:"2.7", t:"Все остальные анимации: состояния, причина, эталон", p:"P2", s:"done", who:"форк · окна ссылкой на раздел 6"},
+  {id:"2.8", t:"Инварианты и таблица времени", p:"P2", s:"done"},
+  {id:"3.1", t:"Дерево референсов", p:"P2", s:"done"},
+  {id:"3.5", t:"Правило для агентов в guide.md", p:"P2", s:"wait"},
+  {id:"4.1", t:"Модель в данных (model.json)", p:"P2", s:"done"},
+  {id:"3.2", t:"plough.html по ссылке на состояние", p:"P4", s:"done", who:"Antigravity, Carbon Medium"},
+  {id:"3.3", t:"Снимки кадров по состояниям", p:"P4", s:"done", who:"OpenCode, Flint бесплатно"},
+  {id:"3.4", t:"Герои эталона в одном файле", p:"P4", s:"wait"},
+  {id:"4.2", t:"Страница-граф переходов", p:"P5", s:"done", who:"атлас, Claude"},
+  {id:"4.3", t:"Проверка: тупики, причины, время", p:"P5", s:"done", who:"build.py"},
+  {id:"2.9", t:"Расхождения — когда решите, в атласе", p:"P3", s:"wait"},
+  {id:"4.4", t:"Посмотреть граф", p:"P3", s:"done", who:"автор: не нужно"},
+  {id:"4.5", t:"Обход всех анимаций по модели, как #120", p:"P3", s:"wait"},
+  {id:"5.1", t:"Где живёт модуль, интерфейс", p:"P3", s:"done", who:"отдельный проект HandySteno.Motion, сверка с атласом"},
+  {id:"5.5", t:"Часы, плавный ход, «сразу итог»", p:"P6", s:"done"},
+  {id:"5.2", t:"Машина состояний героев", p:"P6", s:"done"},
+  {id:"5.3", t:"Тест сценариев work", p:"P6", s:"done"},
+  {id:"5.4", t:"Один механизм домов и полётов", p:"P6", s:"done"},
+  {id:"6.1", t:"Тракторист в модуль (#147)", p:"P7", s:"done"},
+  {id:"6.2", t:"Садовник, revise, выбор сохраняется (#148)", p:"P7", s:"done"},
+  {id:"6.3", t:"Концы, очередь, речи нет (#150, #155)", p:"P7", s:"done"},
+  {id:"6.4", t:"Грядка в master, #161 закрыть", p:"P7", s:"done", who:"PR #168, #169; #161 закрыть после проверки"},
+  {id:"6.5", t:"Агроном и «Текст» (#164)", p:"P8", s:"wait", who:"ждёт text в ядре"},
+  {id:"6.6", t:"Кнопка «Кто говорит» (#162)", p:"P8", s:"wait", who:"ждёт значок"},
+  {id:"6.7", t:"Увеличение, пересадка, ветерок (#163)", p:"P8", s:"wait"},
+  {id:"7.2", t:"Навык «новое окно или меню»", p:"P10", s:"done"},
+  {id:"7.3", t:"Навык «правка вида»", p:"P10", s:"done"},
+  {id:"7.1", t:"Навык «правка анимации»", p:"P10", s:"done", who:"Codex, 31 тыс. токенов"},
+  {id:"7.4", t:"CI: анимация без model.json — предупреждение", p:"P10", s:"wait"},
+  {id:"6.8", t:"Художник превью (frames)", p:"PL", s:"wait"},
+  {id:"goal", t:"Грядка из трёх героев на одной модели, проверена сценариями", p:"PG", s:"goal"},
+];
+const dep = {
+  "1.4":["1.1","1.2","1.3"], "2.1":["1.4"], "2.2":["2.1"], "2.3":["2.1"], "2.4":["2.1"], "2.7":["2.1"],
+  "2.5":["2.2","2.3","2.4"], "2.6":["2.2","2.3"], "2.8":["2.5","2.6","2.7"], "3.1":["2.8"], "3.5":["3.1"], "4.1":["2.8"],
+  "3.2":["2.3"], "3.3":["3.2"], "3.4":["3.3"], "4.2":["4.1"], "4.3":["4.2"],
+  "2.9":["2.8"], "4.4":["4.3","2.9"], "4.5":["4.4"], "5.1":["4.4"],
+  "5.5":["5.1"], "5.2":["5.5"], "5.3":["5.2"], "5.4":["5.3"],
+  "6.1":["5.4","3.4"], "6.2":["6.1"], "6.3":["6.2"], "6.4":["6.3"],
+  "6.5":["6.4"], "6.6":["6.5"], "6.7":["6.6"], "6.8":["6.4"],
+  "7.1":["3.1","4.1"], "7.4":["4.3","7.1"],
+  "goal":["6.7","3.5","4.5","7.4"]
+};
+const edges = Object.entries(dep).flatMap(([b,as]) => as.map(a => [a,b]));
+const names = {done:"Сделано", work:"Идёт", ready:"Можно брать", wait:"Ждёт", stuck:"Застряло", goal:"Цель"};
+const c = s => `var(--${s})`;
+const work = tasks.filter(x => x.s !== "goal");
+const count = s => work.filter(x => x.s === s).length;
+const $ = id => document.getElementById(id);
+const key = id => "c" + id.replace(".", "_");
+
+$("big").innerHTML = `${count("done")}<span> из ${work.length}</span>`;
+$("sub").textContent = `Идёт: ${count("work")} · можно брать: ${count("ready")} · ждут: ${count("wait")}${count("stuck") ? " · застряло: " + count("stuck") : ""}`;
+$("stamp").textContent = `Обновлено ${stamp}. Источник — design/motion/plan.md. Карту ведёт Claude по ходу работы.`;
+$("bar").innerHTML = ["done","work","ready","wait","stuck"].map(s => count(s) ? `<i style="flex:${count(s)};background:${c(s)}"></i>` : "").join("");
+$("keys").innerHTML = Object.entries(names).filter(([s]) => s !== "goal" && count(s)).map(([s,n]) => `<span><b style="background:${c(s)}"></b>${n}: ${count(s)}</span>`).join("");
+const card = x => `<div class="card ${x.s}" id="${key(x.id)}" style="--c:${c(x.s)}"><div class="n">${x.id === "goal" ? "" : x.id + " · "}${names[x.s]}</div><div class="t">${x.t}</div>${x.who ? `<div class="w">${x.who}</div>` : ""}</div>`;
+const pack = g => g.id === "PG" ? tasks.filter(x => x.p === g.id).map(card).join("") :
+  `<section class="pack"><h4>${g.t}</h4>${g.who ? `<p>${g.who}${g.ctx ? " · " + g.ctx : ""}</p>` : ""}${tasks.filter(x => x.p === g.id).map(card).join("")}</section>`;
+$("lanes").innerHTML = lanes.map((h,i) => `<div class="lane"><h3>${h}</h3>${packs.filter(g => g.lane === i).map(pack).join("")}</div>`).join("");
+$("now").innerHTML = work.filter(x => x.s === "work" || x.s === "ready" || x.s === "stuck").map(x => `<div><b>${x.id} ${x.t}</b><span>${names[x.s]} · ${packs.find(g => g.id === x.p).t}</span></div>`).join("");
+
+const lanesEl = $("lanes");
+const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+svg.setAttribute("class", "links");
+lanesEl.prepend(svg);
+const draw = () => {
+  const box = lanesEl.getBoundingClientRect();
+  svg.setAttribute("viewBox", `0 0 ${box.width} ${box.height}`);
+  svg.innerHTML = edges.map(([a,b]) => {
+    const A = $(key(a)).getBoundingClientRect(), B = $(key(b)).getBoundingClientRect();
+    const same = Math.abs(A.left - B.left) < 5;
+    const x1 = same ? A.left - box.left + 8 : A.right - box.left, y1 = same ? A.bottom - box.top : A.top + A.height / 2 - box.top;
+    const x2 = same ? B.left - box.left + 8 : B.left - box.left, y2 = same ? B.top - box.top : B.top + B.height / 2 - box.top;
+    const k = Math.max(20, (x2 - x1) / 2);
+    const d = same ? `M${x1} ${y1} C${x1 - 14} ${y1 + 10} ${x2 - 14} ${y2 - 10} ${x2} ${y2}` : `M${x1} ${y1} C${x1 + k} ${y1} ${x2 - k} ${y2} ${x2} ${y2}`;
+    const from = tasks.find(x => x.id === a).s;
+    const stroke = from === "done" ? c("done") : "var(--wait)";
+    return `<path d="${d}" fill="none" stroke="${stroke}" stroke-width="2" stroke-opacity=".5" ${from === "done" ? "" : 'stroke-dasharray="5 5"'}/>
+      <circle cx="${x2}" cy="${y2}" r="3.5" fill="${stroke}"/>`;
+  }).join("");
+};
+const ro = new ResizeObserver(draw);
+ro.observe(lanesEl);
+document.fonts?.ready.then(draw);
+}
+</script>
+</body>
+</html>

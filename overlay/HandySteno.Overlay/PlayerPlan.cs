@@ -42,6 +42,11 @@ internal static class PlayerPlan
     /// <summary>Arrows move by this many seconds.</summary>
     public const double Step = 5;
 
+    public static bool NarrowReading(double width) => width < 760;
+
+    public static bool AcceptKeys(bool modified, bool editing, bool recordVisible, bool playable) =>
+        !modified && !editing && recordVisible && playable;
+
     /// <summary>A row is heard from a moment before its start, as the eye goes there first.</summary>
     public const double Lead = .05;
 
@@ -93,6 +98,42 @@ internal static class PlayerPlan
             if (feed[i].Start <= position + Lead) heard = i;
         return heard;
     }
+
+    public static bool PlaysUnroll(IReadOnlyList<double>? loudness) => loudness is { Count: > 0 };
+
+    internal static IReadOnlyList<FeedRow> RowsForMark(IEnumerable<FeedRow> feed, IReadOnlyList<WorkSpeakerPiece> pieces)
+    {
+        var starts = pieces.Select(piece => piece.StartS).ToHashSet();
+        return feed.Where(row => row.Utterance >= 0 && starts.Contains(row.Start)).OrderBy(row => row.Start).ToArray();
+    }
+
+    internal static bool HasSingleSpeaker(IReadOnlyList<FeedRow> rows) =>
+        rows.Count > 0 && rows.All(row => row.Part.Speaker == rows[0].Part.Speaker);
+
+    internal static string SpeakerMenuTitle(int count)
+    {
+        if (count == 1) return "Только эта реплика";
+        var noun = count % 100 is >= 11 and <= 14 ? "реплик" : (count % 10) switch
+        {
+            1 => "реплика",
+            2 or 3 or 4 => "реплики",
+            _ => "реплик",
+        };
+        return $"Эти {count} {noun}";
+    }
+
+    public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
+        .Where(row => row.Utterance >= 0)
+        .Select(row =>
+        {
+            int? speaker = row.Mine ? 0 : row.Part.Speaker;
+            var sign = row.Part.Manual ? WorkSigns.Manual : speaker == null ? WorkSigns.Unknown
+                : row.Part.Overlap ? WorkSigns.Overlap
+                : row.Part.Certainty == "weak" ? WorkSigns.Weak : WorkSigns.Sure;
+            return new WorkSpeakerPiece(row.Start, row.End ?? length, speaker, null, sign);
+        })
+        .Where(piece => piece.EndS >= piece.StartS)
+        .ToArray();
 
     /// <summary>The speaker whose color the sign takes: whoever is heard now. Null for me or nobody known.</summary>
     public static int? Voice(IReadOnlyList<FeedRow> feed, double position) =>

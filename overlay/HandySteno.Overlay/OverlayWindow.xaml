@@ -5,7 +5,7 @@
         Title="Звонок — Стенограф" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
         FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+        UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
@@ -29,7 +29,7 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
-                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="24" Height="24" Margin="12,0,0,0"/>
+                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center" AutomationProperties.Name="Идёт запись"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -180,18 +180,7 @@
                         </Border>
                         <Grid Grid.Row="1">
                             <local:FeedView x:Name="Feed"/>
-                            <StackPanel x:Name="Loading" Margin="14,16,14,0">
-                                <Grid Height="220" Margin="0,0,0,14">
-                                    <local:VoiceRing x:Name="LoadingRing" From="{DynamicResource Accent}"
-                                                     To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
-                                    <TextBlock x:Name="LoadingText" FontSize="26" FontWeight="SemiBold" HorizontalAlignment="Center"
-                                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"
-                                               MaxWidth="130" TextWrapping="Wrap" TextAlignment="Center"/>
-                                </Grid>
-                                <StackPanel x:Name="StageList"/>
-                                <TextBlock x:Name="LoadingHint" Text="Говорить уже можно: звук пишется, текст догонит." TextWrapping="Wrap"
-                                           Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
-                            </StackPanel>
+                            <local:LoadingPanel x:Name="Loading" Margin="14,16,14,0"/>
                         </Grid>
                     </Grid>
                 </Border>

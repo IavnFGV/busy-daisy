@@ -42,6 +42,15 @@ public sealed class FlightMotionTests
     }
 
     [Fact]
+    public void GearFliesToTheSettingsAsAGearAndAnotherIconBecomesIt()
+    {
+        foreach (var p in new[] { 0, .3, .5, 1 }) Assert.Equal((true, 0), FlightMotion.IconToIcon(p, same: true));
+        Assert.Equal((false, 0), FlightMotion.IconToIcon(0, same: false));
+        Assert.Equal((true, 1), FlightMotion.IconToIcon(.5, same: false));
+        Assert.Equal((true, 0), FlightMotion.IconToIcon(1, same: false));
+    }
+
+    [Fact]
     public void NativeMenuRowUsesASquareSign()
     {
         Assert.Equal(new FlightBox(20, 200, 40, 40), FlightMotion.IconIn(new(20, 200, 180, 40)));

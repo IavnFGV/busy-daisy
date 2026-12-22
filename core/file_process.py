@@ -9,6 +9,7 @@ from pathlib import Path
 import subprocess
 import sys
 import threading
+from queue import SimpleQueue
 import time
 
 from pipes import write_all
@@ -70,6 +71,8 @@ class Worker(subprocess.Popen):
         script = script or Path(__file__).with_name('file_transcription.py')
         self.gate = b'1'
         self.results = {}
+        self.progress = None
+        self.work = SimpleQueue()
         self.replies_done = threading.Event()
         self.next_id = 0
         self.request = self.ask(folder, settings)
@@ -87,9 +90,11 @@ class Worker(subprocess.Popen):
         threading.Thread(target=self.read, name='file worker replies', daemon=True).start()
 
     def ask(self, folder, settings):
+        settings = dict(settings)
+        find_speakers = settings.pop('find_speakers', False)
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
         self.next_id += 1
-        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings),
+        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings, find_speakers=find_speakers),
                                         default=os.fspath).encode() + b'\n'
 
     def read(self):
@@ -97,9 +102,27 @@ class Worker(subprocess.Popen):
             with suppress(OSError, ValueError), self.stdout:
                 for line in self.stdout:
                     reply = json.loads(line)
-                    self.results[reply['id']] = reply['code']
+                    if 'loudness_ready' in reply:
+                        self.progress = reply
+                    elif 'work' in reply:
+                        piece = reply['work']
+                        if 'loudness' in piece:
+                            self.media_progress(piece['loudness'])
+                        self.work.put(piece)
+                    else:
+                        self.results[reply['id']] = reply['code']
         finally:
             self.replies_done.set()
+
+    def media_progress(self, piece):
+        from recording_media import POINTS
+
+        # Keep the legacy session prefix without sending it from the child.
+        values = list(self.progress['loudness']) if self.progress else [0.] * POINTS
+        start = piece['from']
+        end = start + len(piece['values'])
+        values[start:end] = piece['values']
+        self.progress = dict(loudness=values, loudness_ready=end / POINTS)
 
     def exit_after_replies(self):
         return self.poll() if self.replies_done.is_set() else None
@@ -122,8 +145,9 @@ class Worker(subprocess.Popen):
 class Job:
     """One request on a shared worker."""
 
-    def __init__(self, workers, worker, request):
+    def __init__(self, workers, worker, request, cold=False):
         self.workers, self.worker, self.request = workers, worker, request
+        self.cold = cold
         self.closed = False
         self.result = None
 
@@ -176,8 +200,19 @@ class Workers:
         self.started = 0
         self.spawning = False
 
+    def _healthy(self, settings):
+        worker = self.worker
+        if worker is None or self.tainted or worker.poll() is not None:
+            return False
+        wanted = json.dumps({key: value for key, value in settings.items() if key != 'find_speakers'},
+                            default=os.fspath, sort_keys=True)
+        return worker.settings == wanted and all(job.poll() in (None, 0) for job in self.jobs)
+
+    def warm(self, settings):
+        with self.lock:
+            return self._healthy(settings)
+
     def __call__(self, folder, settings):
-        wanted = json.dumps(settings, default=os.fspath, sort_keys=True)
         with self.lock:
             if self.spawning:
                 return None
@@ -187,9 +222,7 @@ class Workers:
                 self.retiring = None
             worker = self.worker
             if worker is not None:
-                healthy = (not self.tainted and worker.settings == wanted and worker.poll() is None
-                           and all(job.poll() in (None, 0) for job in self.jobs))
-                if healthy and len(self.jobs) < 2:
+                if self._healthy(settings) and len(self.jobs) < 2:
                     self.parked = None
                     job = Job(self, worker, worker.ask(folder, settings))
                     self.jobs.add(job)
@@ -212,7 +245,7 @@ class Workers:
             self.worker = worker
             self.tainted = False
             self.started += 1
-            job = Job(self, worker, worker.request)
+            job = Job(self, worker, worker.request, cold=True)
             self.jobs.add(job)
             return job
 

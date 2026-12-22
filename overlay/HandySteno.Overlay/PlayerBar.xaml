@@ -15,35 +15,43 @@
                         <Grid Background="Transparent" Height="44">
                             <Track x:Name="PART_Track">
                                 <Track.DecreaseRepeatButton>
-                                    <RepeatButton Command="Slider.DecreaseLarge" Focusable="False">
+                                    <RepeatButton x:Name="PlayedTrack" Command="Slider.DecreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
-                                                    <Border Height="4" CornerRadius="2" Background="{DynamicResource Accent}"/>
+                                                    <Border Height="4" Margin="13,0,0,0" CornerRadius="2" Background="{DynamicResource Accent}"/>
                                                 </Grid>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.DecreaseRepeatButton>
                                 <Track.IncreaseRepeatButton>
-                                    <RepeatButton Command="Slider.IncreaseLarge" Focusable="False">
+                                    <RepeatButton x:Name="RemainingTrack" Command="Slider.IncreaseLarge" Focusable="False">
                                         <RepeatButton.Template>
                                             <ControlTemplate TargetType="RepeatButton">
                                                 <Grid Background="Transparent">
-                                                    <Border Height="4" CornerRadius="2" Background="{DynamicResource Line}"/>
+                                                    <Border Height="4" Margin="0,0,13,0" CornerRadius="2" Background="{DynamicResource Line}"/>
                                                 </Grid>
                                             </ControlTemplate>
                                         </RepeatButton.Template>
                                     </RepeatButton>
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
-                                    <Thumb x:Name="Knob" BorderBrush="Transparent">
+                                    <!-- The tail of the sign: the unroll lands it here (design/recording-window.html, dest of the tail). -->
+                                    <Thumb x:Name="Knob" BorderBrush="Transparent" Background="{DynamicResource Accent}">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
-                                                <Grid Width="26" Height="38" Background="Transparent">
-                                                    <Border CornerRadius="7" BorderThickness="1" BorderBrush="{TemplateBinding BorderBrush}"/>
-                                                    <Ellipse Width="14" Height="14" Fill="{DynamicResource Accent}"/>
+                                                <!-- Only the tip shows: a small triangle under the scale; the whole height still grabs. -->
+                                                <Grid Width="16" Height="44" Background="Transparent">
+                                                    <Path x:Name="Tip" Data="M0,7 L5,0 L10,7 Z" Fill="{TemplateBinding Background}" Stretch="Fill"
+                                                          Width="10" Height="7" VerticalAlignment="Bottom" Margin="0,0,0,-8"/>
                                                 </Grid>
+                                                <ControlTemplate.Triggers>
+                                                    <Trigger Property="IsMouseOver" Value="True">
+                                                        <Setter TargetName="Tip" Property="Width" Value="12"/>
+                                                        <Setter TargetName="Tip" Property="Height" Value="8.4"/>
+                                                    </Trigger>
+                                                </ControlTemplate.Triggers>
                                             </ControlTemplate>
                                         </Thumb.Template>
                                     </Thumb>
@@ -60,34 +68,44 @@
             </Setter>
         </Style>
     </UserControl.Resources>
-    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Height="64" Padding="12,0">
-        <Grid>
+    <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
+        <StackPanel>
             <DockPanel>
                 <Button x:Name="VideoButton" DockPanel.Dock="Right" Content="Видео" Click="OpenVideo" FontSize="13" Visibility="Collapsed"/>
-                <Grid>
-            <DockPanel x:Name="Controls">
-                <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
-                        HorizontalContentAlignment="Left" ToolTip="Пробел">
-                    <StackPanel Orientation="Horizontal">
-                        <local:RaySign x:Name="Sign" Width="44" Height="44" Margin="0,0,2,0"/>
-                        <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-                <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
-                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Текущее время"/>
-                <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>
-                <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
-                           VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
-                <Grid VerticalAlignment="Center">
-                    <Slider x:Name="Seek" Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
-                            ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
-                    <Canvas x:Name="Seams" IsHitTestVisible="False"/>
-                </Grid>
+                <DockPanel x:Name="Controls" LastChildFill="False">
+                    <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
+                            HorizontalContentAlignment="Left" ToolTip="Пробел">
+                        <StackPanel Orientation="Horizontal">
+                            <local:PlayGlyph x:Name="Glyph" Width="44" Height="44" Margin="0,0,2,0"/>
+                            <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
+                        </StackPanel>
+                    </Button>
+                    <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Текущее время"/>
+                    <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>
+                    <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Длительность записи"/>
+                </DockPanel>
             </DockPanel>
-            <TextBlock x:Name="Silence" Visibility="Collapsed" VerticalAlignment="Center" Margin="4,0" TextWrapping="Wrap"
-                       Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
-                </Grid>
+            <!-- Ground + 13 - 10 = 99: the middle of a full grass blade. -->
+            <Grid Height="132">
+                <local:GardenStrip x:Name="GardenView" Focusable="True"/>
+                <Slider x:Name="Seek" Height="44" VerticalAlignment="Top" Margin="0,77,0,0"
+                        Style="{StaticResource Seek}" AutomationProperties.Name="Место записи"
+                        ValueChanged="Moved" ToolTip="Стрелки: на 5 секунд"/>
+                <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
+            </Grid>
+            <Grid Margin="13,0,13,4">
+                <TextBlock x:Name="ZoomHintSpace" TextWrapping="Wrap" FontSize="11" Visibility="Hidden"/>
+                <TextBlock x:Name="ZoomHintText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}"/>
+            </Grid>
+            <DockPanel Margin="13,0,13,6" MinHeight="20">
+                <CheckBox x:Name="SpeakersCheck" DockPanel.Dock="Right" Margin="8,0,0,0"
+                          VerticalAlignment="Center" FontSize="11" Content="Собеседники" IsChecked="True"
+                          Checked="ToggleSpeakers" Unchecked="ToggleSpeakers"/>
+                <TextBlock x:Name="Silence" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="11"
+                           Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
-        </Grid>
+        </StackPanel>
     </Border>
 </UserControl>

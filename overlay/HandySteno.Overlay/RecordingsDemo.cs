@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -38,6 +38,7 @@ internal sealed partial class RecordingsDemo
     private MinutesWindow window = null!;
     private Listening listening = null!;
     private bool empty;
+    private bool gardenDemo;
 
     public RecordingsDemo(string? shots) => this.shots = shots;
 
@@ -58,6 +59,12 @@ internal sealed partial class RecordingsDemo
             {
                 processing = "local", devices = new { mic = new[] { new { id = "demo-mic", name = "Демо-микрофон" } }, system = new[] { new { id = "demo-system", name = "Демо-звук" } } }, notices = Array.Empty<object>(),
                 recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
+                minutes_models = new object[]
+                {
+                    new { id = "ollama", name = "Ollama", place = "local", address = "http://localhost:11434", model = "demo", key = (string?)null },
+                    new { id = "gemini", name = "Gemini", place = "cloud", address = "demo.invalid", model = "demo", key = "saved" },
+                    new { id = "claude", name = "Claude", place = "cloud", address = "demo.invalid", model = "demo", key = "none" },
+                },
                 session = (object?)null, file_job = (object?)null, file_jobs = Jobs(),
             },
         });
@@ -66,6 +73,8 @@ internal sealed partial class RecordingsDemo
 
     public async void Start()
     {
+        bool gardenCheck = Environment.GetCommandLineArgs().Contains("--garden-stream-check");
+        gardenDemo = shots == null || gardenCheck;
         PrepareCore();
         _ = client.RunAsync();
         listening = new Listening(client, () => false);
@@ -75,12 +84,52 @@ internal sealed partial class RecordingsDemo
         window = new MinutesWindow(client, listening, files, _ => { }, () => false)
             { Width = 1180, Height = 780, PrepareCall = () => { }, SettingsOpening = _ => { } };
         window.Open(calls: true);
+        if (gardenDemo) GardenDemoPlayback.Start();
         if (shots == null) return;
-        try { await Shoot(); }
+        try
+        {
+            if (gardenCheck) await CheckGardenStream();
+            else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
+            else await Shoot();
+        }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
         await File.WriteAllTextAsync(Path.Combine(shots, "recordings.txt"), log.ToString());
         window.CloseForGood();
         Application.Current.Shutdown(Environment.ExitCode);
+    }
+
+    private async Task CheckGardenStream()
+    {
+        Directory.CreateDirectory(shots!);
+        RayMotion.Current.Windows = false;
+        async Task Open(string id)
+        {
+            window.Open(calls: true);
+            await Task.Delay(150);
+            window.CallsPage.OpenRow(id);
+            for (int i = 0; i < 100 && (client.Id != id || !window.Player.IsVisible); i++) await Task.Delay(30);
+            CheckReading(client.Id == id && window.Player.IsVisible, $"Открыта запись {id}");
+        }
+        async Task Status(string expected)
+        {
+            for (int i = 0; i < 500 && window.Player.Garden.Status != expected; i++) await Task.Delay(30);
+            CheckReading(window.Player.Garden.Status == expected, expected == "" ? "Работа продолжилась" : expected);
+        }
+        await Open("20000000-staroe");
+        CheckReading(window.Player.Garden.Status.StartsWith("В очереди "), "Виден номер в очереди");
+        await Status("Файл в облаке — откройте его, чтобы скачать");
+        await Open(GardenDemoStream.Busy);
+        await Status("Ждёт: идёт звонок");
+        await Status("");
+        await Open(GardenDemoStream.Silence);
+        await Status("Звука нет");
+        await Open("20000000-zametka");
+        await Status("Громкость посчитать не удалось");
+        foreach (var id in new[] { "20000000-lekcia", "20000000-planerka" })
+        {
+            await Open(id);
+            CheckReading(!window.Player.Garden.Waiting && window.Player.Garden.Status == "", $"Готовая грядка {id}");
+        }
     }
 
     private async Task Shoot()
@@ -91,6 +140,30 @@ internal sealed partial class RecordingsDemo
         var shot = (string name) => Save($"{name}-{theme}.png");
         await Task.Delay(1500);
         shot("list");
+        // The sign in the header under the mouse: each variant in the middle of its life, and the falling petal.
+        var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.Windows);
+        RayMotion.Current.User = true;
+        RayMotion.Current.Windows = true;
+        foreach (var name in new[] { "flower", "bud", "wave", "wind" })
+        {
+            window.SignBloomDemo(1.0);
+            await Task.Delay(60);
+            shot($"sign-{name}");
+        }
+        window.SignRestDemo();
+        (RayMotion.Current.User, RayMotion.Current.Windows) = (user, windowsMotion);
+        window.CallsPage.LightRowDemo("20000000-lekcia", true);
+        await Task.Delay(100);
+        shot("row-hover");
+        window.CallsPage.LightRowDemo("20000000-lekcia", false);
+        var rowMenu = window.CallsPage.OpenRowMenuDemo("20000000-lekcia")
+            ?? throw new InvalidOperationException("Не открылось меню записи.");
+        await Task.Delay(250);
+        var anchor = rowMenu.PlacementTarget.PointToScreen(rowMenu.PlacementRectangle.TopLeft);
+        var corner = rowMenu.PointToScreen(new Point(8, 8));
+        CheckReading((corner - anchor).Length <= 2, "Меню записи открывается справа и вниз от указателя");
+        DemoSnapshot.Save(window, Path.Combine(shots!, $"row-menu-{theme}.png"), rowMenu);
+        rowMenu.IsOpen = false;
         await window.CallsPage.OpenSeparateDemo("20000000-lekcia");
         window.Restore();
         shot("list-separate");
@@ -101,6 +174,14 @@ internal sealed partial class RecordingsDemo
         for (var i = 0; i < 80 && Application.Current.Windows.OfType<MinutesWindow>().Count() > 1; i++) await Task.Delay(100);
         CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Отдельное окно закрыто, дубликатов нет");
 
+        window.CallsPage.OpenRow("20000000-planerka");
+        await Task.Delay(350);
+        CheckReading(!window.Flight.Unrolling, "Без громкости разворота нет");
+        await FinishPlayerFlight();
+        CheckReading(client.Id == "20000000-planerka" && window.Player.IsVisible && window.Player.Garden.Waiting, "Ромашка ждёт громкость");
+        shot("record-garden-waiting");
+        window.Open(calls: true);
+        await Task.Delay(350);
         var animations = RayMotion.Current.Windows;
         RayMotion.Current.Windows = false;
         try
@@ -125,6 +206,7 @@ internal sealed partial class RecordingsDemo
         shot("project-list");
         window.CallsPage.OpenRow("project-demo-lecture");
         await Task.Delay(900);
+        await FinishPlayerFlight();
         shot("project-open");
         window.FindConversation("карт");
         await Task.Delay(350);
@@ -168,6 +250,19 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1500);
         shot("list-many");
         Note("Несколько файлов");
+        window.CallsPage.Filter(ShelfFilter.Working);
+        await Task.Delay(400);
+        shot("list-working");
+        window.CallsPage.Filter(ShelfFilter.All);
+        await Task.Delay(200);
+        // Rows of the queue under the mouse: one waits, one is being recognised.
+        foreach (var (row, name) in new[] { (window.CallsPage.FirstWaitingDemo(), "queue-hover-waiting"), ("20000000-vitrina", "queue-hover-running") })
+        {
+            window.CallsPage.LightRowDemo(row, true);
+            await Task.Delay(150);
+            shot(name);
+            window.CallsPage.LightRowDemo(row, false);
+        }
 
         // A file still being recognised opens with the big sign.
         window.CallsPage.OpenRow("20000000-vitrina");
@@ -189,6 +284,7 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1000);
         shot("open-flight");
         await Task.Delay(1200);
+        await FinishPlayerFlight();
         shot("record");
         Note("Распознано и открыто");
         window.FindConversation("подъем");
@@ -197,12 +293,29 @@ internal sealed partial class RecordingsDemo
         window.Width = 720;
         await Task.Delay(350);
         shot("record-search-narrow");
-        window.ProtocolTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
-        await Task.Delay(150);
-        CheckReading(window.MinutesList.IsVisible && !window.Talk.IsVisible && window.Player.IsVisible, "Узкий протокол: одна колонка, плеер остаётся");
-        shot("record-protocol-narrow");
-        window.ConversationTab.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        CheckReading(window.Talk.IsVisible && !window.ProtocolHost.IsVisible && !window.PaneTabs.IsVisible, "Без протокола разговор занимает всю ширину");
+        shot("record-narrow");
         window.Width = 1180;
+        window.Open(calls: true);
+        await Task.Delay(350);
+        window.CallsPage.OpenRow("20000000-zvuk");
+        await Task.Delay(1500);
+        await FinishPlayerFlight();
+        CheckPlayerKeys();
+        await Task.Delay(200);
+        shot("record-player");
+        // The end of the unroll must look like the scale it turns into.
+        foreach (var (at, part) in new[] { (.45, "middle"), (.89, "landing"), (.999, "end") })
+        {
+            window.HoldUnroll(at);
+            await Task.Delay(120);
+            shot("record-unroll-" + part);
+        }
+        window.HoldUnroll(null);
+        window.Player.SpeakersCheck.IsChecked = false;
+        CheckReading(!window.Player.Garden.ShowSpeakers, "Галочка скрывает знаки");
+        window.Player.SpeakersCheck.IsChecked = true;
+        CheckReading(window.Player.Garden.ShowSpeakers, "Галочка возвращает знаки");
 
         // From the list straight into the player.
         foreach (var turn in new[] { 1, 2 })
@@ -213,6 +326,7 @@ internal sealed partial class RecordingsDemo
             await Task.Delay(420);
             shot($"list-flight-{turn}");
             await Task.Delay(1400);
+            await FinishPlayerFlight();
             Note($"Из списка в плеер, {turn}");
         }
         shot("record-list");
@@ -264,6 +378,8 @@ internal sealed partial class RecordingsDemo
         }
         finally { RayMotion.Current.Windows = animations; }
 
+        await CheckMinutes(theme);
+
         // The same file again.
         window.Import(new([Path.Combine(root, "Лекция 3.mp4")], []));
         await Task.Delay(1200);
@@ -276,6 +392,76 @@ internal sealed partial class RecordingsDemo
         core.Say(new { type = "calls", calls = Array.Empty<object>() });
         await Task.Delay(900);
         shot("list-empty");
+    }
+
+    /// <summary>«Составить протокол»: from a row, without speakers, with a consent, stopped and done.</summary>
+    private async Task CheckMinutes(string theme)
+    {
+        var bar = window.Strip;
+        void Shot(string name) => DemoSnapshot.Save(window, Path.Combine(shots!, $"{name}-{theme}.png"), bar.MenuOpen ? (FrameworkElement)bar.Choices.Child : null);
+        async Task Until(Func<bool> done)
+        {
+            for (var i = 0; i < 200 && !done(); i++) await Task.Delay(50);
+            await Task.Delay(200);
+        }
+        System.Windows.Controls.Button? Choice(string words) => bar.MenuItems.Children.OfType<System.Windows.Controls.Button>()
+            .FirstOrDefault(button => (button.Content as string ?? System.Windows.Automation.AutomationProperties.GetName(button)).StartsWith(words));
+        void Press(string words) => (Choice(words) ?? throw new InvalidOperationException($"Нет «{words}» в меню протокола."))
+            .RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+        async Task FromRow(string id)
+        {
+            window.Open(calls: true);
+            window.CallsPage.Filter(ShelfFilter.Calls);
+            await Task.Delay(500);
+            var menu = window.CallsPage.OpenRowMenuDemo(id)!;
+            await Task.Delay(250);
+            var item = menu.Items.OfType<System.Windows.Controls.MenuItem>().Single(item => (string)item.Header == RecordMinutes.Name);
+            CheckReading(item.IsEnabled, "«Составить протокол» есть в меню строки");
+            if (id == Unsplit) DemoSnapshot.Save(window, Path.Combine(shots!, $"minutes-row-menu-{theme}.png"), menu);
+            menu.IsOpen = false;
+            item.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.MenuItem.ClickEvent));
+            await Until(() => bar.MenuOpen);
+            CheckReading(bar.MenuOpen && client.Id == id, "Запись открылась, следом меню протокола");
+        }
+        await FromRow(Unsplit);
+        Shot("minutes-speakers-first");
+        Press("Разобрать, кто говорит");
+        await Until(() => !RecordMinutes.NeedsSpeakers(client));
+        CheckReading(!RecordMinutes.NeedsSpeakers(client) && client.Minutes == null, "Сначала разобраны собеседники, протокол не начат");
+        await FromRow(Unsplit);
+        Shot("minutes-choice");
+        Press("Gemini");
+        await Task.Delay(200);
+        CheckReading(client.Minutes == null, "До согласия ничего не отправлено");
+        Shot("minutes-consent");
+        Press("Отправить весь разговор");
+        await Until(() => client.Minutes is { State: "finishing" });
+        CheckReading(window.MinutesList.WorkingSign.IsVisible, "Ромашка показывает, что протокол собирается");
+        Shot("minutes-working");
+        bar.Compose(null);
+        await Task.Delay(200);
+        Shot("minutes-stop");
+        Press("Остановить");
+        await Until(() => client.Minutes == null);
+        CheckReading(client.MinuteItems.Count == 0 && !window.MinutesList.IsVisible, "Протокол остановлен");
+        bar.Compose(null);
+        Press("Ollama");
+        await Until(() => client.MinuteItems.Count > 0);
+        Shot("minutes-ready");
+        window.Open(calls: true);
+        await Task.Delay(400);
+        window.CallsPage.OpenRow("20000000-zvuk");
+        await Until(() => client.Id == "20000000-zvuk");
+        CheckReading(client.MinuteItems.Count == 0, "У другой записи протокола нет");
+        await FinishPlayerFlight();
+        window.Open(calls: true);
+        await Task.Delay(400);
+        CheckReading(window.CallsPage.OpenRowMenuDemo(Unsplit) is { } done && !done.Items.OfType<System.Windows.Controls.MenuItem>()
+            .Any(item => (string)item.Header == RecordMinutes.Name) && !(done.IsOpen = false), "С готовым протоколом пункта больше нет");
+        window.CallsPage.OpenRow(Unsplit);
+        await Until(() => client.Id == Unsplit);
+        await FinishPlayerFlight();
+        CheckReading(client.MinuteItems.Count > 0, "Протокол остался в записи");
     }
 
     private void Note(string what) =>
@@ -294,9 +480,15 @@ internal sealed partial class RecordingsDemo
             parts: [[1, .4], [0, .3], [3, .3]], minutes: true);
         Add("20000000-planerka", today.AddDays(-1).AddHours(9), null, Kinds.Call, 1500, topic: "Планёрка", parts: [[0, .25], [1, .35], [2, .25], [3, .15]], minutes: true);
         Add("20000000-podryadchik", today.AddDays(-5).AddHours(16), "Созвон с подрядчиком", Kinds.Video, 2400, frame: 3, marked: true, parts: [[0, .5], [1, .5]]);
-        Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 2000, parts: [[1, .7], [2, .3]]);
-        Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: ("failed", "speech", 30));
+        Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 95, parts: [[1, .7], [2, .3]]);
+        Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: gardenDemo ? null : ("failed", "speech", 30));
         Add("20000000-staroe", today.AddDays(-40).AddHours(10), null, Kinds.Call, 3960, topic: "Итоги квартала", parts: [[0, .3], [1, .7]]);
+        if (gardenDemo)
+        {
+            Add(GardenDemoStream.Silence, today.AddDays(-2), "Запись без звука", Kinds.Call, 60);
+            Add(GardenDemoStream.Busy, today.AddDays(-3), "Разбор после звонка", Kinds.Call, 120);
+            Add("demo-project-failed", today.AddDays(-8), "Заметка к выставке", Kinds.Audio, 240, job: ("failed", "speech", 30));
+        }
     }
 
     private void Add(string id, DateTime started, string? title, string kind, int length, int frame = 0, double?[][]? parts = null,
@@ -317,7 +509,7 @@ internal sealed partial class RecordingsDemo
         calls.Add(new()
         {
             ["id"] = id, ["started"] = started.ToString("s"), ["length_s"] = job == null ? length : 0, ["bytes"] = 1 << 20, ["sound"] = 1 << 20,
-            ["minutes"] = minutes, ["away"] = false, ["topic"] = topic, ["words"] = null, ["from_file"] = source != null, ["file"] = file,
+            ["minutes"] = minutes, ["away"] = false, ["topic"] = topic, ["words"] = job == null && id != GardenDemoStream.Silence ? Lines[0].Text : null, ["from_file"] = source != null, ["file"] = file,
             ["title"] = title, ["kind"] = kind, ["marked"] = marked,
             ["parts"] = job == null ? parts : null,
             ["frames"] = frame > 0 ? new[] { new { file = "frames/cover.png", at_s = 60, cover = true } } : Array.Empty<object>(),
@@ -374,24 +566,72 @@ internal sealed partial class RecordingsDemo
 
     private Dictionary<string, object?> Find(string id) => calls.First(call => (string)call["id"]! == id);
 
+    // «Составить протокол»: an invented model. In this recording nobody is told apart until the speakers are looked for.
+    private const string Unsplit = "20000000-podryadchik";
+    private bool split;
+    private readonly HashSet<string> composed = [];
+    private readonly Dictionary<string, string> composing = [];
+    private int turn;
+
+    private static object MinutesNow(string state, string provider) => new
+    {
+        state, provider, model = "demo", place = provider == "ollama" ? "local" : "cloud", waiting = 0, held = 0, complete = state == "done",
+        usage = new { requests = 1, cost_usd = (double?)null },
+    };
+
+    private static object[] Items() =>
+    [
+        new { id = "D1", kind = "decision", text = "Прокладывать маршрут так, чтобы линии пересекались пореже", utterance = 0, offset = 0 },
+        new { id = "D2", kind = "decision", text = "Закладывать запас времени на плохую тропу", utterance = 4, offset = 0 },
+    ];
+
+    private object Compose(JsonElement args, int request)
+    {
+        var (call, provider) = (client.Id!, args.GetProperty("provider").GetString()!);
+        if (provider != "ollama" && !args.GetProperty("consent").GetBoolean())
+            return new { type = "reply", id = request, ok = false, error = new { code = "no_consent", message = "Нужно согласие на этот звонок." } };
+        var mine = ++turn;
+        composing[call] = provider;
+        core.Say(new { type = "session", session = new { minutes = MinutesNow("finishing", provider) } });
+        _ = Finish();
+        return new { type = "reply", id = request, ok = true, changed = true };
+
+        async Task Finish()
+        {
+            await Task.Delay(4000);
+            if (mine != turn || !composing.Remove(call)) return;
+            composed.Add(call);
+            Find(call)["minutes"] = true;
+            if (client.Id == call) core.Say(new { type = "session", session = new { minutes = MinutesNow("done", provider), minutes_items = Items() } });
+        }
+    }
+
+    private void StopComposing()
+    {
+        if (client.Id is not { } call) return;
+        composing.Remove(call);
+        core.Say(new { type = "session", session = new { minutes = (object?)null } });
+    }
+
     private object Session(string id)
     {
         var call = Find(id);
         var job = jobs.GetValueOrDefault(id);
         var partial = job != null && (string)job["state"]! != "done";
-        var lines = partial ? Lines.Take(4).ToArray() : Lines;
+        var unsplit = id == Unsplit && !split;
+        var lines = id == GardenDemoStream.Silence ? [] : partial ? Lines.Take(4).ToArray() : Lines;
         var names = new[] { "Я", "Ведущий", "Собеседник 2", "Собеседник 3" };
         var utterances = lines.Select((line, i) => new
         {
             id = i,
-            track = line.Speaker == 0 ? Tracks.Mic : Tracks.System,
+            track = line.Speaker == 0 && !unsplit ? Tracks.Mic : Tracks.System,
             parts = new[]
             {
                 new
                 {
                     offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = line.Text,
-                    speaker = partial && line.Speaker != 0 ? null : line.Speaker,
-                    label = partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
+                    speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
+                    label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",
                     reason = (string?)null, overlap = false, manual = false, pending = false, incomplete = false,
                 },
@@ -404,21 +644,14 @@ internal sealed partial class RecordingsDemo
         {
             id, folder = Path.Combine(Recordings, id), past = true, phase = "done", elapsed_s = call["length_s"] is 0 ? (object?)95 : call["length_s"],
             speakers_state = partial ? "pending" : "done",
-            speakers = partial ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
+            speakers = partial || unsplit ? Array.Empty<object>() : names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 2 }).ToArray<object>(),
             utterances, file,
-            minutes = id == "20000000-lekcia" ? new
-            {
-                state = "done", provider = "ollama", model = "demo", place = "local", waiting = 0, held = 0, complete = true,
-                usage = new { requests = 1, cost_usd = (double?)null },
-            } : null,
-            minutes_items = id == "20000000-lekcia" ? new object[]
-            {
-                new { id = "D1", kind = "decision", text = "Прокладывать маршрут так, чтобы линии пересекались пореже", utterance = 0, offset = 0 },
-                new { id = "D2", kind = "decision", text = "Закладывать запас времени на плохую тропу", utterance = 4, offset = 0 },
-            } : Array.Empty<object>(),
+            minutes = composing.TryGetValue(id, out var provider) ? MinutesNow("finishing", provider)
+                : id == "20000000-lekcia" ? MinutesNow("done", "ollama") : null,
+            minutes_items = id == "20000000-lekcia" || composed.Contains(id) ? Items() : [],
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
-            frames = call["frames"], loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
+            frames = call["frames"], loudness = id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
         };
     }
 
@@ -458,6 +691,12 @@ internal sealed partial class RecordingsDemo
         return answers.ToArray();
     }
 
+    private async Task FinishPlayerFlight()
+    {
+        await window.Flight.Completion.WaitAsync(TimeSpan.FromSeconds(20));
+        await Task.Delay(100);
+    }
+
     private void Save(string name, Window? target = null) =>
         DemoSnapshot.Save(target ?? window, Path.Combine(shots!, name));
 
@@ -477,7 +716,8 @@ internal sealed partial class RecordingsDemo
             var id = request.GetProperty("id").GetInt32();
             var args = request.GetProperty("args");
             object reply = new { type = "reply", id, ok = true, changed = true };
-            if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
+            if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)
+                || demo.DeleteCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
             switch (request.GetProperty("command").GetString())
             {
                 case "list_calls":
@@ -501,6 +741,16 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "open_call":
                     Say(new { type = "session_started", session = demo.Session(args.GetProperty("call").GetString()!) });
+                    break;
+                case "start_minutes":
+                    reply = demo.Compose(args, id);
+                    break;
+                case "stop_minutes":
+                    demo.StopComposing();
+                    break;
+                case "find_speakers" when args.GetProperty("call").GetString() == Unsplit:
+                    demo.split = true;
+                    if (demo.client.Id == Unsplit) Say(new { type = "session_started", session = demo.Session(Unsplit) });
                     break;
                 case "import_files":
                     reply = new { type = "reply", id, ok = true, changed = true, files = demo.Imported(args.GetProperty("paths")) };

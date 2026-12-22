@@ -53,8 +53,23 @@ public partial class MinutesWindow : Window
         (this.client, this.listening, this.files) = (client, listening, files);
         this.starting = starting;
         InitializeComponent();
+        Native.ThemeFrame(this);
+        // Back to the list: Alt+Left and the back button of a mouse, as in Explorer.
+        PreviewKeyDown += (_, e) =>
+        {
+            if (e.SystemKey != Key.Left || Keyboard.Modifiers != ModifierKeys.Alt || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
+        PreviewMouseDown += (_, e) =>
+        {
+            if (e.ChangedButton != MouseButton.XButton1 || BackButton.Visibility != Visibility.Visible) return;
+            e.Handled = true;
+            SwitchPage(BackButton, new RoutedEventArgs());
+        };
         Feed.Use(client, Run, listening);
         Feed.HasBar = true;
+        listening.SpeakerFeed = Feed;
         Feed.SearchChanged += (index, count) =>
         {
             SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? "Не найдено" : $"{index + 1} из {count}";
@@ -78,6 +93,7 @@ public partial class MinutesWindow : Window
             CallsPage.IsSeparate = separate.Contains;
             CallsPage.OpenSeparate = separate.Open;
             CallsPage.CloseSeparate = separate.Close;
+            CallsPage.MinutesAsked = ComposeMinutes;
         }
         Intake.Use(client, files, Run);
         Intake.Reading += () =>
@@ -86,7 +102,11 @@ public partial class MinutesWindow : Window
             focusHeading = true;
             Draw();
         };
-        Flight.Moved += p => Player.Opacity = Flight.Flying ? RayUnroll.PlayerShown(p) : p;
+        Flight.Moved += p =>
+        {
+            Player.Opacity = Flight.Unrolling ? RayUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
+            Player.Garden.Sheltered = Flight.Flying;
+        };
         hintTimer.Tick += (_, _) => Say(null);
         finishTimer.Tick += (_, _) => app.Guard(Finished);
         liveTimer.Tick += (_, _) => app.Guard(DrawLive);
@@ -100,8 +120,9 @@ public partial class MinutesWindow : Window
         listening.Failed += message => { if (IsVisible) Fail(message); };
         failureTimer.Tick += (_, _) => Fail("");
         client.PropertyChanged += (_, _) => app.Guard(Draw);
+        client.WorkChanged += OnStageWork;
         app.ThemeChanged += Draw;
-        Closed += (_, _) => { app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
+        Closed += (_, _) => { client.WorkChanged -= OnStageWork; app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
         IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
         {
@@ -146,21 +167,37 @@ public partial class MinutesWindow : Window
 
     internal bool DetachedTrack => WindowState != WindowState.Minimized && Player.Seek.IsVisible && Track() != null;
 
+    private bool UnrollReady => PlayerPlan.PlaysUnroll(client.Loudness);
+    private Point? WaitingLanding() => Player.Garden.IsVisible ? Player.Garden.TranslatePoint(Player.Garden.WaitingCenter, Flight) : null;
+
     internal Rect? DetachedLanding()
     {
         if (!DetachedTrack) return DesktopFlight.ScreenBounds(DetachedSign);
-        var center = Flight.PointToScreen(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
+        var waiting = !UnrollReady ? WaitingLanding() : null;
+        var center = Flight.PointToScreen(waiting ?? new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2));
         var dpi = VisualTreeHelper.GetDpi(Flight);
-        return new Rect(center.X - 30 * dpi.DpiScaleX, center.Y - 30 * dpi.DpiScaleY, 60 * dpi.DpiScaleX, 60 * dpi.DpiScaleY);
+        var radius = waiting.HasValue ? 8 : 30;
+        return new Rect(center.X - radius * dpi.DpiScaleX, center.Y - radius * dpi.DpiScaleY, radius * 2 * dpi.DpiScaleX, radius * 2 * dpi.DpiScaleY);
     }
 
     internal async Task DetachedUnroll(bool reverse)
     {
-        if (!DetachedTrack || !RayMotion.Current.Allows(RayRole.Morph)) return;
+        if (!DetachedTrack || !UnrollReady || !RayMotion.Current.Allows(RayRole.Morph))
+        {
+            // The player was hidden for an unroll that will not come (animation turned off on the way).
+            if (!reverse) Player.Opacity = 1;
+            return;
+        }
         Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
-            Shelf.Speakers(client.Parts), Track, Loudness, reverse);
+            Shelf.Speakers(client.Parts), Grass, reverse, KnobAt);
         await Flight.Completion;
         if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
+    }
+
+    /// <summary>The player as the unroll's first frame has it, drawn while the window is still unseen.</summary>
+    internal void HideTrackForUnroll()
+    {
+        if (DetachedTrack && UnrollReady && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
     }
 
     internal void PrepareDetached()
@@ -345,6 +382,8 @@ public partial class MinutesWindow : Window
     {
         if (list && sheetProject != null) CloseProjectOrder();
         calls = list || client.Phase == Phase.Idle;
+        // The record leaves the window, so does its sound. A separate window has its own player and keeps playing.
+        if (calls && listening.Playing) listening.Pause();
         if (calls) CallsPage.Begin();
         Draw();
     }
@@ -441,9 +480,17 @@ public partial class MinutesWindow : Window
     private Rect? Track() => Player.IsVisible && Player.Seek.ActualWidth > 0
         ? new Rect(Player.Seek.TranslatePoint(new Point(), Flight), Player.Seek.RenderSize) : null;
 
-    /// <summary>Half the height of a ray along the line: loud places stand taller.</summary>
-    private double Loudness(double u) => client.Loudness is { Count: > 0 } peaks
-        ? 1.4 + 9.6 * Math.Clamp(peaks[Math.Clamp((int)(u * peaks.Count), 0, peaks.Count - 1)], 0, 1) : 4;
+    private (double X, Color Fill)? KnobAt() => Player.KnobAt(Flight);
+
+    private RayGrass? Grass() => Track() == null ? null : Player.Garden.Grass(Flight);
+
+    /// <summary>The unroll stopped at one moment, null to let it go: only for pictures of the demo.</summary>
+    internal void HoldUnroll(double? at)
+    {
+        Flight.Stop();
+        Flight.Held = at;
+        if (at != null) Flight.Start(new Point(Flight.ActualWidth / 2, 120), RayUnroll.RowRadius(60), Shelf.Speakers(client.Parts), Grass, knob: KnobAt);
+    }
 
     private void Fly()
     {
@@ -456,7 +503,7 @@ public partial class MinutesWindow : Window
             if (intake) Intake.FlyFrom(f.Center, f.Radius, Flight);
             else if (Player.IsVisible)
                 Flight.Start(f.Center, f.Radius, client.Parts != null ? Shelf.Speakers(client.Parts) : f.State.Speakers ?? Shelf.Speakers(null),
-                    Track, Loudness);
+                    Grass, knob: KnobAt, waiting: UnrollReady ? null : WaitingLanding);
         }, DispatcherPriority.Loaded);
     }
 
@@ -513,6 +560,11 @@ public partial class MinutesWindow : Window
     internal void RefreshArchive() =>
         CallsPage.Refresh(calls && IsVisible && WindowState != WindowState.Minimized, starting());
 
+    private void OnStageWork(object? sender, WorkUpdate update)
+    {
+        if (update.Work.Call == client.Id) Dispatcher.BeginInvoke(() => app.Guard(Draw));
+    }
+
     private void Draw()
     {
         if (client.Project) listening.Follow();
@@ -520,6 +572,7 @@ public partial class MinutesWindow : Window
         if (!sameRecord)
         {
             CloseProtocolWindow();
+            Strip.CloseMenu(); // The consent in it was for the recording before.
             shown = client.Id;
             listening.Follow();
             MinutesList.Reset();
@@ -534,6 +587,10 @@ public partial class MinutesWindow : Window
             if (TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         }
         var partial = !calls && Partial;
+        var loadingFile = client.File is { State: "running", Stage: "loading" };
+        var processingFile = client.File != null && !loadingFile && WorkStages.Active(client);
+        if (processingFile) reading = client.Id;
+        if (loadingFile && !client.Detached) reading = null;
         if (!calls && intakeShown == client.Id && client.Id != null && !partial && finishing == null && reading != client.Id)
         {
             // It has just become ready under the eyes of the user.
@@ -548,7 +605,7 @@ public partial class MinutesWindow : Window
         if ((calls || intake) && SearchBar.Visibility == Visibility.Visible) HideSearch();
         intakeShown = intake ? client.Id : null;
         var present = client.Phase != Phase.Idle;
-        Show(LibrarySign, !client.Detached);
+        Show(LibrarySign, !client.Detached && (calls || client.Recordings == null)); // In a record the back arrow stands there.
         Show(DetachedSign, client.Detached && !listening.Choice.Playable);
         if (client.Detached) DetachedSign.State = new() { Speakers = Shelf.Speakers(client.Parts) };
         if (!client.Detached && LiveCallUi.IsLive(client.Phase) && client.Id is { } live) liveCall = live;
@@ -562,7 +619,9 @@ public partial class MinutesWindow : Window
         TitleText.Text = heading;
         Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
-        NewCallButton.Content = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallText.Text = client.Busy ? "Показать звонок" : "Начать стенограмму";
+        NewCallIcon.Icon = client.Busy ? MenuIcon.ShowCall : MenuIcon.Record;
+        System.Windows.Automation.AutomationProperties.SetName(NewCallButton, NewCallText.Text);
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
         Show(CallsPage.OpenButton, PrepareCall == null);
@@ -582,7 +641,10 @@ public partial class MinutesWindow : Window
         MarkButton.ToolTip = client.Marked ? "Убрать из звонков" : "Показывать среди звонков";
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
         CallsButton.Content = calls ? client.Project ? "Вернуться к проекту" : client.File == null && client.Busy ? "Вернуться к звонку" : "Вернуться к записи" : "Все записи";
-        Show(CallsButton, client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null));
+        // In the main window a record goes back by the arrow on the left; a separate window keeps «Все записи», it opens another window.
+        var back = !calls && !client.Detached && client.Recordings != null;
+        Show(BackButton, back);
+        Show(CallsButton, !back && (client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null)));
         TalkButton.Content = talk ? "Скрыть разговор" : "Показать разговор";
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
@@ -592,7 +654,7 @@ public partial class MinutesWindow : Window
         Show(CallsPage, calls);
         Show(Intake, intake);
         if (intake) Intake.Draw();
-        Show(ReadOnlyNote, !calls && !intake && partial);
+        Show(ReadOnlyNote, !calls && !intake && partial && !processingFile);
         Announce.Changed(ReadOnlyText, ReadOnlyNote.Visibility == Visibility.Visible ? ReadOnlyText.Text : "", ref readOnlyTold);
         var recovered = calls ? client.Recovered.FirstOrDefault() : null;
         Show(RecoveredNote, recovered != null);
@@ -601,11 +663,12 @@ public partial class MinutesWindow : Window
         Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
-        Show(Player, !calls && !intake && client.Phase == Phase.Done);
+        Show(Player, !calls && !intake && !processingFile && client.Phase == Phase.Done);
         Player.Draw();
         Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
         DrawReadingLayout();
+        Stages.Draw(client, !calls && !intake && !client.Project && client.File != null);
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
         Show(CopyTalkButton, client.Feed.Count > 0);
@@ -676,7 +739,18 @@ public partial class MinutesWindow : Window
         await ToList();
     });
 
+    private bool goingBack;
+
     private async Task ToList()
+    {
+        // A second press while the record rolls back would bring it in again.
+        if (goingBack) return;
+        goingBack = true;
+        try { await ToListOnce(); }
+        finally { goingBack = false; }
+    }
+
+    private async Task ToListOnce()
     {
         var back = client.Id;
         if (calls && back != null && separate?.Raise(back) == true) return;
@@ -684,7 +758,7 @@ public partial class MinutesWindow : Window
             && RayMotion.Current.Allows(RayRole.Morph) && !Flight.Flying)
         {
             // Transition 19: back the same way it came, into its row.
-            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Track, Loudness, reverse: true);
+            Flight.Start(from.Center, from.Radius, Shelf.Speakers(client.Parts), Grass, reverse: true, KnobAt, waiting: UnrollReady ? null : WaitingLanding);
             await Flight.Completion;
             Player.Opacity = 1;
         }
@@ -697,12 +771,39 @@ public partial class MinutesWindow : Window
 
     private void MoreMenu(object sender, RoutedEventArgs e)
     {
-        var menu = new ContextMenu { PlacementTarget = MoreButton };
-        ThemeMenu(menu);
+        var menu = ContextMenus.ForButton(MoreButton);
+        if (client.Id is { } id && !client.Busy)
+        {
+            // The core walks the voices of the ready recording; pieces come to the garden of the player.
+            var speakers = new MenuItem { Header = "Разобрать, кто говорит" };
+            speakers.Click += (_, _) => Run(() => client.FindSpeakersAsync(id));
+            menu.Items.Add(speakers);
+            if (RecordMinutes.Offered(client))
+            {
+                var minutes = new MenuItem { Header = RecordMinutes.Name, IsEnabled = RecordMinutes.Allowed(client) };
+                if (client.Detached)
+                {
+                    minutes.ToolTip = RecordMinutes.OnlyMain;
+                    ToolTipService.SetShowOnDisabled(minutes, true);
+                }
+                minutes.Click += (_, _) => ComposeMinutes(id);
+                menu.Items.Add(minutes);
+            }
+        }
         var remove = new MenuItem { Header = "Удалить запись" };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
         menu.IsOpen = true;
+    }
+
+    /// <summary>Transition 80: the menu of the strip below, the same as during a call.</summary>
+    private async void ComposeMinutes(string id)
+    {
+        // The menu that was pressed closes first, and a record opened from its row lands.
+        await Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background);
+        await Flight.Completion;
+        if (calls || client.Id != id || !Strip.IsVisible) return;
+        Strip.Compose(RecordMinutes.NeedsSpeakers(client) ? () => client.FindSpeakersAsync(id) : null);
     }
 
     /// <summary>Transitions 74 and 25: the record goes back into its row, then the row plays the usual deletion with «Отменить».</summary>
@@ -751,31 +852,23 @@ public partial class MinutesWindow : Window
         else Feed.Shortcut(e);
     }
 
-    /// <summary>Space plays and pauses, arrows move by 5 seconds. Typing and the buttons of the header keep their keys.</summary>
+    /// <summary>Space plays and pauses, arrows move by 5 seconds. Editing keeps its keys.</summary>
     private bool Listen(KeyEventArgs e)
     {
-        if (Keyboard.Modifiers != ModifierKeys.None || !Player.IsVisible || !listening.Choice.Playable) return false;
-        if (Keyboard.FocusedElement is TextBoxBase or ComboBox or ComboBoxItem) return false;
-        var focused = Keyboard.FocusedElement as DependencyObject;
-        var ours = focused == null || focused == this || Within(focused, Feed) || Within(focused, MinutesList) || Within(focused, Player);
+        var focused = Keyboard.FocusedElement;
+        if (!PlayerPlan.AcceptKeys(Keyboard.Modifiers != ModifierKeys.None,
+            focused is TextBoxBase or ComboBox or ComboBoxItem or CheckBox or GardenStrip, CallPage.IsVisible, Player.IsVisible && listening.Choice.Playable)) return false;
         switch (e.Key)
         {
-            case Key.Space when ours:
-                listening.Toggle();
+            case Key.Space:
+                Player.TogglePlayback();
                 return true;
-            case Key.Left or Key.Right when ours:
+            case Key.Left or Key.Right:
                 listening.Nudge(e.Key == Key.Left ? -1 : 1);
                 return true;
             default:
                 return false;
         }
-    }
-
-    private static bool Within(DependencyObject element, DependencyObject parent)
-    {
-        for (var at = element; at != null; at = at is Visual ? VisualTreeHelper.GetParent(at) : LogicalTreeHelper.GetParent(at))
-            if (at == parent) return true;
-        return false;
     }
 
     private void OpenFolder(object sender, RoutedEventArgs e)
@@ -874,8 +967,12 @@ public partial class MinutesWindow : Window
         Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
     }
 
+    internal void SignBloomDemo(double seconds) => LibrarySign.BloomDemo(seconds);
+    internal void SignRestDemo() => LibrarySign.ResetHeaderBloom();
+
     private async Task LeaveToTray(Action done)
     {
+        LibrarySign.ResetHeaderBloom();
         try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
         finally
         {

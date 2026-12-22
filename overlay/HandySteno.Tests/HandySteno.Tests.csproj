@@ -10,8 +10,16 @@
     <PackageReference Include="xunit" Version="2.9.2" />
     <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
+    <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
+    <Compile Include="..\HandySteno.Overlay\ScaleZoom.cs" Link="ScaleZoom.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenLayout.cs" Link="GardenLayout.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenData.cs" Link="GardenData.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenHomeMotion.cs" Link="GardenHomeMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenDemoStream.cs" Link="GardenDemoStream.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenFeed.cs" Link="GardenFeed.cs" />
     <Compile Include="..\HandySteno.Overlay\SettingsPlacement.cs" Link="SettingsPlacement.cs" />
+    <Compile Include="..\HandySteno.Overlay\MenuPlacement.cs" Link="MenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayMenuPlacement.cs" Link="TrayMenuPlacement.cs" />
     <Compile Include="..\HandySteno.Overlay\KeyboardGuide.cs" Link="KeyboardGuide.cs" />
     <Compile Include="..\HandySteno.Overlay\StripPlacement.cs" Link="StripPlacement.cs" />
@@ -19,12 +27,15 @@
     <Compile Include="..\HandySteno.Overlay\SoundState.cs" Link="SoundState.cs" />
     <Compile Include="..\HandySteno.Overlay\MicShape.cs" Link="MicShape.cs" />
     <Compile Include="..\HandySteno.Overlay\RecordDelete.cs" Link="RecordDelete.cs" />
+    <Compile Include="..\HandySteno.Overlay\RecordMinutes.cs" Link="RecordMinutes.cs" />
     <Compile Include="..\HandySteno.Overlay\SilenceDots.cs" Link="SilenceDots.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
     <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\design\motion\model.json" Link="motion-model.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\HandySteno.Overlay\MicText.cs" Link="MicText.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkShape.cs" Link="MicMarkShape.cs" />
+    <Compile Include="..\HandySteno.Overlay\HeaderBloom.cs" Link="HeaderBloom.cs" />
     <Compile Include="..\HandySteno.Overlay\RaySignShape.cs" Link="RaySignShape.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuIconShape.cs" Link="MenuIconShape.cs" />
     <Compile Include="..\HandySteno.Overlay\MenuIconMorph.cs" Link="MenuIconMorph.cs" />
@@ -45,13 +56,16 @@
     <Compile Include="..\HandySteno.Overlay\ProtocolWindowPlan.cs" Link="ProtocolWindowPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\FaultGuard.cs" Link="FaultGuard.cs" />
     <Compile Include="..\HandySteno.Overlay\FileText.cs" Link="FileText.cs" />
+    <Compile Include="..\HandySteno.Overlay\WorkStageText.cs" Link="WorkStageText.cs" />
     <Compile Include="..\HandySteno.Overlay\FileChoice.cs" Link="FileChoice.cs" />
     <Compile Include="..\HandySteno.Overlay\FileDesk.cs" Link="FileDesk.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveRefresh.cs" Link="ArchiveRefresh.cs" />
     <Compile Include="..\HandySteno.Overlay\ArchiveAnchor.cs" Link="ArchiveAnchor.cs" />
     <Compile Include="..\HandySteno.Overlay\Shelf.cs" Link="Shelf.cs" />
+    <Compile Include="..\HandySteno.Overlay\NoSpeech.cs" Link="NoSpeech.cs" />
     <Compile Include="..\HandySteno.Overlay\VdText.cs" Link="VdText.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectSelection.cs" Link="ProjectSelection.cs" />
+    <Compile Include="..\HandySteno.Overlay\BulkDelete.cs" Link="BulkDelete.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectTimeline.cs" Link="ProjectTimeline.cs" />
     <Compile Include="..\HandySteno.Overlay\ConversationSearch.cs" Link="ConversationSearch.cs" />
     <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />

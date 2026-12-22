@@ -66,12 +66,15 @@ public partial class MinutesView : UserControl
         (EmptyTitle.Text, EmptyText.Text) = client.Minutes switch
         {
             { On: true } when live => ("Пунктов пока нет", "Первые появятся через пару минут разговора: вопросы, поручения и решения."),
-            { State: "finishing" or "updating" or "waiting" } => ("Собираем протокол", "Модель читает разговор."),
+            { State: "finishing" or "updating" or "waiting" } => ("Собираем протокол", "Модель читает разговор. Остановить можно внизу окна."),
             { State: "done" } => ("Пунктов нет", "Вопросов, поручений и решений в разговоре не нашлось."),
             { On: true } => ("Пунктов пока нет", "Протокол остановился. Почему, написано внизу окна."),
             _ when live => ("Протокол не ведётся", "Его можно включить в любой момент, внизу окна."),
             _ => ("Протокола нет", "Его можно собрать и сейчас: нажмите внизу на «Протокол» и выберите, кто его составит."),
         };
+        var collecting = !live && client.MinuteItems.Count == 0 && client.Minutes?.State is "finishing" or "updating" or "waiting";
+        WorkingSign.Visibility = collecting ? Visibility.Visible : Visibility.Collapsed;
+        WorkingSign.State = new RaySignState { Count = 48, Working = collecting };
         foreach (var (title, items) in MinutesText.Sections(client.MinuteItems, live))
         {
             var head = new TextBlock { Text = title, Margin = new Thickness(10, Items.Children.Count == 0 ? 0 : 22, 0, 4) };

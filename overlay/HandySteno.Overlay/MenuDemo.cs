@@ -24,6 +24,8 @@ public partial class OverlayWindow
             ShowTrayMenu();
             await WaitFor(() => trayMenu?.Ready == true, "Меню не открылось.");
             var menu = trayMenu!;
+            // Taking the keyboard would close the flyout of hidden icons the menu was opened from.
+            if (menu.IsActive) throw new InvalidOperationException("Меню забрало клавиатуру при открытии.");
             var animated = RayMotion.Current.Allows(RayRole.Morph);
             var theme = app.Dark ? "dark" : "light";
             DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
@@ -92,17 +94,20 @@ public partial class OverlayWindow
             settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
+            await FeedbackShots(folder, theme);
+            settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             var userAnimation = RayMotion.Current.User;
             RayMotion.Current.User = true;
             RayMotion.Current.Windows = true;
             try
             {
                 settings.ResetHeaderSign();
-                settings.ToggleHeaderSign();
-                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не превратилась в шестерёнку.");
+                if (settings.HeaderSignMorph != 0) throw new InvalidOperationException("В шапке настроек не шестерёнка.");
                 DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-gear-{theme}.png"));
                 settings.ToggleHeaderSign();
                 await WaitFor(() => settings.HeaderSignMorph == 1, "Шестерёнка не превратилась в ромашку.");
+                settings.ToggleHeaderSign();
+                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не вернулась в шестерёнку.");
             }
             finally
             {
@@ -125,6 +130,69 @@ public partial class OverlayWindow
         }
     }
 
+    /// <summary>The invented windows just saved serve as screenshots.</summary>
+    private async Task FeedbackShots(string folder, string theme)
+    {
+        settings.Navigation.SelectedIndex = (int)SettingsSection.Feedback;
+        var page = settings.FeedbackScreen;
+        if (page.SendButton.IsEnabled) throw new InvalidOperationException("Пустое сообщение можно отправить.");
+        page.Add([() => Screenshot.FromFile(Path.Combine(folder, $"list-menu-{theme}.png")),
+            () => Screenshot.FromFile(Path.Combine(folder, $"call-prepare-{theme}.png"))]);
+        if (!page.SendButton.IsEnabled) throw new InvalidOperationException("Скриншот без текста нельзя отправить.");
+        page.MessageBox.Text = "Кнопка внизу списка не помещается, если сделать окно узким.";
+        await Task.Delay(100);
+        DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-{theme}.png"));
+        page.PreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-preview-{theme}.png"));
+        page.PreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        File.WriteAllBytes(Path.Combine(folder, "report.zip"), page.Report());
+        ((Button)((StackPanel)page.PictureList.Children[0]).Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-viewer-{theme}.png"));
+        if (!page.CloseViewer()) throw new InvalidOperationException("Скриншот не открылся крупно.");
+
+        // Noise does not compress: a big one must come out as a smaller JPEG, and the sixth must be refused.
+        var noise = new byte[3000 * 1500 * 4];
+        new Random(1).NextBytes(noise);
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3000, 1500, 96, 96, PixelFormats.Bgr32, null, noise, 3000 * 4)));
+        using var memory = new MemoryStream();
+        png.Save(memory);
+        var large = Screenshot.FromBytes(memory.ToArray());
+        if (large.Picture.PixelWidth > 2560 || large.Data.Length > AppSupport.Feedback.MaxPicture || AppSupport.Feedback.PictureType(large.Data) != "jpg")
+            throw new InvalidOperationException("Большая картинка не уменьшилась.");
+        CheckPhoto();
+        var size = (settings.Width, settings.Height);
+        (settings.Width, settings.Height) = (settings.MinWidth, settings.MinHeight);
+        page.Add([.. Enumerable.Repeat(() => large, 4)]);
+        await Task.Delay(100);
+        if (page.PictureList.Children.Count != 5 || page.Notice.Visibility != Visibility.Visible)
+            throw new InvalidOperationException("Шестой скриншот не остановлен.");
+        page.Scroll.ScrollToEnd();
+        DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-small-{theme}.png"));
+        (settings.Width, settings.Height) = size;
+    }
+
+    /// <summary>A photo taken with the phone on its side: it must stand upright and lose its notes.</summary>
+    private static void CheckPhoto()
+    {
+        var notes = new BitmapMetadata("jpg");
+        notes.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
+        notes.SetQuery("/app1/ifd/{ushort=271}", "SECRET-CAMERA");
+        var pixels = new byte[40 * 20 * 4];
+        for (var y = 0; y < 20; y++) for (var x = 0; x < 20; x++) pixels[(y * 40 + x) * 4 + 2] = 255; // The left half is red.
+        var jpeg = new JpegBitmapEncoder { QualityLevel = 100 };
+        jpeg.Frames.Add(BitmapFrame.Create(BitmapSource.Create(40, 20, 96, 96, PixelFormats.Bgr32, null, pixels, 160), null, notes, null));
+        using var memory = new MemoryStream();
+        jpeg.Save(memory);
+        var photo = Screenshot.FromBytes(memory.ToArray());
+        var top = new byte[4];
+        photo.Picture.CopyPixels(new Int32Rect(10, 5, 1, 1), top, 4, 0);
+        if (memory.ToArray().AsSpan().IndexOf("SECRET-CAMERA"u8) < 0 || photo.Data.AsSpan().IndexOf("SECRET-CAMERA"u8) >= 0)
+            throw new InvalidOperationException("Сведения о съёмке остались в картинке.");
+        if (photo.Picture.PixelWidth != 20 || photo.Picture.PixelHeight != 40 || top[2] < 200)
+            throw new InvalidOperationException("Фотография лежит на боку.");
+    }
+
     private static async Task WaitFor(Func<bool> ready, string message)
     {
         for (var i = 0; i < 100; i++)
@@ -138,7 +206,7 @@ public partial class OverlayWindow
 
 internal static class DemoSnapshot
 {
-    internal static void Save(Window window, string path)
+    internal static void Save(Window window, string path, FrameworkElement? popup = null)
     {
         window.UpdateLayout();
         var content = (FrameworkElement)window.Content;
@@ -150,6 +218,14 @@ internal static class DemoSnapshot
             context.DrawRectangle(window.Background, null, new Rect(0, 0, content.ActualWidth, content.ActualHeight));
         bitmap.Render(back);
         bitmap.Render(content);
+        if (popup != null)
+        {
+            var position = content.PointFromScreen(popup.PointToScreen(new Point()));
+            var layer = new DrawingVisual();
+            using (var context = layer.RenderOpen())
+                context.DrawRectangle(new VisualBrush(popup), null, new Rect(position, popup.RenderSize));
+            bitmap.Render(layer);
+        }
         var png = new PngBitmapEncoder();
         png.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path);

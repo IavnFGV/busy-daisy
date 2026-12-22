@@ -3,6 +3,7 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+from queue import SimpleQueue
 import subprocess
 import sys
 import threading
@@ -19,7 +20,7 @@ from diarization import Span
 from file_audio import AWAY, identify
 from file_jobs import FileJobs, KILLED
 from file_process import Worker, Workers
-from file_transcription import (DATABASE, Loaded, checkpoint, imported, rows_of, serve_files, status, store,
+from file_transcription import (DATABASE, Loaded, Numbers, checkpoint, find_speakers, imported, label, rows_of, serve_files, status, store,
                                 transcribe)
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
@@ -74,7 +75,8 @@ class FileTranscriptionTests(unittest.TestCase):
         self.folder = self.enterContext(workspace_temp())
         self.root = self.folder / 'archive'
         self.path = self.folder / 'Тест.wav'
-        soundfile.write(self.path, np.ones(39 * RATE, dtype=np.int16), RATE)
+        # Above the silence peak, or a new file is finished without recognition.
+        soundfile.write(self.path, np.full(39 * RATE, 1000, dtype=np.int16), RATE)
         self.settings = dict(diarization_models=True)
         self.events = Mirror()
         self.calls = Recordings(self.root, self.folder / 'settings.json')
@@ -506,6 +508,8 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         jobs.closed.set()
         jobs.thread.join(5)
         jobs.closed.clear()
+        # These tests drive recognition ticks directly, with media preparation already complete.
+        jobs.before_start = lambda folder: service.media_jobs.defer() or True
         return service, jobs
 
     def batch_paths(self):
@@ -660,9 +664,15 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(jobs.last['state'], 'waiting')
         self.assertEqual(jobs.folder.name, items[0]['call'])
         self.assertEqual(len(jobs.pending), 2)
+        interrupted = [item for item in self.events.work_updates
+                       if item['job'] == 'text' and item['call'] == items[0]['call'] and item['state'] == 'skipped']
+        self.assertEqual([item['reason'] for item in interrupted], ['busy'])
         jobs.live = False
         jobs.tick()
         self.assertEqual([entry.args[0].name for entry in jobs.start.call_args_list], [items[0]['call']] * 2)
+        restarted = [item for item in self.events.work_updates
+                     if item['job'] == 'text' and item['call'] == items[0]['call'] and item['state'] == 'working']
+        self.assertEqual([item['seq'] for item in restarted], [2, 2])
 
     def test_corrupt_checkpoint_does_not_block_queue_or_new_imports(self):
         service, jobs = self.manual_queue()
@@ -702,6 +712,8 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual(after['error'], self.events.state['file_job']['error'])
         self.assertIn('27', after['error']['message'])
         self.assertEqual({**after, 'error': None}, before)
+        text_work = [item for item in self.events.work_updates if item['job'] == 'text' and item['call'] == folder.name]
+        self.assertEqual((text_work[-1]['state'], text_work[-1]['reason']), ('failed', 'error'))
         self.assertTrue(service.command('list_calls', {}))
         self.assertEqual(self.events.state['calls'][0]['file']['state'], 'failed')
         self.assertEqual(self.events.state['calls'][0]['file']['error'], after['error'])
@@ -813,6 +825,86 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
                 self.assertEqual(service.utterances, before)
                 self.assertTrue(self.events.state['session']['read_only'])
 
+    def test_models_report_their_stages_while_loading_only(self):
+        import file_transcription
+
+        folder = self.make_import()
+        seen = []
+
+        def models(_):
+            for name in ('speech', 'text'):
+                file_transcription.report(name, 'loading', 0, 0)
+                seen.append(status(imported(folder))['stages'])
+                file_transcription.report(name, 'ready')
+            file_transcription.report('text', 'loading', 2, 5)  # Inside the throttle: not written yet, the state is kept.
+            return Speech(), Words()
+
+        self.assertEqual(transcribe(folder, self.settings, models=models, diarizer=lambda _: Speakers()), 0)
+        self.assertEqual(seen[0], [dict(id='speech', state='loading', done=0, total=0), dict(id='text', state='waiting', done=0, total=0)])
+        self.assertEqual(seen[1][0]['state'], 'ready')
+        self.assertEqual(seen[1][1]['state'], 'loading')
+        self.assertIsNone(status(imported(folder))['stages'])
+        self.assertNotIn('stages', imported(folder))
+        file_transcription.report('speech', 'loading')  # Nobody listens: nothing happens.
+
+    def test_loaded_models_do_not_publish_loading_stages(self):
+        first, second = self.make_import(), self.make_import()
+        loaded = Loaded(lambda _: (Speech(), Words()))
+        self.assertEqual(transcribe(first, self.settings, models=loaded.models, speech_only=True), 0)
+        data = imported(second)
+        data['stages'] = [dict(id='speech', state='loading', done=1, total=2)]
+        with store(second) as db:
+            checkpoint(db, data)
+        seen = []
+
+        def capture(db, state, rows=()):
+            seen.append('stages' in state)
+            checkpoint(db, state, rows)
+
+        with patch('file_transcription.checkpoint', side_effect=capture):
+            self.assertEqual(transcribe(second, self.settings, models=loaded.models, speech_only=True), 0)
+        self.assertTrue(seen)
+        self.assertFalse(any(seen))
+
+    def test_file_queue_reports_model_stages_from_first_cold_running_only(self):
+        _, jobs = self.manual_queue()
+        jobs.start = Workers(spawn=FakeWorker)
+        reports = Mock()
+        jobs.report = reports
+        first, second = self.make_import(), self.make_import()
+        jobs.enqueue(first, imported(first))
+        expected = [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
+        self.assertEqual(reports.call_args.args[0]['stages'], expected)
+        jobs.tick()
+        jobs.tick()  # The worker has not written its first checkpoint yet.
+        self.assertEqual(jobs.last['stages'], expected)
+        data = imported(first)
+        progress = [dict(expected[0], state='loading', done=1, total=2), expected[1]]
+        data['stages'] = progress
+        with store(first) as db:
+            checkpoint(db, data)
+        jobs.tick()
+        self.assertEqual(jobs.last['stages'], progress)
+        self.set_stage(first, 'speech')
+        jobs.tick()
+        self.assertIsNone(jobs.last['stages'])
+        self.complete(first, jobs.process)
+        jobs.tick()
+
+        reports.reset_mock()
+        data = imported(second)
+        data['stages'] = expected
+        with store(second) as db:
+            checkpoint(db, data)
+        jobs.enqueue(second, imported(second))
+        jobs.tick()
+        jobs.tick()
+        self.assertEqual(jobs.start.started, 1)
+        self.complete(second, jobs.process)
+        jobs.tick()
+        self.assertTrue(reports.call_args_list)
+        self.assertTrue(all(call.args[0]['stages'] is None for call in reports.call_args_list))
+
     def test_loading_speech_speakers_and_progress_are_durable_and_ordered(self):
         folder = self.make_import()
         seen = []
@@ -835,7 +927,7 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             capture('speakers')
             return Speakers()
 
-        self.assertEqual(transcribe(folder, self.settings, models=models, diarizer=diarizer), 0)
+        self.assertEqual(transcribe(folder, self.settings, models=models, diarizer=diarizer, second_pass=True), 0)
         self.assertEqual(list(dict.fromkeys(item['stage'] for item in seen)), ['loading', 'speech', 'speakers'])
         for item in seen:
             if item['stage'] == 'speech':
@@ -871,7 +963,7 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             return Watched()
 
         with patch('file_transcription.VOICES_REPORT_S', 0):
-            self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), diarizer=diarizer), 0)
+            self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), diarizer=diarizer, second_pass=True), 0)
         self.assertTrue(seen)
         self.assertEqual(seen, sorted(seen))
         self.assertGreater(seen[-1], 0)
@@ -882,6 +974,330 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             checkpoint(db, {**imported(folder), 'voices': RATE})
         self.assertIsNotNone(status(imported(folder))['progress'])
         self.assertEqual(transcribe(folder, self.settings, diarizer=diarizer), 0)
+
+    def test_find_speakers_preserves_rows_and_revises_stream(self):
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        rows = load_utterances(folder / 'session.json')
+        rows[0]['speaker_manual'] = True
+        rows[0]['speaker_id'] = 0
+        rows[0]['speaker'] = 'Manual'
+        rows[-1]['words'] = []  # Imported VD rows have no word timings.
+        write_transcript(folder, rows)
+        pieces = []
+
+        class Revised(Speakers):
+            def recluster(self):
+                return [Span(0, 39 * RATE, 7)]
+
+        loaded = Loaded()
+        loaded.models = Mock(side_effect=AssertionError('speech recognition'))
+        loaded.diarizer = lambda _: Revised()
+        replies = []
+        serve_files([json.dumps(dict(id=1, folder=str(folder), settings={}, find_speakers=True))],
+                    replies.append, loaded=loaded)
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        pieces = [reply['work'] for reply in replies[:-1]]
+        loaded.models.assert_not_called()
+        result = load_utterances(folder / 'session.json')
+        self.assertEqual(result[0], rows[0])
+        fields = ('text', 'words', 'start', 'end', 'speech_start', 'speech_end', 'utterance_id')
+        self.assertEqual([[row[key] for key in fields] for row in result],
+                         [[row[key] for key in fields] for row in rows])
+        self.assertTrue(any(piece.get('speakers') for piece in pieces[:-1]))
+        self.assertEqual(pieces[-1]['revise']['speakers'][0]['sign'], 'manual')
+        # The revised voice is one person, numbered by first appearance.
+        revised = {piece['speaker'] for piece in pieces[-1]['revise']['speakers'][1:]}
+        self.assertEqual(len(revised), 1)
+        self.assertIsNotNone(revised.pop())
+        before = (folder / 'session.json').read_bytes()
+        self.assertEqual(find_speakers(folder, self.settings, diarizer=Mock(side_effect=RuntimeError)), 1)
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+        self.assertEqual(imported(folder)['error']['code'], 'speakers')
+
+    def test_people_are_numbered_by_first_appearance(self):
+        numbers = Numbers()
+        row = dict(speaker_id=7, speaker='Собеседник 7?', speaker_level='weak')
+        self.assertEqual(numbers(row), dict(row, speaker_id=1, speaker='Собеседник 1?'))
+        self.assertEqual(numbers(dict(row, speaker_id=3, speaker_level='certain'))['speaker'], 'Собеседник 2')
+        self.assertEqual(numbers(row)['speaker_id'], 1)
+        nobody = dict(speaker_id=None, speaker='Не знаю', speaker_level='unknown')
+        self.assertIs(numbers(nobody), nobody)
+
+    def test_label_revises_on_the_way_only_when_pieces_are_shown(self):
+        class Revising(Speakers):
+            revision_due = True
+            calls = 0
+
+            def recluster(self):
+                Revising.calls += 1
+                return [Span(0, self.offset, 5)]
+
+        blocks = [np.ones(RATE, dtype=np.int16)] * 4
+        rows = [dict(start=0.0, end=4.0, words=[], track='file')]
+        with patch('file_transcription.REVISE_EVERY_S', 0):
+            seen = []
+            label(rows, iter(blocks), Revising(), pieces=lambda edge, timeline: seen.append(
+                {span.speaker for span in timeline.spans}), complete=lambda timeline: [])
+            self.assertGreater(Revising.calls, 1)
+            self.assertEqual(seen[0], {5})
+            Revising.calls = 0
+            label(rows, iter(blocks), Revising(), complete=lambda timeline: [])
+            self.assertEqual(Revising.calls, 1)
+
+    def test_new_file_streams_speakers_behind_text(self):
+        service, jobs = self.manual_queue()
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        process.poll.return_value = None
+        jobs.start = Mock(return_value=process)
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual([item['state'] for item in self.events.work_updates
+                          if item['job'] == 'speakers' and item['call'] == call], ['queued'])
+        replies = []
+        first_voice = threading.Event()
+
+        class WaitingWords(Words):
+            def decode(inner, samples, origin):
+                if inner.origins:
+                    self.assertTrue(first_voice.wait(5))
+                return super().decode(samples, origin)
+
+        def reply(item):
+            replies.append(item)
+            if item.get('work', {}).get('speakers'):
+                first_voice.set()
+
+        with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Speakers()):
+            serve_files([json.dumps(dict(id=1, folder=str(folder), settings=dict(diarization_models='fake')))],
+                        reply, loaded=Loaded(lambda _: (Speech(), WaitingWords()), lambda _: object()))
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        for reply in replies[:-1]:
+            process.work.put(dict(reply['work']))
+        process.poll.return_value = 0
+        jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call]
+        voices = [item for item in messages if item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in voices[:2]], ['queued', 'working'])
+        self.assertEqual(voices[1]['duration_s'], 39)
+        text_edge = 0
+        text_done = False
+        early = False
+        for reply in replies[:-1]:
+            item = reply['work']
+            if item['job'] == 'text':
+                text_edge = item.get('at_s', text_edge)
+                text_done |= item.get('state') == 'done'
+            elif 'at_s' in item:
+                self.assertLessEqual(item['at_s'], text_edge)
+                early |= bool(item.get('speakers')) and not text_done
+        self.assertTrue(early)
+        self.assertTrue(any(item.get('add', {}).get('speakers') for item in voices[2:-1]))
+        self.assertEqual(voices[-1]['state'], 'done')
+        self.assertEqual(voices[-1]['revise']['speakers'], [
+            dict(start_s=row['start'], end_s=row['end'], speaker=row['speaker_id'],
+                 sign='unknown' if row['speaker_id'] is None else 'weak' if row['speaker_level'] == 'weak' else 'sure')
+            for row in load_utterances(folder / 'session.json')])
+
+    def test_following_reader_waits_for_durable_edge_and_matches_second_pass(self):
+        from file_audio import BLOCK
+        reference, folder = self.make_import(), self.make_import()
+        first = threading.Event()
+        pcm = np.full(BLOCK, 1000, dtype=np.int16)
+        blocks = 39 * RATE // BLOCK
+
+        def reader(_):
+            return nullcontext((39, (pcm for _ in range(blocks))))
+
+        class Checked(Speakers):
+            def push(inner, block, final=False):
+                self.assertLessEqual(inner.offset + len(block), imported(folder)['done'])
+                yield from super().push(block, final)
+                if inner.offset:
+                    first.set()
+
+        class Slow(Words):
+            def decode(inner, samples, origin):
+                if inner.origins:
+                    self.assertTrue(first.wait(5))
+                return super().decode(samples, origin)
+
+        self.assertEqual(transcribe(reference, self.settings, reader=reader, models=lambda _: (Speech(), Words()),
+                                    diarizer=lambda _: Speakers(), second_pass=True), 0)
+        self.assertEqual(transcribe(folder, self.settings, reader=reader, models=lambda _: (Speech(), Slow()),
+                                    diarizer=lambda _: Checked()), 0)
+        self.assertIsNone(imported(folder)['error'])
+        self.assertEqual(load_utterances(folder / 'session.json'), load_utterances(reference / 'session.json'))
+
+    def test_following_silence_does_not_load_voices(self):
+        folder = self.make_import()
+        diarizer = Mock(side_effect=AssertionError('no speech'))
+
+        class Quiet(Speech):
+            def probabilities(self, samples):
+                return np.zeros(len(samples) // 160 + 1)
+
+        self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Quiet(), Words()), diarizer=diarizer), 0)
+        diarizer.assert_not_called()
+        self.assertEqual(load_utterances(folder / 'session.json'), [])
+
+    def test_following_parallel_windows_match_second_pass(self):
+        from diarization import OnlineDiarization
+        from file_audio import BLOCK
+        from test_diarization import AheadTests
+
+        reference, folder = self.make_import(), self.make_import()
+        pcm = np.concatenate([np.full(seconds * RATE, voice, dtype=np.int16)
+                              for seconds, voice in ((10, 1), (12, 2), (7, 1), (10, 2))])
+
+        def reader(_):
+            return nullcontext((39, (pcm[i:i + BLOCK] for i in range(0, len(pcm), BLOCK))))
+
+        for target, second_pass in ((reference, True), (folder, False)):
+            self.assertEqual(transcribe(target, self.settings, reader=reader, models=lambda _: (Speech(), Words()),
+                                        diarizer=lambda _: OnlineDiarization(AheadTests.Parallel()),
+                                        second_pass=second_pass), 0)
+            self.assertIsNone(imported(target)['error'])
+        expected = load_utterances(reference / 'session.json')
+        self.assertGreater(len({row['speaker_id'] for row in expected} - {None}), 1)
+        self.assertEqual(load_utterances(folder / 'session.json'), expected)
+
+    def test_following_interruption_after_voices_started_resumes_committed_text(self):
+        folder, reference = self.make_import(), self.make_import()
+        working = threading.Event()
+
+        def emit(piece):
+            if piece['job'] == 'speakers' and 'at_s' in piece:
+                working.set()
+
+        class StopWords(Words):
+            def decode(inner, samples, origin):
+                if inner.origins:
+                    self.assertTrue(working.wait(5))
+                    raise Interrupted()
+                return super().decode(samples, origin)
+
+        with self.assertRaises(Interrupted):
+            transcribe(folder, self.settings, models=lambda _: (Speech(), StopWords()),
+                       diarizer=lambda _: Speakers(), emit=emit)
+        self.assertTrue(working.is_set())
+        self.assertGreater(imported(folder)['done'], 0)
+        resumed = Words()
+        self.assertEqual(self.work(folder, resumed), 0)
+        self.assertNotIn(0, resumed.origins)
+        self.assertEqual(transcribe(reference, self.settings, models=lambda _: (Speech(), Words()),
+                                    diarizer=lambda _: Speakers(), second_pass=True), 0)
+        self.assertEqual(load_utterances(folder / 'session.json'), load_utterances(reference / 'session.json'))
+
+    def test_following_voice_model_loading_does_not_hold_text(self):
+        folder = self.make_import()
+        loading, finished = threading.Event(), threading.Event()
+
+        def diarizer(_):
+            loading.set()
+            self.assertTrue(finished.wait(5))
+            return Speakers()
+
+        class CheckedWords(Words):
+            def decode(inner, samples, origin):
+                if inner.origins:
+                    self.assertTrue(loading.wait(5))
+                return super().decode(samples, origin)
+
+        def emit(piece):
+            if piece['job'] == 'text' and piece['at_s'] == 39:
+                self.assertEqual(imported(folder)['stage'], 'speakers')
+                finished.set()
+
+        self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), CheckedWords()),
+                                    diarizer=diarizer, emit=emit), 0)
+        self.assertTrue(finished.is_set())
+        self.assertIsNone(imported(folder)['error'])
+
+    def test_new_silent_file_skips_speakers(self):
+        service, jobs = self.manual_queue()
+        call = service.import_file(str(self.path))['call']
+        jobs.start = Mock(side_effect=AssertionError('silent file started'))
+        with patch('file_jobs.no_speech', return_value='silence'):
+            jobs.tick()
+        messages = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([item['state'] for item in messages], ['queued', 'skipped'])
+        self.assertEqual(messages[-1]['reason'], 'silence')
+        jobs.start.assert_not_called()
+
+    def test_new_file_speakers_retry_then_fail(self):
+        service, jobs = self.manual_queue()
+        first, second = Mock(), Mock()
+        for process in (first, second):
+            process.worker = process
+            process.work = SimpleQueue()
+            process.poll.return_value = None
+        first.kill.side_effect = lambda: setattr(first.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[first, second])
+        call = service.import_file(str(self.path))['call']
+        folder = self.root / call
+        jobs.tick()
+        self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), Words()), speech_only=True), 0)
+        first.work.put(dict(call=call, job='text', state='done'))
+        first.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        jobs.live = False
+        jobs.tick()
+        second.work.put(dict(call=call, job='speakers', state='working', duration_s=39))
+        self.assertEqual(transcribe(folder, self.settings, diarizer=Mock(side_effect=RuntimeError)), 0)
+        second.poll.return_value = 0
+        jobs.tick()
+        voices = [item for item in self.events.work_updates if item['call'] == call and item['job'] == 'speakers']
+        self.assertEqual([(item['state'], item.get('reason'), item['seq']) for item in voices],
+                         [('queued', None, 1), ('working', None, 2), ('skipped', 'busy', 3),
+                          ('queued', None, 1), ('working', None, 2), ('failed', 'error', 3)])
+        self.assertEqual(imported(folder)['stage'], 'done')
+        self.assertEqual(imported(folder)['error']['code'], 'speakers')
+
+    def test_find_speakers_command_and_live_retry(self):
+        service, jobs = self.manual_queue()
+        service.media_jobs.closed.set()
+        service.media_jobs.thread.join(5)
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        self.assertTrue(service.open_call(folder.name))
+        first, second = Mock(), Mock()
+        for process in (first, second):
+            process.worker = process
+            process.work = SimpleQueue()
+            process.poll.return_value = None
+        first.kill.side_effect = lambda: setattr(first.poll, 'return_value', KILLED)
+        jobs.start = Mock(side_effect=[first, second])
+        self.assertTrue(service.command('find_speakers', dict(call=folder.name)))
+        with self.assertRaises(CommandError) as error:
+            service.find_speakers(folder.name)
+        self.assertEqual(error.exception.code, 'busy')
+        jobs.tick()
+        with jobs.live_start():
+            jobs.tick()
+        self.assertTrue(any(item['state'] == 'skipped' and item['reason'] == 'busy'
+                            for item in self.events.work_updates))
+        jobs.live = False
+        jobs.tick()
+        self.assertEqual(jobs.start.call_count, 2)
+        piece = dict(start_s=0, end_s=1, speaker=1, sign='sure')
+        second.work.put(dict(call=folder.name, job='speakers', at_s=1, speakers=[piece]))
+        second.work.put(dict(call=folder.name, job='speakers', revise={'speakers': [piece]}))
+        second.poll.return_value = 0
+        jobs.tick()
+        last = [item for item in self.events.work_updates if item['job'] == 'speakers'][-1]
+        self.assertEqual(last['state'], 'done')
+        self.assertEqual(last['revise'], {'speakers': [piece]})
+        self.assertTrue(any(item['call'] == folder.name and 'parts' in item for item in self.events.call_updates))
+        self.path.unlink()
+        with self.assertRaises(CommandError) as error:
+            service.find_speakers(folder.name)
+        self.assertEqual(error.exception.code, 'unavailable')
 
     def test_interrupted_model_loading_can_resume_old_and_new_checkpoints(self):
         for stage in ('loading', 'speech'):
@@ -977,7 +1393,7 @@ os._exit(0)
         replies = []
         serve_files([json.dumps(dict(id=i, folder=str(folder), settings={})) for i, folder in enumerate(folders)], replies.append,
                     loaded=Loaded(models, lambda _: None))
-        self.assertEqual(replies, [dict(id=i, code=0) for i in range(3)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=i, code=0) for i in range(3)])
         self.assertEqual(len(loads), 1)
         expected = load_utterances(reference / 'session.json')
         for folder in folders:
@@ -999,7 +1415,7 @@ os._exit(0)
         with patch('file_transcription.OnlineDiarization', side_effect=lambda *_, **__: Broken()):
             serve_files([json.dumps(dict(id=i, folder=str(folder), settings=dict(diarization_models='x')))
                          for i, folder in enumerate(folders)], replies.append, loaded=loaded)
-        self.assertEqual(replies, [dict(id=i, code=0) for i in range(2)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=i, code=0) for i in range(2)])
         self.assertEqual(len(made), 2)
         self.assertEqual(imported(folders[1])['error']['code'], 'speakers')
 
@@ -1028,7 +1444,7 @@ os._exit(0)
 
         for folder in references:
             self.assertEqual(transcribe(folder, self.settings, models=lambda _: (Speech(), ContentWords()),
-                                       diarizer=lambda _: ContentSpeakers()), 0)
+                                       diarizer=lambda _: ContentSpeakers(), second_pass=True), 0)
         labeling, recognizing, release = (threading.Event() for _ in range(3))
         active = set()
         guard = threading.Lock()
@@ -1082,8 +1498,11 @@ os._exit(0)
                 finally:
                     release.set()
                 task.result(timeout=10)
-        self.assertEqual(sorted(replies, key=lambda reply: reply['id']),
+        self.assertEqual(sorted((reply for reply in replies if 'id' in reply), key=lambda reply: reply['id']),
                          [dict(id=i, code=0) for i in range(3)])
+        for folder in folders:
+            self.assertTrue(any(reply.get('work', {}).get('call') == folder.name and
+                                reply['work'].get('speakers') for reply in replies))
         for folder, reference in zip(folders, references):
             self.assertEqual(load_utterances(folder / 'session.json'),
                              load_utterances(reference / 'session.json'))
@@ -1100,7 +1519,7 @@ os._exit(0)
         requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
                     for i, folder in enumerate((first, second), 1)]
         serve_files(requests, replies.append, work=work, loaded=Loaded(lambda _: (Speech(), Words())))
-        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=1), dict(id=2, code=0)])
         self.assertEqual(imported(first)['stage'], 'speakers')
         self.assertEqual(imported(second)['stage'], 'done')
 
@@ -1121,7 +1540,7 @@ os._exit(0)
         requests = [json.dumps(dict(id=i, folder=str(folder), settings={}))
                     for i, folder in enumerate((first, second), 1)]
         serve_files(requests, replies.append, work=work, loaded=loaded)
-        self.assertEqual(replies, [dict(id=1, code=1), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=1), dict(id=2, code=0)])
 
     def test_pipeline_replies_out_of_order_when_speech_fails(self):
         first, second = [self.make_import() for _ in range(2)]
@@ -1140,6 +1559,8 @@ os._exit(0)
             return transcribe(folder, settings, speech_only=speech_only, **models)
 
         def reply(result):
+            if 'id' not in result:
+                return
             replies.append(result)
             if result['id'] == 2:
                 failure.set()
@@ -1236,7 +1657,7 @@ os._exit(0)
             finally:
                 release.set()
             task.result(timeout=10)
-        self.assertEqual(replies, [dict(id=1, code=0), dict(id=2, code=0)])
+        self.assertEqual([reply for reply in replies if 'id' in reply], [dict(id=1, code=0), dict(id=2, code=0)])
         with recording_lock(second) as free:
             self.assertTrue(free)
 
@@ -1506,6 +1927,16 @@ os._exit(ft.run_worker())
         rows = [load_utterances(self.root / item['call'] / 'session.json') for item in items]
         self.assertEqual(rows[0], rows[1])
         self.assertEqual(rows[0], rows[2])
+        for item, transcript in zip(items, rows):
+            messages = [work for work in self.events.work_updates
+                        if work['call'] == item['call'] and work['job'] == 'text']
+            self.assertTrue(any(message['state'] == 'working' for message in messages))
+            self.assertEqual(messages[-1]['state'], 'done')
+            self.assertEqual([piece for message in messages for piece in message.get('add', {}).get('text', [])],
+                             [dict(start_s=row['start'], end_s=row['end']) for row in transcript])
+            for message in messages:
+                if 'add' in message:
+                    self.assertEqual(set(message['add']), {'text'})
         worker = workers.parked
         self.assertEqual(worker.pid, int(pids[0]))
         workers.idle_s = 0
@@ -1560,6 +1991,7 @@ class WorkerPoolTests(unittest.TestCase):
         workers = self.pool()
         for folder in ('a', 'b', 'c'):
             job = workers(folder, dict(device='NPU'))
+            self.assertEqual(job.cold, folder == 'a')
             job.worker.results[job.request[0]] = 0
             self.assertEqual(job.poll(), 0)
             job.close()
@@ -1582,6 +2014,7 @@ class WorkerPoolTests(unittest.TestCase):
         job.close()
         self.assertTrue(self.spawned[0].closed)
         job = workers('b', {})
+        self.assertTrue(job.cold)
         job.stop_group()
         job.kill()
         self.assertEqual(job.poll(), KILLED)
@@ -1590,7 +2023,7 @@ class WorkerPoolTests(unittest.TestCase):
         job = workers('c', {})
         job.worker.results[job.request[0]] = 0
         job.close()
-        workers('d', dict(device='CPU'))
+        self.assertTrue(workers('d', dict(device='CPU')).cold)
         self.assertTrue(self.spawned[2].closed)
         self.assertEqual(len(self.spawned), 4)
 

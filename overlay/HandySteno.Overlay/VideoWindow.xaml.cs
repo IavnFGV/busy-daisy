@@ -18,6 +18,7 @@ public partial class VideoWindow : Window
     {
         (this.client, this.listening) = (client, listening);
         InitializeComponent();
+        Native.ThemeFrame(this);
         Player.Use(listening, client, showVideo: false);
         listening.Changed += Draw;
         client.PropertyChanged += ClientChanged;

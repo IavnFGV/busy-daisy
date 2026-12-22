@@ -6,6 +6,20 @@ namespace HandySteno.Tests;
 
 public sealed class PlayerTests
 {
+    [Theory]
+    [InlineData(759, true)]
+    [InlineData(760, false)]
+    [InlineData(1180, false)]
+    public void ReadingColumns(double width, bool narrow) => Assert.Equal(narrow, PlayerPlan.NarrowReading(width));
+
+    [Theory]
+    [InlineData(false, false, true, true, true)]
+    [InlineData(true, false, true, true, false)]
+    [InlineData(false, true, true, true, false)]
+    [InlineData(false, false, false, true, false)]
+    [InlineData(false, false, true, false, false)]
+    public void PlayerKeysRespectFocus(bool modified, bool editing, bool focused, bool playable, bool expected) =>
+        Assert.Equal(expected, PlayerPlan.AcceptKeys(modified, editing, focused, playable));
     private static FeedRow Row(int utterance, double start, double? end, int? speaker = 1, string track = Tracks.System, int offset = 0) =>
         new(utterance, track, start, new Part(offset, start, end, "слова", speaker, "Вера", "certain", null, false, false, false, false));
 
@@ -95,6 +109,35 @@ public sealed class PlayerTests
         Assert.Equal(0, PlayerPlan.Voice(Talk, 7));
         Assert.Null(PlayerPlan.Voice(Talk, 11)); // A pause between replies.
         Assert.Equal(3, PlayerPlan.Voice(Talk, 16));
+    }
+
+    [Fact]
+    public void GardenUsesFeedTimesAndSpeakers()
+    {
+        var mine = Row(1, 2, 4, speaker: null, track: Tracks.Mic) with { StartS = 30 };
+        var unknown = Row(2, 5, null, speaker: null);
+        var manual = Row(3, 10, 12, speaker: 2);
+        manual = manual with { Part = manual.Part with { Manual = true } };
+        var weak = Row(4, 14, 15, speaker: 3);
+        weak = weak with { Part = weak.Part with { Certainty = "weak" } };
+        var overlap = Row(5, 16, 17, speaker: 2);
+        overlap = overlap with { Part = overlap.Part with { Overlap = true } };
+        Assert.Equal(new WorkSpeakerPiece[]
+        {
+            new(32, 34, 0, null, WorkSigns.Sure),
+            new(5, 40, null, null, WorkSigns.Unknown),
+            new(10, 12, 2, null, WorkSigns.Manual),
+            new(14, 15, 3, null, WorkSigns.Weak),
+            new(16, 17, 2, null, WorkSigns.Overlap)
+        }, PlayerPlan.GardenSpeakers([mine, unknown, manual, weak, overlap], 40));
+    }
+
+    [Fact]
+    public void UnrollRequiresReadyLoudness()
+    {
+        Assert.False(PlayerPlan.PlaysUnroll(null));
+        Assert.False(PlayerPlan.PlaysUnroll([]));
+        Assert.True(PlayerPlan.PlaysUnroll([0]));
     }
 
     [Fact]

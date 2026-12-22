@@ -28,6 +28,7 @@ NAME = re.compile(r'\d{8}-\d{6}-\d{9}')
 HEADER = 44  # Of our own WAV files.
 PREVIEW = 600
 MINUTES_MAX = 4 << 20
+SILENCE_PEAK = 0.01
 SOUND = [f'{track}.wav' for track in TRACKS]
 GONE = 'sound.json'  # Left in place of the sound: how long the call was.
 DAY = 24 * 3600
@@ -71,6 +72,41 @@ def first_words(folder):
     return words[:200] or None
 
 
+def has_utterances(folder, info):
+    """Cheap check for the list: session.txt has one line per utterance."""
+    entry = info.get('session.txt')
+    if entry is not None:
+        return entry.st_size > 0
+    entry = info.get('session.json')
+    if entry is None or is_away(entry):
+        return False
+    try:
+        with (folder / 'session.json').open('rb') as file:
+            head = file.read(PREVIEW).decode('utf-8', errors='ignore')
+    except OSError:
+        return False
+    match = re.search(r'"utterances"\s*:\s*\[', head)
+    return bool(match and not re.match(r'\s*\]', head[match.end():]))
+
+
+def no_speech(folder, info=None, *, media=None, ready=None):
+    """None when the recording has speech or is not ready; otherwise why speech is missing."""
+    info = files(folder) if info is None else info
+    if ready is None:
+        ready = 'session.json' in info and JOURNAL not in info
+        if ready and DATABASE in info:
+            data = imported(folder)
+            ready = bool(data and data['stage'] == 'done')
+    if not ready or has_utterances(folder, info):
+        return None
+    if media is None:
+        media = {} if any(is_away(item) for item in info.values()) else read_media(folder)
+    loudness = media.get('loudness') or []
+    if not loudness:
+        return 'unknown'
+    return 'silence' if max(loudness) < SILENCE_PEAK else 'sound'
+
+
 def file_details(folder):
     data = imported(folder)
     return file_view(data) if data is not None else None
@@ -94,8 +130,10 @@ def describe(folder):
                     from_file=DATABASE in info)
         call.update(title=None, kind='audio' if DATABASE in info else 'call', marked=False)
         call.update(parts=[], frames=[])
+        media = {}
         if not call['away']:
-            call.update(read_media(folder, summary=True))
+            media = read_media(folder)
+            call.update(parts=media['parts'], frames=media['frames'])
         with suppress(OSError, ValueError, sqlite3.Error):
             if not call['away']:
                 call.update(read_info(folder, from_file=DATABASE in info))
@@ -109,6 +147,10 @@ def describe(folder):
             if name in info and not is_away(info[name]) and (name != 'minutes.json' or sizes[name] < MINUTES_MAX):
                 with suppress(OSError, ValueError, KeyError, TypeError):
                     call[field] = read(folder)
+        ready = 'session.json' in info and JOURNAL not in info
+        if ready and call['from_file']:
+            ready = bool(call.get('file') and call['file'].get('stage') == 'done')
+        call['no_speech'] = no_speech(folder, info, media=media, ready=ready)
         return call
     return None
 
@@ -152,32 +194,44 @@ def restore_recycled(folder, _deleted_at=None):
     """The newest item deleted from this place under this name, never over an existing folder."""
     if folder.exists():
         raise OSError('Folder already exists')
-    env = {**os.environ, 'STENO_RESTORE_PATH': str(folder)}
+    restore_all_recycled([folder])
+    if not folder.is_dir():
+        raise OSError('Folder was not restored')
+
+
+def restore_all_recycled(folders):
+    """One pass over the recycle bin for all of them. The caller checks which folders are back."""
     script = r"""
 $ErrorActionPreference = 'Stop'
-$path = $env:STENO_RESTORE_PATH
+$wanted = @{}
+foreach ($path in ([Console]::In.ReadToEnd() | ConvertFrom-Json)) {
+    if (-not (Test-Path -LiteralPath $path)) { $wanted[$path] = $null }
+}
 $bin = (New-Object -ComObject Shell.Application).NameSpace(10)
 # The shell may give the date in UTC or local time: take the newest match instead of comparing.
-$found = @($bin.Items() | Where-Object {
-    $_.IsFolder -and $_.ExtendedProperty('System.Recycle.DeletedFrom') -eq [IO.Path]::GetDirectoryName($path) -and
-    $_.Name -eq [IO.Path]::GetFileName($path)
-} | Sort-Object { [datetime]$_.ExtendedProperty('System.Recycle.DateDeleted') } -Descending)
-if ($found.Count -lt 1 -or (Test-Path -LiteralPath $path)) { exit 1 }
-$found[0].InvokeVerb('undelete')
+foreach ($item in @($bin.Items())) {
+    if (-not $item.IsFolder) { continue }
+    $path = [string]$item.ExtendedProperty('System.Recycle.DeletedFrom') + '\' + $item.Name
+    if (-not $wanted.ContainsKey($path)) { continue }
+    $date = [datetime]$item.ExtendedProperty('System.Recycle.DateDeleted')
+    if ($null -eq $wanted[$path] -or $wanted[$path].Date -lt $date) { $wanted[$path] = @{ Item = $item; Date = $date } }
+}
+foreach ($path in @($wanted.Keys)) {
+    if ($null -eq $wanted[$path]) { $wanted.Remove($path); continue }
+    try { $wanted[$path].Item.InvokeVerb('undelete') } catch { $wanted.Remove($path) }
+}
 for ($i = 0; $i -lt 100; $i++) {
-    if (Test-Path -LiteralPath $path -PathType Container) { exit 0 }
+    if (-not @($wanted.Keys | Where-Object { -not (Test-Path -LiteralPath $_ -PathType Container) }).Count) { exit 0 }
     Start-Sleep -Milliseconds 100
 }
 exit 1
 """
     try:
         subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
-                       env=env, check=True, timeout=20, creationflags=subprocess.CREATE_NO_WINDOW,
-                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                       input=json.dumps([str(folder) for folder in folders]).encode('ascii'), timeout=20 + len(folders),
+                       creationflags=subprocess.CREATE_NO_WINDOW, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     except (subprocess.SubprocessError, OSError) as error:
         raise OSError('Recycle restore failed') from error
-    if not folder.is_dir():
-        raise OSError('Folder was not restored')
 
 
 def erase(path):

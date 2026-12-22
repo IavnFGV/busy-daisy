@@ -1,0 +1,2254 @@
+<!doctype html>
+<html lang="ru" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ромашка пашет громкость</title>
+<style>
+:root {
+  color-scheme: light;
+  --paper: #fbfaf8; --raised: #fff; --ink: #171513;
+  --muted: #635d57; --line: #dedad5; --accent: #2b46c4;
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #1d1c1b; --raised: #272625; --ink: #f6f3ef;
+  --muted: #b3aba3; --line: #47433f; --accent: #9db0ff;
+}
+* { box-sizing: border-box; }
+body {
+  margin: 0; padding: 28px; background: var(--paper); color: var(--ink);
+  font: 15px "Segoe UI Variable", "Segoe UI", sans-serif;
+}
+main { max-width: 1260px; margin: auto; }
+h1 { margin: 0 0 20px; font-size: 24px; font-weight: 600; }
+h2 { font-size: 15px; font-weight: 500; color: var(--muted); margin: 26px 0 8px; }
+.controls { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 18px; }
+label { display: grid; gap: 5px; font-size: 13px; color: var(--muted); }
+select, button {
+  font: inherit; font-size: 15px; height: 36px; border-radius: 9px;
+  padding: 0 12px; border: 1px solid var(--line); background: var(--raised); color: var(--ink);
+}
+button { background: var(--accent); color: var(--paper); border: 0; cursor: pointer; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.check { display: flex; align-items: center; min-height: 36px; gap: 6px; }
+input { accent-color: var(--accent); }
+.preview { overflow-x: auto; }
+canvas { display: block; background: var(--raised); }
+#large { width: 1260px; height: 396px; border-radius: 14px; }
+.window { width: 420px; border-radius: 14px; overflow: hidden; background: var(--raised); }
+#small { width: 420px; height: 132px; }
+#status { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 13px 10px; height: 30px; font-size: 13px; color: var(--muted); }
+.speaker-check { display: inline-flex; align-items: center; gap: 6px; flex: none; cursor: pointer; }
+.speaker-check input { appearance: none; width: 14px; height: 14px; margin: 0; border: 1px solid var(--line); border-radius: 3px; background: var(--raised); display: grid; place-items: center; cursor: pointer; }
+.speaker-check input:checked { background: var(--accent); border-color: var(--accent); }
+.speaker-check input:checked::after { content: ""; width: 7px; height: 4px; border: solid white; border-width: 0 0 2px 2px; transform: translateY(-1px) rotate(-45deg); }
+.speaker-check:has(input:disabled) { opacity: .5; cursor: default; }
+.plot { position: relative; width: max-content; }
+.pause-note { position: absolute; left: 14px; bottom: 10px; font-size: 12px; color: var(--muted); pointer-events: none; }
+.flower-hit { position: absolute; transform: translate(-50%, -50%); background: transparent; padding: 0; border-radius: 4px; }
+.speaker-menu { position: fixed; z-index: 2; padding: 5px; background: var(--raised); border: 1px solid var(--line); border-radius: 9px; box-shadow: 0 5px 16px #0002; }
+.speaker-menu button { display: flex; align-items: center; gap: 8px; width: 100%; background: transparent; color: var(--ink); text-align: left; }
+.speaker-menu button:hover, .speaker-menu button:focus-visible { background: var(--paper); }
+#legend { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; min-height: 30px; font-size: 13px; color: var(--muted); }
+#legend span { display: inline-flex; gap: 5px; align-items: center; }
+.speaker-icon { display: inline-block; background: transparent; flex: none; }
+</style>
+</head>
+<body>
+<main>
+<h1>Ромашка пашет громкость</h1>
+<div class="controls">
+  <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+  <label>Сцена<select id="scene"><option value="loudness">Только громкость</option><option value="voices" selected>Громкость и голоса</option></select></label>
+  <label>Звук<select id="sound">
+    <option value="silence">Тишина</option><option value="quiet">Тихо</option>
+    <option value="medium">Средне</option><option value="loud">Громко</option>
+    <option value="jumps">Скачки</option><option value="speech" selected>Обычная речь</option>
+  </select></label>
+  <label>Трава<select id="grass"><option value="blades" selected>Травинки</option><option value="ears">Колоски</option><option value="straight">Ровно</option></select></label>
+  <label>Длительность работы<select id="duration">
+    <option value="2">2 с</option><option value="4">4 с</option>
+    <option value="8" selected>8 с</option><option value="20">20 с</option>
+  </select></label>
+  <label>Голоса<select id="voice-density"><option value="normal">Обычно</option><option value="dense" selected>Тесно</option></select></label>
+  <label>Собеседников<select id="speaker-count"><option value="3" selected>3</option><option value="5">5</option><option value="7">7</option></select></label>
+  <label>Ширина окна<select id="width"><option value="372">372 px</option><option value="420" selected>420 px</option><option value="900">900 px</option></select></label>
+  <label class="check"><input id="reduced" type="checkbox">Анимации Windows выключены</label>
+  <button id="restart">Пахать заново</button>
+</div>
+<h2>Увеличение ×3</h2>
+<div class="preview"><div class="plot"><canvas id="large" width="1260" height="396" aria-label="Увеличенная шкала громкости"></canvas><div id="pause-note" class="pause-note" hidden></div></div></div>
+<h2>Настоящий размер</h2>
+<div class="preview"><div class="window">
+  <div class="plot"><canvas id="small" width="420" height="132" aria-label="Шкала громкости записи"></canvas></div>
+  <div id="status">
+    <span id="status-text">Считаю громкость · 0:00 из 40:00</span>
+    <label class="speaker-check"><input id="speakers" type="checkbox" checked>Собеседники</label>
+  </div>
+</div></div>
+<div id="legend" aria-label="Собеседники"></div>
+<div id="speaker-menu" class="speaker-menu" hidden></div>
+</main>
+<script>
+'use strict';
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, TOTAL = 2400, N = 24, TAIL = TAU * 15 / N;
+const ROW_STEP = 16, ROWS = 4, ROW_TIME = .3;
+const ROW_ROOM = (ROWS - 1) * ROW_STEP;
+const LEFT = 13, GROUND = 48 + ROW_ROOM, ROLL_R = 8.5, CANVAS_H = 84 + ROW_ROOM;
+let canvasWidth = 420, RIGHT = canvasWidth - 40, SPAN = RIGHT - LEFT;
+const SAMPLES = 1000, BAR_STEP = 2, BAR_WIDTH = 1.5, HOLD = .12, SPLIT = .23, MORPH = .4, BUILD = .55, MELT = .3, REWIND = .45;
+const FOLD = HOLD + MORPH + BUILD;
+const GARDENER_MORPH = .45, BOARD = .25, EXIT = .18;
+const LIFT = .18, TURN = .18, RETURN_TRAVEL = 2.1, DROP = .25, GROW = .4;
+const DRIVE_START = BOARD + LIFT + TURN;
+const WATER_TILT = .15, WET_TIME = .8;
+const RIBBON = GROUND - 21;
+const OPEN_SETTLE = .25, OPEN_GROW = .23, OPEN_SEPARATION = 90;
+const VOICE_FOLD = HOLD + SPLIT + OPEN_GROW + GARDENER_MORPH + OPEN_SETTLE;
+const openingTime = () => state.voices ? VOICE_FOLD : FOLD;
+const SIGN_CUT = .45, SIGN_GROW = .45;
+const GRASS_SHAKE = .45, GRASS_RADIUS = 24, GRASS_DELAY = .006, GRASS_ANGLE = Math.PI / 30;
+const SHAKE = .65, CREST_WIDTH = .4, SETTLE = .18, PULL = .15, FLOWER_Y = GROUND - 26;
+const PLANT = .15, PLANT_RECOVER = .04, HANDLE_TIME = .25;
+const SILENT = .03, SILENCE_TIME = 5, LOOK_TIME = 1.5, LOOK_COOLDOWN = 3;
+const SMOKING_TIME = 20, SMOKING_MIN = 2.4, SMOKING_COOLDOWN = 4, EXTINGUISH = .2;
+const PAL = {
+  light: { accent: '#2b46c4', to: '#00808c', rest: '#635d57', s: ['#2b46c4', '#00808c', '#b53700', '#7a3db8', '#8a6d00', '#b0306a', '#2f7d32'] },
+  dark: { accent: '#9db0ff', to: '#63d6d6', rest: '#b3aba3', s: ['#9db0ff', '#63d6d6', '#ff8a5c', '#c59bff', '#e0c060', '#ff8fc0', '#8fd694'] }
+};
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+const easeOut = p => 1 - (1 - p) ** 3;
+const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
+const turn = (a, b) => ((b - a + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
+const ray = (x, y, a, h, w) => ({ x, y, a, h, w });
+const radial = (x, y, a, inner, outer, w) => {
+  const m = (inner + outer) / 2;
+  return ray(x + Math.sin(a) * m, y - Math.cos(a) * m, a - Math.PI / 2, (outer - inner) / 2, w);
+};
+const fly = (a, b, p, bow = 0) => ray(
+  lerp(a.x, b.x, p), lerp(a.y, b.y, p) - bow * 4 * p * (1 - p),
+  a.a + turn(a.a, b.a) * p, lerp(a.h, b.h, p), lerp(a.w, b.w, p));
+const decode = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+  .map(v => v <= 10 ? v / (255 * 12.92) : ((v / 255 + .055) / 1.055) ** 2.4);
+const encode = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+const ink = c => 'rgb(' + c.map(encode).join(',') + ')';
+const mixC = (a, b, p) => a.map((v, i) => lerp(v, b[i], p));
+const timeText = s => Math.floor(s / 60) + ':' + String(Math.floor(s % 60)).padStart(2, '0');
+
+const preferred = matchMedia('(prefers-reduced-motion: reduce)');
+let colors, palette;
+let state, raf = 0, last = 0, paused = false, pauseText = '', holdStage = false, stageEnded = false;
+const SEEK_DT = 1 / 60;
+const reducedMotion = () => $('reduced').checked || preferred.matches;
+function speakerHex(number) {
+  if (palette.s[number - 1]) return palette.s[number - 1];
+  const hue = (number * 137.508) % 360;
+  const light = $('theme').value === 'light';
+  // Convert the extra palette entries to hex for the existing linear RGB mixer.
+  const l = light ? .36 : .73, a = .55 * Math.min(l, 1 - l);
+  return '#' + [0, 8, 4].map(n => {
+    const k = (n + hue / 30) % 12;
+    return Math.round(255 * (l - a * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, '0');
+  }).join('');
+}
+
+function restyle() {
+  const theme = $('theme').value;
+  document.documentElement.dataset.theme = theme;
+  palette = PAL[theme];
+  colors = { a: decode(palette.accent), b: decode(palette.to), rest: decode(palette.rest), speakers: palette.s.map(decode) };
+  updateLegend();
+  closeMenu();
+  paint();
+}
+
+function daisyRays(x, y, theta = 0) {
+  return Array.from({ length: N }, (_, i) => {
+    const local = TAIL + TAU * i / N;
+    const peak = crest(local);
+    return radial(x, y, local + theta, 4.9 - .3 * peak, 6.6 + 1.35 * peak, 1.1);
+  });
+}
+function daisyTail(x, y, theta = 0) {
+  return radial(x, y, TAIL + theta, 9.5, 12, 1.4);
+}
+// Each original ray keeps its identity throughout the transformation.
+const HUB_RAYS = [20, 21, 22, 23];
+const RIM_RAYS = Array.from({ length: 12 }, (_, i) => i);
+const SPOKE_RAYS = Array.from({ length: N }, (_, i) => i)
+  .filter(i => !RIM_RAYS.includes(i) && !HUB_RAYS.includes(i));
+function wheelRays(x, y, theta) {
+  return Array.from({ length: N }, (_, i) => {
+    const rim = RIM_RAYS.indexOf(i);
+    if (rim >= 0) {
+      const a = TAIL + TAU * rim / 12 + theta;
+      return ray(x + Math.sin(a) * 7.6, y - Math.cos(a) * 7.6, a, 1.55, 1.4);
+    }
+    const hub = HUB_RAYS.indexOf(i);
+    if (hub >= 0) {
+      const a = theta + TAU * hub / 4;
+      return ray(x + Math.sin(a) * 1.15, y - Math.cos(a) * 1.15, a, 1.05, 1);
+    }
+    const a = TAIL + TAU * SPOKE_RAYS.indexOf(i) / 8 + theta;
+    return radial(x, y, a, 2.1, 6.65, 1.15);
+  });
+}
+function rayProgress(progress, i) {
+  return ease(clamp((progress - .52 * i / (N - 1)) / .48));
+}
+function morphWheel(x, y, theta, progress) {
+  const daisy = daisyRays(x, y, theta), wheel = wheelRays(x, y, theta);
+  return daisy.map((r, i) => fly(r, wheel[i], rayProgress(progress, i), 2.5));
+}
+function wheelY() { return GROUND - ROLL_R; }
+const REST_DEPTH = 0;
+function plow(x, depth) {
+  const d = state.voices ? (depth < .035 ? -2.5 : lerp(-2.5, 12, depth))
+    : depth < .08 ? lerp(-2.5, 0, depth / .08) : 12 * (depth - .08) / .92;
+  const hitchX = x - 7, hitchY = GROUND - 10;
+  const angle = Math.PI - Math.asin(clamp((10 + d) / Math.hypot(-8, 18), -1, 1)) - Math.atan2(18, -8);
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return { hitchX, hitchY, angle,
+    standX: hitchX - 5 * c - 2 * s, standY: hitchY - 5 * s + 2 * c,
+    tipX: hitchX - 8 * c - 18 * s, tipY: hitchY - 8 * s + 18 * c };
+}
+function plowStand(x, level, frame) {
+  const p = plow(x, level);
+  const q = clamp(11 * ease(frame) / Math.hypot(5, 2));
+  const startX = lerp(p.hitchX, p.standX, q), startY = lerp(p.hitchY, p.standY, q);
+  const dx = lerp(-3, p.tipX - p.standX, q), dy = lerp(0, p.tipY - p.standY, q);
+  return ray(startX + dx / 2, startY + dy / 2, Math.atan2(dy, dx), Math.hypot(dx, dy) / 2, 1.8);
+}
+function tractorColor() {
+  return ink(mixC(colors.a, colors.b, .5 + .5 * Math.sin(state.colorPhase)));
+}
+
+// Reveal the outline along its length with a rounded leading end.
+function outline(g, d, length, progress, color, width = 1.8) {
+  if (progress <= 0) return;
+  g.save();
+  g.globalAlpha = ease(progress);
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  if (progress < 1) g.setLineDash([length * ease(progress), 1000]);
+  g.stroke(new Path2D(d));
+  g.restore();
+}
+function drawWheel(g, x, y, r, angle, progress, color) {
+  outline(g, `M ${x+r} ${y} a ${r} ${r} 0 1 1 ${-2*r} 0 a ${r} ${r} 0 1 1 ${2*r} 0`,
+    TAU * r, progress, color, 1.7);
+  for (let i = 0; i < 4; i++) {
+    const a = angle + TAU * i / 4;
+    outline(g, `M ${x + Math.cos(a)*1.3} ${y + Math.sin(a)*1.3} L ${x + Math.cos(a)*(r-1.1)} ${y + Math.sin(a)*(r-1.1)}`,
+      r, clamp((progress-.5)*2), color, 1.1);
+  }
+  outline(g, `M ${x-.6} ${y} h 1.2`, 1.2, progress, color, 1.5);
+}
+function drawDriver(g, color, reveal) {
+  const s = state;
+  const p = ease(s.driverPose);
+  const smoking = ease(s.smokingPose);
+  const look = ease(clamp((s.clock - s.driverSince - .65) / .55));
+  const shrug = ease(s.shrug);
+  const x = lerp(lerp(1, -12, p), -1.5, smoking), y = lerp(lerp(-24, -23, p), -23.2, smoking);
+  const size = lerp(.75, 1.15, p);
+  const facing = lerp(1, -1, p);
+  g.save();
+  g.globalAlpha = ease(reveal);
+  g.strokeStyle = color;
+  g.lineWidth = 1.6;
+  g.translate(x, y);
+  g.scale(size, size);
+  g.rotate(-.23 * smoking);
+  // Shoulders and torso lean out from the side of the cab.
+  g.beginPath();
+  g.moveTo(-3.9, lerp(5, 8, p));
+  g.quadraticCurveTo(-3.5, 2.5, 0, 2.5);
+  g.quadraticCurveTo(3.5, 2.5, lerp(3.9, 6, p), lerp(5, 8, p));
+  g.stroke();
+  g.save();
+  g.rotate(p * lerp(-.48, .12, look));
+  g.beginPath();
+  g.arc(0, 0, 2.6, 0, TAU);
+  g.stroke();
+  g.beginPath();
+  g.moveTo(-2.8, -1.5);
+  g.quadraticCurveTo(0, -4.7, 2.8, -1.5);
+  g.moveTo(-2.8 * facing, -1.5);
+  g.lineTo(4.5 * facing, -1.5);
+  g.stroke();
+  g.restore();
+  if (smoking > 0) {
+    const age = s.clock - s.smokingSince;
+    const glow = .5 + .5 * Math.cos(TAU * (age - .3) / 1.2);
+    const ember = s.smokingEnd === null ? 1 : 1 - clamp((s.clock - s.smokingEnd) / EXTINGUISH);
+    const handX = lerp(4, 3.5, glow), handY = lerp(4, .9, smoking);
+    g.save();
+    g.globalAlpha *= smoking;
+    g.lineWidth = 1.2;
+    g.beginPath();
+    g.moveTo(2.4, 3.3);
+    g.lineTo(5.3, 5);
+    g.lineTo(handX, handY);
+    g.stroke();
+    g.lineWidth = .8;
+    g.beginPath();
+    g.moveTo(handX - .5, handY);
+    g.lineTo(handX + 2.8, handY - .5);
+    g.stroke();
+    g.globalAlpha *= ember;
+    g.fillStyle = $('theme').value === 'dark' ? '#ffa060' : '#e07a2e';
+    g.globalAlpha *= .55 + .45 * glow;
+    g.beginPath();
+    g.arc(handX + 2.8, handY - .5, .55 + .35 * glow, 0, TAU);
+    g.fill();
+    g.restore();
+    g.save();
+    g.strokeStyle = palette.rest;
+    g.lineWidth = .55;
+    for (let i = 0; i < 3; i++) {
+      const elapsed = age - .35 - i * .25;
+      if (elapsed < 0) continue;
+      const ringAge = elapsed % 1.2;
+      if (ringAge >= 1 || (s.smokingEnd !== null && s.clock - ringAge > s.smokingEnd)) continue;
+      g.globalAlpha = ease(reveal) * smoking * .32 * Math.sin(Math.PI * ringAge);
+      g.beginPath();
+      g.ellipse(handX + 2.8 + ringAge * 2, handY - 2 - ringAge * 15,
+        .9 + ringAge * 1.8, .55 + ringAge * 1.1, 0, 0, TAU);
+      g.stroke();
+    }
+    g.restore();
+  }
+  if (p > 0) {
+    g.globalAlpha *= p;
+    g.beginPath();
+    g.moveTo(-2.5, 3.5);
+    g.lineTo(lerp(-5.3, -8, shrug), lerp(4, 2.3, shrug));
+    g.lineTo(lerp(-4, -10, shrug), lerp(-1.3, .5, shrug));
+    g.moveTo(2.5, 3.5);
+    g.lineTo(lerp(5, 8, shrug), lerp(7, 2.3, shrug));
+    g.lineTo(lerp(8, 10, shrug), lerp(7, .5, shrug));
+    g.stroke();
+  }
+  g.restore();
+}
+function drawTractor(g, x, theta, depth, reveal, towing = 0, tailStand = false, mower = null) {
+  const color = tractorColor();
+  const part = start => clamp((reveal - start) / .2);
+  const wobble = .018 * state.depth * Math.sin(state.clock * 5) * reveal;
+  g.save();
+  g.translate(x, GROUND);
+  g.rotate(wobble);
+  // Rear fender, rounded cabin, window and short bonnet.
+  outline(g, 'M -10 -10 Q -10 -19 0 -19 Q 8 -19 10 -11', 32, part(0), color, 1.6);
+  outline(g, 'M -6 -19 V -27 Q -6 -29 -3 -29 H 6 Q 9 -29 9 -26 V -17', 32, part(0), color);
+  outline(g, 'M -10 -29 Q 1 -31 12 -29', 23, part(0), color, 2);
+  outline(g, 'M 7 -26 V -20', 6, part(0), color, 1.6);
+  outline(g, 'M 10 -17 H 18 Q 23 -17 23 -12 V -7 H 10', 36, part(.2), color);
+  outline(g, 'M 20 -14 V -10', 4, part(.2), color, 1.6);
+  outline(g, 'M -5 -5 L -7 -10', 5, part(.8), color, 1.6);
+  outline(g, 'M 15 -17 V -23 Q 15 -25 17 -25 H 18', 11, part(.6), color, 1.7);
+  drawDriver(g, color, reveal);
+  g.restore();
+  drawWheel(g, x + 19, GROUND - 5, 5, theta * ROLL_R / 5, part(.4), color);
+  if (mower !== null) {
+    if (mower) {
+      g.save();
+      g.translate(x, GROUND);
+      outline(g, 'M 23 -7 L 29 -3 H 35 M 23 -3 H 29 M 23 -3 V 0 M 26 -3 V 0 M 29 -3 V 0 M 32 -3 V 0 M 35 -3 V 0', 25, 1, color, 1.4);
+      g.restore();
+    }
+    return;
+  }
+  const level = lerp(depth, REST_DEPTH, towing);
+  const p = plow(x, level);
+  const frame = part(.8);
+  g.save();
+  g.translate(p.hitchX, p.hitchY);
+  g.rotate(p.angle);
+  outline(g, 'M 0 0 L -5 2 L -8 -1', 11, frame, color, 1.6);
+  const blade = state.voices
+    ? 'M -5 13 Q -4 17 -8 18 L -4 14'
+    : 'M -5 13 Q -4 17 -8 18 L -12 16';
+  outline(g, blade, 14, frame, color, 1.6);
+  g.restore();
+  if (!tailStand) strokeRay(g, plowStand(x, level, frame), color, ease(frame));
+}
+function drawReturningTractor(g, x, ground, theta, facing, reveal, morph = 1, towing = 0, mower = null) {
+  g.save();
+  g.translate(x, ground);
+  g.scale(Math.abs(facing) < .05 ? .05 : facing, 1);
+  g.translate(-x, -GROUND);
+  drawTractor(g, x, theta, REST_DEPTH, reveal, towing, false, mower);
+  g.restore();
+  drawDaisy(g, morphWheel(x, ground - ROLL_R, -theta, morph), state.colorPhase);
+}
+function drawSmoke(g) {
+  for (const p of state.smoke) {
+    const q = clamp(p.age / p.life);
+    g.globalAlpha = (1 - q) * .46;
+    g.strokeStyle = tractorColor();
+    g.lineWidth = state.voices ? .9 : .65;
+    g.beginPath();
+    if (state.voices) g.arc(p.x - q * 5, p.y - q * 13, 1.1 + q * 3, 0, TAU);
+    else g.arc(wheelX() + 18 - q * 5, GROUND - 25 - q * 12, 1 + q * 2.5, 0, TAU);
+    g.stroke();
+  }
+  g.globalAlpha = 1;
+}
+
+function strokeRay(g, r, color, alpha = 1) {
+  const dx = r.h * Math.cos(r.a), dy = r.h * Math.sin(r.a);
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = r.w;
+  g.beginPath();
+  g.moveTo(r.x - dx, r.y - dy);
+  g.lineTo(r.x + dx + .001, r.y + dy);
+  g.stroke();
+}
+function drawDaisy(g, rays, phase, alpha = 1, second = false) {
+  for (let i = 0; i < N; i++) {
+    const a = .5 + .5 * Math.sin(TAIL + TAU * i / N + phase);
+    strokeRay(g, rays[i], ink(mixC(second ? colors.b : colors.a, second ? colors.speakers[2] : colors.b, a)), alpha);
+  }
+  g.globalAlpha = 1;
+}
+
+const denseVoices = () => $('scene').value === 'voices' && $('voice-density').value === 'dense';
+const denseIntervals = [
+  { start: 600, end: 640, signs: [['sure', 1], ['sure', 2], ['sure', 1], ['sure', 3], ['overlap', 1, [1, 2]], ['weak', 3]] },
+  { start: 1680, end: 1695, signs: [['unknown', null], ['sure', 2], ['manual', 1], ['sure', 3]] }
+];
+function sampleSound(mode) {
+  return Array.from({ length: SAMPLES }, (_, i) => {
+    const syllable = .5 + .5 * Math.sin(i * 1.71 + Math.sin(i * .49) * 2);
+    const variation = .25 + .75 * syllable;
+    const phrase = (i + 9 * Math.sin(i * .031)) % 87;
+    const envelope = clamp(Math.min(phrase, 66 - phrase) / 7);
+    const sec = i * TOTAL / SAMPLES;
+    if (mode !== 'silence' && denseVoices() && denseIntervals.some(({ start, end }) => sec >= start && sec < end)) {
+      return .25 + .55 * variation;
+    }
+    switch (mode) {
+      case 'silence': return 0;
+      case 'quiet': return .09 + .17 * variation;
+      case 'medium': return .28 + .36 * variation;
+      case 'loud': return .70 + .30 * variation;
+      case 'jumps': return Math.floor(i / 48) % 2 ? .82 + .18 * variation : .09 + .13 * variation;
+      default:
+        if ((i >= 120 && i < 200) || (i >= 620 && i < 700) || (i >= 390 && i < 485) || i % 87 >= 85) return .012 * syllable;
+        return clamp(.04 + envelope * (.25 + .55 * variation + .16 * Math.sin(i * .077)));
+    }
+  });
+}
+
+// One message every 250 ms, with 1,000 intervals across the whole recording.
+function* loudnessStream(values, duration, sound) {
+  const batches = duration * 4;
+  let from = 0;
+  for (let i = 1; i <= batches; i++) {
+    const end = Math.floor(i / batches * SAMPLES);
+    yield {
+      job: 'loudness', state: 'working', at_s: end / SAMPLES * TOTAL, duration_s: TOTAL,
+      add: { loudness: { from, values: values.slice(from, end) } }
+    };
+    from = end;
+  }
+  if (sound === 'silence') yield { job: 'loudness', state: 'skipped', reason: 'silence' };
+}
+function accept(message) {
+  if (message.job === 'speakers') {
+    if (message.state === 'done') state.voices.final = message.add.speakers;
+    else {
+      const v = state.voices;
+      if (v.thought > 0) v.nodAt = state.clock;
+      v.thought = v.dots = 0;
+      v.lastPacket = state.clock;
+      v.segments.push(...message.add.speakers.map(e => ({ ...e, plantedAt: null })));
+    }
+    return;
+  }
+  if (message.state === 'skipped' && message.reason === 'silence') {
+    state.silence = true;
+    return;
+  }
+  const { from, values } = message.add.loudness;
+  for (let i = 0; i < values.length; i++) {
+    const index = from + i;
+    state.received[index] = values[i];
+    if (values[i] >= SILENT) continue;
+    const start = index * TOTAL / SAMPLES;
+    const end = (index + 1) * TOTAL / SAMPLES;
+    const previous = state.silentRuns.at(-1);
+    if (previous?.end === start) previous.end = end;
+    else state.silentRuns.push({ start, end });
+  }
+  state.target = Math.min(message.at_s, (from + values.length) / SAMPLES * TOTAL);
+}
+function furrowDepth(peak) { return peak * 12; }
+function makeBars() {
+  const COUNT = Math.floor(SPAN / BAR_STEP);
+  return Array.from({ length: COUNT }, (_, i) => {
+    const fraction = (i + .5) / COUNT;
+    return { x: LEFT + (SPAN - COUNT * BAR_STEP) / 2 + (i + .5) * BAR_STEP, index: Math.floor(fraction * SAMPLES), peak: 0, depth: 0, age: -1 };
+  });
+}
+function initState() {
+  if (raf) { cancelAnimationFrame(raf); raf = 0; }
+  paused = false;
+  pauseText = '';
+  closeMenu();
+  clearHits();
+  const duration = Number($('duration').value);
+  const sound = $('sound').value;
+  const values = sampleSound(sound);
+  const voices = $('scene').value === 'voices' && sound !== 'silence';
+  $('speakers').disabled = $('scene').value !== 'voices';
+  $('voice-density').disabled = $('scene').value !== 'voices';
+  $('speaker-count').disabled = $('scene').value !== 'voices';
+  state = {
+    duration, sound, values, stream: loudnessStream(values, duration, sound), received: [],
+    streamEnded: false, silence: false, silentRuns: [],
+    driverCut: 0, driverRun: null, driverSince: -Infinity, driverPose: 0, shrug: 0,
+    smokingRun: null, smokingSince: -Infinity, smokingEnd: null, smokingPose: 0, smokingDelay: 0,
+    bars: makeBars(), voices: voices ? makeVoices() : null,
+    stage: 'opening', age: 0, work: 0, nextBatch: .25,
+    target: 0, position: 0, depth: 0, plowVelocity: 0, colorPhase: 0, clock: 0,
+    smoke: [], smokeTimer: .35, clods: [], clodTimer: .18,
+    flowerVisibility: $('speakers').checked ? 1 : 0, signTransitions: new Map(), speakerSweep: null, wetTrail: [], speakerCount: Number($('speaker-count').value), signRows: new Map(), gardenQueue: [], garden: null
+  };
+  updateLegend();
+  if ($('reduced').checked || preferred.matches) completeNow(false);
+}
+function reset() {
+  initState();
+  last = performance.now();
+  paint();
+  if (!raf && state.stage !== 'done') raf = requestAnimationFrame(tick);
+}
+function completeNow(draw = true) {
+  state.received = state.values.slice();
+  if (state.sound === 'silence') accept({ job: 'loudness', state: 'skipped', reason: 'silence' });
+  state.target = state.position = TOTAL;
+  for (const b of state.bars) {
+    b.peak = state.values[b.index];
+    b.age = 1;
+    b.depth = furrowDepth(b.peak);
+    b.originDepth = b.depth;
+  }
+  state.smoke = [];
+  state.clods = [];
+  if (state.voices) {
+    state.voices.final = finalSpeakers();
+    state.voices.phase = 'done';
+  }
+  state.stage = 'done';
+  if (draw) paint();
+}
+function wheelX() {
+  const x = xFor(state.position) - plow(0, state.depth).tipX;
+  return Math.min(canvasWidth - 25, state.voices?.phase === 'waiting' ? Math.max(x, openingTractorX()) : x);
+}
+function handle() {
+  return ray(LEFT, ropeY(LEFT), Math.PI / 2, 4, 2);
+}
+
+function followPlow(s, dt) {
+  // Average the preceding 1.25 seconds of animation, then follow with a critical spring.
+  const end = Math.min(s.received.length, Math.ceil(s.position / TOTAL * SAMPLES));
+  const start = Math.max(0, end - Math.round(1.25 / s.duration * SAMPLES));
+  let sum = 0;
+  for (let i = start; i < end; i++) sum += s.received[i];
+  const average = end > start ? sum / (end - start) : 0;
+  const smoking = s.smokingRun && s.smokingEnd === null && s.position < s.smokingRun.end;
+  const target = smoking ? REST_DEPTH : average;
+  const omega = 24;
+  const displacement = s.depth - target;
+  const slope = s.plowVelocity + omega * displacement;
+  const decay = Math.exp(-omega * dt);
+  s.depth = target + (displacement + slope * dt) * decay;
+  s.plowVelocity = (s.plowVelocity - omega * slope * dt) * decay;
+  s.depth = clamp(s.depth);
+}
+function slowForSmoking(s, next, dt) {
+  const startOf = r => s.sound === 'silence' ? Math.max(TOTAL / 2, r.start + SMOKING_TIME) : r.start + SMOKING_TIME;
+  const run = s.silentRuns.find(r => r.end > startOf(r) && next > startOf(r) && s.position < r.end);
+  let minimum = s.position;
+  if (run && run !== s.smokingRun && s.clock - s.smokingSince >= SMOKING_COOLDOWN) {
+    minimum = Math.max(minimum, Math.min(next, startOf(run) + .01));
+    s.smokingRun = run;
+    s.smokingSince = s.clock;
+    s.smokingEnd = null;
+  }
+  const remaining = SMOKING_MIN - (s.clock - s.smokingSince);
+  if (s.smokingEnd === null && s.smokingRun && remaining > 0) {
+    const end = s.smokingRun.end;
+    return Math.max(minimum, Math.min(next, s.position + Math.max(0, end - s.position) * dt / (remaining + dt)));
+  }
+  return next;
+}
+function stepDriver(s, dt, tipX, finished) {
+  const cut = Math.max(s.driverCut, clamp((tipX - LEFT) / SPAN) * TOTAL);
+  const run = s.silentRuns.find(r => r.end - r.start > SILENCE_TIME
+    && cut > r.start + SILENCE_TIME && r.end > s.driverCut);
+  s.driverCut = cut;
+  if (run && run !== s.driverRun && s.driverPose === 0 && s.clock - s.driverSince >= LOOK_COOLDOWN) {
+    s.driverRun = run;
+    s.driverSince = s.clock;
+  }
+  if (s.smokingRun && s.smokingEnd === null && (finished || s.position >= s.smokingRun.end
+      && s.received.length * TOTAL / SAMPLES > s.smokingRun.end)
+      && s.clock - s.smokingSince >= SMOKING_MIN) {
+    s.smokingEnd = s.clock;
+    if (s.silence && finished) s.driverSince = s.clock;
+  }
+  const smoking = !!s.smokingRun && s.smokingEnd === null;
+  s.smokingPose = clamp(s.smokingPose + (smoking ? dt / .3 : -dt / EXTINGUISH));
+  const looking = !smoking && s.smokingPose === 0 && s.driverRun
+    && (finished && s.silence || s.driverRun !== s.smokingRun
+      && (s.clock - s.driverSince < LOOK_TIME || cut < s.driverRun.end));
+  s.driverPose = clamp(s.driverPose + (looking ? dt / .4 : -dt / .3));
+}
+
+function stepClods(s, dt) {
+  s.clodTimer -= dt;
+  if (s.clodTimer > 0) return;
+  s.clodTimer = lerp(.25, .16, s.depth) * (.85 + .3 * Math.random());
+  const point = plow(wheelX(), s.depth);
+  if (point.tipY <= GROUND + 2) return;
+  s.clods.push({ x: point.tipX, y: point.tipY, back: 5 + Math.random() * 5,
+    rise: 5 + Math.random() * 5, age: 0, life: .32 + Math.random() * .1 });
+}
+function setStage(stage) {
+  if (holdStage) { stageEnded = true; return; }
+  state.stage = stage;
+  state.age = 0;
+}
+
+function step(dt) {
+  const s = state;
+  s.age += dt;
+  s.clock += dt;
+  for (const b of s.bars) if (b.age >= 0) b.age += dt;
+  for (const p of s.smoke) p.age += dt;
+  s.smoke = s.smoke.filter(p => p.age < p.life);
+  for (const p of s.clods) p.age += dt;
+  s.clods = s.clods.filter(p => p.age < p.life);
+  if (s.voices && s.stage !== 'opening') stepVoices(dt);
+  s.colorPhase = (s.colorPhase + TAU * dt / 8) % TAU;
+  if (s.stage === 'opening') {
+    if (s.age >= openingTime()) setStage('working');
+    return;
+  }
+  if (s.stage === 'working') {
+    s.work += dt;
+    while (s.work + 1e-8 >= s.nextBatch && s.nextBatch <= s.duration) {
+      const packet = s.stream.next();
+      if (!packet.done) accept(packet.value);
+      s.nextBatch += .25;
+    }
+    if (!s.streamEnded && s.nextBatch > s.duration) {
+      const packet = s.stream.next();
+      if (!packet.done) accept(packet.value);
+      s.streamEnded = true;
+    }
+    const previousTip = plow(wheelX(), s.depth).tipX;
+    const lag = s.target - s.position;
+    const base = TOTAL / s.duration;
+    const speed = base * (lag > 2 ? 1 + .65 * clamp((lag - 2) / (base * .25)) : 1);
+    let next = Math.min(s.target, s.position + Math.min(speed, lag / .035) * dt);
+    if (!s.voices) {
+      next = Math.min(s.target, Math.max(s.position, (s.work - .25) * base - s.smokingDelay));
+      if (s.streamEnded && s.sound !== 'silence') next = Math.min(s.target, Math.max(next, s.position + dt * base * 2));
+    }
+    if (s.target - next < .04) next = s.target;
+    s.position = slowForSmoking(s, next, dt);
+    if (!s.voices) s.smokingDelay += next - s.position;
+
+    const finished = s.position >= TOTAL - .04 && s.received.length === SAMPLES;
+    followPlow(s, dt);
+    stepDriver(s, dt, plow(wheelX(), s.depth).tipX, finished);
+    s.smokeTimer -= dt;
+    if (s.smokeTimer <= 0) {
+      s.smokeTimer = s.voices ? lerp(1.05, .32, s.depth) : lerp(1.2, .65, s.depth);
+      s.smoke.push({ x: wheelX() + 17, y: GROUND - 27, age: 0, life: s.voices ? .9 : .8 });
+    }
+    const point = plow(wheelX(), s.depth);
+    if (!s.voices && point.tipX > previousTip) stepClods(s, dt);
+    for (const b of s.bars) {
+      if (b.age >= 0 || s.received[b.index] === undefined || (!finished && point.tipX < b.x)) continue;
+      b.peak = s.received[b.index];
+      b.age = 0;
+      b.originX = b.x;
+      b.originY = point.tipY;
+      b.originDepth = clamp(point.tipY - GROUND, 0, 12);
+      b.depth = furrowDepth(b.peak);
+    }
+    if (finished) {
+      s.position = TOTAL;
+      if (s.silence && s.clock - s.driverSince >= LOOK_TIME && s.driverPose === 1) setStage('shrugging');
+      else if (!s.silence && s.driverPose === 0 && s.smokingPose === 0) setStage('lifting');
+    }
+    return;
+  }
+  if (s.stage === 'shrugging') {
+    s.shrug = clamp(s.age / .5);
+    if (s.shrug === 1) setStage('lifting');
+  } else if (s.stage === 'lifting' && s.age >= .35) setStage(s.voices ? 'waiting' : 'melting');
+  else if (s.stage === 'melting' && s.age >= MELT) setStage(s.voices ? 'waiting' : 'rewinding');
+  else if (s.stage === 'waiting' && s.voices.final) setStage('returning');
+  else if (s.stage === 'returning' && s.age >= wateringRoute().mergeEnd) setStage('handle');
+  else if (s.stage === 'rewinding' && s.age >= REWIND) setStage('unfolding');
+  else if (s.stage === 'unfolding' && s.age >= MORPH) setStage('handle');
+  else if (s.stage === 'handle' && s.age >= HANDLE_TIME) setStage('shake');
+  else if (s.stage === 'shake' && s.age >= SHAKE + SETTLE) setStage('done');
+}
+
+function ropePhase(x) {
+  if (state.stage === 'done') return 1;
+  if (state.stage !== 'shake') return 0;
+  const width = lerp(.06, CREST_WIDTH, ease(clamp(state.age / .45)));
+  const launch = ease(clamp(state.age / PULL));
+  const tail = ease(clamp((state.age - PULL) / (SHAKE - PULL)));
+  const front = width * launch + tail;
+  return clamp((front - (x - LEFT) / SPAN) / width);
+}
+function ropeGrowth(x) {
+  return ease(clamp(ropePhase(x) * 2));
+}
+function ropeY(x) {
+  if (state.stage !== 'shake') return GROUND;
+  const u = clamp((x - LEFT) / SPAN);
+  const p = ropePhase(x);
+  const wave = -lerp(6, 1.5, u) * Math.sin(Math.PI * p) ** 2;
+  const rebound = clamp((state.age - SHAKE) / SETTLE);
+  const bounce = .9 * Math.sin(Math.PI * rebound) ** 2 * ease(clamp((u - .85) / .15));
+  return GROUND + wave + bounce;
+}
+function ropeAngle(x) {
+  return Math.atan2(ropeY(x + 1) - ropeY(x - 1), 2);
+}
+function drawGround(g) {
+  if (state.stage === 'done') return;
+  if (state.stage !== 'shake') {
+    strokeRay(g, ray((LEFT + RIGHT) / 2, GROUND, 0, SPAN / 2, .75), palette.rest, .45);
+    return;
+  }
+  g.strokeStyle = getComputedStyle(document.documentElement).getPropertyValue('--line').trim();
+  g.lineWidth = .75;
+  g.globalAlpha = 1 - ease(clamp((state.age - SHAKE * .8) / (SHAKE * .2 + SETTLE)));
+  g.beginPath();
+  g.moveTo(LEFT, ropeY(LEFT));
+  for (let x = LEFT + 1; x < RIGHT; x++) g.lineTo(x, ropeY(x));
+  g.lineTo(RIGHT, ropeY(RIGHT));
+  g.stroke();
+  g.globalAlpha = 1;
+}
+function drawGrass(g, b, i, rise, color, variant, sway) {
+  g.globalAlpha = 1;
+  g.fillStyle = g.strokeStyle = color;
+  if (variant === 'straight') {
+    stroke(g, 0, 0, sway, -rise, color, 1, BAR_WIDTH);
+    return;
+  }
+  if (variant === 'blades' && rise < 5) {
+    stroke(g, 0, 0, 0, -rise, color, 1, BAR_WIDTH);
+    return;
+  }
+  const seed = Math.sin(b.index * 127.1) * 43758.5453;
+  const random = seed - Math.floor(seed);
+  const bend = (i % 2 ? -1 : 1) * (.5 + random * .5);
+  const offset = (bend + sway) * Math.min(1, rise / 3);
+  const tip = variant === 'blades' ? clamp(offset, -1, 1) : offset;
+  const control = tip * .25;
+  g.beginPath();
+  g.moveTo(-.6, 0);
+  g.quadraticCurveTo(control - .55, -rise * .55, tip - .48, -rise);
+  g.quadraticCurveTo(tip, -rise - .48, tip + .48, -rise);
+  g.quadraticCurveTo(control + .55, -rise * .55, .6, 0);
+  g.quadraticCurveTo(0, .6, -.6, 0);
+  g.fill();
+  if (variant === 'ears' && b.peak > .55) {
+    g.beginPath();
+    g.ellipse(tip, -rise, .5, Math.min(1, rise), Math.atan2(tip - control, rise * .45), 0, TAU);
+    g.fill();
+  }
+}
+function drawBars(g) {
+  const variant = $('grass').value;
+  const gaps = visibleChanges().map(e => ({ x: xFor(e.start_s), gap: signToggle(e).gap }));
+  const opening = $('speakers').checked;
+  const waves = reducedMotion() ? [] : [...state.signTransitions.values()].flatMap(t =>
+    t.sources.map(start => ({ x: xFor(start), at: t.at + (t.sweep ? 0 : opening ? .25 : 0), opening: t.target ?? Number(opening) })));
+  const wetEvents = waterEvents();
+  for (const [i, b] of state.bars.entries()) {
+    if (b.age < 0) continue;
+    const growth = 1 - (1 - clamp(b.age / .25)) ** 3;
+    const depth = lerp(b.originDepth, b.depth, growth);
+    const q = ropeGrowth(b.x);
+    const height = b.peak * 17 + 1.5;
+    const angle = ropeAngle(b.x);
+    const color = state.voices ? ink(barColor(b)) : palette.rest;
+    let shift = 0;
+    for (const { x, gap } of gaps) {
+      const distance = b.x - x;
+      const offset = (distance < 0 ? -1 : 1) * 2 * clamp(1 - Math.abs(distance) / 6) * gap;
+      if (Math.abs(offset) > Math.abs(shift)) shift = offset;
+    }
+    let shake = 0;
+    for (const wave of waves) {
+      const distance = b.x - wave.x;
+      const p = (state.clock - wave.at - Math.abs(distance) * GRASS_DELAY) / GRASS_SHAKE;
+      if (p <= 0 || p >= 1 || Math.abs(distance) >= GRASS_RADIUS) continue;
+      const decay = (1 - Math.abs(distance) / GRASS_RADIUS) ** 2;
+      const swing = (distance < 0 ? -1 : 1) * GRASS_ANGLE * (wave.opening ? 1 : .5)
+        * decay * Math.sin(TAU * 2.5 * p) * Math.min(1, (1 - p) / .9) ** 2;
+      if (Math.abs(swing) > Math.abs(shake)) shake = swing;
+    }
+    for (const event of wetEvents) {
+      const distance = b.x - event.x;
+      const bend = Math.sign(distance) * .28 * clamp(1 - Math.abs(distance) / 9) * wetStrength(event.since);
+      if (Math.abs(bend) > Math.abs(shake)) shake = bend;
+    }
+    g.save();
+    g.translate(b.x, ropeY(b.x));
+    g.rotate(angle);
+    if (b.peak < .035) {
+      strokeRay(g, ray(0, 0, 0, 0, BAR_WIDTH), color);
+    } else {
+      const rise = height * q;
+      const down = lerp(depth, height * .18, q);
+      g.save();
+      g.rotate(shake);
+      strokeRay(g, ray(0, down / 2, Math.PI / 2, Math.max(0, down / 2 - .4), 1.25), color, lerp(1, .25, q));
+      g.restore();
+      if (rise > 0) {
+        const p = clamp((ropePhase(b.x) - .5) * 2);
+        const sway = .65 * Math.sin(TAU * p * 2) * (1 - p);
+        g.rotate(shake);
+        // Part the tips while keeping their roots fixed.
+        g.transform(1, 0, -shift * .5 / Math.max(rise, 3), 1, 0, 0);
+        drawGrass(g, b, i, rise, color, variant, sway);
+      }
+    }
+    g.restore();
+    g.globalAlpha = 1;
+    if (!state.voices) continue;
+    const flight = .42;
+    if (b.peak >= .035 && b.age < flight + .10) {
+      const p = ease(clamp(b.age / flight));
+      const origin = ray(b.originX, b.originY, -.65, 1.2, 1.3);
+      const target = ray(b.x, GROUND + b.depth, Math.PI / 2, 1, 1.6);
+      const clod = fly(origin, target, p, 17 + b.peak * 25);
+      clod.x -= 8 * Math.sin(Math.PI * p);
+      strokeRay(g, clod, palette.rest, 1 - ease(clamp((b.age - flight) / .10)));
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+function drawClods(g) {
+  for (const c of state.clods) {
+    const p = clamp(c.age / c.life);
+    const x = c.x - c.back * p;
+    const y = c.y - c.rise * 4 * p * (1 - p) + 2 * p;
+    strokeRay(g, ray(x, y, -.4 + p, .6, 1.5), palette.rest, 1 - ease(clamp((p - .7) / .3)));
+  }
+  g.globalAlpha = 1;
+}
+
+// A fictional stream of speaker intervals, in recording seconds.
+function speakerIntervals(final = false) {
+  const edges = [60, 270, 480, 690, 900, 1110, 1320, 1530, 1740, 1950, 2160, TOTAL];
+  const signs = ['sure', 'weak', 'unknown', 'overlap', 'sure', 'manual', 'sure', 'weak', 'unknown', 'sure', 'overlap'];
+  const speakers = [1, 2, null, 2, 3, 1, 2, 2, null, 1, 3];
+  const rows = signs.map((sign, i) => ({
+    start_s: edges[i], end_s: edges[i + 1], speaker: speakers[i], sign,
+    ...(sign === 'overlap' ? { speakers: [speakers[i], i === 3 ? 1 : 2] } : {})
+  }));
+  if (final) {
+    rows[1].sign = 'sure';
+    Object.assign(rows[2], { sign: 'sure', speaker: 3 });
+    rows[4].end_s = rows[5].start_s = 1190;
+    rows[6].speaker = 3;
+  }
+  const count = Number($('speaker-count').value);
+  if (count > 3) {
+    let number = 4;
+    for (const i of [4, 5, 6, 9]) {
+      rows[i].speaker = number;
+      if (++number > count) number = 1;
+    }
+  }
+  if (denseVoices()) {
+    for (const { start, end, signs } of denseIntervals) {
+      const index = rows.findIndex(e => e.start_s < start && e.end_s > end);
+      const row = rows[index];
+      const inserted = signs.map(([sign, speaker, speakers], i) => ({
+        start_s: lerp(start, end, i / signs.length),
+        end_s: lerp(start, end, (i + 1) / signs.length), sign, speaker,
+        ...(speakers ? { speakers } : {})
+      }));
+      rows.splice(index, 1, { ...row, end_s: start }, ...inserted, { ...row, start_s: end });
+    }
+  }
+  return rows;
+}
+function finalSpeakers() {
+  return speakerIntervals(true);
+}
+function makeVoices() {
+  const rows = speakerIntervals().flatMap(e => {
+    if (e.end_s - e.start_s < 100) return [e];
+    const count = Math.ceil((e.end_s - e.start_s) / 100);
+    return Array.from({ length: count }, (_, i) => ({
+      ...e, start_s: lerp(e.start_s, e.end_s, i / count),
+      end_s: lerp(e.start_s, e.end_s, (i + 1) / count)
+    }));
+  });
+  const packets = [];
+  const sizes = [1, 2, 2, 1, 2];
+  for (let i = 0; i < rows.length;) {
+    const n = packets.length;
+    const batch = rows.slice(i, i + sizes[n % sizes.length]);
+    packets.push({ time: 0, message: { job: 'speakers', state: 'working', add: { speakers: batch } } });
+    i += batch.length;
+  }
+  const pause = 1.2;
+  const spacing = (Math.max(4, Number($('duration').value)) - .2 - 2 * pause) / (packets.length - 3);
+  let time = .2;
+  for (const [i, packet] of packets.entries()) {
+    packet.time = time;
+    time += i === 0 || i === 4 ? pause : spacing;
+  }
+  return {
+    phase: 'waiting', position: 0, velocity: 0, gait: 0, facing: -1,
+    lastPacket: 0, thought: 0, dots: 0, thoughtAt: 0, nodAt: -Infinity,
+    segments: [], packets, final: null,
+    action: null, emotion: null, walk: 0, wave: 0, returnAge: 0, visible: 0, painted: 0
+  };
+}
+const xFor = sec => LEFT + SPAN * sec / TOTAL;
+function identity(e) {
+  return e.sign === 'overlap' ? 'overlap:' + [...e.speakers].sort().join(',') : String(e.speaker);
+}
+function isChange(rows, i) {
+  const previous = rows[i - 1], e = rows[i];
+  return !previous || previous.end_s !== e.start_s || identity(previous) !== identity(e)
+    || e.edit?.old.sign === 'unknown' && e.edit.start === e.start_s
+    || state.garden?.row === e || state.gardenQueue.some(item => item.row === e);
+}
+function visibleChanges() {
+  const v = state.voices;
+  if (!v) return [];
+  if (v.final && ['done', 'shake', 'handle', 'returning'].includes(state.stage)) return v.signs ?? [];
+  const rows = v.final ?? v.segments;
+  return rows.filter((e, i) => isChange(rows, i) && (v.final || e.plantedAt !== null));
+}
+function signToggle(e, target = Number($('speakers').checked)) {
+  const transition = state.signTransitions.get(e.start_s);
+  if (!transition || reducedMotion()) return { gap: target, growth: target, sway: 0 };
+  const { from, at } = transition;
+  const age = state.clock - at;
+  if (transition.sweep) {
+    target = transition.target;
+    const p = clamp(age / (target ? SIGN_GROW : SIGN_CUT));
+    const q = target ? easeOut(p) : ease(p);
+    const growth = lerp(from.growth, target, q);
+    const height = lerp(from.height ?? from.growth, target, target ? q : p * p);
+    const stem = lerp(from.stem ?? from.growth, target, q);
+    const lift = lerp(from.lift ?? 0, 0, q) + (target ? 0 : 7 * Math.sin(Math.PI * p));
+    const separation = lerp(from.separation ?? 0, target ? 0 : 1, ease(clamp(age / .1)));
+    return { gap: lerp(from.gap, target, q), growth, height, stem, lift, separation };
+  }
+  const opening = target === 1;
+  const gap = lerp(from.gap, target, ease(clamp((age - (opening ? 0 : .3)) / .25)));
+  const p = clamp((age - (opening ? .25 : 0)) / (opening ? .45 : .3));
+  const growth = lerp(from.growth, target, opening ? easeOut(p) : ease(p));
+  const sway = opening && p > .65 ? .8 * Math.sin(TAU * (p - .65) / .35) * (1 - p) / .35 : 0;
+  return { gap, growth, sway };
+}
+function toggleSigns() {
+  const target = Number($('speakers').checked);
+  const rows = visibleChanges();
+  const from = rows.map(e => signToggle(e, 1 - target));
+  if (reducedMotion()) {
+    state.speakerSweep = null;
+    state.signTransitions.clear();
+    return;
+  }
+  if (state.stage === 'done' && state.voices) {
+    if (state.speakerSweep) {
+      state.speakerSweep.direction *= -1;
+      state.speakerSweep.target = target;
+    } else {
+      state.speakerSweep = { position: 0, velocity: 0, facing: 1, direction: 1, target, initial: 1 - target };
+      rows.forEach((e, i) => {
+        if (!state.signTransitions.get(e.start_s)?.sweep) {
+          state.signTransitions.set(e.start_s, { from: from[i], at: state.clock, target: 1 - target, sweep: true, sources: [] });
+        }
+      });
+    }
+    return;
+  }
+  state.signTransitions.clear();
+  rows.forEach((e, i) => state.signTransitions.set(e.start_s, {
+    from: from[i], at: state.clock + (target ? i * .04 : 0),
+    sources: (e.merged ?? [e]).map(row => row.start_s)
+  }));
+}
+function sweepX(position) { return lerp(-35, canvasWidth + 35, position); }
+function stepSpeakerSweep(dt) {
+  const sweep = state.speakerSweep;
+  if (!sweep) return;
+  const { direction, position, velocity } = sweep;
+  sweep.facing += clamp(direction - sweep.facing, -10 * dt, 10 * dt);
+  const target = direction > 0 ? 1 - sweep.initial : sweep.initial;
+  const rows = visibleChanges().filter(e => state.signTransitions.get(e.start_s)?.target !== target);
+  const end = direction > 0 ? 1 : 0;
+  if (target) {
+    sweep.velocity = direction * .65;
+    sweep.position = clamp(position + sweep.velocity * dt);
+  } else {
+    const remaining = Math.max(0, direction * (end - position));
+    const speed = direction * Math.min(.65, Math.sqrt(2 * 12 * remaining));
+    sweep.velocity += clamp(speed - velocity, -12 * dt, 12 * dt);
+    sweep.position = clamp(position + (velocity + sweep.velocity) * dt / 2);
+    if (direction * (sweep.position - end) >= 0 || remaining < .0001) sweep.position = end;
+  }
+  const a = sweepX(position), b = sweepX(sweep.position);
+  if (a !== b) {
+    if (target) state.wetTrail.push({ a: position, b: sweep.position, at: state.clock, duration: Math.abs(sweep.position - position) / .65 });
+    for (const e of rows) {
+      const x = xFor(e.start_s);
+      if (x < Math.min(a, b) || x > Math.max(a, b)) continue;
+      const at = state.clock - dt * (1 - (x - a) / (b - a));
+      state.signTransitions.set(e.start_s, { from: signToggle(e), at, target, sweep: true,
+        sources: (e.merged ?? [e]).map(row => row.start_s) });
+    }
+  }
+  if (sweep.position === (direction > 0 ? 1 : 0)) state.speakerSweep = null;
+}
+function drawSpeakerSweep(g) {
+  const sweep = state.speakerSweep;
+  if (!sweep) return;
+  const x = sweepX(sweep.position);
+  const facing = Math.abs(sweep.facing) < .05 ? .05 : sweep.facing;
+  const tilt = 1;
+  g.save();
+  g.translate(x, RIBBON);
+  g.scale(.75, .75);
+  g.translate(-x, -RIBBON);
+  drawReturningTractor(g, x, RIBBON, (x + 35) / ROLL_R, facing, 1, 1, 0, !sweep.target);
+  if (sweep.target) {
+    g.translate(x - 9 * facing, RIBBON - 22);
+    g.scale(facing, 1);
+    outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11', 38, 1, tractorColor(), 1.6);
+    drawWateringCan(g, tilt);
+  }
+  g.restore();
+  if (sweep.target) {
+    drawStream(g, canSpout(x, RIBBON, facing, tilt, .75), x, state.clock);
+  }
+}
+function signWidth(e) {
+  if (e.sign === 'unknown') return boxWidth(state.speakerCount) + 1;
+  return e.sign === 'weak' || e.mergedWeak ? 16 : 10;
+}
+const signSpeakers = e => e.speakers ?? (e.speaker ? [e.speaker] : []);
+function signRowY(e) {
+  const row = state.signRows.get(e.start_s);
+  if (!row) return FLOWER_Y;
+  const p = reducedMotion() ? 1 : ease(clamp((state.clock - row.at) / ROW_TIME));
+  return FLOWER_Y - lerp(row.from, row.to, p) * ROW_STEP;
+}
+function layoutSigns() {
+  const v = state.voices;
+  if (!v?.final || !['returning', 'handle', 'shake', 'done'].includes(state.stage)) return;
+  const changes = v.final.filter((e, i, rows) => isChange(rows, i));
+  const pending = changes.filter(e => state.stage !== 'returning' || watered(e));
+  let placed;
+  for (;;) {
+    const edges = Array(ROWS).fill(-Infinity);
+    placed = [];
+    let overflow = -1;
+    for (let i = 0; i < pending.length; i++) {
+      const e = pending[i], x = xFor(e.start_s), half = signWidth(e) / 2;
+      const level = edges.findIndex(right => x - half >= right + 2);
+      if (level < 0) { overflow = i; break; }
+      edges[level] = x + half;
+      placed.push({ e, level });
+    }
+    if (overflow < 0) break;
+    let pair = overflow - 1;
+    for (; pair >= 0; pair--) {
+      const a = pending[pair], b = pending[pair + 1];
+      if (xFor(pending[overflow].start_s) - xFor(a.start_s) > 24) { pair = -1; break; }
+      if (a.sign !== 'unknown' && b.sign !== 'unknown'
+          && xFor(b.start_s) - xFor(a.start_s) < (signWidth(a) + signWidth(b)) / 2 + 2) break;
+    }
+    if (pair < 0) {
+      // Keep pots independent if a run alone exceeds all four rows.
+      for (const e of pending.slice(overflow)) {
+        const half = signWidth(e) / 2, x = xFor(e.start_s);
+        const free = edges.findIndex(right => x - half >= right + 2);
+        const level = free < 0 ? edges.indexOf(Math.min(...edges)) : free;
+        edges[level] = x + half;
+        placed.push({ e, level });
+      }
+      break;
+    }
+    const group = pending.slice(pair, pair + 2).flatMap(e => e.merged ?? [e]);
+    const speakers = group.flatMap(signSpeakers);
+    pending.splice(pair, 2, { ...group[0], sign: 'overlap', speaker: speakers[0], speakers,
+      merged: group, mergedWeak: group.some(e => e.sign === 'weak') });
+  }
+  const next = new Map(), signs = [];
+  for (const { e, level } of placed) {
+    const old = state.signRows.get(e.start_s);
+    const current = (FLOWER_Y - signRowY(e)) / ROW_STEP;
+    next.set(e.start_s, old?.to === level ? old : {
+      from: old ? current : level, to: level, at: state.clock
+    });
+    signs.push(e);
+  }
+  v.signs = signs;
+  state.signRows = next;
+}
+function stepVoices(dt) {
+  const s = state, v = s.voices;
+  const elapsed = s.clock - openingTime();
+  while (v.packets.length && elapsed >= v.packets[0].time) accept(v.packets.shift().message);
+  if (v.phase === 'waiting' && v.segments.length) v.phase = 'planting';
+  if (v.emotion) {
+    v.emotion.age += dt;
+    if (v.emotion.age >= .8) v.emotion = null;
+  }
+  if (v.phase === 'waiting' || v.phase === 'planting') {
+    v.visible = clamp(v.visible + dt / .25);
+    if (v.phase === 'planting') v.facing = Math.min(1, v.facing + 2 * dt / .3);
+    const available = v.segments.at(-1)?.end_s ?? 0;
+    // Continuations of the same voice need no additional planting stop.
+    for (let i = 1; i < v.segments.length; i++) {
+      const e = v.segments[i], previous = v.segments[i - 1];
+      if (e.plantedAt === null && previous.plantedAt !== null && !isChange(v.segments, i)) {
+        e.plantedAt = previous.plantedAt;
+      }
+    }
+    const next = v.segments.find(e => e.plantedAt === null);
+    const target = v.action || v.facing < 1 ? v.position : Math.min(available, next?.start_s ?? available);
+    const before = v.position;
+    const speed = TOTAL / clamp(s.duration * .15, .95, 1.8);
+    const omega = 72;
+    const distance = Math.min(target - v.position, speed / omega);
+    // Critically damped spring, with a bounded cruising speed.
+    const offset = -distance;
+    const slope = v.velocity + omega * offset;
+    const decay = Math.exp(-omega * dt);
+    v.position += distance + (offset + slope * dt) * decay;
+    v.velocity = (v.velocity - omega * slope * dt) * decay;
+    const settled = (target - v.position) * SPAN / TOTAL < .06
+      && v.velocity * SPAN / TOTAL < .5;
+    if (settled) {
+      v.position = target;
+      v.velocity = 0;
+    }
+    v.walk += (v.position - before) * SPAN / TOTAL;
+    const gait = clamp(v.velocity * SPAN / TOTAL / 22);
+    v.gait += clamp(gait - v.gait, -dt / .3, dt / .3);
+
+    if (v.action) {
+      v.action.age += dt;
+      if (v.action.age >= PLANT && v.action.e.plantedAt === null) {
+        v.action.e.plantedAt = s.clock;
+        v.emotion = { e: v.action.e, age: 0 };
+      }
+      if (v.action.age >= PLANT + PLANT_RECOVER) v.action = null;
+    } else if (next && settled && next.start_s <= available && v.position >= next.start_s) {
+      if (isChange(v.segments, v.segments.indexOf(next))) {
+        v.action = { e: next, age: 0 };
+      } else if (!isChange(v.segments, v.segments.indexOf(next))) next.plantedAt = s.clock - .35;
+    }
+
+    const thinking = v.phase === 'planting' && settled && !v.action && v.position === available
+      && v.packets.length > 0 && s.clock - v.lastPacket > .8;
+    if (thinking && v.thought === 0) v.thoughtAt = s.clock;
+    v.thought = clamp(v.thought + (thinking ? dt / .3 : -dt / .3));
+    v.dots = clamp(v.dots + (thinking ? dt / .3 : -dt / .2));
+    v.painted = Math.min(v.position, v.painted + dt * TOTAL / .45);
+    if (!v.packets.length && !v.action && !v.emotion && v.gait === 0
+        && v.segments.every(e => e.plantedAt !== null) && v.position >= TOTAL) {
+      accept({ job: 'speakers', state: 'done', add: { speakers: finalSpeakers() } });
+      v.phase = 'returning';
+    }
+  } else if (v.phase === 'returning') {
+    v.wave = Math.min(1.2, v.wave + dt);
+    v.returnAge += dt;
+    if (s.stage === 'done') v.phase = 'done';
+  }
+}
+function waveProgress(x) {
+  const v = state.voices;
+  if (!v || !v.final) return 0;
+  if (v.phase === 'done') return 1;
+  return clamp((v.wave - .9 * (x - LEFT) / SPAN) / .3);
+}
+function segmentColor(e, b) {
+  if (!e?.speaker) return colors.rest;
+  return decode(speakerHex(e.sign === 'overlap' ? e.speakers[b.index % e.speakers.length] : e.speaker));
+}
+function barColor(b) {
+  const v = state.voices;
+  if (!v) return colors.rest;
+  const sec = (b.x - LEFT) / SPAN * TOTAL;
+  const old = v.segments.find(e => sec >= e.start_s && sec < e.end_s && e.plantedAt !== null);
+  const initial = mixC(colors.rest, segmentColor(old, b),
+    ease(clamp((v.painted - sec) / (TOTAL * .025))));
+  if (!v.final) return initial;
+  const final = v.final.find(e => sec >= e.start_s && sec < e.end_s);
+  const target = segmentColor(final, b);
+  const edit = final?.edit;
+  if (edit) {
+    const position = clamp((sec - edit.start) / (edit.end - edit.start));
+    const q = reducedMotion() ? 1 : ease(clamp((state.clock - edit.at - .32 * position) / .08));
+    return mixC(segmentColor(edit.old, b), target, q);
+  }
+  return mixC(initial, target, ease(waveProgress(b.x)));
+}
+function stroke(g, x1, y1, x2, y2, color, alpha, width) {
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.beginPath();
+  g.moveTo(x1, y1);
+  g.lineTo(x2, y2);
+  g.stroke();
+}
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1, petalColor = () => color) {
+  if (q <= 0) return;
+  const width = r * .13 * q;
+  for (let i = 0; i < petals; i++) {
+    const a = TAIL + TAU * i / petals;
+    const peak = crest(a);
+    const inner = r * (.59 - .035 * peak) * q;
+    const outer = r * (.78 + .155 * peak) * q;
+    strokeRay(g, radial(x, y, a, inner, outer, width), petalColor(i), alpha);
+  }
+  g.globalAlpha = alpha * q;
+  g.fillStyle = color;
+  g.beginPath();
+  g.arc(x, y, r * .16 * q, 0, TAU);
+  g.fill();
+}
+function drawQuestion(g, q, alpha = 1) {
+  if (q <= 0) return;
+  g.save();
+  g.translate(11, -9);
+  g.globalAlpha = alpha * q;
+  g.strokeStyle = palette.rest;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(-2.5, -2);
+  g.bezierCurveTo(-2.5, -5.5, 2.5, -5.5, 2.5, -2);
+  g.quadraticCurveTo(2.5, 0, 0, 1);
+  g.lineTo(0, 2);
+  g.moveTo(0, 4.5);
+  g.lineTo(0, 4.6);
+  g.stroke();
+  g.restore();
+}
+function drawMulticolor(g, speakers, x, y, radius, petals, q, alpha) {
+  const numbers = speakers.length ? speakers : [1];
+  drawFlower(g, x, y, radius, petals, speakerHex(numbers[0]), q, alpha,
+    i => speakerHex(numbers[Math.floor(i * numbers.length / petals)]));
+}
+function drawPot(g, x, y0, wTop, wBot, h, color, alpha = 1) {
+  if (h <= 0.4) return;
+  const top = y0 - h;
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = 1.8;
+  g.beginPath();
+  g.moveTo(x - wTop / 2, top);
+  g.lineTo(x + wTop / 2, top);
+  g.lineTo(x + wBot / 2, y0);
+  g.lineTo(x - wBot / 2, y0);
+  g.closePath();
+  g.stroke();
+  stroke(g, x - wTop / 2 + 1, top + 2, x + wTop / 2 - 1, top + 2, color, alpha * 0.65, 1.3);
+}
+const potCount = count => Math.min(count, 5);
+const boxWidth = count => potCount(count) * 3.5 + 1.5;
+function potColor(number, count) {
+  if (count <= 5 || reducedMotion()) return speakerHex(number);
+  const phase = state.clock / 1.2 + (number - 1) * count / 5;
+  const index = Math.floor(phase) % count;
+  return ink(mixC(decode(speakerHex(index + 1)), decode(speakerHex((index + 1) % count + 1)), ease(phase % 1)));
+}
+function drawSeedlingBox(g, x, root, y, petals, count, visibility) {
+  if (visibility <= 0) return;
+  const pots = potCount(count);
+  const width = boxWidth(count);
+  const bottom = Math.min(root, y + 7 * visibility);
+  stroke(g, x, bottom, x, root, palette.rest, visibility, .7);
+  g.save();
+  g.translate(x, bottom);
+  g.scale(visibility, visibility);
+  g.scale(.65, .65);
+  drawPot(g, 0, 0, width / .65, width * .7 / .65, 6 / .65, palette.rest, visibility);
+  g.scale(1 / .65, 1 / .65);
+  for (let number = 1; number <= pots; number++) {
+    const fx = (number - (pots + 1) / 2) * 3.5;
+    const color = potColor(number, count);
+    stroke(g, fx, -6, fx, -9, color, visibility, .55);
+    drawFlower(g, fx, -10, 1.65, petals, color, 1, visibility);
+  }
+  g.restore();
+  g.globalAlpha = 1;
+}
+function drawFlag(g, x, y, color, q, rest, alpha = 1) {
+  stroke(g, x, y + 9, x, y - 12, rest, 0.9 * alpha, 1.4);
+  if (q <= 0) return;
+  g.globalAlpha = q * alpha;
+  g.strokeStyle = color;
+  g.lineWidth = 1.5;
+  g.beginPath();
+  g.moveTo(x, y - 12);
+  g.lineTo(x + 8, y - 8.6);
+  g.lineTo(x, y - 5.2);
+  g.stroke();
+}
+function drawSign(g, e, petals, x, root, p, question = 1) {
+  const toggle = signToggle(e);
+  const growth = ease(p) * toggle.growth;
+  const y = lerp(root, GROUND - 10, growth);
+  drawFinalSign(g, e, petals, { x, rootX: x, root, y, visibility: growth, question });
+}
+function finalSignGeometry(e) {
+  const x = xFor(e.start_s);
+  const toggle = signToggle(e);
+  const { growth: visibility } = toggle;
+  const age = state.stage === 'returning' ? state.age - waterTime(e) : GROW;
+  const growth = easeOut(clamp(age / GROW));
+  const root = ropeY(x);
+  const y = lerp(root, lerp(GROUND - 10, signRowY(e), growth), toggle.height ?? visibility) - (toggle.lift ?? 0);
+  return { x, rootX: x, root, y, visibility, toggle };
+}
+function drawFinalSign(g, e, petals, geometry = finalSignGeometry(e)) {
+  const { x, rootX = x, root, y, visibility, question = 1, toggle } = geometry;
+  if (visibility <= 0) return;
+  const col = e.speaker ? speakerHex(e.speaker) : palette.rest;
+  let headRoot = root;
+  if (toggle?.separation > 0) {
+    const detachedRoot = Math.min(root, y + 8 * visibility);
+    const stump = lerp(root, Math.min(root, signRowY(e) + 8), toggle.stem);
+    headRoot = lerp(root, detachedRoot, toggle.separation);
+    stroke(g, rootX, root, rootX, stump, col, toggle.stem * toggle.separation, .8);
+  }
+  if (e.sign === 'unknown') {
+    drawSeedlingBox(g, x, headRoot, y, petals, state.speakerCount, visibility);
+  } else {
+    stroke(g, rootX, headRoot, x, Math.min(headRoot, y + 3.6 * visibility), col, visibility, .8);
+    if (e.sign === 'manual') {
+      g.save();
+      g.translate(x, y);
+      g.scale(.43 * visibility, .43 * visibility);
+      drawFlag(g, 0, 3, col, 1, col, visibility);
+      g.restore();
+    } else {
+      drawMulticolor(g, signSpeakers(e), x, y, 4, Math.max(petals, signSpeakers(e).length), visibility, visibility);
+      if (e.sign === 'weak' || e.mergedWeak) {
+        g.save();
+        g.translate(x, y);
+        g.scale(.43 * visibility, .43 * visibility);
+        drawQuestion(g, question, visibility);
+        g.restore();
+      }
+    }
+  }
+  g.globalAlpha = 1;
+}
+
+const cartWidth = () => Math.max(15, state.speakerCount * 3.7);
+const cartOffset = () => 10 + cartWidth() / 2;
+const openingTractorX = () => LEFT - 3 + 10 + cartWidth() + 28;
+
+function drawCart(g, x, ground, walk, petals, reveal = 1) {
+  const width = cartWidth(), color = tractorColor();
+  outline(g, `M ${x-width/2} ${ground-10} h ${width} l -1 5 h ${2-width} Z`, width * 2 + 10, reveal, color, 1.6);
+  for (const side of [-1, 1]) drawWheel(g, x + side * (width/2-3), ground-2.3, 1.5, walk/1.5, reveal, color);
+  for (let i = 0; i < state.speakerCount; i++) {
+    const fx = x + (i - (state.speakerCount-1)/2) * 3.6;
+    stroke(g, fx, ground-10, fx, ground-13, speakerHex(i+1), reveal, .7);
+    drawFlower(g, fx, ground-14, 2.1, petals, speakerHex(i+1), reveal, reveal);
+  }
+}
+function segmentRay(x1, y1, x2, y2, width = 1.6) {
+  return ray((x1+x2)/2, (y1+y2)/2, Math.atan2(y2-y1, x2-x1), Math.hypot(x2-x1,y2-y1)/2, width);
+}
+function gardenerHeadRays(x, y, direction) {
+  const segments = [
+    [-2.8,-1.5,0,-3.1], [0,-3.1,2.8,-1.5], [-2.8,-1.5,4.5,-1.5],
+    [0,2.6,0,4.2], [0,4.2,0,6.4],
+    [-1,3.4,-3.2,5.4], [-3.2,5.4,-5,4.4],
+    [1,3.4,2.5,5], [2.5,5,2.8,7],
+    [0,6.4,-.4,8.9], [-.4,8.9,-1.6,11.4], [-1.6,11.4,-.2,11.4],
+    [0,6.4,1.4,8.9], [1.4,8.9,1.6,11.4], [1.6,11.4,3,11.4]
+  ];
+  const head = Array.from({length: 9}, (_, i) => {
+    const a = i * TAU / 9;
+    return ray(x + 2.6 * Math.cos(a), y + 2.6 * Math.sin(a), a + Math.PI/2, .92, 1.6);
+  });
+  return [...head, ...segments.map(([a,b,c,d]) => segmentRay(x+direction*a,y+b,x+direction*c,y+d))];
+}
+
+function drawWalker(g, x, ground, direction, walk, moving, petals, action = null,
+    emotion = action, reveal = 1, morph = false, running = false, reach = null, cart = true, idle = null) {
+  const color = tractorColor();
+  const age = emotion?.age ?? 0;
+  const sign = emotion?.e.sign;
+  const feeling = emotion ? ease(clamp(age / .25)) * (1 - ease(clamp((age - .55) / .25))) : 0;
+  const gait = ease(Number(moving));
+  const thought = ease(idle?.thought ?? 0);
+  const thoughtAge = state.clock - (idle?.thoughtAt ?? state.clock);
+  const nodAge = state.clock - (idle?.nodAt ?? -Infinity);
+  const nod = nodAge < .4 ? Math.sin(Math.PI * nodAge / .4) : 0;
+  const shift = thought * .6 * Math.sin(TAU * thoughtAge / 2.5);
+  const glance = thought * .12 * Math.sin(TAU * thoughtAge / 2.5);
+  const dizzy = sign === 'unknown';
+  const happy = sign === 'sure' || sign === 'manual';
+  const weak = sign === 'weak';
+  const surprised = sign === 'overlap';
+  const step = running ? 5 : clamp(SPAN / (state.duration * .84) * .25, 2, 5);
+  const cycle = walk / (2 * step);
+  const phase = cycle * TAU;
+  const bob = -.7 * gait * Math.abs(Math.sin(phase));
+  const headY = -12.4 + bob;
+  const cartX = x - direction * cartOffset();
+  const width = cartWidth();
+  const count = state.speakerCount;
+  const flight = action ? ease(clamp(action.age / PLANT)) : 0;
+  const planting = action && action.age < PLANT;
+  const plantingPose = action ? ease(clamp(action.age / PLANT)) * (1 - ease(clamp((action.age - PLANT) / PLANT_RECOVER))) : 0;
+  const seedX = cartX + direction * (width / 2 - 2);
+  const plantX = action ? lerp(seedX, xFor(action.e.start_s), flight) : x;
+  const plantY = lerp(ground - 14, ground - 3, flight) - 5 * Math.sin(Math.PI * flight);
+  const ear = (1 - feeling) * (1 - plantingPose) * (1 - thought)
+    * ease(clamp((Math.cos(state.clock * Math.PI) - .87) / .13));
+  const restX = lerp(lerp(2.8 + gait * 2 * Math.sin(phase), 3.4, ear), 2.1, thought);
+  const restY = lerp(lerp(-5.4, -12, ear), headY + 2, thought);
+  const freeX = reach ? (reach.x - x) * direction : lerp(restX, (plantX - x) * direction, plantingPose);
+  const freeY = reach ? reach.y - ground : lerp(restY, plantY - ground + 2, plantingPose);
+  const part = clamp((reveal - .15) / .85);
+
+  g.save();
+  g.translate(x, ground);
+  g.scale(direction, 1);
+  // A planted foot moves backwards by precisely the distance travelled.
+  for (const offset of [0, .5]) {
+    const p = ((cycle + offset) % 1 + 1) % 1;
+    const footX = lerp(offset ? -1.6 : 1.6, p < .5 ? step * (.5 - 2 * p) : step * (2 * p - 1.5), gait);
+    const lift = p >= .5 ? gait * 2.8 * Math.sin((p - .5) * TAU) : 0;
+    outline(g, `M ${shift} ${-6 + bob} L ${footX * .55 + .5} ${-3.5 - lift * .5} L ${footX} ${-1 - lift} h 1.4`, 10, part, color, 1.6);
+  }
+  outline(g, `M 0 ${-9.5 + bob} L ${shift} ${-6 + bob}`, 10, part, color);
+  outline(g, `M -1 ${-9 + bob} L -3.2 ${-7 + bob} L -5 -8`, 7, part, color, 1.6);
+  outline(g, `M 1 ${-9 + bob} Q 3 ${-7 + bob} ${freeX} ${freeY}`, 12, part, color, 1.6);
+  if (morph !== true) {
+    g.save();
+    g.globalAlpha = reveal;
+    g.translate(0, headY);
+    g.rotate(.12 + .25 * thought + glance + .23 * nod
+      + feeling * (dizzy ? .22 * Math.sin(age * 19) : happy ? .20 * Math.sin(age * 17) : weak ? .4 : 0));
+    outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0', 17, reveal, color, 1.6);
+    outline(g, 'M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 M -2.8 -1.5 H 4.5', 15, reveal, color, 1.6);
+    g.restore();
+  }
+  g.restore();
+
+  // Two wheels, open tray and a seedling of every speaker colour.
+  if (cart && morph !== true && morph !== 'head') outline(g, `M ${x - direction * 5} ${ground - 8} L ${cartX + direction * width / 2} ${ground - 6}`, 8, part, color, 1.6);
+  if (cart) drawCart(g, cartX, ground, direction * walk, petals, part);
+
+  if (idle?.dots > 0) {
+    for (let i = 0; i < 3; i++) {
+      const appear = ease(clamp((thoughtAge - i * .12) / .25));
+      const pulse = .65 + .35 * Math.sin(TAU * (thoughtAge - i * .16) / 1.2);
+      g.globalAlpha = ease(idle.dots) * appear * pulse;
+      g.fillStyle = color;
+      g.beginPath();
+      g.arc(x + (i - 1) * 3.4, ground + headY - 6, 1, 0, TAU);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  if (surprised && feeling > 0) {
+    g.save();
+    g.translate(x, ground + headY - 10);
+    g.scale(.55, .55);
+    drawQuestion(g, feeling);
+    g.restore();
+  }
+  if (dizzy && age < .8) {
+    for (let i = 0; i < 3; i++) {
+      const a = age * TAU / .4 + i * TAU / 3;
+      const sx = x + 7 * Math.cos(a), sy = ground + headY + 6 * Math.sin(a);
+      for (let j = 0; j < 3; j++) {
+        strokeRay(g, ray(sx, sy, j * Math.PI / 3, 1.1, .8), color, feeling);
+      }
+    }
+  }
+  if (planting && !reach) {
+    const fx = plantX, fy = plantY;
+    if (action.e.sign === 'unknown') drawSeedlingBox(g, fx, fy + 5, fy - 2, petals, count, 1);
+    else {
+      stroke(g, fx, fy + 3, fx, fy, speakerHex(action.e.speaker), 1, .7);
+      drawMulticolor(g, signSpeakers(action.e), fx, fy, lerp(2.1, 3, flight), petals, 1, 1);
+    }
+  }
+  if (weak && feeling > 0) {
+    const p = ease(clamp(age / .3));
+    g.save();
+    g.translate(lerp(x, xFor(emotion.e.start_s) + 4, p) - 6, lerp(ground + headY - 5, ground - 6, p));
+    g.scale(.55, .55);
+    drawQuestion(g, feeling);
+    g.restore();
+  }
+  g.globalAlpha = 1;
+}
+
+function drawGardenerMorph(g, x, ground, direction, petals, progress) {
+  const p = clamp(progress);
+  const head = gardenerHeadRays(x, ground - 12.4, direction);
+  const rays = daisyRays(x, ground - ROLL_R).map((r, i) => fly(r, head[i], rayProgress(p, i), 2));
+  for (let i=0; i<N; i++) {
+    const a = .5+.5*Math.sin(TAIL+TAU*i/N+state.colorPhase);
+    const color = ink(mixC(mixC(colors.b,colors.speakers[2],a),mixC(colors.a,colors.b,.5+.5*Math.sin(state.colorPhase)),rayProgress(p,i)));
+    strokeRay(g,rays[i],color);
+  }
+  const hitch = segmentRay(x-direction*5,ground-8,x-direction*10,ground-6);
+  strokeRay(g, fly(daisyTail(x, ground - ROLL_R), hitch, ease(p), 2), tractorColor());
+  drawCart(g, x-direction*cartOffset(), ground, 0, petals, clamp((p-.6)/.4));
+}
+
+function drawSplit(g, x, gx, y, progress, grow, gy = y) {
+  const initial = daisyRays(LEFT, y);
+  if (progress === 0 && grow === 0) {
+    drawDaisy(g, initial, state.colorPhase);
+    strokeRay(g, daisyTail(LEFT,y), tractorColor());
+    return;
+  }
+  for (const [center, cy, parity] of [[x, y, 0], [gx, gy, 1]]) {
+    const target = daisyRays(center, cy);
+    const rays = target.map((r, i) => {
+      const source = initial[i % 2 === parity ? i : (i+23)%24];
+      const moved = fly(source, target[i % 2 === parity ? i : (i+23)%24], progress, 2);
+      if (i % 2 === parity) return moved;
+      return fly({...moved, h: moved.h * grow, w: moved.w * grow}, r, grow);
+    });
+    for (let i=0; i<N; i++) {
+      if (i%2 !== parity && grow === 0) continue;
+      const blend = .5+.5*Math.sin(TAIL+TAU*i/N+state.colorPhase);
+      const first = ink(mixC(colors.a,colors.b,blend));
+      const second = mixC(colors.b,colors.speakers[2],blend);
+      strokeRay(g,rays[i],parity ? ink(mixC(mixC(colors.a,colors.b,blend),second,progress)) : first);
+    }
+  }
+  strokeRay(g, fly(daisyTail(LEFT,y), daisyTail(x,y),progress), tractorColor());
+  if (grow > 0) strokeRay(g, {...daisyTail(gx,gy), h: daisyTail(gx,gy).h*grow}, tractorColor());
+}
+function gardenPose(garden) {
+  const age = state.clock - garden.at;
+  const rootX = xFor(garden.row.start_s);
+  const direction = garden.direction;
+  const edge = direction > 0 ? -45 : canvasWidth + 45;
+  const stop = rootX - direction * 6;
+  const arrival = ease(clamp(age / .35));
+  const departure = ease(clamp((age - .9) / .3));
+  const x = lerp(lerp(edge, stop, arrival), edge, departure);
+  const facing = age > .9 ? -direction : direction;
+  return { age, x, direction: facing, boxX: x - facing * cartOffset(), boxY: GROUND - 8,
+    walk: age > .9 ? Math.abs(x - stop) : Math.abs(x - edge) };
+}
+function drawGardener(g, garden, petals) {
+  const pose = gardenPose(garden);
+  if (!state.flowerVisibility) return;
+  const { age, boxX, x } = pose;
+  const ground = GROUND;
+  const rootX = xFor(garden.row.start_s);
+  const dig = ease(clamp((age - .35) / .25));
+  const plant = ease(clamp((age - .6) / .15));
+  const reach = age >= .35 && age < .9 ? {
+    x: age < .6 ? lerp(rootX, boxX, dig) : lerp(boxX, rootX, plant),
+    y: ground - 4 - 5 * Math.sin(Math.PI * (age < .6 ? dig : plant))
+  } : null;
+  const emotion = age >= .6 ? { e: garden.row, age: age - .6 } : null;
+  drawWalker(g, x, ground, pose.direction, pose.walk, age < .35 || age > .9,
+    petals, null, emotion, 1, false, true, reach);
+}
+function drawGardenSign(g, garden, petals) {
+  const pose = gardenPose(garden);
+  const { age, boxX, boxY, direction } = pose;
+  const geometry = finalSignGeometry(garden.row);
+  const { x, rootX, root, y, visibility } = geometry;
+  if (!visibility) return;
+  if (age < .35) {
+    drawFinalSign(g, garden.old, petals, geometry);
+  } else if (age < .6) {
+    const p = ease(clamp((age - .35) / .25));
+    const fold = garden.old.sign === 'unknown';
+    const scale = lerp(1, .12, p);
+    const lift = 4 * Math.sin(Math.PI * p);
+    g.save();
+    g.translate(lerp(rootX, boxX, p), lerp(root, boxY - 3, p) - lift);
+    g.scale(scale, fold ? scale * scale : scale);
+    g.translate(-rootX, -root);
+    drawFinalSign(g, garden.old, petals, geometry);
+    g.restore();
+  } else if (age < .9) {
+    const flight = ease(clamp((age - .6) / .15));
+    const growth = ease(clamp((age - .75) / .15));
+    const startX = boxX + direction * 1.75;
+    const headX = lerp(lerp(startX, rootX, flight), x, growth);
+    const headY = lerp(lerp(boxY - 8, root - 4, flight) - 8 * Math.sin(Math.PI * flight), y, growth);
+    const baseY = lerp(headY + 3.4, root, flight);
+    const radius = lerp(1.65, 9.3 * .43, flight) * visibility;
+    const color = speakerHex(garden.number);
+    stroke(g, headX, baseY, headX, Math.min(baseY, headY + radius * .9), color, visibility, .8);
+    drawFlower(g, headX, headY, radius, petals, color, 1, visibility);
+    g.globalAlpha = 1;
+  } else {
+    drawFinalSign(g, garden.row, petals, geometry);
+  }
+}
+function wateringRoute() {
+  const start = RIGHT + 2, end = LEFT;
+  const driveEnd = DRIVE_START + RETURN_TRAVEL;
+  const descendEnd = driveEnd + DROP + LIFT + EXIT;
+  const foldEnd = descendEnd + GARDENER_MORPH;
+  return { start, end, driveEnd, descendEnd, foldEnd, mergeEnd: foldEnd + .25 };
+}
+function returnNozzle(age, route) {
+  return lerp(route.start, route.end, clamp((age - DRIVE_START) / RETURN_TRAVEL));
+}
+function waterTime(e) {
+  const row = (e.merged ?? [e]).at(-1);
+  const route = wateringRoute();
+  return DRIVE_START + RETURN_TRAVEL * (route.start - xFor(row.start_s)) / (route.start - route.end);
+}
+function watered(e) { return state.age >= waterTime(e); }
+function wateringTilt(age, route) {
+  return ease(clamp((age - DRIVE_START + WATER_TILT) / WATER_TILT)) *
+    (1 - ease(clamp((age - route.driveEnd) / WATER_TILT)));
+}
+function drawWateringCan(g, tilt) {
+  const hand = lerp(5, 11, tilt);
+  outline(g, `M 0 5 L ${hand * .55} 3 L ${hand} 5`, 16, 1, tractorColor(), 1.6);
+  g.save();
+  g.translate(hand, 5);
+  g.rotate(tilt * 40 * Math.PI / 180);
+  const color = $('theme').value === 'dark' ? '#7cc0ff' : '#3a8fd6';
+  outline(g, 'M -3 -3 H 4 Q 6 -3 6 -1 V 4 H -3 Z M -3 -2 C -10 -4 -10 5 -3 4 M -1 -3 Q 1 -8 4 -3 M 6 1 L 12 -1 L 13 0 M 13 -1 V 1', 49, 1, color, 1.65);
+  g.restore();
+}
+function canSpout(x, ground, facing, tilt, scale = 1) {
+  const angle = tilt * 40 * Math.PI / 180;
+  return { x: x + scale * facing * (-9 + lerp(5, 11, tilt) + 13 * Math.cos(angle)),
+    y: ground + scale * (-17 + 13 * Math.sin(angle)) };
+}
+function drawStream(g, origin, x, since) {
+  const color = $('theme').value === 'dark' ? '#7cc0ff' : '#3a8fd6';
+  const point = p => ({ x: lerp(origin.x, x, p) + 3 * Math.sin(Math.PI * p),
+    y: lerp(origin.y, GROUND - .5, p * p) });
+  g.save();
+  g.strokeStyle = color;
+  g.lineWidth = 1.6;
+  g.beginPath();
+  g.moveTo(origin.x, origin.y);
+  for (let i = 1; i <= 20; i++) {
+    const pos = point(i / 20);
+    g.lineTo(pos.x, pos.y);
+  }
+  g.stroke();
+  for (let i = 0; i < 4; i++) {
+    const p = (since * 4 + i / 4) % 1;
+    const a = point(p), b = point(Math.min(1, p + .075));
+    stroke(g, a.x, a.y, b.x, b.y, '#e3f5ff', .9, .65);
+  }
+  for (let i = 0; i < 4; i++) {
+    const p = (since * 8 + i / 4) % 1;
+    const a = point(.82 + .18 * p);
+    stroke(g, a.x + (i - 1.5) * 1.1 * p, a.y, a.x + (i - 1.5) * 1.5 * p, a.y + 1, color, 1 - p, .85);
+  }
+  for (let i = 0; i < 5; i++) {
+    const p = (since / .22 + i / 5) % 1;
+    const dx = (i % 2 ? 1 : -1) * (2 + i * .65) * p;
+    const y = GROUND - .5 - (2 + i % 3) * 4 * p * (1 - p);
+    stroke(g, x + dx, y, x + dx + Math.sign(dx), y - .5, color, 1 - p, .9);
+  }
+  g.restore();
+}
+function wetStrength(since) {
+  return since < 0 ? 0 : 1 - clamp(since / WET_TIME);
+}
+function drawWetGround(g, x, since) {
+  const wet = wetStrength(since);
+  if (wet <= 0) return;
+  g.save();
+  g.fillStyle = $('theme').value === 'dark' ? '#101b26' : '#355467';
+  g.globalAlpha = .45 * wet;
+  g.beginPath();
+  g.ellipse(x, GROUND, 2, 1.3, 0, 0, TAU);
+  g.fill();
+  g.restore();
+}
+function waterEvents() {
+  const events = new Map();
+  function addTrail(a, b, since, duration) {
+    if (a === b) return;
+    const left = Math.max(LEFT, Math.min(a, b));
+    const right = Math.min(RIGHT, Math.max(a, b));
+    for (let x = LEFT + 2 * Math.ceil((left - LEFT) / 2); x <= right; x += 2) {
+      const age = since + duration * (1 - (x - a) / (b - a));
+      if (age >= 0 && age < WET_TIME) events.set(x, { x, since: age });
+    }
+  }
+  if (state.stage === 'returning' && state.age >= DRIVE_START) {
+    const route = wateringRoute();
+    const elapsed = clamp(state.age - DRIVE_START, 0, RETURN_TRAVEL);
+    const recent = Math.max(0, state.age - DRIVE_START - WET_TIME);
+    if (recent <= elapsed) {
+      addTrail(returnNozzle(DRIVE_START + recent, route), returnNozzle(DRIVE_START + elapsed, route),
+        state.age - DRIVE_START - elapsed, elapsed - recent);
+    }
+  }
+  for (const { a, b, at, duration } of state.wetTrail) {
+    addTrail(sweepX(a), sweepX(b), state.clock - at, duration);
+  }
+  return [...events.values()];
+}
+function drawWater(g, route, age, tx, ground, facing) {
+  if (age < DRIVE_START || age > route.driveEnd) return;
+  drawStream(g, canSpout(tx, ground, facing, 1), returnNozzle(age, route), age - DRIVE_START);
+}
+function drawVoices(g, petals) {
+  const v = state.voices;
+  if (!v) return;
+  const visibility = ease(state.flowerVisibility);
+  const returning = state.stage === 'returning';
+  const onRibbon = ['returning', 'handle', 'shake', 'done'].includes(state.stage);
+  if (v.final && (visibility > 0 || state.speakerSweep) && onRibbon) {
+    const opacity = returning ? ease(clamp(state.age / LIFT)) : 1;
+    const sweep = state.speakerSweep;
+    const edge = sweep ? clamp(sweepX(sweep.position), LEFT, RIGHT) : RIGHT;
+    const left = sweep && sweep.initial ? edge : LEFT;
+    const right = sweep && !sweep.initial ? edge : RIGHT;
+    stroke(g, left, RIBBON, right, RIBBON, palette.rest, .35 * (sweep ? 1 : visibility) * opacity, .65);
+    if (returning && state.age < wateringRoute().descendEnd) {
+      g.save();
+      g.setLineDash([2, 3]);
+      const fade = opacity * (1 - ease(clamp((state.age - wateringRoute().driveEnd) / (DROP + LIFT))));
+      stroke(g, LEFT, RIBBON, RIGHT, RIBBON, getComputedStyle(document.documentElement).getPropertyValue('--line').trim(), fade, 1);
+      g.restore();
+      g.globalAlpha = 1;
+    }
+  }
+  if (v.final && onRibbon) {
+    if (returning) {
+      const rows = v.final;
+      for (let i = 0; i < rows.length; i++) {
+        const e = rows[i];
+        if (isChange(rows, i) && !watered(e)) drawSign(g, e, petals, xFor(e.start_s), GROUND, 1);
+      }
+    }
+    for (const e of v.signs ?? []) {
+      if (state.garden?.row === (e.merged?.[0] ?? e)) drawGardenSign(g, state.garden, petals);
+      else drawFinalSign(g, e, petals);
+    }
+  } else {
+    const rows = v.final ?? v.segments;
+    for (let i = 0; i < rows.length; i++) {
+      const e = rows[i];
+      if (!isChange(rows, i)) continue;
+      if (v.final) drawSign(g, e, petals, xFor(e.start_s), GROUND, 1);
+      else if (e.plantedAt !== null) {
+        const age = state.clock - e.plantedAt;
+        drawSign(g, e.sign === 'manual' ? { ...e, sign: 'sure' } : e, petals, xFor(e.start_s), GROUND, clamp(.45 + age / .15), clamp(.45 + age / .15));
+      }
+    }
+  }
+  if (['opening', 'done', 'returning', 'handle', 'shake'].includes(state.stage)) return;
+  const x = Math.max(LEFT - 3, xFor(v.position) - 3 * (1 - clamp(v.position / 60)));
+  drawWalker(g, x, GROUND, v.facing, v.walk, v.gait, petals, v.action, v.emotion,
+    1, false, false, null, true, v);
+}
+
+function render(canvas, scale) {
+  const dpr = devicePixelRatio || 1;
+  const w = Math.round(canvasWidth * scale * dpr), h = Math.round(CANVAS_H * scale * dpr);
+  if (canvas.width !== w) canvas.width = w;
+  if (canvas.height !== h) canvas.height = h;
+  const g = canvas.getContext('2d');
+  g.setTransform(w / canvasWidth, 0, 0, h / CANVAS_H, 0, 0);
+  g.clearRect(0, 0, canvasWidth, CANVAS_H);
+  g.lineCap = 'round';
+  g.lineJoin = 'round';
+  const s = state;
+  drawGround(g);
+  drawBars(g);
+  for (const event of waterEvents()) drawWetGround(g, event.x, event.since);
+  drawVoices(g, scale === 1 ? 12 : 24);
+  if (s.garden) drawGardener(g, s.garden, scale === 1 ? 12 : 24);
+  drawSmoke(g);
+  if (!s.voices) drawClods(g);
+  const startX = LEFT - plow(0, REST_DEPTH).tipX;
+  let x = wheelX(), y = wheelY(), reveal = 0, morph = 1;
+  let theta = (x - startX) / ROLL_R;
+  if (s.voices && s.stage === 'opening') {
+    const split = ease(clamp((s.age - HOLD) / SPLIT));
+    const grow = ease(clamp((s.age - HOLD - SPLIT) / OPEN_GROW));
+    const build = clamp((s.age - HOLD - SPLIT - OPEN_GROW) / GARDENER_MORPH);
+    const settle = ease(clamp((s.age - VOICE_FOLD + OPEN_SETTLE) / OPEN_SETTLE));
+    const gx = LEFT - 3;
+    x = lerp(lerp(LEFT, gx + OPEN_SEPARATION, split), openingTractorX(), settle);
+    if (build === 0) drawSplit(g, gx + OPEN_SEPARATION, gx, y, split, grow);
+    else {
+      const wheel = clamp(build / .8);
+      drawDaisy(g, morphWheel(x, y, 0, wheel), s.colorPhase);
+      const reveal = clamp((build - .72) / .28);
+      strokeRay(g, fly(daisyTail(x,y), plowStand(x,REST_DEPTH,1), ease(wheel)), tractorColor());
+      drawTractor(g, x, 0, REST_DEPTH, reveal, 0, true);
+      drawGardenerMorph(g, gx, GROUND, -1, scale === 1 ? 12 : 24, build);
+    }
+    return;
+  }
+  if (s.voices && s.stage === 'returning') {
+    const age = s.age, petals = scale === 1 ? 12 : 24;
+    const board = ease(clamp(age / BOARD));
+    const lift = ease(clamp((age-BOARD)/LIFT));
+    const turn = ease(clamp((age-BOARD-LIFT)/TURN));
+    const route = wateringRoute();
+    const nozzle = returnNozzle(age, route);
+    const drive = clamp((route.start - nozzle) / (route.start - route.end));
+    const down = ease(clamp((age-route.driveEnd-DROP)/LIFT));
+    const exit = ease(clamp((age-route.driveEnd-DROP-LIFT)/EXIT));
+    const facing = Math.cos(Math.PI*turn);
+    const ground = lerp(lerp(GROUND,RIBBON,lift),GROUND,down);
+    const tx = lerp(wheelX(), nozzle + 12, turn);
+    const gx = lerp(RIGHT,tx-9*facing,board);
+    const fold = clamp((age-route.descendEnd)/GARDENER_MORPH);
+    const merge = clamp((age-route.foldEnd)/.25);
+    if (age < route.descendEnd) {
+      drawReturningTractor(g,tx,ground,(wheelX()-tx)/ROLL_R,facing,1,1,ease(clamp((board-.4)/.6)));
+      const passengerX = tx-9*facing;
+      const headY = ground-22;
+      const walkerX = lerp(gx,LEFT+12,exit);
+      if (board < 1 || exit > 0) {
+        drawWalker(g,walkerX,lerp(ground,ground-8,board*(1-exit)),exit>0?-1:1,board*15+exit*12,board<.7||exit>0,petals,null,null,1,false,true,null,false);
+      } else {
+        g.save();
+        g.translate(passengerX,headY);
+        g.scale(facing,1);
+        outline(g,'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 H -2.8 M 0 3 V 8 L -3 11',38,1,tractorColor(),1.6);
+        if (age >= DRIVE_START - TURN && age <= route.driveEnd + DROP) {
+          const tilt = wateringTilt(age, route);
+          drawWateringCan(g, tilt);
+        }
+        g.restore();
+      }
+      const cartX = lerp(lerp(RIGHT-cartOffset(),tx-facing*(18+cartWidth()/2),board),LEFT+12+cartOffset(),exit);
+      drawCart(g,cartX,ground,drive*SPAN,petals);
+      stroke(g,lerp(tx-facing*8,walkerX+5,exit),ground-7,cartX+facing*cartWidth()/2,ground-6,tractorColor(),board,1.6);
+    } else if (fold < 1) {
+      const fx = lerp(tx,startX,ease(fold));
+      const gx = lerp(LEFT+12,LEFT-3,ease(fold));
+      drawReturningTractor(g,fx,GROUND,0,lerp(-1,1,ease(fold)),1-ease(fold),1-fold);
+      const stand = plowStand(fx,REST_DEPTH,1);
+      strokeRay(g,fly(daisyTail(fx,y),stand,1-ease(fold)),tractorColor());
+      drawGardenerMorph(g,gx,GROUND,-1,petals,1-fold);
+    } else {
+      const split = 1-ease(clamp((merge-.5)*2));
+      drawSplit(g,lerp(LEFT,startX,split),lerp(LEFT,LEFT-3,split),wheelY(),split,1-ease(clamp(merge*2)));
+    }
+    if (age >= DRIVE_START) drawWater(g, route, age, tx, ground, facing);
+    return;
+  }
+  switch (s.stage) {
+    case 'opening': {
+      morph = clamp((s.age - HOLD) / MORPH);
+      x = lerp(LEFT, startX, ease(morph));
+      theta = 0;
+      reveal = clamp((s.age - HOLD - MORPH) / BUILD);
+      break;
+    }
+    case 'working':
+    case 'shrugging':
+    case 'lifting':
+      reveal = 1;
+      break;
+    case 'melting':
+      drawReturningTractor(g, x, GROUND, theta, Math.cos(Math.PI * ease(clamp(s.age / MELT))), 1);
+      return;
+    case 'waiting':
+      reveal = 1;
+      break;
+    case 'rewinding': {
+      const p = ease(clamp(s.age / REWIND));
+      x = lerp(wheelX(), startX, p);
+      theta = (wheelX() - x) / ROLL_R;
+      drawReturningTractor(g, x, GROUND, theta, -1, 1);
+      return;
+    }
+    case 'unfolding':
+      morph = 1 - clamp(s.age / MORPH);
+      x = lerp(LEFT, startX, ease(morph));
+      drawReturningTractor(g, x, GROUND, 0, lerp(1,-1,ease(morph)), morph, morph);
+      strokeRay(g,fly(daisyTail(x,y),plowStand(x,REST_DEPTH,1),ease(morph)),tractorColor());
+      return;
+    case 'handle': {
+      const p = ease(clamp(s.age / HANDLE_TIME));
+      const knob = handle();
+      drawDaisy(g, daisyRays(LEFT, y).map(r => fly(r, knob, p)), s.colorPhase, 1-p);
+      strokeRay(g, fly(daisyTail(LEFT, y), knob, p),
+        ink(mixC(mixC(colors.a, colors.b, .5 + .5 * Math.sin(s.colorPhase)), colors.a, p)));
+      return;
+    }
+    case 'shake':
+    case 'done':
+      if (s.stage === 'done') drawSpeakerSweep(g);
+      strokeRay(g, handle(), palette.accent);
+      return;
+  }
+  const level = s.stage === 'lifting' ? lerp(s.depth, REST_DEPTH, ease(clamp(s.age/.35)))
+    : s.stage === 'working' || s.stage === 'shrugging' ? s.depth : REST_DEPTH;
+  if (reveal > 0) drawTractor(g, x, theta, level, reveal, 0, !s.voices && reveal < 1);
+  const tail = fly(daisyTail(x, y, theta), plowStand(x, level, 1), rayProgress(morph, 0));
+  if (!s.voices && reveal < 1) strokeRay(g, tail, tractorColor());
+  drawDaisy(g, morphWheel(x, y, theta, morph), s.colorPhase);
+}
+function speakerLabel(number) { return `Собеседник ${number}`; }
+function signLabel(e) {
+  if (e.merged) {
+    const sequence = e.merged.flatMap(row => signSpeakers(row).length ? signSpeakers(row) : ['неизвестный']);
+    return sequence.map(number => typeof number === 'number' ? speakerLabel(number) : number).join(', затем ');
+  }
+  switch (e.sign) {
+    case 'weak': return `Слабо: похоже на собеседника ${e.speaker}`;
+    case 'unknown': return 'Не понятно, кто говорит — выберите';
+    case 'overlap': return 'Говорят одновременно: ' + signSpeakers(e).map(speakerLabel).join(', ');
+    case 'manual': return 'Указано вручную';
+    default: return speakerLabel(e.speaker);
+  }
+}
+function speakerIcon(number) {
+  const icon = document.createElement('canvas');
+  icon.className = 'speaker-icon';
+  icon.width = icon.height = 36;
+  icon.style.width = icon.style.height = '18px';
+  const g = icon.getContext('2d');
+  g.scale(2, 2);
+  g.lineCap = 'round';
+  drawFlower(g, 9, 9, 7, 24, speakerHex(number), 1);
+  return icon;
+}
+function updateLegend() {
+  const legend = $('legend');
+  legend.replaceChildren();
+  if (!state?.voices) return;
+  for (let i = 1; i <= state.speakerCount; i++) {
+    const item = document.createElement('span');
+    item.append(speakerIcon(i), speakerLabel(i));
+    legend.append(item);
+  }
+}
+let menuAnchor = null;
+function closeMenu(restoreFocus = false) {
+  $('speaker-menu').hidden = true;
+  if (menuAnchor) {
+    menuAnchor.setAttribute('aria-expanded', 'false');
+    if (restoreFocus && menuAnchor.isConnected) menuAnchor.focus();
+  }
+  menuAnchor = null;
+}
+function clearHits() {
+  document.querySelectorAll('.flower-hit').forEach(button => button.remove());
+}
+function applySpeaker(garden) {
+  const { row, number, rows } = garden;
+  const finish = rows.at(-1).end_s;
+  for (const e of rows) {
+    e.edit = { old: { ...e, edit: undefined }, at: state.clock, start: row.start_s, end: finish };
+    e.speaker = number;
+    e.sign = 'sure';
+    delete e.speakers;
+  }
+}
+function stepGarden() {
+  const garden = state.garden;
+  if (garden) {
+    const age = state.clock - garden.at;
+    if (age >= .6 && !garden.planted) {
+      applySpeaker(garden);
+      garden.planted = true;
+    }
+    if (age >= 1.2) state.garden = null;
+  }
+  if (!state.garden && state.gardenQueue.length) {
+    const next = state.gardenQueue.shift();
+    const x = xFor(next.row.start_s);
+    state.garden = { ...next, old: { ...next.row }, half: signWidth(next.row) / 2,
+      at: state.clock, direction: x - LEFT <= RIGHT - x ? 1 : -1 };
+  }
+}
+function chooseSpeaker(e, number) {
+  const rows = state.voices.final;
+  const index = rows.indexOf(e);
+  let end = index + 1;
+  while (end < rows.length && !isChange(rows, end)) end++;
+  const active = state.garden?.row === e ? state.garden : null;
+  const selection = { row: e, number, rows: active?.rows ?? rows.slice(index, end) };
+  if (number > state.speakerCount) state.speakerCount = number;
+  if (reducedMotion()) applySpeaker(selection);
+  else {
+    state.gardenQueue.push(selection);
+    stepGarden();
+  }
+  const plot = menuAnchor?.parentElement;
+  closeMenu();
+  clearHits();
+  updateLegend();
+  paint();
+  const buttons = [...(plot?.querySelectorAll('.flower-hit') ?? [])];
+  const previous = buttons.filter(button => Number(button.dataset.start) <= e.start_s).at(-1);
+  (previous ?? buttons[0])?.focus();
+  requestTick();
+}
+function openMenu(e, anchor) {
+  closeMenu();
+  const menu = $('speaker-menu');
+  menu.replaceChildren();
+  menuAnchor = anchor;
+  anchor.setAttribute('aria-expanded', 'true');
+  for (let number = 1; number <= state.speakerCount + 1; number++) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    const label = e.sign === 'weak' && number === e.speaker ? `Подтвердить (собеседник ${number})`
+      : number > state.speakerCount ? 'Новый собеседник' : speakerLabel(number);
+    button.append(speakerIcon(number), label);
+    button.addEventListener('click', () => chooseSpeaker(e, number));
+    menu.append(button);
+  }
+  menu.hidden = false;
+  const rect = anchor.getBoundingClientRect();
+  menu.style.left = Math.max(4, Math.min(rect.left, innerWidth - menu.offsetWidth - 4)) + 'px';
+  menu.style.top = Math.max(4, rect.bottom + menu.offsetHeight + 4 <= innerHeight ? rect.bottom + 4 : rect.top - menu.offsetHeight - 4) + 'px';
+  menu.firstElementChild.focus();
+}
+function syncHits(canvas, scale) {
+  const plot = canvas.parentElement;
+  const rows = state.stage === 'done' && $('speakers').checked ? state.voices?.signs : null;
+  if (!rows) return;
+  const existing = new Map([...plot.querySelectorAll('.flower-hit')].map(button => [Number(button.dataset.start), button]));
+  for (let i = 0; i < rows.length; i++) {
+    const e = rows[i];
+    if (signToggle(e).growth < .99) continue;
+    const existingButton = existing.get(e.start_s);
+    const button = existingButton ?? document.createElement('button');
+    existing.delete(e.start_s);
+    button.type = 'button';
+    button.className = 'flower-hit';
+    button.dataset.start = e.start_s;
+    button.title = signLabel(e);
+    button.setAttribute('aria-label', button.title);
+    button.setAttribute('aria-haspopup', 'true');
+    if (!existingButton) button.setAttribute('aria-expanded', 'false');
+    const { x, y, visibility } = finalSignGeometry(e);
+    button.style.left = x * scale + 'px';
+    button.style.top = (y + (e.sign === 'unknown' ? 2 : 0) * visibility) * scale + 'px';
+    button.style.width = Math.max(9, signWidth(e)) * scale + 'px';
+    button.style.height = 12 * scale + 'px';
+    if (!existingButton) {
+      button.addEventListener('click', () => openMenu(state.voices.signs.find(sign => sign.start_s === Number(button.dataset.start))?.merged?.[0] ?? state.voices.final.find(row => row.start_s === Number(button.dataset.start)), button));
+      plot.append(button);
+    }
+  }
+  for (const button of existing.values()) button.remove();
+}
+function paint() {
+  if (!state || !palette) return;
+  layoutSigns();
+  render($('large'), 3);
+  render($('small'), 1);
+  syncHits($('large'), 3);
+  syncHits($('small'), 1);
+  const label = state.silence ? 'Звука нет'
+    : state.stage === 'done' ? 'Готово'
+    : 'Считаю громкость · ' + timeText(state.position) + ' из 40:00';
+  if ($('status-text').textContent !== label) $('status-text').textContent = label;
+  const note = $('pause-note');
+  note.hidden = !paused;
+  if (note.textContent !== pauseText) note.textContent = pauseText;
+}
+function requestTick() {
+  if (paused || raf) return;
+  last = performance.now();
+  raf = requestAnimationFrame(tick);
+}
+function resume() {
+  if (!paused) return;
+  paused = false;
+  pauseText = '';
+  paint();
+  requestTick();
+}
+function seekStage(targetStage, targetAt) {
+  const maxSteps = 200000;
+  let steps = 0;
+  while (state.stage !== targetStage && state.stage !== 'done' && steps < maxSteps) {
+    step(SEEK_DT);
+    steps++;
+  }
+  const reached = state.stage === targetStage;
+  if (reached && targetAt > 0) {
+    holdStage = true;
+    stageEnded = false;
+    while (!stageEnded && state.age < targetAt - 1e-6 && steps < maxSteps) {
+      const dt = targetAt - state.age < SEEK_DT ? targetAt - state.age : SEEK_DT;
+      step(dt);
+      steps++;
+    }
+    holdStage = false;
+  }
+  paused = true;
+  const sec = Number(state.age.toFixed(2));
+  pauseText = reached
+    ? `Кадр: ${state.stage}, ${sec} с · Пробел — дальше`
+    : `Кадр: ${state.stage}, ${sec} с · Этап ${targetStage} не достижим при этих настройках · Пробел — дальше`;
+}
+function applyHash(resetControls = false) {
+  const raw = location.hash.slice(1);
+  if (!raw) {
+    if (resetControls) {
+      $('scene').value = 'voices';
+      $('sound').value = 'speech';
+    }
+    reset();
+    return;
+  }
+  const params = new URLSearchParams(raw);
+  const voices = params.get('voices');
+  if (voices === '0') $('scene').value = 'loudness';
+  else if (voices === '1') $('scene').value = 'voices';
+  else if (resetControls) $('scene').value = 'voices';
+  const sound = params.get('sound');
+  if (sound && [...$('sound').options].some(o => o.value === sound)) $('sound').value = sound;
+  else if (resetControls) $('sound').value = 'speech';
+  const stage = params.get('stage');
+  if (!stage) {
+    reset();
+    return;
+  }
+  const rawAt = params.get('at');
+  const parsedAt = rawAt !== null && rawAt !== '' ? Number(rawAt) : 0;
+  const targetAt = Number.isFinite(parsedAt) && parsedAt > 0 ? parsedAt : 0;
+  initState();
+  seekStage(stage, targetAt);
+  paint();
+}
+function tick(now) {
+  raf = 0;
+  const dt = clamp((now - last) / 1000, 0, .05);
+  last = now;
+  if (state.stage !== 'done') step(dt);
+  else state.clock += dt;
+  stepGarden();
+  stepSpeakerSweep(dt);
+  state.wetTrail = state.wetTrail.filter(event => state.clock - event.at < WET_TIME);
+  const target = $('speakers').checked ? 1 : 0;
+  const v = state.flowerVisibility;
+  state.flowerVisibility = reducedMotion() ? target : clamp(v + (target ? dt / .5 : -dt / .4));
+  paint();
+  const editing = !!state.garden || state.gardenQueue.length > 0;
+  const waiting = !reducedMotion() && target && state.voices?.final?.some(e => e.sign === 'unknown');
+  const moving = !reducedMotion() && [...state.signRows.values()].some(row => row.from !== row.to && state.clock - row.at < ROW_TIME);
+  const toggleTime = Math.max(target ? .7 : .55, (target ? .25 : 0) + GRASS_SHAKE + GRASS_RADIUS * GRASS_DELAY);
+  const toggleMoving = [...state.signTransitions.values()].some(t => state.clock - t.at < (t.sweep ? Math.max(WET_TIME, SIGN_GROW, SIGN_CUT) : toggleTime));
+  if (!toggleMoving && !state.speakerSweep) state.signTransitions.clear();
+  if (state.stage !== 'done' || state.flowerVisibility !== target || editing || waiting || moving || toggleMoving || state.speakerSweep || state.wetTrail.length) raf = requestAnimationFrame(tick);
+}
+
+function resizePlot() {
+  const oldSpan = SPAN;
+  canvasWidth = Number($('width').value);
+  RIGHT = canvasWidth - 40;
+  SPAN = RIGHT - LEFT;
+  $('large').style.width = canvasWidth * 3 + 'px';
+  $('small').style.width = canvasWidth + 'px';
+  $('small').closest('.window').style.width = canvasWidth + 'px';
+  closeMenu();
+  const oldBars = state.bars;
+  const resizeX = x => LEFT + (x - LEFT) * SPAN / oldSpan;
+  state.bars = makeBars().map(b => {
+    const old = oldBars[Math.min(oldBars.length - 1, Math.floor(b.index / SAMPLES * oldBars.length))];
+    if (old.age < 0) return b;
+    const peak = state.received[b.index] ?? old.peak;
+    return { ...old, ...b, peak, depth: furrowDepth(peak), age: old.age, originX: b.x };
+  });
+  for (const particle of [...state.smoke, ...state.clods]) particle.x = resizeX(particle.x);
+  paint();
+  requestTick();
+}
+$('width').addEventListener('change', resizePlot);
+$('theme').addEventListener('change', restyle);
+$('grass').addEventListener('change', paint);
+$('scene').addEventListener('change', reset);
+$('voice-density').addEventListener('change', reset);
+$('speaker-count').addEventListener('change', reset);
+$('sound').addEventListener('change', reset);
+$('duration').addEventListener('change', reset);
+$('restart').addEventListener('click', reset);
+$('speakers').addEventListener('change', () => {
+  closeMenu();
+  clearHits();
+  if (paused) {
+    state.flowerVisibility = $('speakers').checked ? 1 : 0;
+    state.speakerSweep = null;
+    state.signTransitions.clear();
+    paint();
+    return;
+  }
+  toggleSigns();
+  if (reducedMotion()) {
+    state.flowerVisibility = $('speakers').checked ? 1 : 0;
+    paint();
+  } else requestTick();
+});
+document.addEventListener('pointerdown', event => {
+  if (menuAnchor && !$('speaker-menu').contains(event.target) && event.target !== menuAnchor) closeMenu();
+});
+document.addEventListener('keydown', event => {
+  if (paused && (event.code === 'Space' || event.key === ' ') && !event.ctrlKey && !event.altKey && !event.metaKey) {
+    event.preventDefault();
+    resume();
+    return;
+  }
+  if (event.key === 'Escape' && menuAnchor) {
+    event.preventDefault();
+    closeMenu(true);
+  }
+});
+$('reduced').addEventListener('change', reset);
+preferred.addEventListener('change', reset);
+window.addEventListener('resize', paint);
+window.addEventListener('hashchange', () => applyHash(true));
+$('reduced').checked = preferred.matches;
+restyle();
+applyHash();
+</script>
+</body>
+</html>

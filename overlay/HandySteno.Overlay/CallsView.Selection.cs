@@ -1,0 +1,246 @@
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Threading;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>Choosing several rows and deleting them at once. The words and the counting are in BulkDelete.</summary>
+public partial class CallsView
+{
+    private Window? keysOf;
+    private bool asking, askedFromRow;
+    private string? selectionTold, noteTold, questionTold;
+    /// <summary>The last deletion of several rows, its names and what it can still give back.</summary>
+    private (string? Undo, Dictionary<string, string> Names, string Text)? batch;
+
+    private IEnumerable<string> VisibleIds() => Rows.Children.OfType<RecordRow>().Select(row => (string)row.Tag);
+
+    private bool IsChosen(SavedCall call) => selection.Ids.Contains(call.Id) || call.Project is { } owner && selection.Ids.Contains(owner);
+
+    private string? Reason(SavedCall call) => BulkDelete.Reason(call, client.Busy ? client.Id : null,
+        (files.Of(call.Id, call.File) ?? files.Job(call.Id)) is { Active: true }, IsSeparate?.Invoke(call.Id) == true);
+
+    private void Select(SavedCall call)
+    {
+        if (changingRow) return;
+        selection.Choose(call.Id, VisibleIds().ToArray(), Keyboard.Modifiers.HasFlag(ModifierKeys.Shift));
+        Draw();
+    }
+
+    /// <summary>Everything the filter shows and that can be deleted now.</summary>
+    internal void SelectAll()
+    {
+        var known = (client.Calls ?? []).Concat((client.Calls ?? []).SelectMany(call => call.Items ?? [])).DistinctBy(call => call.Id).ToDictionary(call => call.Id);
+        selection.Set(VisibleIds().Where(id => known.TryGetValue(id, out var call) && !call.Missing
+            && (call.Sort == Kinds.Project ? (call.Items ?? []).All(item => Reason(item) == null) : Reason(call) == null)));
+        Draw();
+    }
+
+    private void WatchKeys()
+    {
+        Loaded += (_, _) =>
+        {
+            if (keysOf != null) keysOf.PreviewKeyDown -= SelectionKeys;
+            keysOf = Window.GetWindow(this);
+            if (keysOf != null) keysOf.PreviewKeyDown += SelectionKeys;
+        };
+        Unloaded += (_, _) =>
+        {
+            if (keysOf != null) keysOf.PreviewKeyDown -= SelectionKeys;
+            keysOf = null;
+        };
+    }
+
+    /// <summary>Ctrl+A, Delete and Esc work wherever the focus is in the window with the list.</summary>
+    private void SelectionKeys(object sender, KeyEventArgs e)
+    {
+        if (!IsVisible || changingRow || asked != null || Keyboard.FocusedElement is TextBoxBase or MenuItem or ComboBox) return;
+        if (e.Key == Key.A && Keyboard.Modifiers == ModifierKeys.Control) SelectAll();
+        else if (e.Key == Key.Escape && asking) CancelQuestion();
+        else if (e.Key == Key.Escape && selection.Ids.Count > 0) DropSelection();
+        else if (e.Key == Key.Delete && Keyboard.Modifiers == ModifierKeys.None && selection.Ids.Count > 0) AskSelected();
+        else return;
+        e.Handled = true;
+    }
+
+    private void ClearSelected(object sender, RoutedEventArgs e) => DropSelection();
+
+    private void DropSelection()
+    {
+        var lost = SelectionBar.IsKeyboardFocusWithin || SelectionQuestion.IsKeyboardFocusWithin;
+        selection.Clear();
+        asking = false;
+        Draw();
+        if (lost) FocusFirst();
+    }
+
+    private void AskSelected(object sender, RoutedEventArgs e) => AskSelected();
+
+    internal void AskSelected()
+    {
+        if (changingRow || asking || selection.Ids.Count == 0) return;
+        (asking, askedFromRow) = (true, false);
+        WithRecords.IsChecked = true;
+        Draw();
+        Dispatcher.BeginInvoke(() => QuestionCancel.Focus(), DispatcherPriority.Input);
+    }
+
+    /// <summary>From the menu of one project: the same question for it alone.</summary>
+    private void DeleteProject(SavedCall call)
+    {
+        if (changingRow) return;
+        asking = false;
+        selection.Set([call.Id]);
+        AskSelected();
+        askedFromRow = true;
+    }
+
+    private void CancelQuestion(object sender, RoutedEventArgs e) => CancelQuestion();
+
+    internal void CancelQuestion()
+    {
+        var back = selection.Ids.FirstOrDefault(id => rows.TryGetValue(id, out var row) && row.IsVisible);
+        asking = false;
+        if (askedFromRow) selection.Clear();
+        Draw();
+        if (back != null) FocusRow(back);
+        else FocusFirst();
+    }
+
+    private void KeepChanged(object sender, RoutedEventArgs e)
+    {
+        if (IsInitialized && asking) DrawSelection();
+    }
+
+    private void DrawSelection()
+    {
+        var calls = client.Calls ?? [];
+        var (records, projects) = BulkDelete.Chosen(calls, selection.Ids);
+        if (records.Count + projects.Count == 0) asking = false;
+        SelectionBar.Visibility = records.Count + projects.Count > 0 && !asking ? Visibility.Visible : Visibility.Collapsed;
+        SelectionQuestion.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
+        SelectionText.Text = records.Count + projects.Count == 0 ? "" : $"Выбрано: {BulkDelete.Count(records.Count, projects.Count)}";
+        Announce.Changed(SelectionText, SelectionText.Text, ref selectionTold);
+        GatherButton.Visibility = BulkDelete.CanGather(calls, selection.Ids) && !client.Busy ? Visibility.Visible : Visibility.Collapsed;
+        if (!asking)
+        {
+            questionTold = null;
+            return;
+        }
+        KeepChoice.Visibility = projects.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        var plan = Plan();
+        var visible = VisibleIds().ToHashSet();
+        QuestionTitle.Text = BulkDelete.Question(plan);
+        QuestionText.Text = BulkDelete.Details(plan, records.Concat(projects).Count(call => !visible.Contains(call.Id)));
+        QuestionDelete.Visibility = plan.Nothing ? Visibility.Collapsed : Visibility.Visible;
+        Announce.Changed(QuestionTitle, QuestionTitle.Text + QuestionText.Text, ref questionTold);
+    }
+
+    private BulkPlan Plan() => BulkDelete.Plan(client.Calls ?? [], selection.Ids, projectsKeep, Reason);
+
+    private bool projectsKeep => KeepChoice.Visibility == Visibility.Visible && KeepRecords.IsChecked == true;
+
+    private void DeleteSelected(object sender, RoutedEventArgs e) => run(DeleteSelected);
+
+    internal async Task DeleteSelected()
+    {
+        if (changingRow || !asking || Plan().Nothing) return;
+        var calls = client.Calls ?? [];
+        var (records, projects) = BulkDelete.Chosen(calls, selection.Ids);
+        var keep = projectsKeep;
+        var names = calls.Concat(calls.SelectMany(call => call.Items ?? [])).DistinctBy(call => call.Id).ToDictionary(call => call.Id, Shelf.Title);
+        StartChange();
+        var fading = new List<RecordRow>();
+        try
+        {
+            listening.Stop();
+            var answer = await client.DeleteItemsAsync(records.Select(call => call.Id), projects.Select(call => call.Id), keep);
+            foreach (var id in answer.Deleted) files.Forget(id);
+            asking = false;
+            selection.Clear();
+            batch = (answer.Undo, names, BulkDelete.Result(answer, id => names.GetValueOrDefault(id, "Запись")));
+            deletedCall = null;
+            DrawSelection();
+            fading = Moving(answer.Deleted.Concat(answer.Projects));
+            await Task.WhenAll(fading.Select(row => row.Transition(false)));
+            await client.ListCallsAsync();
+        }
+        finally { EndChange(fading); }
+        FocusFirst();
+    }
+
+    private async Task RestoreBatch()
+    {
+        if (changingRow || batch is not { Undo: { } undo } last) return;
+        StartChange();
+        var fading = new List<RecordRow>();
+        try
+        {
+            var answer = await client.RestoreItemsAsync(undo);
+            batch = answer.Failed.Count == 0 ? null
+                : (undo, last.Names, BulkDelete.Returned(answer, id => last.Names.GetValueOrDefault(id, "Запись")));
+            await client.ListCallsAsync();
+            changingRow = false;
+            Draw();
+            if (!Moving(answer.Restored.Concat(answer.Projects)).Any())
+            {
+                filter = ShelfFilter.All;
+                Draw();
+            }
+            changingRow = true;
+            fading = Moving(answer.Restored.Concat(answer.Projects));
+            await Task.WhenAll(fading.Select(row => row.Transition(true)));
+        }
+        finally { EndChange(fading); }
+        FocusFirst();
+    }
+
+    /// <summary>Only rows on the screen fade: the rest change unseen.</summary>
+    private List<RecordRow> Moving(IEnumerable<string> ids) => ids.Distinct()
+        .Select(id => rows.GetValueOrDefault(id)).OfType<RecordRow>()
+        .Where(row => row.IsVisible && Rows.Children.Contains(row)
+            && row.TranslatePoint(new Point(), Scroll) is var at && at.Y < Scroll.ActualHeight && at.Y + row.ActualHeight > 0).ToList();
+
+    private void StartChange()
+    {
+        changingRow = true;
+        OpenButton.Focus();
+        RestoreButton.IsEnabled = QuestionDelete.IsEnabled = QuestionCancel.IsEnabled = Rows.IsHitTestVisible = false;
+    }
+
+    private void EndChange(IEnumerable<RecordRow> moved)
+    {
+        foreach (var row in moved) row.ResetTransition();
+        RestoreButton.IsEnabled = QuestionDelete.IsEnabled = QuestionCancel.IsEnabled = Rows.IsHitTestVisible = true;
+        changingRow = false;
+        refresh.Invalidate();
+        DrawNote();
+        Draw();
+        if (Window.GetWindow(this) is MinutesWindow window) window.RefreshArchive();
+    }
+
+    private void DrawNote()
+    {
+        DeletedText.Text = batch?.Text ?? (deletedCall != null ? "Запись удалена" : "");
+        DeletedNote.Visibility = DeletedText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
+        RestoreButton.Visibility = batch == null || batch.Value.Undo != null ? Visibility.Visible : Visibility.Collapsed;
+        Announce.Changed(DeletedText, DeletedText.Text, ref noteTold);
+    }
+
+    private void HideNote(object sender, RoutedEventArgs e)
+    {
+        (batch, deletedCall) = (null, null);
+        DrawNote();
+        FocusFirst();
+    }
+
+    /// <summary>For the demo: the same as Ctrl or Shift with a click.</summary>
+    internal void SelectDemo(string id, bool range = false)
+    {
+        selection.Choose(id, VisibleIds().ToArray(), range);
+        Draw();
+    }
+}

@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace HandySteno.Client;
@@ -101,7 +101,8 @@ public sealed record SavedCall(
     FileWork? File = null, bool FromFile = false, string? Title = null, string? Kind = null, bool Marked = false,
     [property: JsonConverter(typeof(RecordingSharesConverter))] IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null,
     IReadOnlyList<SavedCall>? Items = null, double? DurationS = null, string? Project = null, int Index = 0,
-    double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null)
+    double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null,
+    string? NoSpeech = null)
 {
     public bool Imported => FromFile || File != null;
 
@@ -193,15 +194,25 @@ public sealed class SpeakerShareConverter : JsonConverter<SpeakerShare>
     }
 }
 
+/// <summary>A recording or a project that has stayed as it was, and why.</summary>
+public sealed record ItemError(string Id, string Code, string Message);
+
+/// <summary>The answer of delete_items. Undo: the mark for restore_items, null when nothing can come back.</summary>
+public sealed record DeletedItems(IReadOnlyList<string> Deleted, IReadOnlyList<string> Projects, IReadOnlyList<ItemError> Skipped, string? Undo = null);
+
+/// <summary>The answer of restore_items.</summary>
+public sealed record RestoredItems(IReadOnlyList<string> Restored, IReadOnlyList<string> Projects, IReadOnlyList<ItemError> Failed);
+
 /// <summary>One file of import_files. Call: a new recording; Same: the one made from this file before; Error: why not.</summary>
 public sealed record ImportedFile(string Path, bool Changed, string? Call = null, string? Same = null, FileError? Error = null);
 
 /// <summary>A recording made from a file on the disk. State: waiting, running, paused, failed, done. Stage: loading, speech, speakers, done.</summary>
 /// <param name="Call">Comes with the progress only, which in turn has no source.</param>
 /// <param name="Progress">Percent from 0 to 100 of the current pass, speech or speakers, when it is known, otherwise null.</param>
+/// <param name="Stages">Models loading for this file, as in the call start; only at the stage loading, otherwise null.</param>
 public sealed record FileWork(
     string State, string Stage, double ProcessedS, double? DurationS, FileError? Error, FileSource? Source = null, string? Call = null,
-    string? Name = null, double? Progress = null)
+    string? Name = null, double? Progress = null, IReadOnlyList<Stage>? Stages = null)
 {
     /// <summary>It is being transcribed or will be as soon as the call ends.</summary>
     public bool Active => State is "waiting" or "running";

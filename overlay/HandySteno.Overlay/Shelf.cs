@@ -5,7 +5,7 @@ using HandySteno.Client;
 namespace HandySteno.Overlay;
 
 /// <summary>Which recordings the list shows.</summary>
-internal enum ShelfFilter { All, Calls, Video, Sound, Projects }
+internal enum ShelfFilter { All, Calls, Video, Sound, Projects, Working }
 
 /// <summary>Recordings of one day or one stretch of time, newest first.</summary>
 internal sealed record ShelfDay(string Name, IReadOnlyList<SavedCall> Calls);
@@ -25,6 +25,31 @@ internal static class Shelf
         ShelfFilter.Projects => call.Sort == Kinds.Project,
         _ => true,
     };
+
+    /// <summary>The file is being recognised, waits for it or has been stopped on the way.</summary>
+    public static bool InWork(FileWork? work) => work is { State: "waiting" or "running" or "paused" };
+
+    /// <summary>Place among the waiting files, from 1, in the order the core keeps them. Null for a file that does not wait.</summary>
+    public static int? QueuePlace(IReadOnlyList<FileWork> jobs, string call)
+    {
+        var place = 0;
+        foreach (var job in jobs.Where(job => job.State == "waiting"))
+        {
+            place++;
+            if (job.Call == call) return place;
+        }
+        return null;
+    }
+
+    /// <summary>The work in the order of the queue, without days: what goes, what waits by its place, what has been stopped.</summary>
+    public static ShelfDay Queue(IEnumerable<SavedCall> calls, Func<SavedCall, FileWork?> work, IReadOnlyList<FileWork> jobs) =>
+        new("", calls.SelectMany(call => call.Sort == Kinds.Project ? (call.Items ?? []).Select(item => item with { Project = call.Id }) : new[] { call })
+            .Select(call => (Call: call, Work: work(call)))
+            .Where(item => InWork(item.Work))
+            .OrderBy(item => item.Work!.State switch { "running" => 0, "waiting" => 1, _ => 2 })
+            .ThenBy(item => QueuePlace(jobs, item.Call.Id) ?? int.MaxValue)
+            .ThenByDescending(item => item.Call.Started)
+            .Select(item => item.Call).ToList());
 
     /// <summary>Newest first, in days as the mock-up groups them.</summary>
     public static IReadOnlyList<ShelfDay> Group(IEnumerable<SavedCall> calls, ShelfFilter filter, DateTime now)
@@ -112,15 +137,15 @@ internal static class Shelf
 
     /// <summary>What happens to the recording now. Empty when it is simply ready.</summary>
     /// <param name="call">A call is being recorded: files wait for its end.</param>
-    public static string State(FileWork? work, bool call = false) => work switch
+    public static string State(FileWork? work, bool call = false, int? place = null) => work switch
     {
         null => "",
-        { State: "waiting" } => call ? "Ждёт конца звонка" : "Ждёт очереди",
+        { State: "waiting" } => call ? "Ждёт конца звонка" : place is { } n ? $"В очереди: {n}-й" : "Ждёт очереди",
         { State: "running", Stage: "loading" } => "Загружаем модели",
         { State: "running", Stage: "speakers" } => "Разбираемся, кто говорит" + (Percent(work) is { } voices ? $", {voices}%" : ""),
         { State: "running" } => Percent(work) is { } percent ? $"Распознаётся, {percent}%"
             : work.ProcessedS > 0 ? $"Распознано {MinutesText.Time(work.ProcessedS)}" : "Распознаётся",
-        { State: "paused" } => "Остановлено",
+        { State: "paused" } => Percent(work) is { } stopped ? $"Остановлено на {stopped}%" : "Остановлено",
         { State: "failed" } => "Не распозналось",
         { Error.Code: "speakers" } => "Не удалось понять, кто говорит",
         { Source.Error.Code: "missing" } => "Исходный файл переехал",
@@ -128,6 +153,19 @@ internal static class Shelf
         { Source.Error.Code: "different_file" } => "Исходный файл изменился",
         _ => "",
     };
+
+    /// <summary>The row's state: the work's words, else the no-speech words of a ready call.</summary>
+    /// <param name="call">The row's call.</param>
+    /// <param name="work">The work of the file, if any.</param>
+    /// <param name="busy">A call is being recorded: files wait for its end.</param>
+    /// <param name="place">The queue place of the file, for a waiting one.</param>
+    public static string State(SavedCall call, FileWork? work = null, bool busy = false, int? place = null)
+    {
+        var text = State(work, busy, place);
+        if (text != "" || call.Sort == Kinds.Project || call.Missing || call.Error is not null) return text;
+        // A ready call without speech says so in its row.
+        return call.NoSpeech is { } reason ? NoSpeech.Row(reason) ?? text : text;
+    }
 
     /// <summary>What has been made from the recording.</summary>
     public static string Has(SavedCall call)

@@ -5,7 +5,7 @@
         Title="Настройки" Width="792" Height="592" MinWidth="672" MinHeight="492"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
         ResizeMode="CanResize" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
-        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display" PreviewKeyDown="Shortcut">
+        UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
     </WindowChrome.WindowChrome>
@@ -76,9 +76,9 @@
                                 ToolTip="Закрыть, Esc" AutomationProperties.Name="Закрыть настройки">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
-                        <Border DockPanel.Dock="Left" Width="28" Height="28" Margin="12,0,0,0" Background="Transparent"
+                        <Border DockPanel.Dock="Left" Width="38" Height="38" Margin="8,0,0,0" Background="Transparent"
                                 MouseEnter="HeaderSignEntered" MouseLeave="HeaderSignLeft">
-                            <local:MenuIconView x:Name="HeaderSignView" Icon="Settings" Morph="1" Width="24" Height="24"/>
+                            <local:MenuIconView x:Name="HeaderSignView" Icon="Settings" Width="34" Height="34"/>
                         </Border>
                         <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
                     </DockPanel>
@@ -90,10 +90,30 @@
                         <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
                                  ItemContainerStyle="{StaticResource SectionItem}" AutomationProperties.Name="Разделы настроек"
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectSection">
-                            <ListBoxItem Content="Запись"/>
-                            <ListBoxItem Content="Собеседники"/>
-                            <ListBoxItem Content="Протокол"/>
-                            <ListBoxItem Content="Вид"/>
+                            <ListBoxItem AutomationProperties.Name="Запись">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Mic" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Запись"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Собеседники">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="People" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Собеседники"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Протокол">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Minutes" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Протокол"/>
+                                </DockPanel>
+                            </ListBoxItem>
+                            <ListBoxItem AutomationProperties.Name="Вид">
+                                <DockPanel>
+                                    <local:MenuIconView Icon="Look" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
+                                    <TextBlock Text="Вид"/>
+                                </DockPanel>
+                            </ListBoxItem>
                             <ListBoxItem x:Name="UpdateItem" AutomationProperties.Name="Обновление">
                                 <DockPanel>
                                     <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"
@@ -116,7 +136,21 @@
                     <local:MinutesPage x:Name="MinutesScreen" Visibility="Collapsed"/>
                     <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
                         <StackPanel>
-                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <TextBlock Text="Тема" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                            <StackPanel x:Name="ThemeChoices" HorizontalAlignment="Left" MinWidth="218">
+                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Как в Windows" Checked="ChooseTheme"/>
+                                <RadioButton x:Name="ThemeLight" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Светлая" Checked="ChooseTheme"/>
+                                <RadioButton x:Name="ThemeDark" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                             Content="Тёмная" Checked="ChooseTheme"/>
+                            </StackPanel>
+                            <TextBlock x:Name="ThemeText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                                       Visibility="Collapsed" Text="В Windows включена высокая контрастность: пока она включена, программа берёт её цвета."/>
+                            <TextBlock Text="Увеличение шкалы" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                            <RadioButton x:Name="ZoomLoupe" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Лупа над шкалой" Checked="ChooseZoom"/>
+                            <RadioButton x:Name="ZoomFish" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Шкала раздвигается" Checked="ChooseZoom"/>
+                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
                             <StackPanel x:Name="PaletteChoices" HorizontalAlignment="Left" MinWidth="218"/>
                             <TextBlock Text="Движение" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
                             <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="Анимация">

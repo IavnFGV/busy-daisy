@@ -141,6 +141,14 @@ internal static class FileText
         };
     }
 
+    /// <summary>Time left in words. Null means it is still being estimated.</summary>
+    public static string Left(double? seconds) => seconds switch
+    {
+        null => "считаем…",
+        < 60 => "меньше минуты",
+        _ => $"примерно {Math.Round(seconds.Value / 60, MidpointRounding.AwayFromZero)} мин",
+    };
+
     /// <summary>From 0 to 1. Null when there is nothing to measure.</summary>
     public static double? Share(FileWork work) =>
         work is { State: not "done", Stage: "speech", DurationS: > 0 } ? Math.Clamp(work.ProcessedS / work.DurationS.Value, 0, 1) : null;

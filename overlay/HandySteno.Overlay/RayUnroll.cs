@@ -5,26 +5,27 @@ public enum RayTurn { Open, Roll, Wave }
 
 /// <summary>
 /// Where the flight goes, in pixels of the layer that draws it. X and Cy: the center of the ring at the start.
-/// Y: the line the rays land on, 8 pixels above its middle. Start and Span: the line from left to right. Height: the whole layer.
+/// Y: the ground the blades of grass grow from, 8 pixels above it. Start and Span: the line from left to right. Height: the whole layer.
 /// </summary>
-internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin);
+internal readonly record struct UnrollPlace(double X, double Cy, double Y, double Height, double Start, double Span, int Count, double Thin,
+    double? Knob = null);
 
 /// <summary>One frame of the flight. U: the place of each ray along the recording, from 0 to 1.</summary>
 internal sealed record UnrollFrame(RayStroke[] Rays, double[] U, RayStroke Tail, double Progress);
 
 /// <summary>
-/// The ring of a recording leaves its row and unrolls straight into the line of the player, without a stop in the middle:
-/// raysAt, unroll and roll from design/recording-window.html. The whole way takes one second.
+/// The ring of a recording leaves its row and unrolls straight into the grass of the player, a ray for every blade, without a stop in the middle:
+/// raysAt, unroll and roll from design/recording-window.html. The whole way takes 0.85 s.
 /// </summary>
 internal static class RayUnroll
 {
-    private const double OpenAge = 2.03, Pace = 2.2, Fade = .16, Flying = 70;
+    private const double OpenAge = 2.03, Pace = 2.6, Fade = .16, Flying = 70;
 
     /// <summary>How long the opening goes.</summary>
     public static double Seconds => (OpenAge + Fade) / Pace;
 
-    /// <summary>The player fades in over the last part of the way.</summary>
-    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw * (OpenAge + Fade) - Fade - 1.38) / (OpenAge - 1.38)));
+    /// <summary>The player shows only after the rays have landed on its line, while they fade (author, 19 December 2026).</summary>
+    public static double PlayerShown(double raw) => RaySignShape.Smooth(Clamp((raw - .9) / .1));
 
     /// <summary>Not the same way twice in a row.</summary>
     public static RayTurn Choose(RayTurn? previous, Random random)
@@ -33,22 +34,12 @@ internal static class RayUnroll
         return choices[random.Next(choices.Length)];
     }
 
-    /// <summary>Whole groups of 24 rays that fit the line, with even gaps; the line is trimmed on both sides.</summary>
-    public static (double Inset, double Span, int Count) Track(double width)
-    {
-        var span = Math.Max(1, width - 20);
-        var count = RaySignShape.LogoBars * Math.Max(1, Math.Min((int)Math.Floor(span / (5 * RaySignShape.LogoBars)),
-            (int)Math.Round(span / (6 * RaySignShape.LogoBars))));
-        var length = Math.Min(span, count * 7);
-        return ((width - length) / 2, length, count);
-    }
-
     /// <summary>Radius of the ring in a row whose sign is this wide: the ring there takes part of the box.</summary>
     public static double RowRadius(double size) => size / 2 / RaySignShape.Reach;
 
     /// <param name="raw">Time from 0 to 1.</param>
     /// <param name="from">The radius of the ring where it starts.</param>
-    /// <param name="height">How tall a ray stands at its place on the line, half of it, in pixels.</param>
+    /// <param name="height">Half the height of the blade that grows at this place, in pixels.</param>
     public static UnrollFrame At(RayTurn mode, double raw, UnrollPlace l, double from, Func<double, double> height)
     {
         raw = Clamp(raw);
@@ -63,14 +54,13 @@ internal static class RayUnroll
         var p = RaySignShape.Smooth(raw);
         var rolling = mode == RayTurn.Roll;
         var spread = RaySignShape.Smooth(Clamp(raw / .32));
-        var groupSize = l.Count / RaySignShape.LogoBars;
-        var lead = Math.Min(1, groupSize - 1);
+        int Group(int ray) => ray * RaySignShape.LogoBars / l.Count;
         var rays = new RayStroke[l.Count];
         var landed = new double[l.Count];
         var places = new double[l.Count];
         for (var i = 0; i < l.Count; i++)
         {
-            var group = (Math.Floor((double)i / groupSize) + .5) / RaySignShape.LogoBars;
+            var group = (Group(i) + .5) / RaySignShape.LogoBars;
             var slot = (i + .5) / l.Count;
             var u = Mix(group, slot, spread);
             var a = LogoAngle(group, rolling ? -1 : 1);
@@ -81,11 +71,13 @@ internal static class RayUnroll
             var bend = mode == RayTurn.Wave ? 4 * landing * (1 - landing) : 0;
             var h = Mix(homeH, height(slot), size) * (1 - .30 * bend);
             var q = rolling ? Roll(l, r, u, raw, h, width) : Unroll(l, r, u, landing, h, width);
+            // On the line a blade stands on its foot, not on its middle.
+            var along = homeH * (1 - size) + (rolling ? h : -h) * size;
             q = q with
             {
-                X = q.X - Math.Sin(q.Angle + Math.PI / 2) * homeH * (1 - size),
-                Y = q.Y + Math.Cos(q.Angle + Math.PI / 2) * homeH * (1 - size) - 42 * bend,
-                Opacity = i % groupSize == lead ? 1 : RaySignShape.Smooth(Clamp((spread - .30) / .45)),
+                X = q.X - Math.Cos(q.Angle) * along,
+                Y = q.Y - Math.Sin(q.Angle) * along - 42 * bend,
+                Opacity = i == 0 || Group(i) != Group(i - 1) ? 1 : RaySignShape.Smooth(Clamp((spread - .30) / .45)),
             };
             rays[i] = q;
             landed[i] = landing;
@@ -99,7 +91,8 @@ internal static class RayUnroll
                 rays[i] = rays[i] with { Y = rays[i].Y - lift * (1 - RaySignShape.Smooth(Clamp((landed[i] - .85) / .15))) };
         }
         var home = Radial(RaySignShape.TailAngle, 1.12, 1.26, .10, l.X, l.Cy, r);
-        var dest = new RayStroke(l.Start, l.Y + 1, Math.PI / 2, 15, 8.5);
+        // The tail becomes the knob of the player: the small tip under the scale.
+        var dest = new RayStroke(l.Knob ?? l.Start, l.Y + 16.5, Math.PI / 2, 3.5, 4);
         var tail = Fly(home, dest, RaySignShape.Smooth(Clamp((raw - .12) / .70)));
         var lowest = rays.Max(Bottom);
         var dip = RaySignShape.Smooth(Clamp(raw / (rolling ? .20 : .29)));
@@ -113,7 +106,7 @@ internal static class RayUnroll
         var reach = tail.Half * Math.Abs(Math.Sin(tail.Angle)) + tail.Width / 2;
         var lane = Math.Min(l.Height - reach - 1, Math.Max(lowest + reach + tail.Width + 1, l.Cy + 105));
         tail = tail with { Y = Mix(Mix(home.Y, lane, dip), dest.Y, settle) + 8 * settle };
-        // The line rises to the middle of the player at the end.
+        // The line settles onto the ground at the end.
         for (var i = 0; i < rays.Length; i++) rays[i] = rays[i] with { Y = rays[i].Y + 8 * settle };
         return new(rays, places, tail, p);
     }

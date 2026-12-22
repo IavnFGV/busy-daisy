@@ -163,6 +163,40 @@ internal sealed class PlayerDemo
         await Task.Delay(800);
         Save($"player-{theme}-call.png");
 
+        var app = (App)Application.Current;
+        var previousZoom = app.Options.ScaleZoomMode;
+        double previousPosition = listening.Position;
+        try
+        {
+            listening.Go(13);
+            foreach (var mode in new[] { "loupe", "fisheye" })
+            {
+                app.ChooseScaleZoom(mode);
+                window.Player.Garden.ShowZoomForShot(13, 20);
+                await Task.Delay(150);
+                Save($"player-{theme}-zoom-{mode}.png", includeZoom: true);
+                await window.Player.Garden.BlowForShot(13);
+                Save($"player-{theme}-breeze-{mode}.png", includeZoom: true);
+            }
+        }
+        finally
+        {
+            window.Player.Garden.ResetZoom();
+            app.ChooseScaleZoom(previousZoom);
+            for (var wait = 0; window.Player.Garden.IsMoving && wait < 30; wait++) await Task.Delay(100);
+            if (window.Player.Garden.IsMoving) throw new InvalidOperationException("Ветерок не затих");
+            listening.Go(previousPosition);
+        }
+
+        foreach (var width in new[] { 372, 420, 900 })
+        {
+            window.Player.Width = width;
+            await Task.Delay(150);
+            Save($"player-{theme}-width-{width}.png");
+        }
+        window.Player.ClearValue(FrameworkElement.WidthProperty);
+        await Task.Delay(150);
+
         listening.Go(43);
         listening.Play();
         await Task.Delay(1500);
@@ -275,6 +309,7 @@ internal sealed class PlayerDemo
             id = Path.GetFileName(folder), folder, past = true, phase = "done", elapsed_s = Length, speakers_state = "done",
             speakers = names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 3 }),
             utterances, file,
+            loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
             minutes = new
             {
                 state = "done", provider = "ollama", model = "m", place = "local", address = "", waiting = 0, held = 0, complete = true,
@@ -326,10 +361,13 @@ internal sealed class PlayerDemo
         }
     }
 
-    private void Save(string name)
+    private void Save(string name, bool includeZoom = false)
     {
         window.UpdateLayout();
         var root = (FrameworkElement)window.Content;
+        if (includeZoom && System.Windows.Documents.AdornerLayer.GetAdornerLayer(window.Player.Garden) is { } layer
+            && VisualTreeHelper.GetParent(layer) is FrameworkElement decorated)
+            root = decorated;
         var scale = VisualTreeHelper.GetDpi(window).DpiScaleX;
         var bitmap = new RenderTargetBitmap((int)(root.ActualWidth * scale), (int)(root.ActualHeight * scale),
             96 * scale, 96 * scale, PixelFormats.Pbgra32);

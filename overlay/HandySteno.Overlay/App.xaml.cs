@@ -31,6 +31,11 @@ public partial class App : Application
     /// <summary>The colors were replaced. Brushes found in code must be found again.</summary>
     public event Action? ThemeChanged;
 
+    /// <summary>The sign for the taskbar and the tray was repainted.</summary>
+    internal event Action? IconChanged;
+    internal (Color First, Color Second) IconColors { get; private set; }
+    private ImageSource? picture;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
@@ -38,8 +43,13 @@ public partial class App : Application
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
         ApplyTheme(first: true);
+        EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) => ((Window)window).Icon = picture));
         privacy.Set(Options.HideFromCapture);
-        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() => ApplyTheme());
+        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() =>
+        {
+            ApplyTheme();
+            PaintIcon(); // The taskbar may change without the windows of programs.
+        });
         RayMotion.Current.User = Options.Animation;
         RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation;
         SystemParameters.StaticPropertyChanged += (_, change) =>
@@ -48,6 +58,12 @@ public partial class App : Application
                 Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
         };
         // The page that checks the signs of rays needs neither the core nor a call.
+        if (e.Args.Contains("--garden"))
+        {
+            var shots = Array.IndexOf(e.Args, "--shots") is var gardenAt and >= 0 && gardenAt + 1 < e.Args.Length ? e.Args[gardenAt + 1] : null;
+            new GardenDemo(shots).Show();
+            return;
+        }
         if (e.Args.Contains("--rays"))
         {
             var shots = Array.IndexOf(e.Args, "--shots") is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
@@ -78,7 +94,8 @@ public partial class App : Application
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
             : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
-        instance = SingleInstance.Take(demo ? @"Local\HandySteno-demo" : @"Local\HandySteno",
+        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
+        instance = SingleInstance.Take(instanceName,
             e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
         if (instance == null)
         {
@@ -142,6 +159,7 @@ public partial class App : Application
             return;
         }
         var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show);
+        if (demo && menuShots == null) GardenDemoPlayback.Start(GardenDemoStream.Dense);
         first.Show();
         window = first;
         // The call window closes last, after the call is saved: then the program ends, whatever hidden windows remain.
@@ -286,10 +304,28 @@ public partial class App : Application
         ApplyPalette();
     }
 
+    internal event Action? ScaleZoomChanged;
+
+    internal void ChooseScaleZoom(string mode)
+    {
+        if (Options.ScaleZoomMode == mode) return;
+        SaveOptions(Options with { ScaleZoomMode = mode });
+        ScaleZoomChanged?.Invoke();
+    }
+
+    /// <summary>light, dark or null for the Windows theme. High contrast of Windows still wins.</summary>
+    internal void ChooseTheme(string? theme)
+    {
+        if (theme == Options.Theme) return;
+        SaveOptions(Options with { Theme = theme });
+        ApplyTheme();
+    }
+
     private void ApplyTheme(bool first = false)
     {
         // HANDY_STENO_THEME=light, dark or contrast helps to check a design without changing Windows.
-        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME");
+        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { Length: > 0 } named ? named
+            : SystemParameters.HighContrast ? null : Options.Theme;
         var high = theme is null or "" ? SystemParameters.HighContrast : theme == "contrast";
         var now = high ? IsDark(SystemColors.WindowColor)
             : theme is null or "" ? Registry.GetValue(Personalize, "AppsUseLightTheme", 1) is 0 : theme == "dark";
@@ -321,8 +357,23 @@ public partial class App : Application
         return brush;
     }
 
+    /// <summary>The chosen colors, light or dark by the taskbar itself: the theme of the windows may differ from it.</summary>
+    private void PaintIcon()
+    {
+        var bar = Registry.GetValue(Personalize, "SystemUsesLightTheme", 0) is not 1; // Before the setting appeared the taskbar was dark.
+        var colors = Palette.Icon(bar);
+        (Color First, Color Second) wanted = contrast ? (SystemColors.WindowTextColor, SystemColors.WindowTextColor)
+            : (Brush(colors.First).Color, Brush(colors.Second).Color);
+        if (picture != null && wanted == IconColors) return;
+        IconColors = wanted;
+        picture = AppIcon.Make(wanted.First, wanted.Second);
+        foreach (Window window in Windows) if (window.IsLoaded) window.Icon = picture;
+        IconChanged?.Invoke();
+    }
+
     private void ApplyPalette()
     {
+        PaintIcon();
         if (contrast)
         {
             Resources["Accent"] = Solid(SystemColors.HighlightColor);

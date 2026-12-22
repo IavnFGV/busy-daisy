@@ -95,6 +95,22 @@ public partial class MinutesBar : UserControl
         Choices.IsOpen = true;
     }
 
+    /// <summary>«Составить протокол» of a ready recording.</summary>
+    /// <param name="findSpeakers">Given when nobody is told apart yet: this is offered first.</param>
+    internal void Compose(Func<Task>? findSpeakers)
+    {
+        if (findSpeakers == null) ShowActions();
+        else
+        {
+            BeginPage("Собеседники ещё не разобраны");
+            AddNote("Программа пока не знает, кто что сказал. В протоколе не будет видно, кто задал вопрос и кто взял поручение.");
+            AddAction("Разобрать, кто говорит", () => Do(findSpeakers), primary: true);
+            AddNote("Когда разбор закончится, снова выберите «Составить протокол».");
+            AddAction("Составить без этого", ShowActions);
+        }
+        Choices.IsOpen = true;
+    }
+
     private void BeginPage(string title)
     {
         MenuItems.Children.Clear();
@@ -130,6 +146,7 @@ public partial class MinutesBar : UserControl
             AddAction(client.Busy ? "Обновить сейчас" : "Собрать заново", () => Do(client.UpdateMinutesAsync),
                 enabled: status.State is not ("updating" or "finishing"));
             if (client.Busy) AddAction("Пауза", () => Do(client.PauseMinutesAsync));
+            else if (status.State is not "done") AddAction("Остановить", () => Do(client.StopMinutesAsync));
             if (status.Held > 0)
             {
                 AddNote(MinutesText.Held(status.Held));
@@ -171,22 +188,23 @@ public partial class MinutesBar : UserControl
 
     private void Choose(MinutesModel model)
     {
+        var call = client.Id; // The choice is for this recording only.
         // Nothing leaves the computer, so there is nothing to ask.
         if (!model.Cloud)
         {
-            TurnOn(model, earlier: true);
+            TurnOn(model, earlier: true, call);
             return;
         }
         BeginPage($"Отправлять текст {MinutesText.To(model.Id, model.Name)}?");
         AddNote($"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.");
-        if (client.Feed.Count == 0) AddAction("Разрешить на этот звонок", () => TurnOn(model, earlier: true), primary: true);
+        if (client.Feed.Count == 0) AddAction("Разрешить на этот звонок", () => TurnOn(model, earlier: true, call), primary: true);
         else if (client.Busy)
         {
             if (client.MinuteItems.Count > 0) AddNote("Уже собранный протокол модель получит в любом случае.");
-            AddAction("Только новые реплики", () => TurnOn(model, earlier: false), primary: true);
-            AddAction("Весь звонок, с самого начала", () => TurnOn(model, earlier: true));
+            AddAction("Только новые реплики", () => TurnOn(model, earlier: false, call), primary: true);
+            AddAction("Весь звонок, с самого начала", () => TurnOn(model, earlier: true, call));
         }
-        else AddAction("Отправить весь разговор", () => TurnOn(model, earlier: true), primary: true);
+        else AddAction("Отправить весь разговор", () => TurnOn(model, earlier: true, call), primary: true);
         AddAction("Назад", ShowActions);
     }
 
@@ -199,9 +217,9 @@ public partial class MinutesBar : UserControl
         AddAction("Назад", ShowActions);
     }
 
-    private void TurnOn(MinutesModel model, bool earlier) => Do(async () =>
+    private void TurnOn(MinutesModel model, bool earlier, string? call) => Do(async () =>
     {
-        await client.StartMinutesAsync(MinutesRequest.For(model), earlier);
+        await client.StartMinutesAsync(MinutesRequest.For(model), earlier, call);
         app.SaveOptions(app.Options with { Minutes = model.Id });
     });
 

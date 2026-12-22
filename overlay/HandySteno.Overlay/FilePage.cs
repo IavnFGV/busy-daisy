@@ -1,8 +1,10 @@
+using System.Diagnostics;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Animation;
+using System.Windows.Threading;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
@@ -23,6 +25,18 @@ internal sealed class FilePage : UserControl
     private readonly Button action = new() { Margin = new Thickness(4, 0, 4, 0) };
     private readonly Button find = new() { Content = "Указать файл", Margin = new Thickness(4, 0, 4, 0) };
     private readonly Grid ring = new() { Width = SignSize, Height = SignSize, HorizontalAlignment = HorizontalAlignment.Center };
+    private readonly LoadingPanel loading = new()
+    {
+        Visibility = Visibility.Collapsed, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Center,
+        Hint = "Модели загружаются один раз, следующие файлы пойдут сразу.",
+    };
+    // The author wants the ring at once, without a pause before it.
+    private const double LoadingDelayS = 0;
+    private const double LoadingLeaveS = 0.7;
+    private readonly DispatcherTimer loadingWait = new();
+    private readonly DispatcherTimer loadingLeave = new() { Interval = TimeSpan.FromSeconds(LoadingLeaveS) };
+    private long? loadingSince;
+    private bool ringShown, ringLeaving;
     private CallClient client = null!;
     private FileDesk desk = null!;
     private Action<Func<Task>> run = null!;
@@ -36,12 +50,14 @@ internal sealed class FilePage : UserControl
         detail.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         AutomationProperties.SetLiveSetting(stage, AutomationLiveSetting.Polite);
         ring.Children.Add(sign);
+        loadingWait.Tick += (_, _) => { loadingWait.Stop(); if (!finishing && work != null) DrawLoading(); };
+        loadingLeave.Tick += (_, _) => { loadingLeave.Stop(); HideRing(); };
         ring.Children.Add(percent);
         ring.RenderTransform = new MatrixTransform();
         var buttons = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 10, 0, 0) };
         foreach (var button in new[] { read, action, find }) buttons.Children.Add(button);
         var page = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(24) };
-        foreach (var part in new UIElement[] { ring, stage, detail, heard, buttons }) page.Children.Add(part);
+        foreach (var part in new UIElement[] { loading, ring, stage, detail, heard, buttons }) page.Children.Add(part);
         Content = new ScrollViewer { Content = page, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Focusable = false };
         read.Click += (_, _) => Reading?.Invoke();
         action.Click += (_, _) =>
@@ -75,6 +91,7 @@ internal sealed class FilePage : UserControl
         var call = client.Busy;
         var share = Shelf.Percent(work);
         percent.Text = work.State is "running" or "paused" && share is { } p ? $"{p}%" : "";
+        DrawLoading();
         stage.Text = FileText.Stage(work, call);
         detail.Text = FileText.Detail(work, call);
         detail.SetResourceReference(TextBlock.ForegroundProperty, work.State == "failed" ? "Warning" : "Muted");
@@ -94,11 +111,70 @@ internal sealed class FilePage : UserControl
         AutomationProperties.SetName(ring, string.Join(". ", new[] { stage.Text, percent.Text, detail.Text }.Where(text => text != "")));
     }
 
+    /// <summary>The loading ring of the call start stands in the middle while the models load, at once.</summary>
+    private void DrawLoading()
+    {
+        if (work == null) return;
+        // The core sends model stages only when the models are not in memory: then the ring shows at once.
+        if (work.Stage == "loading" && work.State is ("running" or "waiting") && work.Stages is { Count: > 0 })
+        {
+            loadingLeave.Stop();
+            if (ringLeaving) (ringLeaving, loading.Ring.Endless) = (false, true);
+            if (ringShown)
+            {
+                DrawStages();
+                return;
+            }
+            loadingSince ??= Stopwatch.GetTimestamp();
+            var left = LoadingDelayS - Stopwatch.GetElapsedTime(loadingSince.Value).TotalSeconds;
+            if (left > 0)
+            {
+                loadingWait.Interval = TimeSpan.FromSeconds(left);
+                loadingWait.Start();
+                return;
+            }
+            ringShown = true;
+            loading.Ring.Share = 0;
+            loading.Visibility = Visibility.Visible;
+            foreach (var part in new UIElement[] { ring, stage, detail, heard }) part.Visibility = Visibility.Collapsed;
+            DrawStages();
+            return;
+        }
+        loadingSince = null;
+        loadingWait.Stop();
+        if (!ringShown || ringLeaving) return;
+        // Loading is over: the ring gathers into the sign, then gives way to the content.
+        ringLeaving = true;
+        loading.Ring.Endless = false;
+        loading.Complete();
+        if (RayMotion.Current.Allows(RayRole.Morph)) loadingLeave.Start();
+        else HideRing();
+    }
+
+    private void HideRing()
+    {
+        (ringShown, ringLeaving, loadingSince) = (false, false, null);
+        loadingWait.Stop();
+        loadingLeave.Stop();
+        loading.Visibility = Visibility.Collapsed;
+        ring.Visibility = stage.Visibility = detail.Visibility = Visibility.Visible;
+        DrawHeard();
+    }
+
+    /// <summary>A row for each model, as at the start of a call. Without them the tail just goes round.</summary>
+    private void DrawStages()
+    {
+        var stages = work?.Stages;
+        loading.Ring.Endless = stages is not { Count: > 0 };
+        if (stages is { Count: > 0 }) loading.Draw(stages);
+        else loading.Label.Text = "";
+    }
+
     /// <summary>The last three lines, older ones paler, as in the mock-up.</summary>
     private void DrawHeard()
     {
         var lines = client.Feed.Where(row => row.Part.Text.Trim() != "").TakeLast(3).Select(row => row.Part.Text.Trim()).ToList();
-        heard.Visibility = lines.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        heard.Visibility = lines.Count > 0 && !ringShown ? Visibility.Visible : Visibility.Collapsed;
         while (heard.Children.Count < lines.Count)
         {
             var line = new TextBlock { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 1) };
@@ -118,6 +194,7 @@ internal sealed class FilePage : UserControl
     public void Finish(IReadOnlyList<RaySpeakerPart> speakers)
     {
         finishing = true;
+        HideRing();
         percent.Text = "";
         stage.Text = "Готово";
         detail.Text = "";
@@ -125,7 +202,11 @@ internal sealed class FilePage : UserControl
         sign.State = new RaySignState { Count = 72, Speakers = speakers, Gather = true };
     }
 
-    public void Reset() => finishing = false;
+    public void Reset()
+    {
+        finishing = false;
+        HideRing();
+    }
 
     /// <summary>The ring comes out of the row of the list and grows to its place.</summary>
     public void FlyFrom(Point center, double radius, Visual from)

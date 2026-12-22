@@ -1,0 +1,144 @@
+{
+  "heroes": [
+    {
+      "id": "HM",
+      "name": "Ромашка грядки",
+      "group": "Грядка",
+      "job": null,
+      "home": "кнопка героя в плеере: «Слушать» (тракторист), «Текст» (агроном), «Кто говорит» (садовник)",
+      "about": "Знак, из которого рождаются герои грядки и в который они возвращаются. Вылетает из своей кнопки, на шкале раздваивается в колесо трактора и садовника, в конце собирается обратно, дёргает трос — по шкале идёт волна — и летит домой.",
+      "states": [
+        {"id": "дома", "text": "ромашка стоит знаком в кнопке героя, значок кнопки виден", "ref": "speakers-button.html · сцена «Готовая запись», начало", "code": "GardenHomeMotion.cs:17 At → Home (garden-wpf)"},
+        {"id": "дома.ждёт", "text": "работа в очереди или остановлена: значок кнопки сложен в ромашку и ждёт", "ref": "нет", "code": "GardenHomeMotion.cs:24 waiting → Fold 1 (garden-wpf)"},
+        {"id": "складывается", "text": "значок кнопки собирается в ромашку", "ref": "speakers-button.html · arrival, FOLD_T", "code": "GardenHomeMotion.cs:26 Leaving, Fold; PlayGlyph.cs:116 DrawFold (garden-wpf)"},
+        {"id": "летит", "text": "ромашка летит дугой из кнопки к началу шкалы (подъём 16 px)", "ref": "speakers-button.html · arrival, FLY_T", "code": "GardenStrip.Home.cs:52 DrawHomeFlight (garden-wpf)"},
+        {"id": "превращается.раздвоение", "text": "ромашка делится на две: одна становится колесом трактора, другая садовником, хвостик — ручкой тачки", "ref": "plough.html · stage opening, drawSplit 1527, morphWheel 201", "code": "GardenStrip.Drawing.cs:261-292 (garden-wpf)"},
+        {"id": "работает", "text": "ромашки нет: на шкале работают герои", "ref": "plough.html · stage working", "code": "GardenHomeMotion.cs:28 Scene (garden-wpf)"},
+        {"id": "возвращается.полив", "text": "садовник садится в трактор, трактор поднимается на ленту собеседников, едет к началу и поливает, ящик сзади", "ref": "plough.html · stage returning 1818, drawWater 1723", "code": "GardenStrip.Drawing.cs:228-240 (garden-wpf)"},
+        {"id": "превращается.слияние", "text": "трактор опускается и тает, колесо и садовник сливаются в одну ромашку у начала шкалы", "ref": "plough.html · returning, drawGardenerMorph 1513, drawSplit 1527", "code": "GardenStrip.Drawing.cs:233-244 (garden-wpf)"},
+        {"id": "работает.трос", "text": "ромашка становится ручкой и дёргает трос", "ref": "plough.html · stage handle, handle 549", "code": "GardenStrip.Drawing.cs:246-258 (garden-wpf)"},
+        {"id": "возвращается", "text": "ромашка летит с шкалы домой высокой дугой (подъём 80 px после полной сцены, 24 px — после «речи нет»)", "ref": "speakers-button.html · arrival обратно", "code": "GardenStrip.Drawing.cs:313-319 DrawHomeFlight (garden-wpf)"},
+        {"id": "разворачивается", "text": "в кнопке ромашка снова раскрывается в значок", "ref": "speakers-button.html · arrival, fold обратно и встряска", "code": "GardenHomeMotion.cs:21 Returning, Fold (garden-wpf)"},
+        {"id": "итог", "text": "ромашка дома, значок кнопки на месте, шкала готова", "ref": "plough.html · stage done", "code": "GardenHomeMotion.cs:20 (garden-wpf)"}
+      ],
+      "transitions": [
+        {"id": "HM-1", "from": "дома", "to": "дома.ждёт", "cause": {"kind": "W", "event": "*.queued", "text": "работа над записью встала в очередь"}, "time": "fold", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-2", "from": "дома", "to": "складывается", "cause": {"kind": "W", "event": "loudness.working", "text": "работа началась (первое сообщение working)"}, "time": "fold", "off": "итог", "status": "garden-wpf", "decision": "D-HM-3"},
+        {"id": "HM-3", "from": "дома.ждёт", "to": "летит", "cause": {"kind": "W", "event": "loudness.working", "text": "очередь дошла, работа началась"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-4", "from": "складывается", "to": "летит", "cause": {"kind": "H", "event": "fold done", "text": "значок сложился"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-5", "from": "летит", "to": "превращается.раздвоение", "cause": {"kind": "H", "event": "landed", "text": "ромашка долетела до начала шкалы"}, "time": "split", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-6", "from": "превращается.раздвоение", "to": "работает", "cause": {"kind": "H", "event": "split done", "text": "колесо и садовник готовы, трактор собран"}, "time": "build", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-7", "from": "работает", "to": "возвращается.полив", "cause": {"kind": "W", "event": "loudness.done + speakers.done", "text": "громкость дошла до конца и садовник посадил последний знак"}, "time": "return_travel", "off": "итог", "status": "garden-wpf", "decision": "D-HM-1"},
+        {"id": "HM-8", "from": "возвращается.полив", "to": "превращается.слияние", "cause": {"kind": "H", "event": "at start", "text": "трактор доехал до начала шкалы"}, "time": "melt", "off": "итог", "status": "garden-wpf", "decision": "D-HM-1"},
+        {"id": "HM-9", "from": "превращается.слияние", "to": "работает.трос", "cause": {"kind": "H", "event": "merged", "text": "колесо и садовник слились в ромашку"}, "time": "handle", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-10", "from": "работает.трос", "to": "возвращается", "cause": {"kind": "H", "event": "pulled", "text": "трос дёрнут, волна пошла"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-11", "from": "работает", "to": "возвращается", "cause": {"kind": "W", "event": "no_speech", "text": "речи нет: трактор доехал с поднятым плугом и растаял"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-12", "from": "работает", "to": "дома.ждёт", "cause": {"kind": "W", "event": "*.skipped busy", "text": "работа уступила звонку"}, "time": "flight", "off": "итог", "status": "нет", "decision": "D-HM-4"},
+        {"id": "HM-13", "from": "возвращается", "to": "разворачивается", "cause": {"kind": "H", "event": "home reached", "text": "ромашка долетела до кнопки"}, "time": "fold", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-14", "from": "разворачивается", "to": "итог", "cause": {"kind": "H", "event": "unfold done", "text": "значок раскрылся"}, "time": "shake", "off": "итог", "status": "макет"},
+        {"id": "HM-15", "from": "итог", "to": "складывается", "cause": {"kind": "U", "event": "галочка «Собеседники»", "text": "на готовой записи: вылет на косилке или с поливом"}, "time": "fold", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-16", "from": "итог", "to": "складывается", "cause": {"kind": "U", "event": "«Разобрать, кто говорит» / кнопка «Кто говорит»", "text": "на готовой записи: садовник вылетает сеять"}, "time": "fold", "off": "итог", "status": "garden-wpf", "decision": "D-HM-2"}
+      ]
+    },
+    {
+      "id": "PG",
+      "name": "Значок «Слушать» / «Пауза»",
+      "group": "Плеер",
+      "job": null,
+      "home": "кнопка «Слушать» в плеере",
+      "about": "Значок из лучей в кнопке воспроизведения и дом тракториста. Веер из 6 лучей превращается в две черты паузы. Когда ромашка грядки улетает, значок складывается в неё, кнопка пустеет.",
+      "states": [
+        {"id": "дома.слушать", "text": "веер из 6 лучей", "ref": "recording-window.html · плеер", "code": "PlayGlyph.cs:10 (master)"},
+        {"id": "дома.пауза", "text": "две черты по три луча", "ref": "recording-window.html · плеер", "code": "PlayGlyph.cs:71 Tick (master)"},
+        {"id": "складывается", "text": "значок собирается в ромашку грядки", "ref": "speakers-button.html · «Весь знак, кнопка пустеет (как «Слушать»)»", "code": "PlayGlyph.cs:116 DrawFold (garden-wpf)"},
+        {"id": "пусто", "text": "ромашка на шкале, кнопка без значка", "ref": "speakers-button.html", "code": "PlayGlyph.cs:95 (garden-wpf)"}
+      ],
+      "transitions": [
+        {"id": "PG-1", "from": "дома.слушать", "to": "дома.пауза", "cause": {"kind": "U", "event": "щелчок «Слушать»", "text": "запись заиграла"}, "time": "glyph", "off": "итог", "status": "есть"},
+        {"id": "PG-2", "from": "дома.пауза", "to": "дома.слушать", "cause": {"kind": "U", "event": "щелчок «Пауза» / конец записи", "text": "запись остановилась"}, "time": "glyph", "off": "итог", "status": "есть"},
+        {"id": "PG-3", "from": "дома.слушать", "to": "складывается", "cause": {"kind": "H", "event": "HM-2", "text": "ромашка грядки вылетает"}, "time": "fold", "off": "итог", "status": "garden-wpf"},
+        {"id": "PG-4", "from": "складывается", "to": "пусто", "cause": {"kind": "H", "event": "HM-4", "text": "ромашка вылетела"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
+        {"id": "PG-5", "from": "пусто", "to": "дома.слушать", "cause": {"kind": "H", "event": "HM-13", "text": "ромашка вернулась и раскрылась"}, "time": "fold", "off": "итог", "status": "garden-wpf"},
+        {"id": "PG-6", "from": "пусто", "to": "дома.пауза", "cause": {"kind": "U", "event": "щелчок по пустой кнопке", "text": "кнопка сразу снова значок «Пауза», запись играет, сцена идёт дальше"}, "time": "glyph", "off": "итог", "status": "garden-wpf"}
+      ]
+    },
+    {
+      "id": "AR",
+      "name": "Кольцо записи прилетает в плеер",
+      "group": "Плеер",
+      "job": null,
+      "home": "строка записи в списке",
+      "about": "Запись открыли, а громкости ещё нет: кольцо строки не разворачивается в шкалу, а летит в место ожидания грядки, сжимается до радиуса 8 и становится ромашкой грядки.",
+      "states": [
+        {"id": "дома", "text": "кольцо в строке списка", "ref": "recording-window.html · список", "code": "RaySign.cs (master)"},
+        {"id": "летит", "text": "кольцо летит к месту ожидания грядки, сжимается до радиуса 8 и переходит в цвет акцента", "ref": "нет", "code": "RayFlight.cs:100 (garden-wpf); MinutesWindow.xaml.cs:164 WaitingLanding"},
+        {"id": "итог", "text": "ромашка грядки стоит в начале шкалы (дальше — HM)", "ref": "нет", "code": "GardenStrip.WaitingCenter (garden-wpf)"}
+      ],
+      "transitions": [
+        {"id": "AR-1", "from": "дома", "to": "летит", "cause": {"kind": "U", "event": "открыть запись, громкость не готова", "text": "PlayerPlan.PlaysUnroll = false"}, "time": "unroll", "off": "итог", "status": "garden-wpf"},
+        {"id": "AR-2", "from": "летит", "to": "итог", "cause": {"kind": "H", "event": "landed", "text": "кольцо долетело"}, "time": "unroll", "off": "итог", "status": "garden-wpf"}
+      ]
+    }
+  ],
+  "invariants": [
+    {"id": "И-HM-1", "text": "Ромашка грядки одна: пока она на шкале, её кнопка пуста. Герой выходит из своей кнопки и туда возвращается.", "heroes": ["HM", "PG"]},
+    {"id": "И-HM-2", "text": "Щелчок по пустой кнопке «Слушать» не ждёт конца сцены: значок сразу возвращается, сцена идёт дальше без дома.", "heroes": ["PG", "HM"]},
+    {"id": "И-HM-3", "text": "Волна по шкале идёт только после того, как ромашка дёрнула трос.", "heroes": ["HM"]}
+  ],
+  "timings": [
+    {"id": "fold", "s": 0.3, "where": "GardenHomeMotion.cs:13 FoldSeconds (garden-wpf); speakers-button.html:718 FOLD_T 0.4", "question": "В макете кнопки 0,4, в коде 0,3"},
+    {"id": "flight", "s": 0.42, "where": "DesktopFlight.cs:16 PlaySeconds 0.42 (окна); GardenHomeMotion.cs:13 FlightSeconds 0.45 (дом грядки); speakers-button.html:718 FLY_T 0.8", "question": "Одно число на полёт ромашки: 0,42 как у окон или 0,45 как у грядки? В макете кнопки 0,8"},
+    {"id": "split", "s": 0.23, "where": "plough.html:100 SPLIT (после HOLD 0.12)", "question": null},
+    {"id": "build", "s": 0.55, "where": "plough.html:100 BUILD; в коде intro 0.9, GardenStrip.Drawing.cs:223", "question": "Сборка трактора: 0,55 в макете, 0,9 в коде"},
+    {"id": "return_travel", "s": 2.1, "where": "plough.html:103 RETURN_TRAVEL; GardenStrip.Drawing.cs:230 (0.61–2.71)", "question": null},
+    {"id": "melt", "s": 0.4, "where": "GardenStrip.Drawing.cs:233 fold 2.95–3.35; plough.html:100 MELT 0.3", "question": "Слияние: 0,4 в коде, 0,3 в макете"},
+    {"id": "handle", "s": 0.18, "where": "GardenStrip.Drawing.cs:250 трос 3.35–3.53; plough.html:113 HANDLE_TIME 0.25", "question": "Трос: 0,18 в коде, 0,25 в макете"},
+    {"id": "glyph", "s": 0.35, "where": "PlayGlyph.cs:12 Seconds", "question": null},
+    {"id": "unroll", "s": 0.84, "where": "RayUnroll.cs:22-28 ((2.03+0.16)/2.6)", "question": null},
+    {"id": "shake", "s": 0.4, "where": "SignMorph.cs (значки); plough.html:111 GRASS_SHAKE 0.45", "question": "Одно число на встряску: 0,4 как у значков или 0,45 как у травки?"}
+  ],
+  "decisions": [
+    {
+      "id": "D-HM-1",
+      "question": "Конец новой записи: как герои возвращаются домой, когда домов три?",
+      "options": [
+        "Вместе: трактор с садовником (и агрономом) едет к началу с поливом, они сливаются в одну ромашку, она дёргает трос, волна; потом ромашка делится и каждая часть летит в свою кнопку",
+        "Каждый сразу в свою кнопку: волну пускает тот, кто закончил последним",
+        "Вместе к началу, там расходятся каждый в свою кнопку (вариант «together» из speakers-button.html)"
+      ],
+      "default": 0,
+      "why": "Полив, слияние и трос утверждены автором 20 декабря (design/README.md «Возврат») и уже сделаны в garden-wpf. Три дома появились 21 декабря (docs/work-order.md), поэтому добавлено только деление в конце. В speakers-button.html по умолчанию «каждый в свою кнопку», но автор этот макет ещё не утвердил.",
+      "affects": ["HM-7", "HM-8", "HM-9", "HM-10", "HM-13"]
+    },
+    {
+      "id": "D-HM-2",
+      "question": "Значок кнопки «Кто говорит» (#162)",
+      "options": ["Двое по плечи", "Головы в кепках", "Человечки, как садовник", "Профили лицом к лицу"],
+      "default": 2,
+      "why": "Автор ещё не выбрал (speakers-button.html, VARIANTS). «Человечки, как садовник» взяты по умолчанию: садовник в этих же линиях уже есть на грядке, поэтому кнопка сразу читается как его дом. Нужен только для задачи 6.6.",
+      "affects": ["HM-16"]
+    },
+    {
+      "id": "D-HM-3",
+      "question": "Новая запись: кто вылетает из дома в начале?",
+      "options": [
+        "Одна ромашка из «Слушать», на шкале раздваивается в колесо и садовника (как в plough и garden-wpf)",
+        "Каждый герой из своей кнопки: трактор из «Слушать», садовник из «Кто говорит», когда у него появилась работа"
+      ],
+      "default": 1,
+      "why": "docs/work-order.md (21 декабря): «Герой выходит, только когда ему есть работа». Садовнику работа появляется после агронома, а не в начале. В speakers-button.html есть оба варианта, «как сейчас, раздваивается» — второй.",
+      "affects": ["HM-2", "HM-5", "HM-6"]
+    },
+    {
+      "id": "D-HM-4",
+      "question": "Работа уступила звонку (skipped busy): куда девается ромашка?",
+      "options": [
+        "Остаётся на шкале: трактор стоит с поднятым плугом, слова «Ждёт: идёт звонок»",
+        "Улетает домой и ждёт сложенной в кнопке"
+      ],
+      "default": 0,
+      "why": "Таблица концов в design/README.md: «Трактор останавливается на месте, плуг поднят... После звонка продолжает с того же места». В garden-wpf так и сделано, только без «дыма». Вариант с переходом HM-12 записан на случай, если автор выберет второй.",
+      "affects": ["HM-12"]
+    }
+  ]
+}

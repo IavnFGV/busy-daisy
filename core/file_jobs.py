@@ -8,13 +8,15 @@ import signal
 import sqlite3
 import subprocess
 import threading
+from queue import Empty, SimpleQueue
 
-from archive import NAME
-from file_audio import MediaError, identify, match, media_kind
+from archive import NAME, no_speech
+from file_audio import MediaError, hold_source, identify, local_attributes, match, media_kind, open_sound
 from file_process import Job, Workers
-from file_transcription import DATABASE, checkpoint, create_import, imported, status, store
+from file_transcription import DATABASE, checkpoint, create_import, imported, status, store, waiting_stages
 from recording_info import write_info
-from session import new_recording_folder, recording_lock
+from segment import RATE
+from session import new_recording_folder, recording_lock, write_transcript
 
 
 STORAGE = (OSError, sqlite3.Error)
@@ -52,13 +54,22 @@ class Slot:
         self.send_failed = False
         self.isolated = False
         self.retry_crash = False
+        self.text_work = False
+        self.speakers_work = False
+        self.speakers_revise = None
+        self.speakers_reason = None
+        self.cold = False
+        self.old_stages = None
 
 
 class FileJobs:
-    def __init__(self, settings, lock, report, start=None, observe=None):
+    def __init__(self, settings, lock, report, start=None, observe=None, before_start=None, work=None, speakers_ready=None):
         self.settings, self.lock, self.report = settings, lock, report
         self.start = Workers() if start is None else start
         self.observe = observe
+        self.before_start = before_start
+        self.work, self.speakers_ready = work, speakers_ready
+        self.voices = {}
         self.slots = []
         self.previous = None
         self.pending = []
@@ -106,11 +117,74 @@ class FileJobs:
         folder = slot.folder
         message = ({**self.jobs[folder], 'state': phase} if data is None else
                    dict(call=folder.name, name=Path(data['source']['path']).name, state=phase, **status(data)))
+        if phase == 'running' and message['stage'] == 'loading':
+            # Keep the ring visible until the worker replaces the previous checkpoint.
+            if not message['stages'] or message['stages'] == slot.old_stages:
+                message['stages'] = waiting_stages() if slot.cold else None
+            else:
+                slot.old_stages = None
+        elif phase == 'waiting':
+            message['stages'] = None
         if error is not None:
             message['error'] = dict(code=error.code, message=str(error))
         if message != self.jobs.get(folder):
             self.jobs[folder] = message
             self.report(message)
+
+    def positions(self):
+        if self.work:
+            folders = [slot.folder for slot in self.slots if slot.process is None] + self.pending
+            for position, folder in enumerate(folders, 1):
+                if folder not in self.voices and self.jobs[folder]['stage'] in ('loading', 'speech'):
+                    self.work.queued(folder.name, 'text', position)
+            folders = [slot.folder for slot in self.slots if not slot.speakers_work and
+                       (slot.folder not in self.voices or slot.process is None)] + self.pending
+            for position, folder in enumerate(folders, 1):
+                duration = self.voices[folder]['duration'] if folder in self.voices else self.jobs[folder]['duration_s']
+                self.work.queued(folder.name, 'speakers', position, duration)
+
+    def updates(self, process):
+        pieces = getattr(getattr(process, 'worker', process), 'work', None)
+        if not isinstance(pieces, SimpleQueue) or self.work is None:
+            return
+        while True:
+            try:
+                item = pieces.get_nowait()
+            except Empty:
+                break
+            call = item.pop('call', None)
+            job = item.pop('job')
+            if job == 'text':
+                slot = next((slot for slot in self.slots if slot.folder.name == call and slot.text_work), None)
+                if slot is not None:
+                    if item.get('state') == 'done':
+                        self.work.finish(call, 'text', 'done')
+                        slot.text_work = False
+                    else:
+                        self.work.add(call, job, **item)
+                continue
+            folder = next((folder for folder in self.voices if folder.name == call), None)
+            if folder is not None:
+                if 'revise' in item:
+                    self.voices[folder]['revise'] = item['revise']
+                else:
+                    self.work.add(call, job, **item)
+                continue
+            slot = next((slot for slot in self.slots if slot.folder.name == call), None)
+            if slot is not None and job == 'speakers':
+                if slot.text_work:
+                    self.work.flush_job(call, 'text')
+                if item.get('state') == 'skipped':
+                    slot.speakers_reason = item['reason']
+                    continue
+                if not slot.speakers_work:
+                    self.work.started(call, job, item.get('duration_s'))
+                    slot.speakers_work = True
+                if 'revise' in item:
+                    slot.speakers_revise = item['revise']
+                elif item.get('state') != 'working':
+                    self.work.add(call, job, **item)
+        self.work.flush()
 
     def tick(self):
         with self.lock:
@@ -118,6 +192,7 @@ class FileJobs:
                 self.slots.append(Slot(self.pending.pop(0)))
                 self.report(self.last)
             slots = list(self.slots)
+            self.positions()
         for slot in slots:
             if self.closed.is_set():
                 return
@@ -139,7 +214,7 @@ class FileJobs:
                         self.finish(slot, 'failed', error=MediaError(
                             'storage', 'Не удалось прочитать или сохранить данные файла.'))
         with self.lock:
-            if (len(self.slots) == 1 and self.pending and not self.live and
+            if (len(self.slots) == 1 and self.pending and self.pending[0] not in self.voices and not self.live and
                     self.slots[0].process is not None and not self.slots[0].stopping and
                     not self.slots[0].isolated and self.last['stage'] == 'speakers'):
                 self.slots.append(Slot(self.pending.pop(0)))
@@ -169,6 +244,8 @@ class FileJobs:
                     return
         if process is not None:
             result = process.poll()
+            with self.lock:
+                self.updates(process)
             if self.closed.is_set():
                 return
             if result is not None:
@@ -180,7 +257,8 @@ class FileJobs:
                         if data is None:
                             self.interrupt()
                         else:
-                            self.publish(slot, 'running', data)
+                            if slot.folder not in self.voices:
+                                self.publish(slot, 'running', data)
             return
 
         data = imported(slot.folder)
@@ -189,15 +267,25 @@ class FileJobs:
                 return
             if data is None:
                 raise FileNotFoundError(slot.folder / DATABASE)
-            if data['stage'] == 'done':
+            if data['stage'] == 'done' and slot.folder not in self.voices:
                 self.finish(slot, 'done', data)
                 return
         try:
             settings = self.settings()
+            if slot.folder in self.voices:
+                settings = {**settings, 'find_speakers': True}
             with self.lock:
                 if not self.ready(slot):
                     return
+                if self.before_start is not None:
+                    if not self.before_start(None if slot.folder in self.voices else slot.folder):
+                        return
+                    if (slot.folder not in self.voices and data['stage'] == 'loading' and
+                            not data['position'] and no_speech(slot.folder, ready=True) == 'silence'):
+                        self.finish_silence(slot, data)
+                        return
                 slot.starting = True
+                slot.old_stages = data.get('stages')
             process = self.start(slot.folder, settings)
         except Exception:
             with self.lock:
@@ -211,9 +299,15 @@ class FileJobs:
             slot.process = process
             if process is None:
                 return
+            slot.cold = isinstance(process, Job) and process.cold
             if not self.ready(slot) or any(other.stopping for other in self.slots):
                 self.interrupt()
                 return
+            if self.work and slot.folder not in self.voices and data['stage'] in ('loading', 'speech'):
+                self.work.started(slot.folder.name, 'text')
+                slot.text_work = True
+            if slot.folder not in self.voices and data['stage'] == 'loading':
+                self.publish(slot, 'running', data)
         try:
             process.send()
         except OSError:
@@ -228,7 +322,26 @@ class FileJobs:
         else:
             with self.lock:
                 if not slot.stopping and not self.closed.is_set():
-                    self.publish(slot, 'running', data)
+                    if slot.folder in self.voices:
+                        if self.work:
+                            self.work.started(slot.folder.name, 'speakers')
+                        self.publish(slot, 'running', {**data, 'stage': 'speakers', 'error': None})
+                    else:
+                        self.publish(slot, 'running', data)
+                    self.positions()
+
+    def finish_silence(self, slot, data):
+        with recording_lock(slot.folder) as free:
+            if not free or imported(slot.folder) != data:
+                return
+            with hold_source(data['source']), open_sound(data['source']['path']) as (duration, _):
+                position = round(duration * RATE)
+                write_transcript(slot.folder, [])
+                data = dict(data, stage='done', total=duration, position=position, done=position, error=None)
+                with store(slot.folder) as db:
+                    checkpoint(db, data)
+        slot.speakers_reason = 'silence'
+        self.finish(slot, 'done', data)
 
     def reap(self, slot, result):
         process = slot.process
@@ -243,6 +356,30 @@ class FileJobs:
                         other.isolated = True
                         other.retry_crash = True
         retry = interrupted or slot.retry_crash
+        if slot.folder in self.voices:
+            with self.lock:
+                process.close()
+                slot.process = slot.stopping = None
+                slot.send_failed = slot.retry_crash = False
+                if retry or result == 2:
+                    if self.work:
+                        self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+                    if slot.wanted:
+                        self.voices[slot.folder]['revise'] = None
+                        self.publish(slot, 'waiting')
+                        self.positions()
+                    else:
+                        self.finish(slot, 'paused', imported(slot.folder))
+                else:
+                    data = imported(slot.folder)
+                    if result and data is not None and not data['error']:
+                        data['error'] = dict(code='speakers', message='Не удалось различить собеседников. Текст сохранён.')
+                        with recording_lock(slot.folder) as free:
+                            if free:
+                                with store(slot.folder) as db:
+                                    checkpoint(db, data)
+                    self.finish(slot, 'done' if result == 0 else 'failed', data)
+            return
         error = None
         if retry or result == 2:
             data = imported(slot.folder)
@@ -264,6 +401,13 @@ class FileJobs:
             process.close()
             slot.process = slot.stopping = None
             slot.send_failed = slot.retry_crash = False
+            if retry and not data['error'] and data['stage'] != 'done' and self.work and slot.text_work:
+                self.work.finish(slot.folder.name, 'text', 'skipped', 'busy')
+                slot.text_work = False
+            if retry and not data['error'] and data['stage'] != 'done' and self.work:
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+                slot.speakers_work = False
+                slot.speakers_revise = slot.speakers_reason = None
             if data['stage'] == 'done':
                 self.finish(slot, 'done', data)
             elif not retry or data['error']:
@@ -278,7 +422,36 @@ class FileJobs:
         self.slots.remove(slot)
         if front:
             self.previous = slot.folder
+        voice = self.voices.pop(slot.folder, None)
+        if voice is None and self.work:
+            self.work.finish(slot.folder.name, 'text',
+                             'done' if phase == 'done' else 'skipped' if phase == 'paused' else 'failed',
+                             None if phase == 'done' else 'busy' if phase == 'paused' else 'error')
+        if voice is None and self.work:
+            code = ((data or {}).get('error') or {}).get('code')
+            reason = slot.speakers_reason if phase == 'done' and not code else None
+            if phase == 'paused' or (error is not None and error.code == 'busy'):
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+            elif phase != 'done' or code:
+                self.work.finish(slot.folder.name, 'speakers', 'failed',
+                                 code if code in ('offline', 'missing') else 'error')
+            elif reason:
+                self.work.finish(slot.folder.name, 'speakers', 'skipped', reason)
+            else:
+                self.work.finish(slot.folder.name, 'speakers', 'done', revise=slot.speakers_revise)
+        if voice is not None:
+            if self.work:
+                code = (data or {}).get('error') or {}
+                reason = code.get('code')
+                self.work.finish(slot.folder.name, 'speakers',
+                                 'done' if phase == 'done' else 'skipped' if phase == 'paused' else 'failed',
+                                 None if phase == 'done' else 'busy' if phase == 'paused' else
+                                 reason if reason in ('offline', 'missing') else 'error',
+                                 revise=voice['revise'] if phase == 'done' else None)
         self.publish(slot, phase, data, error)
+        if voice is not None and phase == 'done' and self.speakers_ready:
+            self.speakers_ready(slot.folder)
+        self.positions()
         if front and self.slots:
             self.report(self.last)
 
@@ -295,9 +468,36 @@ class FileJobs:
                 self.pending.append(folder)
                 self.publish(slot, 'waiting', data)
             else:
+                slot.old_stages = data.get('stages')
+                if not self.live and data['stage'] == 'loading' and isinstance(self.start, Workers):
+                    slot.cold = True
+                    with suppress(OSError, ValueError, TypeError):
+                        slot.cold = not self.start.warm(self.settings())
                 self.slots.append(slot)
                 self.publish(slot, 'waiting' if self.live else 'running', data)
         return True
+
+    def find_speakers(self, folder):
+        with self.lock:
+            if self.busy(folder):
+                raise MediaError('busy', 'Эта запись уже обрабатывается.')
+            try:
+                data = imported(folder)
+                if data is None or data['stage'] != 'done':
+                    raise MediaError('unavailable', 'Сначала завершите распознавание записи из файла.')
+                if not (folder / 'session.json').is_file():
+                    raise MediaError('unavailable', 'Расшифровка записи не найдена.')
+                local_attributes(folder / 'session.json', strict=True)
+                match(data['source'], identify(data['source']['path']))
+            except MediaError as error:
+                raise MediaError('unavailable', str(error)) from error
+            with recording_lock(folder) as free:
+                if not free:
+                    raise MediaError('busy', 'Эта запись уже обрабатывается.')
+            self.voices[folder] = dict(duration=data['total'], revise=None)
+            self.enqueue(folder, {**data, 'stage': 'speakers', 'error': None})
+            self.positions()
+            return True
 
     def add(self, root, path):
         source = selected_source(path)
@@ -362,6 +562,12 @@ class FileJobs:
         with self.lock:
             if folder in self.pending:
                 self.pending.remove(folder)
+                if self.voices.pop(folder, None) is not None and self.work:
+                    self.work.finish(folder.name, 'speakers', 'skipped', 'busy')
+                elif self.work:
+                    self.work.finish(folder.name, 'text', 'skipped', 'busy')
+                    self.work.finish(folder.name, 'speakers', 'skipped', 'busy')
+                self.positions()
                 self.jobs[folder] = {**self.jobs[folder], 'state': 'paused'}
                 self.report(self.jobs[folder])
                 return True

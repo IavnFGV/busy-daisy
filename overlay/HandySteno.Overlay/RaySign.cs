@@ -23,6 +23,48 @@ public sealed class RaySign : FrameworkElement
     private double drawnAt;
     private int? number;
     private double silence;
+    private HeaderBloomMotion? headerBloom;
+    private double bloomAt;
+
+    public bool BloomOnHover
+    {
+        get => headerBloom != null;
+        set => headerBloom = value ? new HeaderBloomMotion() : null;
+    }
+
+    /// <summary>Demo: the bloom as under the mouse, held at a moment.</summary>
+    internal void BloomDemo(double seconds)
+    {
+        if (headerBloom == null) return;
+        headerBloom.Reset();
+        headerBloom.Enter(); // The next variant in turn, as a new hover.
+        for (var t = 0.0; t < seconds; t += .02) headerBloom.Advance(.02);
+        InvalidateVisual();
+    }
+
+    internal void ResetHeaderBloom()
+    {
+        headerBloom?.Reset();
+        Refresh();
+    }
+
+    protected override void OnMouseEnter(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseEnter(e);
+        if (headerBloom == null || !policy.Allows(RayRole.Morph) || DesktopFlight.Flying) return;
+        headerBloom.Enter();
+        bloomAt = Now;
+        Refresh();
+    }
+
+    protected override void OnMouseLeave(System.Windows.Input.MouseEventArgs e)
+    {
+        base.OnMouseLeave(e);
+        if (headerBloom == null) return;
+        headerBloom.Leave();
+        bloomAt = Now;
+        Refresh();
+    }
 
     internal (FlightBox Row, FlightBox Window, FlightBox Target, double Progress)? FlightRays { get; set; }
 
@@ -40,7 +82,11 @@ public sealed class RaySign : FrameworkElement
         motion = new RaySignMotion(new RaySignState(), policy);
         ticker = new RayTicker(() => CompositionTarget.Rendering += Tick, () => CompositionTarget.Rendering -= Tick);
         foreach (var key in Keys) SetResourceReference(ColorProperty(key), key);
-        IsVisibleChanged += (_, _) => Refresh();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsVisible) headerBloom?.Reset();
+            Refresh();
+        };
         Loaded += (_, _) =>
         {
             policy.Changed += PolicyChanged;
@@ -49,6 +95,7 @@ public sealed class RaySign : FrameworkElement
         Unloaded += (_, _) =>
         {
             policy.Changed -= PolicyChanged;
+            headerBloom?.Reset();
             if (ticker.Running) Running--;
             ticker.Want(false);
         };
@@ -97,12 +144,13 @@ public sealed class RaySign : FrameworkElement
     private void PolicyChanged()
     {
         motion.Recheck(Now);
+        if (!policy.Allows(RayRole.Morph)) headerBloom?.Reset();
         Refresh();
     }
 
     private void Refresh()
     {
-        var moving = IsLoaded && IsVisible && motion.Moving(Now);
+        var moving = IsLoaded && IsVisible && (motion.Moving(Now) || headerBloom?.Moving == true);
         if (moving != ticker.Running) Running += moving ? 1 : -1;
         ticker.Want(moving);
         InvalidateVisual();
@@ -114,6 +162,11 @@ public sealed class RaySign : FrameworkElement
         if (now - drawnAt < FrameSeconds) return;
         drawnAt = now;
         motion.Advance(now);
+        if (headerBloom?.Moving == true)
+        {
+            headerBloom.Advance(now - bloomAt);
+            bloomAt = now;
+        }
         ticker.Count();
         Frames++;
         Refresh();
@@ -159,6 +212,20 @@ public sealed class RaySign : FrameworkElement
             context.DrawEllipse(brush, null, center, Math.Max(1, radius * .12), Math.Max(1, radius * .12));
         }
         var rays = motion.Frame(now, colors);
+        var blooming = headerBloom?.Moving == true && policy.Allows(RayRole.Morph);
+        if (headerBloom != null)
+            context.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
+        if (blooming)
+        {
+            var strokes = headerBloom!.Frame();
+            var original = rays;
+            // A falling petal keeps the color of the ray it left, so the palette carries through.
+            var from = headerBloom.Sources;
+            rays = strokes.Select((stroke, i) => new SignRay(stroke,
+                i < original.Length ? original[i].Color
+                : i - original.Length < from.Count && from[i - original.Length] < original.Length ? original[from[i - original.Length]].Color
+                : colors.Accent)).ToArray();
+        }
         for (var i = 0; i < rays.Length; i++)
         {
             var (s, ink) = rays[i];
@@ -178,7 +245,7 @@ public sealed class RaySign : FrameworkElement
                     (own.Y - current.Y) * ActualHeight / current.Height) + (Vector)middle * rayScale;
                 reach *= rayScale;
             }
-            var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(1, s.Width * radius * rayScale))
+            var pen = new Pen(new SolidColorBrush(Color(ink)), Math.Max(blooming ? 1 - headerBloom!.Progress : 1, s.Width * radius * rayScale))
                 { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round };
             pen.Freeze();
             if (opacity < 1) context.PushOpacity(opacity);

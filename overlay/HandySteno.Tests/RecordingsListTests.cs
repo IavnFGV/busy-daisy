@@ -1,4 +1,4 @@
-using System.IO;
+﻿using System.IO;
 using AppSupport;
 using System.Text.Json;
 using System.Threading.Channels;
@@ -56,7 +56,7 @@ public sealed class RecordingsListTests
         var client = await After(
             """{"type":"snapshot","state":{"processing":"local","devices":{"mic":[],"system":[]},"notices":[],"session":null,"file_job":null,"file_jobs":[]}}""",
             """{"type":"calls","calls":[{"id":"a","started":"2026-12-17T10:00:00","length_s":0,"bytes":9,"sound":0,"minutes":false,"away":false,"topic":null,"words":null,"from_file":true,"title":"talk","kind":"audio","marked":false}]}""",
-            """{"type":"file_jobs","file_jobs":[{"call":"a","name":"talk.mp4","state":"running","stage":"speech","processed_s":30,"duration_s":300,"progress":10,"error":null},{"call":"b","name":"b.mp3","state":"waiting","stage":"loading","processed_s":0,"duration_s":null,"progress":null,"error":null}]}""",
+            """{"type":"file_jobs","file_jobs":[{"call":"a","name":"talk.mp4","state":"running","stage":"speech","processed_s":30,"duration_s":300,"progress":10,"error":null},{"call":"b","name":"b.mp3","state":"waiting","stage":"loading","processed_s":0,"duration_s":null,"progress":null,"error":null,"stages":[{"id":"speech","state":"ready","done":0,"total":0},{"id":"text","state":"loading","done":2,"total":5}]}]}""",
             """{"type":"session_started","session":{"id":"a","past":true,"phase":"done","elapsed_s":30,"utterances":[],"title":"talk","kind":"audio","marked":false,"read_only":true,"parts":null,"frames":[],"loudness":[0.1,0.9]}}""",
             """{"type":"call_updated","call_updated":{"call":"a","title":"Интервью","kind":"audio","marked":true}}""");
         Assert.Equal(2, client.FileJobs.Count);
@@ -68,6 +68,23 @@ public sealed class RecordingsListTests
         var desk = new FileDesk(client, () => null);
         Assert.Equal("running", desk.Of("a", client.Calls[0].File ?? Work("paused"))!.State);
         Assert.Equal("waiting", desk.Job("b")!.State);
+        Assert.Null(client.FileJobs[0].Stages);
+        Assert.Equal(("text", "loading", 2, 5), (client.FileJobs[1].Stages![1].Id, client.FileJobs[1].Stages![1].State, client.FileJobs[1].Stages![1].Done, client.FileJobs[1].Stages![1].Total));
+    }
+
+    [Fact]
+    public async Task ReadsLoudnessProgressAndResetsBetweenSessions()
+    {
+        const string opened = """{"type":"session_started","session":{"id":"a","utterances":[],"loudness":[0.1,0],"loudness_ready":0.5}}""";
+        const string updated = """{"type":"session","session":{"loudness":[0.1,0.9],"loudness_ready":1}}""";
+        var partial = await After(opened);
+        Assert.Equal(0.5, partial.LoudnessReady);
+        Assert.Equal([0.1, 0], partial.Loudness);
+        var complete = await After(opened, updated);
+        Assert.Equal(1, complete.LoudnessReady);
+        Assert.Equal([0.1, 0.9], complete.Loudness);
+        var older = await After(opened, """{"type":"session_started","session":{"id":"b","utterances":[]}}""");
+        Assert.Equal(1, older.LoudnessReady);
     }
 
     [Fact]
@@ -162,7 +179,7 @@ public sealed class RecordingsListTests
         Assert.Equal("Распознаётся, 44%", Shelf.State(Work("running", progress: 44.9)));
         Assert.Equal("Распознаётся, 26%", Shelf.State(Work("running")));
         Assert.Equal("Распознано 1:20", Shelf.State(Work("running", whole: null)));
-        Assert.Equal(["Ждёт очереди", "Ждёт конца звонка", "Загружаем модели", "Разбираемся, кто говорит", "Остановлено", "Не распозналось", ""],
+        Assert.Equal(["Ждёт очереди", "Ждёт конца звонка", "Загружаем модели", "Разбираемся, кто говорит", "Остановлено на 26%", "Не распозналось", ""],
             new[] { Shelf.State(Work("waiting")), Shelf.State(Work("waiting"), call: true), Shelf.State(Work("running", "loading")),
                 Shelf.State(Work("running", "speakers")), Shelf.State(Work("paused")), Shelf.State(Work("failed")), Shelf.State(Work("done", "done")) });
         Assert.Equal("Разбираемся, кто говорит, 37%", Shelf.State(Work("running", "speakers", progress: 37.8)));
@@ -213,24 +230,27 @@ public sealed class RecordingsListTests
     }
 
     [Fact]
-    public void RingUnrollsIntoTheLineOfThePlayerInOneSecond()
+    public void RingUnrollsIntoTheLineOfThePlayerInUnderASecond()
     {
-        Assert.InRange(RayUnroll.Seconds, .95, 1.05);
-        var (inset, span, count) = RayUnroll.Track(600);
-        Assert.Equal(0, count % 24);
-        Assert.InRange(span, 1, 580);
-        Assert.Equal(600, inset * 2 + span, 6);
-        var place = new UnrollPlace(100, 100, 492, 600, 50 + inset, span, count, 2);
+        Assert.InRange(RayUnroll.Seconds, .8, .9);
+        // As many rays as blades: not a whole number of rays for each of the 24 bars of the sign.
+        const double span = 574;
+        const int count = 287;
+        var place = new UnrollPlace(100, 100, 492, 600, 63, span, count, 1.4);
         foreach (var turn in Enum.GetValues<RayTurn>())
         {
             var start = RayUnroll.At(turn, 0, place, 20, _ => 4);
             // At first the rays stand on the ring of the row.
             Assert.All(start.Rays.Where(ray => ray.Opacity > .5), ray => Assert.InRange(double.Hypot(ray.X - 100, ray.Y - 100), 8, 30));
             var end = RayUnroll.At(turn, 1, place, 20, _ => 4);
-            Assert.All(end.Rays, ray =>
+            Assert.Equal(count, end.Rays.Length);
+            Assert.All(end.Rays.Select((ray, i) => (ray, i)), item =>
             {
-                Assert.Equal(500, ray.Y, 3);
-                Assert.InRange(ray.X, place.Start - .1, place.Start + span + .1);
+                var (ray, i) = item;
+                // Every ray ends as its own blade, standing on the ground.
+                Assert.Equal(500, ray.Y + ray.Half, 3);
+                Assert.Equal(place.Start + span * (i + .5) / count, ray.X, 3);
+                Assert.Equal(1, Math.Abs(Math.Sin(ray.Angle)), 6);
                 Assert.Equal(4, ray.Half, 3);
             });
             Assert.Equal(place.Start, end.Tail.X, 3);

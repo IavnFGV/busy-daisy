@@ -33,3 +33,51 @@ internal readonly record struct SignLife(double Phase, double Strength)
         return new(phase, strength);
     }
 }
+
+internal readonly record struct SignHoverFrame(double Morph, SignLife Life = default, double Shake = 0)
+{
+    internal static SignHoverFrame Rest => new(0);
+
+    internal static SignHoverFrame Cycle(double seconds, bool allowed, bool waveAllowed = true)
+    {
+        if (!allowed) return Rest;
+        var t = Math.Max(0, seconds) % 4.6;
+        if (t < .6) return new(Ease(t / .6));
+        if (t < 3) return new(1, LapAt(t - .6, waveAllowed));
+        if (t < 3.6) return new(Ease((3.6 - t) / .6));
+        return new(0, Shake: ShakeAt(t - 3.6));
+    }
+
+    // Slow at both ends, as every change of form.
+    private static double Ease(double p) { p = Math.Clamp(p, 0, 1); return p * p * (3 - 2 * p); }
+
+    private static double ShakeAt(double seconds)
+    {
+        var p = Math.Clamp(seconds / .4, 0, 1);
+        return 6 * (1 - p) * (1 - p) * Math.Sin(5 * Math.PI * p);
+    }
+
+    private static SignLife LapAt(double seconds, bool allowed)
+    {
+        if (!allowed) return default;
+        var strength = Math.Clamp(Math.Min(seconds, SignLife.Lap - seconds) / SignLife.Fade, 0, 1);
+        return new(seconds / SignLife.Lap, strength);
+    }
+
+    internal SignHoverFrame Return(double seconds, bool allowed)
+    {
+        if (!allowed || seconds >= SignMorph.Duration) return Rest;
+        var p = Ease(seconds / SignMorph.Duration);
+        return new(Morph * (1 - p),
+            Life with { Strength = Life.Strength * (1 - p) }, Shake * (1 - p));
+    }
+
+    internal SignHoverFrame Enter(double seconds, bool allowed, bool waveAllowed)
+    {
+        if (!allowed) return Rest;
+        if (seconds >= SignMorph.Duration) return Cycle(seconds, allowed, waveAllowed);
+        var p = Ease(seconds / SignMorph.Duration);
+        return new(Morph + (1 - Morph) * p,
+            Life with { Strength = waveAllowed ? Life.Strength * (1 - p) : 0 }, Shake * (1 - p));
+    }
+}

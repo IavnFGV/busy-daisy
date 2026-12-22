@@ -39,6 +39,10 @@ public sealed record Preferences
     public string Hotkey { get; init; } = "Ctrl+Shift+F9";
     public string? Palette { get; init; }
 
+    /// <summary>light or dark; null follows Windows.</summary>
+    public string? Theme { get; init; }
+    public string ScaleZoomMode { get; init; } = "loupe";
+
     /// <summary>The windows are not seen in screen sharing and screenshots.</summary>
     public bool HideFromCapture { get; init; }
 
