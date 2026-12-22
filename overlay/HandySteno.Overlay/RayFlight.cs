@@ -4,8 +4,8 @@ using System.Windows.Media;
 
 namespace HandySteno.Overlay;
 
-/// <summary>The grass of the player in the coordinates of a layer: where its ground starts, how tall and what color each blade is.</summary>
-internal sealed record RayGrass(Point Ground, double Span, double[] Tips, Color[] Colors);
+/// <summary>The grass of the player in the coordinates of a layer: where its ground starts, how tall and what color each blade is, how much of its top is seen.</summary>
+internal sealed record RayGrass(Point Ground, double Span, double[] Tips, Color[] Colors, double[] Tops);
 
 /// <summary>
 /// A layer over the whole window where the ring of a recording flies into the line of the player: <see cref="RayUnroll"/>.
@@ -128,10 +128,24 @@ internal sealed class RayFlight : FrameworkElement
             var ray = frame.Rays[i];
             var opacity = ray.Opacity;
             if (opacity <= .01 || ray.Width <= 0) continue;
-            var key = (own.Mix(RayColor.FromArgb(0xff000000 | (uint)blade.R << 16 | (uint)blade.G << 8 | blade.B), p).ToArgb(), (int)Math.Round(opacity * 255), (int)Math.Round(ray.Width * 20));
-            if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+            var color = own.Mix(RayColor.FromArgb(0xff000000 | (uint)blade.R << 16 | (uint)blade.G << 8 | blade.B), p).ToArgb();
             // The tips of the grass lean by turns, and so do the rays at the end.
-            list.Add((ray, grass.Tips[i] < 5 ? 0 : (i % 2 == 0 ? .7 : -.7) * lean));
+            var tip = grass.Tips[i] < 5 ? 0 : (i % 2 == 0 ? .7 : -.7) * lean;
+            var top = grass.Tips[i] <= GrassPlan.Stubble ? 1 : 1 + (grass.Tops[i] - 1) * lean;
+            Add(ray, tip, opacity * top);
+            if (top >= 1 || ray.Half <= GrassPlan.Stubble / 2) continue;
+            // What has been played lands mown: a pale blade and its stubble.
+            var up = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle));
+            if (up.Y > 0) up = -up;
+            var low = new Point(ray.X, ray.Y) - up * (ray.Half - GrassPlan.Stubble / 2);
+            Add(ray with { X = low.X, Y = low.Y, Half = GrassPlan.Stubble / 2 }, tip * GrassPlan.Stubble / grass.Tips[i], opacity);
+
+            void Add(RayStroke stroke, double leaning, double seen)
+            {
+                var key = (color, (int)Math.Round(seen * 255), (int)Math.Round(stroke.Width * 20));
+                if (!groups.TryGetValue(key, out var list)) groups[key] = list = [];
+                list.Add((stroke, leaning));
+            }
         }
         foreach (var ((argb, opacity, width), rays) in groups)
         {

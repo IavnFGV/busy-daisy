@@ -86,12 +86,15 @@ public sealed partial class GardenStrip
         int bars = barPieces.Length;
         var tips = new double[bars];
         var colors = new Color[bars];
+        var tops = new double[bars];
+        double knob = X(PlaybackTime);
         for (int i = 0; i < bars; i++)
         {
             tips[i] = model.Peak(Math.Min(GardenData.Count - 1, (int)((i + .5) / bars * GardenData.Count))) * 20;
             colors[i] = (BarBrush(i, true, signs) as SolidColorBrush)?.Color ?? System.Windows.Media.Colors.Gray;
+            tops[i] = GrassPlan.Top(knob - (Left + Span * (i + .5) / bars));
         }
-        return new(TranslatePoint(new Point(Left, Ground + 13), layer), Span, tips, colors);
+        return new(TranslatePoint(new Point(Left, Ground + 13), layer), Span, tips, colors, tops);
     }
 
     protected override void OnRender(DrawingContext dc)
