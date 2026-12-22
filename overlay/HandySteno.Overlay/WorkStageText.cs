@@ -4,6 +4,11 @@ namespace HandySteno.Overlay;
 
 internal static class WorkStageText
 {
+    /// <summary>A part of the work over a new file. Voices of a ready recording told apart again are not: its player stays,
+    /// the button «Кто говорит» and the gardener show how it goes.</summary>
+    public static bool Stage(WorkJob? work, FileWork? file) =>
+        Pending(work) && !(work!.Job == "speakers" && file is { State: "done" });
+
     public static bool Pending(WorkJob? work) => work is { State: "queued" or "working" };
 
     public static string Status(string job, WorkJob? work, bool textDone, double? left) => work?.State switch

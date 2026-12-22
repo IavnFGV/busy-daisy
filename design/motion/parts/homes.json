@@ -64,6 +64,101 @@
       ]
     },
     {
+      "id": "KG",
+      "name": "Значок «Кто говорит»",
+      "group": "Плеер",
+      "job": "speakers",
+      "home": "кнопка «Кто говорит» в плеере готовой записи из файла",
+      "about": "Два человечка, левый — сам садовник. Передают ромашку из рук в руки, ромашка не летит. Пока голоса разбирают, лучи обоих складываются в ромашку с долей работы, рядом процент словами. Временно, до следующего шага #162: складываются оба, а садовник вылетает из кнопки «Слушать»; потом левый сам уйдёт на шкалу, ромашкой станет один второй.",
+      "states": [
+        {
+          "id": "дома",
+          "text": "двое стоят, ромашка у левого",
+          "ref": "player-buttons.html · кнопка «Кто говорит»",
+          "code": "WhoGlyph.cs"
+        },
+        {
+          "id": "танец",
+          "text": "подаются друг к другу корпусом, ромашка переходит из рук в руки и обратно",
+          "ref": "player-buttons.html · кнопка «Кто говорит»",
+          "code": "DanceShape.cs Frame"
+        },
+        {
+          "id": "работает",
+          "text": "ромашка из 24 лучей: сколько голосов разобрано, рядом «42 %»",
+          "ref": "player-buttons.html · кнопка «Кто говорит»",
+          "code": "WhoGlyph.cs DrawShare"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "KG-1",
+          "from": "дома",
+          "to": "танец",
+          "cause": {
+            "kind": "U",
+            "event": "наведение / фокус клавиатуры",
+            "text": "указатель на кнопке"
+          },
+          "time": "dance",
+          "off": "стоят",
+          "status": "есть"
+        },
+        {
+          "id": "KG-2",
+          "from": "танец",
+          "to": "дома",
+          "cause": {
+            "kind": "U",
+            "event": "указатель ушёл",
+            "text": "ромашку дают обратно, круг доигрывается до конца"
+          },
+          "time": "dance",
+          "off": "стоят",
+          "status": "есть"
+        },
+        {
+          "id": "KG-3",
+          "from": "дома",
+          "to": "работает",
+          "cause": {
+            "kind": "W",
+            "event": "work.queued / work.working speakers",
+            "text": "лучи человечков складываются в ромашку"
+          },
+          "time": "who-fold",
+          "off": "сразу ромашка",
+          "status": "есть"
+        },
+        {
+          "id": "KG-4",
+          "from": "танец",
+          "to": "работает",
+          "cause": {
+            "kind": "W",
+            "event": "work.queued / work.working speakers",
+            "text": "то же посреди танца: складываются оттуда, где стоят"
+          },
+          "time": "who-fold",
+          "off": "сразу ромашка",
+          "status": "есть"
+        },
+        {
+          "id": "KG-5",
+          "from": "работает",
+          "to": "дома",
+          "cause": {
+            "kind": "W",
+            "event": "work.done / skipped / failed speakers",
+            "text": "ромашка раскрывается в двоих"
+          },
+          "time": "who-fold",
+          "off": "сразу двое",
+          "status": "есть"
+        }
+      ]
+    },
+    {
       "id": "AR",
       "name": "Кольцо записи прилетает в плеер",
       "group": "Плеер",
@@ -95,6 +190,8 @@
     {"id": "melt", "s": 0.4, "where": "GardenStrip.Drawing.cs:233 fold 2.95–3.35; plough.html:100 MELT 0.3", "question": "Слияние: 0,4 в коде, 0,3 в макете"},
     {"id": "handle", "s": 0.18, "where": "GardenStrip.Drawing.cs:250 трос 3.35–3.53; plough.html:113 HANDLE_TIME 0.25", "question": "Трос: 0,18 в коде, 0,25 в макете"},
     {"id": "glyph", "s": 0.35, "where": "PlayGlyph.cs:12 Seconds", "question": null},
+    {"id": "dance", "s": 4.2, "where": "DanceShape.cs Seconds — круг: туда и обратно", "question": null},
+    {"id": "who-fold", "s": 0.45, "where": "WhoGlyph.cs", "question": null},
     {"id": "unroll", "s": 0.84, "where": "RayUnroll.cs:22-28 ((2.03+0.16)/2.6)", "question": null},
     {"id": "shake", "s": 0.4, "where": "SignMorph.cs (значки); plough.html:111 GRASS_SHAKE 0.45", "question": "Одно число на встряску: 0,4 как у значков или 0,45 как у травки?"}
   ],
