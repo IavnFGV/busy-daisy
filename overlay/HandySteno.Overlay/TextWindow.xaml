@@ -15,8 +15,7 @@
                 <TextBlock Text="Текст" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <DockPanel DockPanel.Dock="Top" Margin="14,4,14,10">
-                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Стоп" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"
-                        ToolTip="Перестать распознавать. Готовый текст останется, продолжить можно потом."/>
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Стоп" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"/>
                 <local:TextGlyph x:Name="Sign" Width="60" Height="60" Margin="0,0,12,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="ShareText" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
@@ -28,6 +27,8 @@
                 <Button x:Name="CopyButton" Content="Скопировать" Click="Copy" Style="{StaticResource Quiet}"/>
                 <Button x:Name="SaveButton" Content="Сохранить в файл" Click="Save" Style="{StaticResource Quiet}"/>
             </WrapPanel>
+            <Button x:Name="AgainButton" DockPanel.Dock="Bottom" Content="Распознать только эти места" Click="Again" Style="{StaticResource Quiet}"
+                    HorizontalAlignment="Left" Margin="4,0,4,6" ToolTip="Послушать их ещё раз. Остальной текст не изменится."/>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                 <StackPanel x:Name="Places" Margin="14,0,14,4"/>
             </ScrollViewer>

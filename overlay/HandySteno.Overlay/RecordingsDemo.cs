@@ -810,7 +810,7 @@ internal sealed partial class RecordingsDemo
                 case "find_speakers" when demo.slowVoices:
                     demo.listened = args.GetProperty("call").GetString()!;
                     break;
-                case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker" or "pause_file":
+                case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker" or "pause_file" or "find_text":
                     demo.commands.Add(line);
                     break;
                 case "find_speakers" when args.GetProperty("call").GetString() == Unsplit:

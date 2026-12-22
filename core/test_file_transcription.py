@@ -20,7 +20,7 @@ from diarization import Span
 from file_audio import AWAY, identify
 from file_jobs import FileJobs, KILLED
 from file_process import Worker, Workers
-from file_transcription import (DATABASE, Loaded, Numbers, checkpoint, find_speakers, imported, label, rows_of, serve_files, status, store,
+from file_transcription import (DATABASE, Loaded, Numbers, checkpoint, fill_gaps, find_speakers, imported, label, rows_of, serve_files, status, store,
                                 transcribe)
 from segment import OVERLAP, RATE, Word
 from service import CallService, CommandError
@@ -1015,6 +1015,64 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual((folder / 'session.json').read_bytes(), before)
         self.assertEqual(imported(folder)['error']['code'], 'speakers')
 
+    def with_gap(self):
+        """A ready recording whose second reply has not been understood."""
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        base = load_utterances(folder / 'session.json')[0]
+
+        def row(key, start, end, words):
+            return {**base, 'utterance_id': key, 'start': start, 'end': end, 'speech_start': start, 'speech_end': end,
+                    'text': ' '.join(word for word, _ in words), 'status': 'ok' if words else 'unrecognized',
+                    'empty_chunks': int(not words), 'incomplete': not words, 'speaker_id': key, 'speaker_manual': key == 1,
+                    'words': [dict(text=word, start=at, end=at + .5) for word, at in words]}
+        write_transcript(folder, [row(0, 4, 8, [('раньше', 4), ('рядом', 7)]), row(1, 9.5, 12.2, []), row(2, 13, 20, [('дальше', 13)])])
+        return folder, load_utterances(folder / 'session.json')
+
+    def test_gaps_are_heard_again_and_other_words_stay(self):
+        folder, before = self.with_gap()
+        loaded = Loaded()
+        model = Words()
+        loaded.models = lambda _: (Speech(), model)
+        loaded.diarizer = Mock(side_effect=AssertionError('voices'))
+        replies = []
+        serve_files([json.dumps(dict(id=1, folder=str(folder), settings={'diarization_models': 'x'}, find_text=True))],
+                    replies.append, loaded=loaded)
+        self.assertEqual(replies[-1], dict(id=1, code=0))
+        after = load_utterances(folder / 'session.json')
+        self.assertEqual((after[0], after[2]), (before[0], before[2]))
+        self.assertEqual([word['start'] for word in after[1]['words']], [10, 11, 12])
+        self.assertEqual((after[1]['start'], after[1]['status'], after[1]['incomplete']), (10, 'ok', False))
+        for key in ('utterance_id', 'speech_start', 'speech_end', 'speaker_id', 'speaker_manual'):
+            self.assertEqual(after[1][key], before[1][key])
+        self.assertEqual(len(model.origins), 1)
+        pieces = [reply['work'] for reply in replies[:-1]]
+        self.assertEqual([(piece['job'], piece['at_s']) for piece in pieces], [('text', 0), ('text', 12.2)])
+        self.assertEqual(imported(folder)['stage'], 'done')
+
+    def test_gap_nobody_understands_or_a_failure_changes_nothing(self):
+        class Deaf(Words):
+            def decode(self, samples, origin):
+                self.origins.append((origin, len(samples)))
+                return []
+        folder, _ = self.with_gap()
+        before = (folder / 'session.json').read_bytes()
+        deaf = Deaf()
+        self.assertEqual(fill_gaps(folder, {}, models=lambda _: (Speech(), deaf)), 0)
+        self.assertEqual(len(set(deaf.origins)), 3)
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+        with self.assertRaises(RuntimeError):
+            fill_gaps(folder, {}, models=lambda _: (Speech(), Words(1, RuntimeError())))
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+
+    def test_gap_at_the_end_of_the_file_is_heard(self):
+        folder, rows = self.with_gap()
+        rows[2].update(start=36.5, end=39, speech_start=36.5, speech_end=39, text='', words=[])
+        write_transcript(folder, rows)
+        self.assertEqual(fill_gaps(folder, {}, models=lambda _: (Speech(), Words())), 0)
+        after = load_utterances(folder / 'session.json')
+        self.assertEqual([[word['start'] for word in row['words']] for row in after[1:]], [[10, 11, 12], [37, 38]])
+
     def test_people_are_numbered_by_first_appearance(self):
         numbers = Numbers()
         row = dict(speaker_id=7, speaker='Собеседник 7?', speaker_level='weak')
@@ -1298,6 +1356,48 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         with self.assertRaises(CommandError) as error:
             service.find_speakers(folder.name)
         self.assertEqual(error.exception.code, 'unavailable')
+
+    def test_gaps_command_refreshes_the_shown_text_and_can_be_stopped(self):
+        service, jobs = self.manual_queue()
+        service.media_jobs.closed.set()
+        service.media_jobs.thread.join(5)
+        folder, _ = self.with_gap()
+        self.assertTrue(service.open_call(folder.name))
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        process.kill.side_effect = lambda: setattr(process.poll, 'return_value', KILLED)
+        jobs.start = Mock(return_value=process)
+
+        def last():
+            return [item for item in self.events.work_updates if item['call'] == folder.name][-1]
+        for running in (False, True):
+            with self.subTest(running=running):
+                process.poll.return_value = None
+                self.assertTrue(service.command('find_text', dict(call=folder.name)))
+                self.assertEqual((last()['job'], last()['state']), ('text', 'queued'))
+                if running:
+                    jobs.tick()
+                    self.assertEqual(last()['state'], 'working')
+                    self.assertEqual(jobs.start.call_args.args[1], {'find_text': True})
+                self.assertTrue(service.command('pause_file', dict(call=folder.name)))
+                jobs.tick()
+                self.assertEqual((last()['state'], last()['reason']), ('skipped', 'stopped'))
+                # The recording is ready as before: nothing to continue.
+                self.assertEqual((jobs.jobs[folder]['state'], jobs.jobs[folder]['stage']), ('done', 'done'))
+        for code, state in ((1, 'failed'), (0, 'done')):
+            process.poll.return_value = None
+            self.assertTrue(service.command('find_text', dict(call=folder.name)))
+            jobs.tick()
+            if not code:
+                self.assertEqual(fill_gaps(folder, {}, models=lambda _: (Speech(), Words())), 0)
+            process.poll.return_value = code
+            jobs.tick()
+            self.assertEqual(last()['state'], state)
+            self.assertEqual(jobs.jobs[folder]['state'], 'done')
+            self.assertIsNone(imported(folder)['error'])
+        self.assertEqual([part['text'] for part in service.utterances[1]['parts']], ['слово160000 слово176000 слово192000'])
+        self.assertFalse(any(item['job'] == 'speakers' for item in self.events.work_updates))
 
     def test_stopped_voice_job_says_so_and_starts_again(self):
         service, jobs = self.manual_queue()

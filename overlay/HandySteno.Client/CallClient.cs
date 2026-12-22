@@ -267,6 +267,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>In a recording from a file nobody is known to be the user until the user says so.</summary>
     public Task<bool> MarkMeAsync(int speaker) => Command("mark_file_me", new { speaker });
     /// <summary>Marks speakers of a saved call in the background. True when the work is queued.</summary>
+    /// <summary>Listens again only to the places without words; the ready words stay.</summary>
+    public Task<bool> FindTextAsync(string call) => Command("find_text", new { call });
     public Task<bool> FindSpeakersAsync(string call) => Command("find_speakers", new { call });
 
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });

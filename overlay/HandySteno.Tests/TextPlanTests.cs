@@ -19,6 +19,12 @@ public class TextPlanTests
     }
 
     [Theory]
+    [InlineData(3, 1, "Распознали ещё 2 места. Осталось: 1.")]
+    [InlineData(1, 0, "Распознали ещё 1 место. Теперь распознано всё.")]
+    [InlineData(2, 2, "Послушали ещё раз: слов там не разобрать.")]
+    public void ResultIsToldInWords(int before, int now, string words) => Assert.Equal(words, TextPlan.Heard(before, now));
+
+    [Theory]
     [InlineData("Лекция: карта?", "Лекция  карта.txt")]
     [InlineData("  ...", "Запись.txt")]
     public void NameOfTheFileIsAcceptedByWindows(string title, string name) => Assert.Equal(name, TextPlan.FileName(title));

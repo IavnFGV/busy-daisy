@@ -61,6 +61,7 @@ if os.read(0, 1) == b'1':
 """
 
 
+REPEATS = ('find_speakers', 'find_text')  # Work over a ready recording; the models are the same.
 IDLE_S = 180  # Loaded models wait this long for the next queued file.
 
 
@@ -91,10 +92,10 @@ class Worker(subprocess.Popen):
 
     def ask(self, folder, settings):
         settings = dict(settings)
-        find_speakers = settings.pop('find_speakers', False)
+        repeat = {name: settings.pop(name) for name in REPEATS if name in settings}
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
         self.next_id += 1
-        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings, find_speakers=find_speakers),
+        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings, **repeat),
                                         default=os.fspath).encode() + b'\n'
 
     def read(self):
@@ -204,7 +205,7 @@ class Workers:
         worker = self.worker
         if worker is None or self.tainted or worker.poll() is not None:
             return False
-        wanted = json.dumps({key: value for key, value in settings.items() if key != 'find_speakers'},
+        wanted = json.dumps({key: value for key, value in settings.items() if key not in REPEATS},
                             default=os.fspath, sort_keys=True)
         return worker.settings == wanted and all(job.poll() in (None, 0) for job in self.jobs)
 

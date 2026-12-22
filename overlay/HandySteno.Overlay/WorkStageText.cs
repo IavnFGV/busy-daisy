@@ -12,10 +12,10 @@ internal static class WorkStageText
         return work.Any(item => Stage(item, client.File)) || client.File is { Active: true } && work.Any(item => item == null);
     }
 
-    /// <summary>A part of the work over a new file. Voices of a ready recording told apart again are not: its player stays,
-    /// the button «Кто говорит» and the gardener show how it goes.</summary>
+    /// <summary>A part of the work over a new file. Voices or unclear places of a ready recording heard again are not:
+    /// its player stays, the buttons show how it goes.</summary>
     public static bool Stage(WorkJob? work, FileWork? file) =>
-        Pending(work) && !(work!.Job == "speakers" && file is { State: "done" });
+        Pending(work) && !(work!.Job is "speakers" or "text" && file is { State: "done" });
 
     public static bool Pending(WorkJob? work) => work is { State: "queued" or "working" };
 
