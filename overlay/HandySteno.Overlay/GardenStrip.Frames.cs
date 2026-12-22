@@ -255,7 +255,9 @@ public sealed partial class GardenStrip
             dc.DrawRoundedRectangle(card, pen, box, 9, 9);
             var image = new Rect(box.Left + 6, box.Top + 6, FrameCardImageWidth, FrameCardImageHeight);
             dc.PushClip(new RectangleGeometry(image, 6, 6));
-            dc.DrawImage(picture, image);
+            dc.DrawRectangle((Brush)owner.FindResource("Surface"), null, image);
+            var fit = FramePlan.Fit(picture.Width, picture.Height, image.Width, image.Height);
+            dc.DrawImage(picture, new Rect(image.Left + fit.X, image.Top + fit.Y, fit.Width, fit.Height));
             dc.Pop();
             var label = new FormattedText(CallTime.Format(owner.frameCardTime), CultureInfo.GetCultureInfo("ru-RU"),
                 FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, owner.Ink, VisualTreeHelper.GetDpi(owner).PixelsPerDip);

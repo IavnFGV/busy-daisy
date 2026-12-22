@@ -147,4 +147,15 @@ public sealed class VideoTests
         Assert.Contains(("video", "Выдуманная лекция"), seen);
         Assert.Equal(((string?)null, (string?)null), (client.Kind, client.Title));
     }
+
+    [Fact]
+    public void UprightFrameIsNotStretched()
+    {
+        Assert.Equal((0, 0, 160, 90), FramePlan.Fit(240, 135, 160, 90));
+        var (x, y, width, height) = FramePlan.Fit(90, 160, 160, 90);
+        Assert.Equal(90, height, 6);
+        Assert.Equal(90.0 * 90 / 160, width, 6);
+        Assert.Equal((160 - width) / 2, x, 6);
+        Assert.Equal(0, y, 6);
+    }
 }

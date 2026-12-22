@@ -35,4 +35,12 @@ internal static class FramePlan
         if (clearAbove is { } clear) edge = Math.Min(edge, clear - gap);
         return Math.Clamp(edge - height, top, Math.Max(top, bottom - height));
     }
+
+    /// <summary>The whole picture inside the box, not stretched: a video may be upright.</summary>
+    public static (double X, double Y, double Width, double Height) Fit(double width, double height, double boxWidth, double boxHeight)
+    {
+        if (width <= 0 || height <= 0) return (0, 0, boxWidth, boxHeight);
+        var scale = Math.Min(boxWidth / width, boxHeight / height);
+        return ((boxWidth - width * scale) / 2, (boxHeight - height * scale) / 2, width * scale, height * scale);
+    }
 }
