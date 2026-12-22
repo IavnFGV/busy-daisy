@@ -1,0 +1,108 @@
+using System.IO;
+using System.Text;
+using System.Windows;
+using System.Windows.Automation;
+using System.Windows.Controls;
+using System.Windows.Input;
+using HandySteno.Client;
+using Microsoft.Win32;
+
+namespace HandySteno.Overlay;
+
+/// <summary>The text of the shown recording, beside it: how much is ready, what has not been understood, copy and save.</summary>
+public partial class TextWindow : Window
+{
+    private readonly CallClient client;
+    private readonly Listening listening;
+    private readonly Action<Func<Task>> run;
+    private readonly Action<FeedRow> show;
+    private readonly string title;
+    private readonly string? call;
+    private string? drawn, told;
+
+    internal TextWindow(CallClient client, Listening listening, Action<Func<Task>> run, Action<FeedRow> show, string title)
+    {
+        InitializeComponent();
+        (this.client, this.listening, this.run, this.show, this.title, call) = (client, listening, run, show, title, client.Id);
+        Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
+        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        Draw();
+    }
+
+    internal void Draw()
+    {
+        if (client.Id != call) { Close(); return; }
+        var progress = TextPlan.Progress(client);
+        var waits = TextPlan.Waits(client);
+        var gaps = TextPlan.Gaps(client.Feed);
+        var empty = !client.Feed.Any(row => row.Utterance >= 0);
+        var stopped = progress == null && client.File is { State: "paused" or "failed" };
+        Sign.Share = waits ? null : progress;
+        StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
+        ShareText.Text = waits ? "Ждёт очереди" : $"{Math.Round((progress ?? 0) * 100)} %";
+        ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
+        StateText.Text = progress != null ? waits ? "Готовое появится здесь же." : "Слушаем и записываем."
+            : stopped ? "Распознано не до конца. Продолжить можно внизу окна записи."
+            : empty ? "В этой записи нет речи."
+            : gaps.Count > 0 ? $"Не распознано: {TextPlan.Places(gaps.Count)}" : "Распознано всё";
+        Announce.Changed(StateText, StateText.Text, ref told);
+        Bottom.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
+        var playable = listening.Choice.Playable;
+        var now = string.Join("\n", gaps.Select(gap => $"{gap.Row.Utterance}|{gap.Row.Part.Offset}|{gap.Start}|{gap.Partly}")) + playable;
+        if (now == drawn) return;
+        drawn = now;
+        Places.Children.Clear();
+        foreach (var gap in gaps) Places.Children.Add(Line(gap, playable));
+    }
+
+    private Border Line(TextGap gap, bool playable)
+    {
+        var time = CallTime.Format(gap.Start);
+        var row = new DockPanel { Margin = new(0, 4, 0, 4) };
+        var acts = new StackPanel { Orientation = Orientation.Horizontal };
+        DockPanel.SetDock(acts, Dock.Right);
+        if (playable) acts.Children.Add(Act("Послушать", $"Послушать место {time}", () => { listening.Go(gap.Start); if (!listening.Playing) listening.Play(); }));
+        acts.Children.Add(Act("Показать", $"Показать место {time} в разговоре", () => show(gap.Row)));
+        row.Children.Add(acts);
+        row.Children.Add(new TextBlock { Text = time, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
+        var length = new TextBlock { Text = gap.Partly ? "часть" : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", FontSize = 13, Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (gap.Partly) length.ToolTip = "Часть этой фразы не распознана";
+        length.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
+        row.Children.Add(length);
+        var frame = new Border { BorderThickness = new(0, 1, 0, 0), Child = row };
+        frame.SetResourceReference(Border.BorderBrushProperty, "Line");
+        return frame;
+    }
+
+    private Button Act(string text, string name, Action click)
+    {
+        var button = new Button { Content = text, FontSize = 13, Padding = new(8, 0, 8, 0), MinHeight = 32, MinWidth = 0, Style = (Style)FindResource("Quiet") };
+        AutomationProperties.SetName(button, name);
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    private void Copy(object sender, RoutedEventArgs e) => MinutesWindow.Copy(MinutesText.Copy(client.Feed), CopyButton, "Скопировать");
+
+    private void Save(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SaveFileDialog { Title = "Сохранить текст", FileName = TextPlan.FileName(title), DefaultExt = ".txt", Filter = "Текст|*.txt" };
+        if (dialog.ShowDialog(this) == true) SaveTo(dialog.FileName);
+    }
+
+    internal async void SaveTo(string path)
+    {
+        try
+        {
+            // With a mark, so that old editors read Russian too.
+            await File.WriteAllTextAsync(path, MinutesText.Copy(client.Feed) + Environment.NewLine, new UTF8Encoding(true));
+            SaveButton.Content = "Сохранено";
+        }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.Content = "Не удалось"; }
+        await Task.Delay(1500);
+        SaveButton.Content = "Сохранить в файл";
+    }
+
+    private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }
+    private void Dismiss(object sender, RoutedEventArgs e) => Close();
+}

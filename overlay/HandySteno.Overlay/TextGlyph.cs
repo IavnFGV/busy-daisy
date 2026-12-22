@@ -18,8 +18,12 @@ internal sealed class TextGlyph : FrameworkElement
     private static readonly (int Ray, int Petal)[] Pairs = Pair();
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly RayTicker ticker;
-    private double last, fold, shown;
+    // One turn of writing: the words go back into the tube, the head listens, then they come out line by line.
+    internal static readonly double WriteSeconds = HandySteno.Motion.MotionTimings.Seconds("write");
+    private double last, fold, shown, writing;
     private double? share;
+    private bool hovered;
+    private System.Windows.Controls.Button? owner;
 
     public TextGlyph()
     {
@@ -27,6 +31,7 @@ internal sealed class TextGlyph : FrameworkElement
         ticker = new RayTicker(() => { last = clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += Tick; }, () => CompositionTarget.Rendering -= Tick);
         IsVisibleChanged += (_, _) => Still();
         Unloaded += (_, _) => Still();
+        Loaded += (_, _) => owner ??= WhoGlyph.WatchButton(this, on => { hovered = on; if (on && IsVisible && RayMotion.Current.Allows(RayRole.Morph)) ticker.Want(true); });
     }
 
     /// <summary>The part of the recording that is text already, null when nobody works.</summary>
@@ -44,10 +49,12 @@ internal sealed class TextGlyph : FrameworkElement
         }
     }
 
+    internal void ShowForShot(double at) { writing = at; InvalidateVisual(); }
+
     private void Still()
     {
         ticker.Want(false);
-        (fold, shown) = (share == null ? 0 : 1, share ?? shown);
+        (fold, shown, writing) = (share == null ? 0 : 1, share ?? shown, 0);
         InvalidateVisual();
     }
 
@@ -59,8 +66,15 @@ internal sealed class TextGlyph : FrameworkElement
         last = now;
         fold = Math.Clamp(fold + (share != null ? step : -step) / FoldSeconds, 0, 1);
         if (share is { } goal) shown = Math.Abs(goal - shown) < .001 ? goal : shown + (goal - shown) * Math.Min(1, step * 5);
+        // The pointer has gone: the line is still written to its end.
+        if (share != null) writing = 0;
+        else if (hovered || writing > 0)
+        {
+            writing += step;
+            if (writing >= WriteSeconds) writing = hovered ? writing % WriteSeconds : 0;
+        }
         InvalidateVisual();
-        if (fold == (share == null ? 0 : 1) && (share == null || shown == share)) ticker.Want(false);
+        if (writing == 0 && !(hovered && share == null) && fold == (share == null ? 0 : 1) && (share == null || shown == share)) ticker.Want(false);
     }
 
     protected override Size MeasureOverride(Size available) => new(44, 44);
@@ -68,19 +82,39 @@ internal sealed class TextGlyph : FrameworkElement
     protected override void OnRender(DrawingContext context)
     {
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
+        var size = Math.Min(ActualWidth, ActualHeight) / 44;
+        double Figure = TextGlyph.Figure * size, Ring = TextGlyph.Ring * size;
         Brush accent = (Brush)FindResource("Accent"), others = (Brush)FindResource("SoundOthers"), rest = (Brush)FindResource("Line");
         if (fold >= 1) { WhoGlyph.DrawShare(context, center, Ring, shown, i => WhoGlyph.Between(accent, others, i / 24.0), accent, rest); return; }
         Brush Own(int ray) => ray >= Sheet && ray < Rays.Length - 1 ? others : accent;
         var p = RaySignShape.Smooth(fold);
         if (p <= 0)
         {
-            for (var i = 0; i < Rays.Length; i++) WhoGlyph.Draw(context, center, WhoGlyph.Scaled(Rays[i], Figure), Own(i));
+            for (var i = 0; i < Rays.Length; i++) WhoGlyph.Draw(context, center, WhoGlyph.Scaled(writing > 0 ? Write(i, writing) : Rays[i], Figure), Own(i));
             return;
         }
         var ring = RaySignShape.Ring(RaySignShape.LogoBars);
         foreach (var (ray, petal) in Pairs)
             WhoGlyph.Draw(context, center, RaySignShape.Blend(WhoGlyph.Scaled(Rays[ray], Figure), WhoGlyph.Scaled(ring[petal], Ring), p),
                 WhoGlyph.Between(Own(ray), petal == RaySignShape.LogoBars || petal < shown * RaySignShape.LogoBars ? accent : rest, p));
+    }
+
+    private static RayStroke Write(int ray, double t)
+    {
+        const int head = 7 + 7 + 9, lines = 8 + 25 + head, tail = lines + 8;
+        static double Ease(double x) => RaySignShape.Smooth(Math.Clamp(x, 0, 1));
+        var own = Rays[ray];
+        if (ray >= head && ray < Sheet)
+        {
+            var beat = t < 2.4 ? 1 + .12 * Math.Max(0, Math.Sin(t * Math.Tau * 1.25)) : 1;
+            return own with { X = .66 + (own.X - .66) * beat, Y = .72 + (own.Y - .72) * beat };
+        }
+        if (ray < head || ray >= tail) return own;
+        var line = ray >= lines;
+        var (x, y) = line ? (.7, .5) : (.7, .3);
+        var q = t < .35 ? 1 - Ease(t / .35)
+            : line ? Ease((t - 1.05 - (ray - lines) / 8.0 * 1.5) / .3) : Ease((t - .45 - (ray - Sheet) / 25.0 * .35) / .3);
+        return RaySignShape.Blend(new(x, y, own.Angle, .005, own.Width * .3), own, q);
     }
 
     private static RayStroke[] Shape()

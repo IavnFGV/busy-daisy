@@ -1,0 +1,40 @@
+using System.IO;
+using HandySteno.Client;
+
+namespace HandySteno.Overlay;
+
+/// <summary>A place where something was said and the model has not written it down, all of it or a part.</summary>
+internal sealed record TextGap(FeedRow Row, double Start, double? Length, bool Partly);
+
+/// <summary>What the button «Текст» and its window say about the shown recording.</summary>
+internal static class TextPlan
+{
+    private static WorkJob? Work(CallClient client) => client.Id is { } id ? client.Works.GetValueOrDefault((id, "text")) : null;
+
+    /// <summary>The part of the recording that is text already while it is being recognized, else null. Zero while it waits.</summary>
+    public static double? Progress(CallClient client) => Work(client) switch
+    {
+        { State: "working" } work => WorkStageText.Share(work),
+        { State: "queued" } => 0,
+        _ => null,
+    };
+
+    public static bool Waits(CallClient client) => Work(client) is { State: "queued" };
+
+    public static IReadOnlyList<TextGap> Gaps(IReadOnlyList<FeedRow> feed) =>
+        [.. feed.Where(row => row.Utterance >= 0 && !row.Part.Pending && (row.Part.Text == "" || row.Part.Incomplete))
+            .OrderBy(row => row.Start)
+            .Select(row => new TextGap(row, row.Start, row.End is { } end && end > row.Start ? end - row.Start : null, row.Part.Text != ""))];
+
+    public static string Places(int count) => $"{count} {MinutesText.Plural(count, "место", "места", "мест")}";
+
+    public static string Seconds(double length) => $"{Math.Max(1, Math.Round(length))} с";
+
+    /// <summary>The title of the recording as a name Windows accepts.</summary>
+    public static string FileName(string title)
+    {
+        var bad = Path.GetInvalidFileNameChars();
+        var name = new string([.. title.Select(letter => bad.Contains(letter) ? ' ' : letter)]).Trim(' ', '.');
+        return (name.Length == 0 ? "Запись" : name.Length > 120 ? name[..120].Trim() : name) + ".txt";
+    }
+}

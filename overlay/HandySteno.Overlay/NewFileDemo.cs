@@ -29,7 +29,7 @@ internal sealed partial class RecordingsDemo
         Work("speakers", "queued");
         window.CallsPage.OpenRow(id);
         await Until(() => client.Id == id && player.IsVisible && player.WhoButton.IsVisible);
-        CheckReading(player.IsVisible && player.TextPart.IsVisible && player.WhoButton.IsVisible, "У нового файла сразу плеер с тремя кнопками");
+        CheckReading(player.IsVisible && player.TextButton.IsVisible && player.WhoButton.IsVisible, "У нового файла сразу плеер с тремя кнопками");
         await Task.Delay(300);
         Shot("new-0");
         await Task.Delay(1800);
@@ -57,9 +57,9 @@ internal sealed partial class RecordingsDemo
         Work("speakers", "done", 100);
         for (var i = 0; i < 7; i++) { await Task.Delay(700); Shot($"end-{i}"); }
         Finish(id);
-        await Until(() => !player.TextPart.IsVisible);
+        await Until(() => player.TextText.Text == "Текст" && client.File is { State: "done" });
         await Task.Delay(1500);
-        CheckReading(!player.TextPart.IsVisible && !player.Garden.HeroesOut && player.Silence.Text == "", "Готово: герои дома, лишнего нет");
+        CheckReading(player.TextText.Text == "Текст" && !player.Garden.HeroesOut && player.Silence.Text == "", "Готово: герои дома, лишнего нет");
         Shot("new-ready");
     }
 

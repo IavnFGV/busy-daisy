@@ -98,11 +98,13 @@
                             <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
-                    <!-- No click yet: its window comes with #164. -->
-                    <StackPanel x:Name="TextPart" DockPanel.Dock="Left" Orientation="Horizontal" Height="44" Background="Transparent" Visibility="Collapsed">
-                        <local:TextGlyph x:Name="TextSign" Width="44" Height="44"/>
-                        <TextBlock x:Name="TextText" Width="44" Margin="2,0,6,0" FontSize="13" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
-                    </StackPanel>
+                    <Button x:Name="TextButton" DockPanel.Dock="Left" Click="ShowText" Height="44" Padding="0" FontSize="13"
+                            HorizontalContentAlignment="Left" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <local:TextGlyph x:Name="TextSign" Width="44" Height="44"/>
+                            <TextBlock x:Name="TextText" Width="44" Margin="2,0,6,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Button>
                     <Button x:Name="WhoButton" DockPanel.Dock="Left" Click="ShowWho" Height="44" Padding="0" FontSize="13"
                             HorizontalContentAlignment="Left" Visibility="Collapsed">
                         <StackPanel Orientation="Horizontal">

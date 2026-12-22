@@ -1,0 +1,33 @@
+using System.Windows;
+
+namespace HandySteno.Overlay;
+
+/// <summary>A small window that stands beside its owner and moves together with it.</summary>
+internal static class BesideWindow
+{
+    /// <summary>Beside the owner, or over its right edge when there is no room.</summary>
+    public static void Open(Window window, Window owner)
+    {
+        window.Owner = owner;
+        window.WindowStartupLocation = WindowStartupLocation.Manual;
+        var area = SystemParameters.WorkArea;
+        var place = owner.WindowState == WindowState.Normal ? new Rect(owner.Left, owner.Top, owner.ActualWidth, owner.ActualHeight) : area;
+        // The work area is the one of the main screen: on another one the window just stands inside its owner.
+        var room = area.Contains(place.TopLeft) && place.Right + 8 + window.Width <= area.Right;
+        window.Left = room ? place.Right + 8 : place.Right - window.Width - 16;
+        window.Top = place.Top + 60;
+        var before = new Point(owner.Left, owner.Top);
+        void Follow(object? sender, EventArgs e)
+        {
+            if (owner.WindowState == WindowState.Normal)
+            {
+                window.Left += owner.Left - before.X;
+                window.Top += owner.Top - before.Y;
+            }
+            before = new(owner.Left, owner.Top);
+        }
+        owner.LocationChanged += Follow;
+        window.Closed += (_, _) => owner.LocationChanged -= Follow;
+        window.Show();
+    }
+}

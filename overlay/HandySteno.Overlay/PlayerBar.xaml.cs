@@ -180,6 +180,12 @@ public partial class PlayerBar : UserControl
     internal Action<Func<Task>>? Run { get; set; }
     private SpeakersWindow? people;
     internal SpeakersWindow? People => people;
+    private TextWindow? textWindow;
+    internal TextWindow? Words => textWindow;
+    /// <summary>The window scrolls its conversation to this reply.</summary>
+    internal Action<FeedRow>? ShowRow { get; set; }
+    /// <summary>The name of the shown recording, for a file with its text.</summary>
+    internal Func<string>? RecordTitle { get; set; }
 
     private readonly WorkEta eta = new();
     private string? etaCall;
@@ -198,12 +204,12 @@ public partial class PlayerBar : UserControl
         var loud = Work("loudness");
         Glyph.Share = fresh && loud is { State: "working" or "done" } ? WorkStageText.Share(loud) : null;
         var text = Work("text");
-        TextPart.Visibility = fresh ? Visibility.Visible : Visibility.Collapsed;
         TextSign.Share = text is { State: "working" } ? WorkStageText.Share(text) : null;
         TextText.Text = text is { State: "working" } ? $"{Math.Round(WorkStageText.Share(text) * 100)} %" : WorkStageText.Pending(text) ? "Ждёт" : "Текст";
         TextText.Visibility = WhoText.Visibility;
-        TextPart.ToolTip = "Текст: " + WorkStageText.Status("text", text, false, eta.Left("text"));
-        AutomationProperties.SetName(TextPart, (string)TextPart.ToolTip);
+        TextButton.ToolTip = fresh && text != null ? "Текст: " + WorkStageText.Status("text", text, false, eta.Left("text")) : "Текст: непонятные места, скопировать, сохранить";
+        AutomationProperties.SetName(TextButton, (string)TextButton.ToolTip);
+        textWindow?.Draw();
     }
 
     // The window was opened in the middle of the work: the heroes catch up with what is done.
@@ -222,13 +228,13 @@ public partial class PlayerBar : UserControl
     {
         if (client == null) return;
         var here = Run != null && !client.Project && client.Id != null && client.Phase == Phase.Done;
-        WhoButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+        WhoButton.Visibility = TextButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
         // Signs stay, words go first when there is no room.
         var room = Controls.ActualWidth;
-        PlayText.Visibility = !here || room >= 380 ? Visibility.Visible : Visibility.Collapsed;
-        WhoText.Visibility = room >= 460 ? Visibility.Visible : Visibility.Collapsed;
+        PlayText.Visibility = !here || room >= 430 ? Visibility.Visible : Visibility.Collapsed;
+        WhoText.Visibility = room >= 510 ? Visibility.Visible : Visibility.Collapsed;
         DrawNewFile();
-        if (!here) { people?.Close(); return; }
+        if (!here) { people?.Close(); textWindow?.Close(); return; }
         var progress = SpeakersPlan.Progress(client);
         // In the queue nobody works yet: the two still stand there.
         WhoSign.Progress = SpeakersPlan.Waits(client) ? null : progress;
@@ -247,9 +253,21 @@ public partial class PlayerBar : UserControl
         if (Run == null || client.Id is not { } id) return;
         if (SpeakersPlan.Starts(client)) { Run(() => client.FindSpeakersAsync(id)); return; }
         if (Window.GetWindow(this) is not { } owner) return;
+        textWindow?.Close(); // Both stand at the same place.
         people = new SpeakersWindow(client, listening, Run);
         people.Closed += (_, _) => people = null;
-        people.OpenBeside(owner);
+        BesideWindow.Open(people, owner);
+    }
+
+    // Only opens and closes the window: nothing is recognized again by accident.
+    private void ShowText(object sender, RoutedEventArgs e)
+    {
+        if (textWindow != null) { textWindow.Close(); return; }
+        if (Run == null || client.Id == null || Window.GetWindow(this) is not { } owner) return;
+        people?.Close();
+        textWindow = new TextWindow(client, listening, Run, row => ShowRow?.Invoke(row), RecordTitle?.Invoke() ?? "");
+        textWindow.Closed += (_, _) => textWindow = null;
+        BesideWindow.Open(textWindow, owner);
     }
 
     private void DrawSeams()

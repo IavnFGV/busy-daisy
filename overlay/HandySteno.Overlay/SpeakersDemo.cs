@@ -55,7 +55,7 @@ internal sealed partial class RecordingsDemo
         await Until(() => player.WhoText.Text == "42 %");
         await Task.Delay(1500);
         CheckReading(player.WhoText.Text == "42 %", "Ромашка в кнопке показывает долю");
-        CheckReading(player.IsVisible && !player.TextPart.IsVisible, "Плеер готовой записи остаётся");
+        CheckReading(player.IsVisible && player.TextText.Text == "Текст", "Плеер готовой записи остаётся");
         Click(player.WhoButton);
         await Until(() => player.People != null);
         CheckReading(player.People != null && listened == null, "Второе нажатие открывает окошко и ничего не запускает");
