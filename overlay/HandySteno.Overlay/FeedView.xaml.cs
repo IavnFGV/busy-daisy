@@ -204,7 +204,11 @@ public partial class FeedView : UserControl
     /// <summary>Scrolls the conversation to the words of an item and marks them for a moment.</summary>
     internal void ShowWords(MinuteItem item)
     {
-        if (client.FindRow(item.Utterance, item.Offset) is not { } row) return;
+        if (client.FindRow(item.Utterance, item.Offset) is { } row) ShowRow(row);
+    }
+
+    internal void ShowRow(FeedRow row)
+    {
         (follow, reading) = (false, null);
         Dispatcher.BeginInvoke(() =>
         {

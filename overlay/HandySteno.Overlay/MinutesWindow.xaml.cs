@@ -79,6 +79,8 @@ public partial class MinutesWindow : Window
         MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
         Player.Run = Run;
+        Player.ShowRow = ShowReply;
+        Player.RecordTitle = RecordTitle;
         Player.Use(listening, client);
         CallsPage.Use(client, Run, listening, files);
         CallsPage.Opened += ShowRecord;
@@ -724,11 +726,22 @@ public partial class MinutesWindow : Window
 
     // Actions
 
-    private void ShowWords(MinuteItem item)
+    private void ShowReply(FeedRow row)
+    {
+        ShowConversation();
+        Feed.ShowRow(row);
+    }
+
+    private void ShowConversation()
     {
         protocolPane = false;
         if (!talk) SetTalk(true);
         DrawReadingLayout();
+    }
+
+    private void ShowWords(MinuteItem item)
+    {
+        ShowConversation();
         Feed.ShowWords(item);
         if (listening.Choice.Playable && client.FindRow(item.Utterance, item.Offset) is { } row) listening.Go(row.Part.Start);
     }

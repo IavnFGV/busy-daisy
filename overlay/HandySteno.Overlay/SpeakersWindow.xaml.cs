@@ -17,7 +17,6 @@ public partial class SpeakersWindow : Window
     private readonly Dictionary<int, (ShareDaisy Daisy, TextBlock Share)> rows = [];
     private string? drawn, told;
     private ShareDaisy? working;
-    private Point ownerPlace;
 
     internal SpeakersWindow(CallClient client, Listening listening, Action<Func<Task>> run)
     {
@@ -26,32 +25,6 @@ public partial class SpeakersWindow : Window
         Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         Draw();
-    }
-
-    /// <summary>Beside the recording, or over its right edge when there is no room.</summary>
-    internal void OpenBeside(Window owner)
-    {
-        Owner = owner;
-        WindowStartupLocation = WindowStartupLocation.Manual;
-        var area = SystemParameters.WorkArea;
-        var place = owner.WindowState == WindowState.Normal ? new Rect(owner.Left, owner.Top, owner.ActualWidth, owner.ActualHeight) : area;
-        // The work area is the one of the main screen: on another one the window just stands inside its owner.
-        var room = area.Contains(place.TopLeft) && place.Right + 8 + Width <= area.Right;
-        Left = room ? place.Right + 8 : place.Right - Width - 16;
-        Top = place.Top + 60;
-        ownerPlace = new(owner.Left, owner.Top);
-        void Follow(object? sender, EventArgs e)
-        {
-            if (owner.WindowState == WindowState.Normal)
-            {
-                Left += owner.Left - ownerPlace.X;
-                Top += owner.Top - ownerPlace.Y;
-            }
-            ownerPlace = new(owner.Left, owner.Top);
-        }
-        owner.LocationChanged += Follow;
-        Closed += (_, _) => owner.LocationChanged -= Follow;
-        Show();
     }
 
     internal void Draw()

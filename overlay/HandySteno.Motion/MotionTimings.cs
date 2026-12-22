@@ -14,6 +14,7 @@ public static class MotionTimings
             ["handle"] = 0.18,
             ["glyph"] = 0.35,
             ["dance"] = 4.2,
+            ["write"] = 3.6,
             ["who-fold"] = 0.45,
             ["unroll"] = 0.84,
             ["shake"] = 0.4,

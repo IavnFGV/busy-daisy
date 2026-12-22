@@ -81,16 +81,21 @@ internal sealed class WhoGlyph : FrameworkElement
     private static bool Moves => RayMotion.Current.Allows(RayRole.Morph);
     private Button? owner;
 
-    private void Attach()
+    private void Attach() => owner ??= WatchButton(this, on => { hovered = on; if (on) Wake(); });
+
+    /// <summary>Tells when the pointer or the keyboard comes to the button a sign lives in. Null: it lives in no button.</summary>
+    internal static Button? WatchButton(FrameworkElement sign, Action<bool> look)
     {
-        if (owner != null) return;
-        for (var parent = VisualTreeHelper.GetParent(this); parent != null; parent = VisualTreeHelper.GetParent(parent))
-            if (parent is Button button) { owner = button; break; }
-        if (owner == null) return;
-        void Look() { hovered = owner.IsMouseOver || owner.IsKeyboardFocused; if (hovered) Wake(); }
-        owner.MouseEnter += (_, _) => Look();
-        owner.MouseLeave += (_, _) => Look();
-        owner.IsKeyboardFocusedChanged += (_, _) => Look();
+        for (var parent = VisualTreeHelper.GetParent(sign); parent != null; parent = VisualTreeHelper.GetParent(parent))
+            if (parent is Button button)
+            {
+                void Look() => look(button.IsMouseOver || button.IsKeyboardFocused);
+                button.MouseEnter += (_, _) => Look();
+                button.MouseLeave += (_, _) => Look();
+                button.IsKeyboardFocusedChanged += (_, _) => Look();
+                return button;
+            }
+        return null;
     }
 
     private void Wake() { if (IsVisible && Moves) ticker.Want(true); }

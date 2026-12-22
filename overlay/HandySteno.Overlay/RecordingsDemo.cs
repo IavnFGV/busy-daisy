@@ -93,6 +93,7 @@ internal sealed partial class RecordingsDemo
             else if (Environment.GetCommandLineArgs().Contains("--minutes-queue-check")) await CheckMinutesQueue();
             else if (Environment.GetCommandLineArgs().Contains("--speakers-check")) await CheckSpeakers();
             else if (Environment.GetCommandLineArgs().Contains("--new-file-check")) await CheckNewFile();
+            else if (Environment.GetCommandLineArgs().Contains("--text-check")) await CheckText();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -632,7 +633,7 @@ internal sealed partial class RecordingsDemo
             {
                 new
                 {
-                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = line.Text,
+                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = gaps == true && i == 1 ? "" : gaps == false && line.Text == "" ? "Там осыпь." : line.Text,
                     speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
                     label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",
