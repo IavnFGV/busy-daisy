@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Собеседники в окне записи: три варианта</title>
+<style>
+:root{--bg:#fcfbfa;--raised:#fff;--ink:#1f1e1c;--muted:#6d6a65;--line:#dedbd6;--accent:#2a45c2;--on:#fff;--soft:#eef0fb;--s0:#6d6a65;--s1:#2f62cf;--s2:#137a62;--s3:#b32f7f;--s4:#8a5600}
+.dark{--bg:#1e1d1b;--raised:#292826;--ink:#f0eeea;--muted:#aaa69f;--line:#454340;--accent:#9ba8ff;--on:#17161a;--soft:#2c2e40;--s0:#aaa69f;--s1:#86acff;--s2:#5fd0b5;--s3:#f08cc8;--s4:#e0b060}
+*{box-sizing:border-box}body{margin:0;background:#8883;font:15px/1.45 "Segoe UI",sans-serif;color:var(--ink)}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;border-radius:8px;padding:6px 10px;cursor:pointer;min-height:34px}
+button:hover{background:var(--soft)}button:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+.primary,.primary:hover{background:var(--accent);color:var(--on);font-weight:600}
+.dark{color-scheme:dark}select{background:var(--raised);border:1px solid var(--line);border-radius:8px;height:34px;padding:0 6px;max-width:100%}.page{color:var(--ink);background:var(--bg);min-height:100vh;padding:16px}.tools{display:flex;gap:6px 18px;flex-wrap:wrap;align-items:center;max-width:1100px;margin:0 auto 10px}
+.seg{display:flex;border:1px solid var(--line);border-radius:10px;padding:2px}.seg button[aria-pressed=true]{background:var(--accent);color:var(--on)}
+.note{max-width:1100px;margin:0 auto 12px;color:var(--muted)}.note b{color:var(--ink)}
+.win{position:relative;max-width:1100px;margin:auto;border:1px solid var(--line);border-radius:12px;background:var(--bg);display:flex;flex-direction:column;height:700px;overflow:hidden}
+.win.narrow{max-width:420px}.head{display:flex;gap:10px;align-items:center;padding:10px 16px;border-bottom:1px solid var(--line)}.head b{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}.head span{color:var(--muted);white-space:nowrap}
+.body{flex:1;display:flex;min-height:0}.feed{flex:1;overflow:auto;padding:12px 20px}.msg{margin:0 0 14px;max-width:640px;border-radius:9px;padding:2px 6px;transition:opacity .2s}
+.msg p{margin:2px 0}.msg.dim{opacity:.3}.msg .t{color:var(--muted);font-size:13px;margin-left:8px}.who{font-weight:600;padding:0 4px;min-height:26px;margin-left:-4px}
+.bar{border-top:1px solid var(--line);padding:10px 16px}.line{display:flex;align-items:center;gap:6px;flex-wrap:wrap}.muted{color:var(--muted);font-size:13px}.grow{flex:1}
+.chip{display:flex;align-items:center;gap:7px;border:1px solid var(--line);border-radius:18px;padding:4px 12px;min-height:36px}.chip[aria-expanded=true]{border-color:var(--accent);background:var(--soft)}
+.chip small{color:var(--muted)}.chip.new{border-style:dashed}
+svg{display:block}.scale{width:100%;height:96px}.scale g{transition:opacity .2s}
+.card{position:absolute;z-index:5;width:300px;background:var(--raised);border:1px solid var(--line);border-radius:14px;padding:12px;box-shadow:0 8px 30px #0003}
+.card input,.side input,.step input{width:100%;height:38px;border:1px solid var(--line);border-radius:8px;background:var(--bg);padding:0 10px}
+.card .line,.step .line{margin-top:8px}.card button{border:1px solid var(--line)}.card .primary{border:0}
+.side{width:320px;border-left:1px solid var(--line);padding:12px 14px;overflow:auto}.side h2,.step h2{font-size:17px;margin:0 0 8px}
+.person{border-bottom:1px solid var(--line);padding:9px 0}.person .meter{height:4px;border-radius:2px;background:var(--line);margin:7px 0 2px}.person .meter i{display:block;height:4px;border-radius:2px}
+.narrow #chips{flex-wrap:nowrap;overflow-x:auto;padding-bottom:4px}.narrow #chips>*{flex:none}.narrow .body{flex-direction:column}.narrow .side{width:auto;border-left:0;border-bottom:1px solid var(--line);order:-1;max-height:250px}
+.step{margin:0 16px 10px;border:1px solid var(--line);border-radius:14px;background:var(--raised);padding:14px}.step q{color:var(--muted)}.step .line input{flex:1;min-width:150px;width:auto}
+progress{accent-color:var(--accent);width:150px}.toast{position:absolute;left:50%;transform:translateX(-50%);bottom:190px;background:var(--ink);color:var(--bg);border-radius:10px;padding:6px 14px;display:flex;gap:8px;align-items:center;z-index:9}
+</style></head><body><div class="page" id="page">
+<div class="tools">
+ <div class="seg" id="variant"></div><div class="seg" id="stage"></div>
+ <button id="theme">Тема</button><button id="width">Узкое окно</button></div>
+<div class="note" id="note"></div><div class="win" id="win"></div></div>
+<script>
+// Invented people and words only.
+const V={A:'А. Полоска имён',B:'Б. Список сбоку',C:'В. Знакомство'},S={none:'Не разобрано',work:'Разбирается',done:'Готово'};
+const NOTE={A:'<b>Имена стоят прямо над шкалой</b> вместо галочки. Щелчок по имени — карточка: послушать голос, назвать, «это я», объединить. На шкале и в тексте остаётся ярким только этот человек.',
+B:'<b>Отдельный столбец «Кто говорил»</b> рядом с текстом: имя, доля речи и все действия видны сразу. Занимает место у текста и протокола.',
+C:'<b>После разбора программа сама спрашивает «Кто это?»</b> по одному голосу: включает кусочек, вы вписываете имя. Потом остаётся полоска имён, как в А.'};
+let v='A',stage='done',sel=null,step=0,toast=null,undo=null,showSigns=true,playing=null;
+const start=()=>({people:[{id:0,name:'Я',share:18,named:1},{id:1,name:'Собеседник 1',share:44,q:'Проложим маршрут не по прямой.'},{id:2,name:'Собеседник 2',share:25,q:'Сколько займёт подъём?'},{id:3,name:'Собеседник 3',share:9,q:'А если тропа размыта?'}],
+ msgs:[[1,'0:06','Проложим маршрут не по прямой, а так, чтобы линии пересекались пореже.'],[2,'0:14','Как понять, сколько займёт подъём?'],[1,'0:22','Час на четыре километра и ещё час на каждые шестьсот метров набора.'],[3,'0:31','А если тропа размыта после дождя?'],[0,'0:36','Тогда закладываем запас.'],[null,'0:40','Лучше вернуться засветло.'],[1,'0:47','Да, и проверить погоду утром.'],[2,'0:55','Кто возьмёт карту?'],[0,'1:02','Я возьму.']],
+ cuts:[[1,14],[2,8],[1,12],[3,6],[0,9],[null,4],[1,18],[2,11],[0,9],[3,3],[2,6]]});
+let d=start();const $=i=>document.getElementById(i),esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';');
+const col=i=>i===null?'var(--muted)':`var(--s${i})`,P=i=>d.people.find(p=>p.id===i),name=i=>i===null?'Не понятно':P(i).name;
+const dot=i=>`<svg width="16" height="16" viewBox="-8 -8 16 16" aria-hidden="true">${i===null?'<text y="5" text-anchor="middle" font-size="15" fill="currentColor">?</text>':flower(0,0,6.5,col(i))}</svg>`;
+function flower(x,y,r,c){let s='';for(let k=0;k<12;k++){const a=k*Math.PI/6;s+=`<path d="M${(x+Math.cos(a)*r*.5).toFixed(1)} ${(y+Math.sin(a)*r*.5).toFixed(1)}L${(x+Math.cos(a)*r).toFixed(1)} ${(y+Math.sin(a)*r).toFixed(1)}" stroke="${c}" stroke-width="1.5"/>`}return s}
+function scale(){let s='',x=0;for(const [who,w] of d.cuts){const on=stage==='done',c=on&&showSigns?col(who):'var(--muted)';s+=`<g opacity="${on&&sel!==null&&sel!==who&&!(sel==='?'&&who===null)?.18:1}">`;
+ for(let k=0;k<w*2.4;k++){const px=x+k*4.1,h=6+Math.abs(Math.sin(px*.13)*Math.cos(px*.05))*22;s+=`<path d="M${px.toFixed(1)} 94v-${h.toFixed(1)}" stroke="${c}" stroke-width="2.2" stroke-linecap="round"/>`}
+ if(on&&showSigns){s+=`<path d="M${x+2} 94V${who===null?48:26}" stroke="${c}"/>`;s+=who===null?`<text x="${x+2}" y="42" text-anchor="middle" font-size="20" fill="${c}">?</text>`:flower(x+2,18,8,c)}s+='</g>';x+=w*10}
+ return `<svg class="scale" viewBox="-10 0 1020 98" preserveAspectRatio="none" role="img" aria-label="Шкала записи">${s}</svg>`}
+const chips=()=>d.people.map(p=>`<button class="chip ${p.named?'':'new'}" data-who="${p.id}" aria-expanded="${sel===p.id}">${dot(p.id)}<span>${esc(p.name)}</span><small>${p.named?p.share+' %':'назвать'}</small></button>`).join('')+`<button class="chip" data-who="?" aria-expanded="${sel==='?'}">${dot(null)}<span>Не понятно</span><small>1</small></button>`;
+const others=i=>d.people.filter(p=>p.id!==i).map(p=>`<option value="${p.id}">${esc(p.name)}</option>`).join('');
+const acts=p=>`<div class="line"><button data-act="play" data-id="${p.id}">${playing===p.id?'❚❚ Звучит…':'▶ Послушать голос'}</button>${p.id?`<button data-act="me" data-id="${p.id}">Это я</button>`:''}</div><div class="line"><select data-act="merge" data-id="${p.id}" aria-label="Объединить"><option value="">Это тот же человек, что…</option>${others(p.id)}</select></div>`;
+function strip(){if(stage==='none')return `<div class="line"><span>Кто говорит, ещё не разобрано</span><button class="primary" data-act="find">Разобрать, кто говорит</button><span class="muted">около 2 минут, на этом компьютере</span></div>`;
+ if(stage==='work')return `<div class="line"><span>Разбираемся, кто говорит</span><progress max="100" value="46"></progress><span class="muted">46 %</span><button data-act="stop">Остановить</button></div>`;
+ return `<div class="line" id="chips">${chips()}<span style="flex:1"></span><button data-act="again" class="muted">Разобрать заново</button></div>`}
+function side(){if(stage!=='done')return `<div class="side"><h2>Кто говорил</h2>${strip()}</div>`;
+ return `<div class="side"><h2>Кто говорил</h2>${d.people.map(p=>`<div class="person"><div class="line">${dot(p.id)}<input style="flex:1;width:auto" value="${esc(p.name)}" data-name="${p.id}" aria-label="Имя"><span class="muted">${p.share} %</span></div><div class="meter"><i style="width:${p.share}%;background:${col(p.id)}"></i></div>${acts(p)}</div>`).join('')}<div class="person line">${dot(null)} Не понятно: 1 реплика <button data-who="?">Показать</button></div><button data-act="again">Разобрать заново</button></div>`}
+function ask(){const q=d.people.filter(p=>!p.named);if(stage!=='done'||!q.length||step<0)return '';const p=q[0],n=d.people.length-1;
+ return `<div class="step"><h2>Кто это?</h2><div class="line">${dot(p.id)}<button data-act="play" data-id="${p.id}">${playing===p.id?'❚❚ Звучит…':'▶ Послушать'}</button><q>${p.q}</q></div><div class="line"><input data-name="${p.id}" placeholder="Имя" aria-label="Имя"><button class="primary" data-act="save" data-id="${p.id}">Дальше</button><button data-act="me" data-id="${p.id}">Это я</button><button data-act="skip" data-id="${p.id}">Не знаю</button></div><div class="line"><select data-act="merge" data-id="${p.id}"><option value="">Это тот же человек, что…</option>${others(p.id)}</select><span class="grow"></span><span class="muted">осталось голосов: ${q.length}</span><button data-act="later">Потом</button></div></div>`}
+function draw(){$('variant').innerHTML=Object.entries(V).map(([k,t])=>`<button data-v="${k}" aria-pressed="${k===v}">${t}</button>`).join('');$('stage').innerHTML=Object.entries(S).map(([k,t])=>`<button data-s="${k}" aria-pressed="${k===stage}">${t}</button>`).join('');$('note').innerHTML=NOTE[v];
+ const feed=d.msgs.map(([w,t,x])=>`<div class="msg ${stage==='done'&&sel!==null&&sel!==w&&!(sel==='?'&&w===null)?'dim':''}">${stage==='done'?`<button class="who" data-who="${w??'?'}" style="color:${col(w)}">${esc(name(w))}</button>`:''}<span class="t">${t}</span><p>${x}</p></div>`).join('');
+ $('win').innerHTML=`<div class="head"><b>Лекция 3. Как читать карту</b><span>33 минуты</span></div><div class="body"><div class="feed">${feed}</div>${v==='B'?side():''}</div>${v==='C'?ask():''}<div class="bar">${v==='B'?'':strip()}${scale()}<div class="line"><button>▶ Слушать</button><span class="muted">0:00 из 33:00</span><span class="grow"></span>${stage==='done'?`<label class="muted"><input type="checkbox" id="signs" ${showSigns?'checked':''}> Показывать на шкале</label>`:''}</div></div>${toast?`<div class="toast">${toast}<button data-act="undo">Отменить</button></div>`:''}`;
+ if(sel!==null&&sel!=='?'&&v!=='B'&&stage==='done'){const p=P(sel),b=$('win').querySelector(`.chip[data-who="${sel}"]`),r=b.getBoundingClientRect(),w=$('win').getBoundingClientRect(),c=document.createElement('div');c.className='card';c.innerHTML=`<input data-name="${p.id}" value="${esc(p.name)}" aria-label="Имя"><div class="muted">Enter — имя изменится во всех репликах</div>${acts(p)}`;$('win').append(c);c.style.left=Math.max(8,Math.min(r.left-w.left,w.width-310))+'px';c.style.bottom=w.bottom-r.top+8+'px'}}
+const change=(t,f)=>{undo=JSON.stringify(d);f();toast=t;draw()};
+const rename=(id,n)=>{n=n.trim();if(n)change(`Теперь это ${esc(n)}`,()=>{P(id).name=n;P(id).named=1;sel=null})};
+const merge=(a,b)=>change(`Объединили с «${esc(name(b))}»`,()=>{P(b).share+=P(a).share;d.msgs.forEach(m=>{if(m[0]===a)m[0]=b});d.cuts.forEach(m=>{if(m[0]===a)m[0]=b});d.people=d.people.filter(p=>p.id!==a);sel=null});
+document.onclick=e=>{const b=e.target.closest('button');if(!b){if(sel!==null&&!e.target.closest('.card')&&e.target.tagName!=='SELECT'){sel=null;draw()}return}
+ const {act,id,who}=b.dataset,i=+id;
+ if(b.dataset.v){v=b.dataset.v;sel=null;step=0;toast=null;d=start();draw()}else if(b.dataset.s){stage=b.dataset.s;sel=null;toast=null;draw()}
+ else if(b.id==='theme')$('page').classList.toggle('dark');else if(b.id==='width'){$('win').classList.toggle('narrow');draw()}
+ else if(who!==undefined){const w=who==='?'?'?':+who;sel=sel===w?null:w;draw();$('win').querySelector('.card input')?.select()}
+ else if(act==='find'||act==='again'){stage='work';sel=null;draw();setTimeout(()=>{if(stage==='work'){stage='done';d=start();step=0;draw()}},1800)}
+ else if(act==='stop'){stage='none';draw()}else if(act==='play'){playing=playing===i?null:i;draw()}
+ else if(act==='me')merge(i,0);else if(act==='save')rename(i,document.querySelector(`.step [data-name="${i}"]`).value);
+ else if(act==='skip'){P(i).named=1;draw()}else if(act==='later'){step=-1;draw()}else if(act==='undo'){d=JSON.parse(undo);toast=null;draw()}};
+document.onchange=e=>{if(e.target.id==='signs'){showSigns=e.target.checked;draw()}else if(e.target.dataset.act==='merge'&&e.target.value!=='')merge(+e.target.dataset.id,+e.target.value)};
+document.onkeydown=e=>{if(e.key==='Enter'&&e.target.dataset?.name!==undefined)rename(+e.target.dataset.name,e.target.value);if(e.key==='Escape'&&sel!==null){sel=null;draw()}};
+for(const [k,x] of new URLSearchParams(location.hash.slice(1))){if(k==='v')v=x;if(k==='s')stage=x;if(k==='who')sel=+x;if(k==='dark')$('page').classList.add('dark');if(k==='narrow')$('win').classList.add('narrow')}
+draw();
+</script></body></html>
