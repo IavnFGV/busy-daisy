@@ -117,7 +117,12 @@ public partial class PlayerBar : UserControl
 
     private void ApplyWork(WorkUpdate update)
     {
-        if (update.Work.Job == "speakers") DrawWho();
+        if (update.Work.Call == client.Id)
+        {
+            Estimate(update.Work);
+            DrawWho();
+            UpdateGardenState();
+        }
         var calls = gardenFeed.Map(update);
         // Projects glue several recordings on one scale; their items' work is not drawn yet.
         if (client.Project || update.Work.Call != client.Id || update.Work.Call != gardenCall) return;
@@ -176,6 +181,43 @@ public partial class PlayerBar : UserControl
     private SpeakersWindow? people;
     internal SpeakersWindow? People => people;
 
+    private readonly WorkEta eta = new();
+    private string? etaCall;
+
+    private void Estimate(WorkJob work)
+    {
+        if (etaCall != work.Call) { etaCall = work.Call; eta.Reset(); }
+        eta.Add(work.Job, work.State, work.AtS, work.DurationS, System.Diagnostics.Stopwatch.GetTimestamp() / (double)System.Diagnostics.Stopwatch.Frequency);
+    }
+
+    /// <summary>How much of a new file is counted and written down: a daisy in the button of the one who does it.</summary>
+    private void DrawNewFile()
+    {
+        var fresh = !client.Project && client.File is { State: not "done" };
+        WorkJob? Work(string job) => client.Id is { } id ? client.Works.GetValueOrDefault((id, job)) : null;
+        var loud = Work("loudness");
+        Glyph.Share = fresh && loud is { State: "working" or "done" } ? WorkStageText.Share(loud) : null;
+        var text = Work("text");
+        TextPart.Visibility = fresh ? Visibility.Visible : Visibility.Collapsed;
+        TextSign.Share = text is { State: "working" } ? WorkStageText.Share(text) : null;
+        TextText.Text = text is { State: "working" } ? $"{Math.Round(WorkStageText.Share(text) * 100)} %" : WorkStageText.Pending(text) ? "Ждёт" : "Текст";
+        TextText.Visibility = WhoText.Visibility;
+        TextPart.ToolTip = "Текст: " + WorkStageText.Status("text", text, false, eta.Left("text"));
+        AutomationProperties.SetName(TextPart, (string)TextPart.ToolTip);
+    }
+
+    // The window was opened in the middle of the work: the heroes catch up with what is done.
+    private void Replay()
+    {
+        if (gardenLive || client.Project || client.Id is not { } id || client.File is not { State: not "done" }) return;
+        foreach (var job in new[] { "loudness", "text", "speakers" })
+        {
+            if (!client.Works.TryGetValue((id, job), out var work) || !WorkStageText.Pending(work) && (job != "loudness" || gardenPeaks != null)) continue;
+            var ready = job == "loudness" && work is { AtS: { } at, DurationS: > 0 } ? (int)Math.Clamp(at / work.DurationS.Value * work.Loudness.Length, 0, work.Loudness.Length) : 0;
+            ApplyWork(new(work, ready > 0 ? 0 : null, [.. work.Loudness.Take(ready)], [], work.Speakers));
+        }
+    }
+
     private void DrawWho()
     {
         if (client == null) return;
@@ -185,6 +227,7 @@ public partial class PlayerBar : UserControl
         var room = Controls.ActualWidth;
         PlayText.Visibility = !here || room >= 380 ? Visibility.Visible : Visibility.Collapsed;
         WhoText.Visibility = room >= 460 ? Visibility.Visible : Visibility.Collapsed;
+        DrawNewFile();
         if (!here) { people?.Close(); return; }
         var progress = SpeakersPlan.Progress(client);
         // In the queue nobody works yet: the two still stand there.
@@ -257,7 +300,7 @@ public partial class PlayerBar : UserControl
             if (client.NoSpeech is { } liveReason) Garden.ShowNoSpeech(liveReason);
             return;
         }
-        if (client.Loudness is not { Count: > 0 } peaks) return;
+        if (client.Loudness is not { Count: > 0 } peaks) { Replay(); return; }
         var speakers = PlayerPlan.GardenSpeakers(client.Feed, listening.Length);
         if (ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length && gardenSpeakers.SequenceEqual(speakers)) return;
         bool revise = ReferenceEquals(gardenPeaks, peaks) && gardenLength == listening.Length;
@@ -271,6 +314,7 @@ public partial class PlayerBar : UserControl
         Garden.ReadyVoice = PlayerPlan.VoiceOf(feed);
         // ShowReady clears the status; no speech stays said.
         if (client.NoSpeech is { } noSpeech) Garden.ShowNoSpeech(noSpeech);
+        if (!revise) Replay();
     }
 
     private void ToggleSpeakers(object sender, RoutedEventArgs e)
@@ -280,7 +324,9 @@ public partial class PlayerBar : UserControl
 
     private void UpdateGardenState()
     {
-        Silence.Text = Garden.Status.Length > 0 ? Garden.Status : listening?.Choice.Message ?? "";
+        var left = client?.File is { State: not "done" } && etaCall == client.Id ? eta.Total() : null;
+        Silence.Text = Garden.Status.Length > 0 ? Garden.Status : listening?.Choice.Message
+            ?? (left > 0 ? "Осталось " + FileText.Left(left) : "");
         UpdateKnob();
     }
 

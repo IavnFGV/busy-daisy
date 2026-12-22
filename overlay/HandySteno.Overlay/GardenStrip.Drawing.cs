@@ -192,16 +192,10 @@ public sealed partial class GardenStrip
                         ? Mix(normalDepth, -2.5, Ease(tractor.Progress))
                         : tractor.TransitionId == "TR-12" ? Mix(-2.5, normalDepth, Ease(tractor.Progress)) : normalDepth;
                     Tractor(dc, x, Ground, theta, depth, intro, false, false);
-                    if (hm.State == "превращается.раздвоение")
-                    {
-                        double split = Ease(hm.Progress);
-                        Daisy(dc, Mix(x, x - 12, split), Ground - 9, 8 * (1 - split), [Accent], 12);
-                        Line(dc, Accent, 1, new(x - 6, Ground - 4), new(x - 6 - 9 * split, Ground - 5));
-                    }
                 }
             }
             var gd = GardenerFrame;
-            if (gd.TransitionId is "GD-4" or "GD-14" or "GD-15" or "GD-16" or "GD-22" or "GD-23" && ready) DrawGardenerWay(dc, gd, now);
+            if (gd.TransitionId is "GD-4" or "GD-22" or "GD-23" or "GD-26" || ready && gd.TransitionId is ("GD-14" or "GD-15" or "GD-16")) DrawGardenerWay(dc, gd, now);
             else if (gd.TransitionId == "GD-18" && gd.Progress < 1 || gd.State.StartsWith("работает.") || gd.State is "ждёт" or "превращается" or "летит" or "возвращается")
             {
                 string? mood = model.Pieces.LastOrDefault(p => p.StartS <= gardener)?.Sign;

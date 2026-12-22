@@ -420,6 +420,8 @@ public sealed class GardenSceneTests
             Speakers(scene, "working", [new(step * 10, (step + 1) * 10, step % 3 + 1, null, WorkSigns.Sure)]);
         }
 
+        // He flies out of his own button later than the tractor: give him time to walk.
+        scene.Advance(3.4);
         Assert.True(Hero(scene, "GD").PositionSeconds >= 10);
         Assert.True(scene.Signs.Count(sign => sign.Motion.State == "стоит.у_борозды") >= 2);
         Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);

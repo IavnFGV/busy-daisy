@@ -22,6 +22,7 @@ public sealed partial class GardenStrip
     }
     internal Point WaitingCenter => Home?.Invoke() ?? new(Left, Ground - 9);
     internal string Status => status;
+    internal bool HeroesOut => scene.Home.State is not ("дома" or "дома.ждёт" or "итог") || GardenHomeMotion.Gardener(GardenerFrame).Place != GardenHomePlace.Home;
     internal bool Waiting => !started && !ready;
 
     internal void RestoreDemoProgress()

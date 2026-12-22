@@ -7,13 +7,11 @@
                     AutomationProperties.Name="Убрать строку о файле">
                 <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
             </Button>
+            <ContentControl x:Name="Sign" DockPanel.Dock="Left" Width="40" Height="40" Margin="0,4,10,0" VerticalAlignment="Top" Focusable="False"/>
             <StackPanel>
                 <TextBlock x:Name="NameText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                 <TextBlock x:Name="StateText" FontSize="13" TextWrapping="Wrap" Margin="0,1,6,0" AutomationProperties.LiveSetting="Polite"/>
-                <Border x:Name="Track" Height="8" CornerRadius="4" Background="{DynamicResource Line}" Margin="0,6,6,2">
-                    <Border x:Name="Done" CornerRadius="4" HorizontalAlignment="Left" Background="{DynamicResource Accent}"/>
-                </Border>
                 <WrapPanel Margin="-10,0,0,0">
                     <Button x:Name="OpenButton" Click="Open" FontSize="13"/>
                     <Button x:Name="ActionButton" Click="Act" FontSize="13"/>

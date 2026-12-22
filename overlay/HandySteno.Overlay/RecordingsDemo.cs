@@ -92,6 +92,7 @@ internal sealed partial class RecordingsDemo
             else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
             else if (Environment.GetCommandLineArgs().Contains("--minutes-queue-check")) await CheckMinutesQueue();
             else if (Environment.GetCommandLineArgs().Contains("--speakers-check")) await CheckSpeakers();
+            else if (Environment.GetCommandLineArgs().Contains("--new-file-check")) await CheckNewFile();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -653,7 +654,7 @@ internal sealed partial class RecordingsDemo
             minutes_items = id == "20000000-lekcia" || composed.Contains(id) ? Items() : [],
             title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
-            frames = call["frames"], loudness = id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
+            frames = call["frames"], loudness = id == bareLoudness && partial || id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
         };
     }
 

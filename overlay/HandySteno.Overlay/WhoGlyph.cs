@@ -189,10 +189,10 @@ internal sealed class WhoGlyph : FrameworkElement
         context.Pop();
     }
 
-    private static RayStroke Scaled(RayStroke ray, double by) =>
+    internal static RayStroke Scaled(RayStroke ray, double by) =>
         ray with { X = ray.X * by, Y = ray.Y * by, Half = ray.Half * by, Width = ray.Width * by };
 
-    private static void Draw(DrawingContext context, Point center, RayStroke ray, Brush ink)
+    internal static void Draw(DrawingContext context, Point center, RayStroke ray, Brush ink)
     {
         var middle = center + new Vector(ray.X, ray.Y);
         var reach = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * ray.Half;
@@ -201,7 +201,7 @@ internal sealed class WhoGlyph : FrameworkElement
         context.DrawLine(pen, middle - reach, middle + reach);
     }
 
-    private static Brush Between(Brush from, Brush to, double p)
+    internal static Brush Between(Brush from, Brush to, double p)
     {
         if (from is not SolidColorBrush { Color: var a } || to is not SolidColorBrush { Color: var b }) return p < .5 ? from : to;
         // The line color is see-through: each color counts by its own opacity, or the middle would be black.

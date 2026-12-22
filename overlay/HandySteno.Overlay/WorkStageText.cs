@@ -4,6 +4,14 @@ namespace HandySteno.Overlay;
 
 internal static class WorkStageText
 {
+    /// <summary>A new file is still being worked over: its loudness, words or voices.</summary>
+    public static bool Active(CallClient client)
+    {
+        if (client.Id is not { } id) return false;
+        var work = new[] { "loudness", "text", "speakers" }.Select(job => client.Works.GetValueOrDefault((id, job))).ToArray();
+        return work.Any(item => Stage(item, client.File)) || client.File is { Active: true } && work.Any(item => item == null);
+    }
+
     /// <summary>A part of the work over a new file. Voices of a ready recording told apart again are not: its player stays,
     /// the button «Кто говорит» and the gardener show how it goes.</summary>
     public static bool Stage(WorkJob? work, FileWork? file) =>
