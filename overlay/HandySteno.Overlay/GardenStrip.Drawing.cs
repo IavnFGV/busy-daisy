@@ -1,4 +1,5 @@
 ﻿using HandySteno.Motion;
+using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -96,6 +97,13 @@ public sealed partial class GardenStrip
     protected override void OnRender(DrawingContext dc)
     {
         base.OnRender(dc);
+        long since = BreezeBench.Current == null ? 0 : Stopwatch.GetTimestamp();
+        Paint(dc);
+        BreezeBench.Current?.Painted(since);
+    }
+
+    private void Paint(DrawingContext dc)
+    {
         dc.DrawRectangle(Brushes.Transparent, null, new Rect(RenderSize));
         hits.Clear();
         EnsureLayout();

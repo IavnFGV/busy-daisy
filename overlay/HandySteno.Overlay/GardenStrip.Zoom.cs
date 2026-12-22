@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Controls.Primitives;
 using System.Windows;
 using System.Windows.Controls;
@@ -129,11 +130,12 @@ public sealed partial class GardenStrip
         return FishActive ? CurrentZoom!.Unwarp(f) : f * model.Duration;
     }
 
-    private void ZoomMove(object sender, MouseEventArgs e)
+    private void ZoomMove(object sender, MouseEventArgs e) => PointerMoved(e.GetPosition(this));
+
+    internal void PointerMoved(Point p)
     {
         if (!IsVisible || SignMenuOpen) { HidePointerFrame(); return; }
         if (!Ctrl) escapeZoom = false;
-        var p = e.GetPosition(this);
         Blow(p);
         if (zoomDragging)
         {
@@ -464,6 +466,13 @@ public sealed partial class GardenStrip
             owner.zoomFrozen && owner.LoupeBounds.Contains(hit.HitPoint) ? new PointHitTestResult(this, hit.HitPoint) : null;
 
         protected override void OnRender(DrawingContext dc)
+        {
+            long since = BreezeBench.Current == null ? 0 : Stopwatch.GetTimestamp();
+            Paint(dc);
+            BreezeBench.Current?.Painted(since);
+        }
+
+        private void Paint(DrawingContext dc)
         {
             if (owner.CurrentZoom is not { } zoom || owner.Fish) return;
             owner.ReadTheme();
