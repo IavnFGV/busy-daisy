@@ -87,12 +87,64 @@ internal sealed class PlayerDemo
             Application.Current.Shutdown();
             return;
         }
+        if (args.Contains("--speed-check"))
+        {
+            try { await CheckSpeed(call); }
+            catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
+            if (shots != null)
+            {
+                Directory.CreateDirectory(shots);
+                await File.WriteAllTextAsync(Path.Combine(shots, "speed.txt"), log.ToString());
+            }
+            window.CloseForGood();
+            Application.Current.Shutdown(Environment.ExitCode);
+            return;
+        }
         if (shots == null) return;
         try { await Shoot(call); }
         catch (Exception error) { log.AppendLine("Сбой: " + error); }
         await File.WriteAllTextAsync(Path.Combine(shots, "player.txt"), log.ToString());
         window.CloseForGood();
         Application.Current.Shutdown();
+    }
+
+    /// <summary>Another speed while it sounds: the place must go on, without a stop and a new start.</summary>
+    private async Task CheckSpeed(string call)
+    {
+        var wave = Path.Combine(root, "лекция.wav");
+        WriteWave(wave, 44100, 2, _ => true);
+        var starts = 0;
+        listening.PlayingStarted += () => starts++;
+        var failed = false;
+        foreach (var windows in new[] { false, true })
+        {
+            await Open(windows ? Folder("20261217-120000-file") : call, windows ? wave : null);
+            await Task.Delay(500);
+            listening.Go(20);
+            listening.Play();
+            await Task.Delay(2000);
+            starts = 0;
+            for (var press = 0; press < 6; press++)
+            {
+                var watch = System.Diagnostics.Stopwatch.StartNew();
+                var (from, last, moved, still, back) = (listening.Position, listening.Position, 0.0, 0.0, 0.0);
+                if (press > 0) listening.NextSpeed(); // The first time shows the usual step of the clock.
+                var busy = watch.Elapsed.TotalMilliseconds;
+                while (watch.ElapsedMilliseconds < 1500)
+                {
+                    await Task.Delay(5);
+                    var (at, now) = (listening.Position, watch.Elapsed.TotalMilliseconds);
+                    back = Math.Max(back, last - at);
+                    if (at > last) (last, moved) = (at, now);
+                    still = Math.Max(still, now - moved);
+                }
+                log.AppendLine($"{(windows ? "Windows" : "Звонок")} {listening.Speed}: нажатие {busy:0} мс, место стояло {still:0} мс, назад {back * 1000:0} мс, " +
+                               $"прошло {last - from:0.00} с за {watch.Elapsed.TotalSeconds:0.00} с, пусков {starts}");
+                failed |= !listening.Playing || starts > 0 || back > .05 || !windows && still > 150;
+            }
+            listening.Pause();
+        }
+        if (failed) throw new InvalidOperationException("Смена скорости прерывает звук");
     }
 
     private async Task CheckVideo(string call, string source)
