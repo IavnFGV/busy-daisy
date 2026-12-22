@@ -589,7 +589,7 @@ public partial class MinutesWindow : Window
         }
         var partial = !calls && Partial;
         var loadingFile = client.File is { State: "running", Stage: "loading" };
-        var processingFile = client.File != null && !loadingFile && WorkStages.Active(client);
+        var processingFile = client.File != null && !loadingFile && WorkStageText.Active(client);
         if (processingFile) reading = client.Id;
         if (loadingFile && !client.Detached) reading = null;
         if (!calls && intakeShown == client.Id && client.Id != null && !partial && finishing == null && reading != client.Id)
@@ -664,12 +664,11 @@ public partial class MinutesWindow : Window
         Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
-        Show(Player, !calls && !intake && !processingFile && client.Phase == Phase.Done);
+        Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
         Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
         ProjectButton.Content = client.Project ? "Весь проект ▾" : "Запись проекта ▾";
         DrawReadingLayout();
-        Stages.Draw(client, !calls && !intake && !client.Project && client.File != null);
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
         Show(CopyTalkButton, client.Feed.Count > 0);

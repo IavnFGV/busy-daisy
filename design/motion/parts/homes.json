@@ -12,7 +12,7 @@
         {"id": "дома.ждёт", "text": "работа в очереди или остановлена: значок кнопки сложен в ромашку и ждёт", "ref": "нет", "code": "GardenHomeMotion.cs:24 waiting → Fold 1 (garden-wpf)"},
         {"id": "складывается", "text": "значок кнопки собирается в ромашку", "ref": "speakers-button.html · arrival, FOLD_T", "code": "GardenHomeMotion.cs:26 Leaving, Fold; PlayGlyph.cs:116 DrawFold (garden-wpf)"},
         {"id": "летит", "text": "ромашка летит дугой из кнопки к началу шкалы (подъём 16 px)", "ref": "speakers-button.html · arrival, FLY_T", "code": "GardenStrip.Home.cs:52 DrawHomeFlight (garden-wpf)"},
-        {"id": "превращается.раздвоение", "text": "ромашка делится на две: одна становится колесом трактора, другая садовником, хвостик — ручкой тачки", "ref": "plough.html · stage opening, drawSplit 1527, morphWheel 201", "code": "GardenStrip.Drawing.cs:261-292 (garden-wpf)"},
+        {"id": "превращается.раздвоение", "text": "ромашка становится колесом трактора. Садовник прилетает отдельно, из своей кнопки", "ref": "plough.html · stage opening, drawSplit 1527, morphWheel 201", "code": "GardenStrip.Drawing.cs:261-292 (garden-wpf)"},
         {"id": "работает", "text": "ромашки нет: на шкале работают герои", "ref": "plough.html · stage working", "code": "GardenHomeMotion.cs:28 Scene (garden-wpf)"},
         {"id": "возвращается.полив", "text": "садовник садится в трактор, трактор поднимается на ленту собеседников, едет к началу и поливает, ящик сзади", "ref": "plough.html · stage returning 1818, drawWater 1723", "code": "GardenStrip.Drawing.cs:228-240 (garden-wpf)"},
         {"id": "превращается.слияние", "text": "трактор опускается и тает, колесо и садовник сливаются в одну ромашку у начала шкалы", "ref": "plough.html · returning, drawGardenerMorph 1513, drawSplit 1527", "code": "GardenStrip.Drawing.cs:233-244 (garden-wpf)"},
@@ -27,7 +27,7 @@
         {"id": "HM-3", "from": "дома.ждёт", "to": "летит", "cause": {"kind": "W", "event": "loudness.working", "text": "очередь дошла, работа началась"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
         {"id": "HM-4", "from": "складывается", "to": "летит", "cause": {"kind": "H", "event": "fold done", "text": "значок сложился"}, "time": "flight", "off": "итог", "status": "garden-wpf"},
         {"id": "HM-5", "from": "летит", "to": "превращается.раздвоение", "cause": {"kind": "H", "event": "landed", "text": "ромашка долетела до начала шкалы"}, "time": "split", "off": "итог", "status": "garden-wpf"},
-        {"id": "HM-6", "from": "превращается.раздвоение", "to": "работает", "cause": {"kind": "H", "event": "split done", "text": "колесо и садовник готовы, трактор собран"}, "time": "build", "off": "итог", "status": "garden-wpf"},
+        {"id": "HM-6", "from": "превращается.раздвоение", "to": "работает", "cause": {"kind": "H", "event": "split done", "text": "трактор собран"}, "time": "build", "off": "итог", "status": "garden-wpf"},
         {"id": "HM-7", "from": "работает", "to": "возвращается.полив", "cause": {"kind": "W", "event": "loudness.done + speakers.done", "text": "громкость дошла до конца и садовник посадил последний знак"}, "time": "return_travel", "off": "итог", "status": "garden-wpf", "decision": "D-HM-1"},
         {"id": "HM-8", "from": "возвращается.полив", "to": "превращается.слияние", "cause": {"kind": "H", "event": "at start", "text": "трактор доехал до начала шкалы"}, "time": "melt", "off": "итог", "status": "garden-wpf", "decision": "D-HM-1"},
         {"id": "HM-9", "from": "превращается.слияние", "to": "работает.трос", "cause": {"kind": "H", "event": "merged", "text": "колесо и садовник слились в ромашку"}, "time": "handle", "off": "итог", "status": "garden-wpf"},
@@ -52,7 +52,7 @@
         {"id": "дома.слушать", "text": "веер из 6 лучей", "ref": "recording-window.html · плеер", "code": "PlayGlyph.cs:10 (master)"},
         {"id": "дома.пауза", "text": "две черты по три луча", "ref": "recording-window.html · плеер", "code": "PlayGlyph.cs:71 Tick (master)"},
         {"id": "складывается", "text": "значок собирается в ромашку грядки", "ref": "speakers-button.html · «Весь знак, кнопка пустеет (как «Слушать»)»", "code": "PlayGlyph.cs:116 DrawFold (garden-wpf)"},
-        {"id": "пусто", "text": "ромашка на шкале, кнопка без значка", "ref": "speakers-button.html", "code": "PlayGlyph.cs:95 (garden-wpf)"}
+        {"id": "пусто", "text": "ромашка на шкале. У нового файла в кнопке доля посчитанной громкости, после галочки кнопка пустая", "ref": "speakers-button.html", "code": "PlayGlyph.cs:95 (garden-wpf)"}
       ],
       "transitions": [
         {"id": "PG-1", "from": "дома.слушать", "to": "дома.пауза", "cause": {"kind": "U", "event": "щелчок «Слушать»", "text": "запись заиграла"}, "time": "glyph", "off": "итог", "status": "есть"},
@@ -154,6 +154,56 @@
           },
           "time": "who-fold",
           "off": "сразу двое",
+          "status": "есть"
+        }
+      ]
+    },
+    {
+      "id": "KT",
+      "name": "Значок «Текст»",
+      "group": "Плеер",
+      "job": "text",
+      "home": "место «Текст» в плеере нового файла",
+      "about": "Фонендоскоп обнимает листок. Пока слова распознаются, лучи складываются в ромашку с долей, рядом процент. Временно, до #164: видно только у нового файла, щелчка и окошка нет, агроном на шкалу не выходит.",
+      "states": [
+        {
+          "id": "дома",
+          "text": "фонендоскоп обнимает листок",
+          "ref": "player-buttons.html · кнопка «Текст»",
+          "code": "TextGlyph.cs"
+        },
+        {
+          "id": "работает",
+          "text": "ромашка: сколько записи уже стало текстом",
+          "ref": "player-buttons.html · кнопка «Текст»",
+          "code": "TextGlyph.cs"
+        }
+      ],
+      "transitions": [
+        {
+          "id": "KT-1",
+          "from": "дома",
+          "to": "работает",
+          "cause": {
+            "kind": "W",
+            "event": "text.working",
+            "text": "распознавание началось"
+          },
+          "time": "who-fold",
+          "off": "сразу ромашка",
+          "status": "есть"
+        },
+        {
+          "id": "KT-2",
+          "from": "работает",
+          "to": "дома",
+          "cause": {
+            "kind": "W",
+            "event": "text.done / skipped / failed",
+            "text": "текст готов"
+          },
+          "time": "who-fold",
+          "off": "сразу значок",
           "status": "есть"
         }
       ]

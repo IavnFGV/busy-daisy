@@ -20,7 +20,7 @@ internal static class SpeakersPlan
         client.Id is { } id && client.Works.TryGetValue((id, "speakers"), out var work) && work.State == "queued";
 
     /// <summary>A click starts the work only when nobody has been told apart yet; later it opens the window.</summary>
-    public static bool Starts(CallClient client) => Progress(client) == null && RecordMinutes.NeedsSpeakers(client);
+    public static bool Starts(CallClient client) => Progress(client) == null && client.File is { State: "done" } && RecordMinutes.NeedsSpeakers(client);
 
     public static IReadOnlyList<SpeakerLine> Lines(IReadOnlyList<FeedRow> feed, IReadOnlyList<Speaker> speakers)
     {

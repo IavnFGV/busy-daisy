@@ -81,7 +81,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         var work = update.Work;
         if (ready && work.State == "working" && !requested) Find();
         // Asked once more while he is on his way home: he gets there first and goes out again.
-        else if (ready && work.State == "working" && gardener.State is "возвращается" or "улетает" or "раскрывается") again = true;
+        else if (ready && work.State == "working" && gardener.State is "возвращается" or "едет" or "улетает" or "раскрывается") again = true;
         bool wasBusy = busy;
         busy = work.State == "skipped" && work.Reason == "busy";
         failed = work.State == "failed";
@@ -92,7 +92,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         if (update.RevisedSpeakers is { } revised) Revise(revised);
         if (animate && gardener.State == "итог") StartReadyEdit();
         if (!animate) { Settle(); return; }
-        if (ready && requested && gardener.State == "дома" && work.State == "working") gardener.Take(2, now);
+        if ((requested || !ready) && gardener.State == "дома" && work.State == "working") gardener.Take(2, now);
         if (busy) Enter("ждёт", 11);
         if (failed)
         {
@@ -192,7 +192,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         else gardener.Reconcile(state, now);
     }
 
-    public void Advance(double time, double tractor, double length, bool split, bool animate)
+    public void Advance(double time, double tractor, double length, bool animate)
     {
         double dt = time - now;
         now = time; limit = tractor;
@@ -219,7 +219,6 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
                 sign.Motion.Reconcile("итог", now);
                 sign.Passed = true;
             }
-        if (!ready && split && gardener.State == "дома") gardener.Take(1, now);
         if (gardener.TransitionId == "GD-18")
         {
             gardener.Position = Math.Min(limit, returnFrom * (1 - gardener.Progress(now)));
@@ -237,7 +236,8 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
             case "работает.меняет": gardener.Take(20, now); StartReadyEdit(); return;
             case "возвращается" when ready: gardener.Take(23, now); return;
             case "возвращается":
-                gardener.Take(18, now); requested = false; return;
+                gardener.Take(18, now); return;
+            case "едет": gardener.Take(26, now); return;
             case "улетает": gardener.Take(24, now); return;
             case "раскрывается":
                 gardener.Take(25, now);

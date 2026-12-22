@@ -21,6 +21,10 @@ internal sealed class PlayGlyph : FrameworkElement
     private GardenHomeFrame home;
     private bool away, claimed, alreadyFolded;
 
+    private double? share;
+    /// <summary>The part of the loudness that is counted: shown in the button while the tractor is out.</summary>
+    internal double? Share { get => share; set { if (share == value) return; share = value; InvalidateVisual(); } }
+
     internal void LeaveHome() { away = true; InvalidateVisual(); }
     internal void ArriveHome() { away = false; InvalidateVisual(); }
     internal void ClaimButton() { claimed = true; shown = wanted; InvalidateVisual(); }
@@ -94,7 +98,14 @@ internal sealed class PlayGlyph : FrameworkElement
 
     protected override void OnRender(DrawingContext context)
     {
-        if (!claimed && away && RayMotion.Current.Allows(RayRole.Morph)) return;
+        var gone = away && RayMotion.Current.Allows(RayRole.Morph);
+        if (!claimed && share is { } part && (gone || !RayMotion.Current.Allows(RayRole.Morph)))
+        {
+            var others = (Brush)FindResource("SoundOthers");
+            WhoGlyph.DrawShare(context, new(ActualWidth / 2, ActualHeight / 2), 10.5, part, i => WhoGlyph.Between(Fill, others, i / 24.0), Fill, (Brush)FindResource("Line"));
+            return;
+        }
+        if (!claimed && gone) return;
         var p = RaySignShape.Smooth(shown);
         var scale = Math.Min(ActualWidth, ActualHeight) / 44;
         double fold = claimed || !RayMotion.Current.Allows(RayRole.Morph) ? 0 : RaySignShape.Smooth(alreadyFolded && home.Place == GardenHomePlace.Leaving ? 1 : home.Fold);

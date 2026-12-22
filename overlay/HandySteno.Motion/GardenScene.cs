@@ -262,7 +262,7 @@ public sealed class GardenScene
         wanted = null;
         tractor.Position = ReadySeconds;
         home.Position = 0;
-        gardener.Advance(now, tractor.Position, duration, false, false);
+        gardener.Advance(now, tractor.Position, duration, false);
     }
 
     private void UpdateMessage(WorkJob work)
@@ -303,7 +303,7 @@ public sealed class GardenScene
     public void Advance(double nowSeconds)
     {
         if (!double.IsFinite(nowSeconds) || nowSeconds < now) throw new ArgumentOutOfRangeException(nameof(nowSeconds));
-        if (!animate) { now = nowSeconds; gardener.Advance(now, tractor.Position, duration, false, false); return; }
+        if (!animate) { now = nowSeconds; gardener.Advance(now, tractor.Position, duration, false); return; }
         Resolve();
         while (now < nowSeconds)
         {
@@ -334,7 +334,7 @@ public sealed class GardenScene
             }
             now = next > now ? next : Math.Min(nowSeconds, Math.BitIncrement(now));
             Resolve();
-            gardener.Advance(now, tractor.Position, duration, home.State == "превращается.раздвоение", animate);
+            gardener.Advance(now, tractor.Position, duration, animate);
         }
     }
 

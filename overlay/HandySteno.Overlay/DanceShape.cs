@@ -12,7 +12,7 @@ internal static class DanceShape
     private const double Width = .088, Pause = .025, Ground = .93;
     public const int Count = Petals + Body + 1;
 
-    private readonly record struct Point(double X, double Y);
+    internal readonly record struct Point(double X, double Y);
     private sealed record Line(int Rays, params Point[] Points);
 
     /// <summary>Which rays are the friend; the rest are the gardener with the daisy.</summary>
@@ -85,28 +85,28 @@ internal static class DanceShape
             rays.Add(new(center.X + Math.Sin(a) * (inner + outer) / 2, center.Y - Math.Cos(a) * (inner + outer) / 2,
                 a - Math.PI / 2, (outer - inner) / 2, Width * .9));
         }
-        foreach (var line in lines) Cut(line, rays);
+        foreach (var line in lines) Cut(line.Rays, Width, rays, line.Points);
         rays.Add(Segment(held, new(center.X - Math.Sin(tilt) * .1, center.Y + Math.Cos(tilt) * .1), Width * 1.1));
         return [.. rays];
     }
 
     // A contour as a row of even rays with a small pause between them.
-    private static void Cut(Line line, List<RayStroke> rays)
+    internal static void Cut(int count, double width, List<RayStroke> rays, params Point[] line)
     {
-        var places = new double[line.Points.Length];
-        for (var i = 1; i < places.Length; i++) places[i] = places[i - 1] + Far(line.Points[i - 1], line.Points[i]);
+        var places = new double[line.Length];
+        for (var i = 1; i < places.Length; i++) places[i] = places[i - 1] + Far(line[i - 1], line[i]);
         Point At(double place)
         {
             var i = 1;
             while (i < places.Length - 1 && places[i] < place) i++;
             var step = places[i] - places[i - 1];
-            return Mix(line.Points[i - 1], line.Points[i], step > 0 ? (place - places[i - 1]) / step : 0);
+            return Mix(line[i - 1], line[i], step > 0 ? (place - places[i - 1]) / step : 0);
         }
-        for (var j = 0; j < line.Rays; j++)
+        for (var j = 0; j < count; j++)
         {
-            Point a = At(places[^1] * j / line.Rays), b = At(places[^1] * (j + 1) / line.Rays);
-            var ray = Segment(a, b, Width);
-            rays.Add(ray with { Half = Math.Max(.004, ray.Half - (Width + Pause) / 2) });
+            Point a = At(places[^1] * j / count), b = At(places[^1] * (j + 1) / count);
+            var ray = Segment(a, b, width);
+            rays.Add(ray with { Half = Math.Max(.004, ray.Half - (width + Pause) / 2) });
         }
     }
 

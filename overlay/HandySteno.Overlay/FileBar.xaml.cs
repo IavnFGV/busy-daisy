@@ -2,6 +2,7 @@ using System.Windows;
 using System.Windows.Automation.Peers;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 using System.Windows.Threading;
 using HandySteno.Client;
 
@@ -20,7 +21,6 @@ public partial class FileBar : UserControl
     public FileBar()
     {
         InitializeComponent();
-        Track.SizeChanged += (_, _) => DrawShare();
         SuppressRepeats(this);
     }
 
@@ -44,8 +44,10 @@ public partial class FileBar : UserControl
         var status = FileText.Status(work);
         StateText.Text = silent == null ? status : work.Error == null ? silent : $"{status}. {silent}";
         StateText.SetResourceReference(TextBlock.ForegroundProperty, work.State == "failed" ? "Warning" : "Muted");
-        Show(Track, FileText.Share(work) != null);
-        DrawShare();
+        // The buttons of the player already show how the open recording goes.
+        var inPlayer = shown && work.Active;
+        Show(NameText, !inPlayer);
+        DrawShare(inPlayer ? null : FileText.Share(work));
 
         var keyboard = IsKeyboardFocusWithin;
         var action = FileText.Action(work);
@@ -71,7 +73,16 @@ public partial class FileBar : UserControl
         new[] { OpenButton, ActionButton, FindButton, CloseButton }.FirstOrDefault(button => button is { IsVisible: true, IsEnabled: true })?.Focus();
     }
 
-    private void DrawShare() => Done.Width = Track.ActualWidth * (work == null ? 0 : FileText.Share(work) ?? 0);
+    private Brush? ink;
+
+    private void DrawShare(double? share)
+    {
+        Show(Sign, share != null);
+        if (share is not { } part) return;
+        var accent = (Brush)FindResource("Accent");
+        if (ink != accent) (ink, Sign.Content) = (accent, new ShareDaisy(accent, (Brush)FindResource("Line")));
+        ((ShareDaisy)Sign.Content).Share = part;
+    }
 
     private static void Show(UIElement element, bool visible) => element.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
 
