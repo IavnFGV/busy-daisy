@@ -17,6 +17,9 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed class BreezeBench(MinutesWindow window)
 {
+    // --view playing measures one of them.
+    private static readonly string[] Views = Environment.GetCommandLineArgs() is var args && Array.IndexOf(args, "--view") is var at and >= 0 && at + 1 < args.Length
+        ? [args[at + 1]] : ["plain", "loupe", "fisheye", "playing"];
     private const double Warm = .6, Measured = 3, HandSpeed = 900;
     [DllImport("kernel32.dll")] private static extern uint GetCurrentThreadId();
 
@@ -54,18 +57,22 @@ internal sealed class BreezeBench(MinutesWindow window)
                     window.Width = Math.Max(1180, width + 60);
                     window.Player.Width = width;
                     Show(garden, length, count);
-                    foreach (var view in new[] { "plain", "loupe", "fisheye" })
+                    foreach (var view in Views)
                     {
                         garden.ResetZoom();
                         app.ChooseScaleZoom(view == "fisheye" ? "fisheye" : "loupe");
                         await Task.Delay(200);
-                        table.AppendLine($"{name};{garden.ActualWidth:0};{view};" + await Measure(garden, view == "plain" ? -20 : 96));
+                        garden.IsPlaying = () => view == "playing";
+                        garden.PlaybackTime = length * .4;
+                        garden.Rustle();
+                        table.AppendLine($"{name};{garden.ActualWidth:0};{view};" + await Measure(garden, view == "plain" ? -20 : 96, view != "playing"));
                     }
                 }
         }
         finally
         {
             Current = null;
+            garden.IsPlaying = () => false;
             garden.ResetZoom();
             app.ChooseScaleZoom(previous);
         }
@@ -88,7 +95,7 @@ internal sealed class BreezeBench(MinutesWindow window)
         garden.ReadyVoice = PlayerPlan.VoiceOf(rows);
     }
 
-    private async Task<string> Measure(GardenStrip garden, double y)
+    private async Task<string> Measure(GardenStrip garden, double y, bool byHand)
     {
         var clock = Stopwatch.StartNew();
         var last = TimeSpan.MinValue;
@@ -114,7 +121,7 @@ internal sealed class BreezeBench(MinutesWindow window)
         int waiting = 0;
         using var hand = new Timer(_ =>
         {
-            if (Interlocked.Exchange(ref waiting, 1) == 1) return;
+            if (!byHand || Interlocked.Exchange(ref waiting, 1) == 1) return;
             window.Dispatcher.BeginInvoke(DispatcherPriority.Input, () =>
             {
                 Volatile.Write(ref waiting, 0);

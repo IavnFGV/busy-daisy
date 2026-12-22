@@ -398,7 +398,8 @@ public sealed partial class GardenStrip
         double Map(double t) => box.Left + width * (fish ? zoom.Warp(t) : zoom.LoupeFraction(t));
         double Size(double t) => fish ? zoom.SignSize(t) : zoom.LoupeSize;
         double hand = fish ? pointerX : Map(cursorTime);
-        double Air(double x) => breeze.At(x - hand, x, fish ? BreezeRadius : BreezeRadius * 1.4);
+        double knob = Map(PlaybackTime);
+        double Air(double x) => Both(x, hand, knob, fish ? BreezeRadius : BreezeRadius * 1.4);
         for (double x = box.Left; x <= box.Right; x += fish ? 2 : 3)
         {
             double fraction = (x - box.Left) / width;

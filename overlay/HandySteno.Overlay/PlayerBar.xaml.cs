@@ -48,6 +48,7 @@ public partial class PlayerBar : UserControl
         ZoomHintSpace.Text = GardenStrip.FrozenZoomHint;
         Garden.Home = () => Glyph.IsVisible && Glyph.ActualWidth > 0
             ? Glyph.TranslatePoint(new Point(Glyph.ActualWidth / 2, Glyph.ActualHeight / 2), Garden) : null;
+        Garden.IsPlaying = () => listening?.Playing == true;
         Garden.LeftHome += Glyph.LeaveHome;
         Garden.CameHome += Glyph.ArriveHome;
         Garden.HomeChanged += Glyph.ShowHome;
@@ -254,6 +255,7 @@ public partial class PlayerBar : UserControl
         if (!IsVisible) return;
         var position = listening.Position;
         Garden.PlaybackTime = dragging ? Seek.Value : position;
+        Garden.Rustle();
         Garden.RefreshZoomPosition();
         if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)
         {

@@ -86,4 +86,23 @@ public class BreezeTests
         // The tallest blade is 20 px and bends by 0.8 of its height in full wind.
         Assert.InRange(Math.Exp(-Breeze.Edge * Breeze.Edge) * 20 * .8, 0, .03);
     }
+
+    [Fact]
+    public void PlayedPlaceSwaysLightlyAllTheTimeAndThenSettles()
+    {
+        var wind = new Breeze();
+        double now = 5, late = 0;
+        for (int i = 0; i < 600; i++)
+        {
+            now += Frame;
+            wind.Hold(.35, now);
+            wind.Advance(now);
+            if (i > 540) late = Math.Max(late, Math.Abs(wind.At(0, 0, 80)));
+        }
+        Assert.InRange(late, .1, .35);
+        now += 1.1;
+        wind.Advance(now);
+        Assert.False(wind.Blowing(now));
+        Assert.Equal(0, wind.At(0, 0, 80));
+    }
 }

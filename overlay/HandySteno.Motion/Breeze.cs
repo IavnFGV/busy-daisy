@@ -30,6 +30,12 @@ public sealed class Breeze
         movedAt = goal > 0 ? now : first ? now - MotionTimings.Seconds("breeze") : movedAt;
     }
 
+    /// <summary>A light wind that goes on while it is held, for the place that is being played; then it settles as usual.</summary>
+    public void Hold(double power, double now)
+    {
+        (goal, direction, movedAt) = (power, 1, now);
+    }
+
     /// <summary>One frame: the grass follows the hand with a small delay, so nothing jumps.</summary>
     public void Advance(double now)
     {

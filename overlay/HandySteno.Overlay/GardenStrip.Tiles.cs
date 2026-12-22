@@ -65,7 +65,11 @@ public sealed partial class GardenStrip
     }
 
     private double HandX => pointerOnLoupe ? X(cursorTime) : pointerX;
-    private bool Reached(Tile tile) => breeze.Blowing(Now) && tile.From - BreezeEdge < HandX && HandX < tile.To + BreezeEdge;
+    private bool Reached(Tile tile)
+    {
+        return breeze.Blowing(Now) && Near(HandX) || played.Blowing(Now) && Near(X(PlaybackTime));
+        bool Near(double x) => tile.From - BreezeEdge < x && x < tile.To + BreezeEdge;
+    }
 
     /// <summary>One frame of the breeze.</summary>
     private void Sway()
