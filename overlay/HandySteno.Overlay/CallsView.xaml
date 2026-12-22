@@ -8,7 +8,7 @@
                     Padding="16,0" ToolTip="Расшифровать готовые записи: аудио и видео, можно несколько сразу. Файлы можно и перетащить сюда"/>
             <!-- Not a kind of recording but a state: apart on the right, only while files are being recognised (design/queue-rows.html). -->
             <Button x:Name="WorkingButton" DockPanel.Dock="Right" Padding="10,0" Visibility="Collapsed" Click="ChooseWorking"
-                    ToolTip="Файлы, которые распознаются или ждут. Правая кнопка — остановить или продолжить все">
+                    ToolTip="Распознавание файлов и составление протоколов. Правая кнопка — управление файлами">
                 <StackPanel Orientation="Horizontal">
                     <local:RaySign x:Name="WorkingSign" Width="20" Height="20" Margin="0,0,6,0"/>
                     <TextBlock x:Name="WorkingText" VerticalAlignment="Center"/>
@@ -47,9 +47,32 @@
                 <TextBlock x:Name="SelectionText" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold"
                            AutomationProperties.LiveSetting="Polite"/>
                 <Button Content="Удалить…" Click="AskSelected" ToolTip="Удалить выбранное, Delete"/>
+                <Button x:Name="QueueMinutesButton" Content="Составить протоколы" Click="AskQueueMinutes"/>
                 <Button x:Name="GatherButton" Content="Собрать в проект" Click="GatherSelected"/>
                 <Button Content="Снять выбор" Click="ClearSelected" ToolTip="Снять выбор, Esc"/>
             </WrapPanel>
+        </Border>
+        <Border x:Name="QueueQuestion" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4" Padding="14,8" Visibility="Collapsed">
+            <StackPanel>
+                <TextBlock x:Name="QueueQuestionText" TextWrapping="Wrap"/>
+                <ComboBox x:Name="QueueModel" DisplayMemberPath="Name" SelectionChanged="QueueModelChanged" Margin="0,6"/>
+                <TextBlock x:Name="QueueConsentText" TextWrapping="Wrap"/>
+                <WrapPanel>
+                    <Button x:Name="QueueConfirm" Content="Составить протоколы" Click="ConfirmQueueMinutes"/>
+                    <Button Content="Отмена" Click="CancelQueueMinutes"/>
+                </WrapPanel>
+            </StackPanel>
+        </Border>
+        <Border x:Name="QueueProgress" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4" Padding="14,8" Visibility="Collapsed">
+            <StackPanel>
+                <DockPanel>
+                    <Button x:Name="QueueStop" DockPanel.Dock="Right" Content="Остановить очередь" Click="StopQueueMinutes"/>
+                    <TextBlock x:Name="QueueSummary" TextWrapping="Wrap"/>
+                </DockPanel>
+                <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
+                    <StackPanel x:Name="QueueRows"/>
+                </ScrollViewer>
+            </StackPanel>
         </Border>
         <!-- The question stands where the bar was: no window over the list. -->
         <Border x:Name="SelectionQuestion" DockPanel.Dock="Top" Background="{DynamicResource WarningTint}" CornerRadius="9" Margin="18,4,18,4"

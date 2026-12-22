@@ -12,6 +12,60 @@ public sealed class CallUpdatedTests
         """;
 
     [Fact]
+    public async Task MinutesQueueCommandIncludesOnlyChosenCallsAndShownModel()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            var start = client.StartMinutesQueueAsync(["c2", "c1"], new("gemini", true, "demo.invalid", "demo", "cloud"));
+            using var command = System.Text.Json.JsonDocument.Parse(await channel.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+            var args = command.RootElement.GetProperty("args");
+            Assert.Equal("start_minutes_queue", command.RootElement.GetProperty("command").GetString());
+            Assert.Equal(new[] { "c2", "c1" }, args.GetProperty("calls").EnumerateArray().Select(call => call.GetString()));
+            Assert.True(args.GetProperty("consent").GetBoolean());
+            Assert.Equal("demo", args.GetProperty("model").GetString());
+            Assert.Equal("demo.invalid", args.GetProperty("address").GetString());
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
+            Assert.True(await start.WaitAsync(TimeSpan.FromSeconds(10)));
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
+    public async Task MinutesQueueTracksWorkAndTerminalReasons()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            var listing = client.ListCallsAsync();
+            channel.Lines.Writer.TryWrite("""{"type":"minutes_queue","minutes_queue":[{"call":"c1","state":"running","reason":null},{"call":"c2","state":"waiting","reason":null}]}""");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
+            await listing.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(client.Working);
+            Assert.Equal(2, client.MinutesQueue.Count);
+            var stopping = client.StopMinutesQueueAsync();
+            channel.Lines.Writer.TryWrite("""{"type":"minutes_queue","minutes_queue":[{"call":"c1","state":"failed","reason":"Сбой"},{"call":"c2","state":"stopped","reason":null}]}""");
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":2,"ok":true,"changed":true}""");
+            await stopping.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(client.Working);
+            Assert.Equal("Сбой", client.MinutesQueue[0].Reason);
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
     public async Task MediaUpdateWithoutTitleKeepsTheTitleAndLeavesTheClientAlive()
     {
         var channel = new Mute();

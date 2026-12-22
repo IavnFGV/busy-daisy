@@ -115,6 +115,8 @@ class Keeper:
         self.ended = self.complete = self.closed = self.retired = self.forced = False
         self.saving = threading.Lock()
         self.dirty, self.saved_at = False, None
+        self.queue_record = False
+        self.save_conflict = False
         self.usage = dict(requests=0, tokens_in=0, tokens_out=0, cost_usd=0)
         self.updated_s = None
         self.rejected = []
@@ -236,7 +238,7 @@ class Keeper:
         return self.dirty and self.worth_saving() and not self.closed and (self.saved_at is None or self.clock() - self.saved_at >= SAVE_S)
 
     def worth_saving(self):
-        return bool(self.minutes.items) or self.saved_at is not None
+        return (self.complete if self.queue_record else bool(self.minutes.items)) or self.saved_at is not None
 
     def work(self, job):
         """Takes no lock while the model thinks."""
@@ -379,15 +381,27 @@ class Keeper:
                             source=self.minutes.stored())
                 text = as_text(self.items, lambda key, offset: part_at(self.utterances, [key, offset])['start'])
             try:
+                if self.queue_record and any((self.folder / name).exists() for name in ('minutes.json', 'minutes.txt')):
+                    raise FileExistsError
                 for name, value in (('minutes.json', json.dumps(data, ensure_ascii=False, indent=2)), ('minutes.txt', text)):
-                    part = self.folder / f'{name}.part'
+                    part = self.folder / (f'{name}.queue.part' if self.queue_record else f'{name}.part')
                     with part.open('w', encoding='utf-8') as file:
                         file.write(value)
                         file.flush()
                         os.fsync(file.fileno())
-                    part.replace(self.folder / name)
+                    if self.queue_record:
+                        try:
+                            if os.name == 'nt':
+                                part.rename(self.folder / name)
+                            else:
+                                os.link(part, self.folder / name)
+                        finally:
+                            part.unlink(missing_ok=True)
+                    else:
+                        part.replace(self.folder / name)
                 trouble = None
             except OSError as error:
+                self.save_conflict = self.queue_record and isinstance(error, FileExistsError)
                 trouble = f'Не удалось сохранить протокол ({type(error).__name__})'
                 with self.desk.ready:
                     self.dirty = True
