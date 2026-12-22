@@ -36,6 +36,33 @@ public sealed class GardenLayoutTests
     }
 
     [Fact]
+    public void ZoomKeepsTheSignsOfTheScaleHighAndDoesNotPullInTheOneBefore()
+    {
+        var pieces = Enumerable.Range(0, 100).Select(i => One(i * 10, i * 10 + 9, i % 4 + 1)).Append(One(1000, 1400, 5)).Append(One(1400, 1900, 6)).ToArray();
+        var scale = GardenLayout.Place(pieces, 1900, 400, Sign);
+        Assert.Contains(scale, m => m.Start == 1000);
+        IReadOnlyList<(GardenMark Mark, GardenRow Row)> Part(double from, double to)
+        {
+            Func<double, double> place = t => (t - from) * 400 / (to - from);
+            return GardenLayout.Zoomed(scale, GardenLayout.Place(pieces, 400, Sign, place, _ => 1.2, from, to), Sign, place, _ => 1.2, from, to, _ => 0);
+        }
+
+        var seam = Part(905, 1105);
+        Assert.Equal(1000, Assert.Single(seam, m => m.Row == GardenRow.Daisy).Mark.Start);
+        Assert.Contains(seam, m => m.Row == GardenRow.New && m.Mark.Start < 1000);
+        Assert.All(seam, m => Assert.InRange(m.Mark.Start, 905, 1105));
+        // Inside one long stretch there is nothing to show: its daisy stands earlier.
+        Assert.Empty(Part(1100, 1300));
+        // Squeezed signs do not pile up.
+        var talk = Enumerable.Range(0, 20).Select(i => One(i * 50, i * 50 + 50, i % 2 + 1)).ToArray();
+        var many = GardenLayout.Place(talk, 1000, 400, Sign);
+        Assert.Equal(20, many.Count);
+        var squeezed = GardenLayout.Zoomed(many, [], Sign, t => t * .1, _ => 1, 0, 1000, _ => 0).Select(s => s.Mark.X).ToArray();
+        Assert.InRange(squeezed.Length, 5, 12);
+        Assert.All(squeezed.Zip(squeezed.Skip(1)), p => Assert.True(p.Second - p.First >= Sign * .7));
+    }
+
+    [Fact]
     public void OnlyALongUnclearVoiceGetsAQuestion()
     {
         var marks = GardenLayout.Place([One(0, 100, 1), One(100, 100.5, null), One(101, 200, 1), One(200, 203, null),

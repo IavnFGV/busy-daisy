@@ -59,9 +59,9 @@ public sealed partial class GardenStrip
         {
             double width = Math.Min(340, Span);
             double x = Left + Span * (zoomCenter ?? 0) / Math.Max(double.Epsilon, model.Duration);
-            double top = Embedded ? -164 : -138;
+            double top = Embedded ? -182 : -156;
             if (zoomOwner != null) top = Math.Max(top, -TranslatePoint(new Point(), zoomOwner).Y + 4);
-            return new Rect(Math.Clamp(x - width / 2, Left, Left + Span - width), top, width, 112);
+            return new Rect(Math.Clamp(x - width / 2, Left, Left + Span - width), top, width, 130);
         }
     }
 
@@ -438,21 +438,30 @@ public sealed partial class GardenStrip
             }
         }
         if (!showSpeakers) return;
-        double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
-        double step = 12 + 6 * largest;
-        bool twoRows = box.Height - 32 - 5 * largest >= step;
         double reached = gardener;
         var planted = model.Pieces.Where(p => p.StartS <= reached).ToArray();
-        var zoomMarks = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size,
-            fish ? 0 : Math.Max(0, zoom.Start), fish ? model.Duration : Math.Min(model.Duration, zoom.End));
-        foreach (var mark in zoomMarks)
+        double from = fish ? 0 : Math.Max(0, zoom.Start), to = fish ? model.Duration : Math.Min(model.Duration, zoom.End);
+        var closer = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size, from, to);
+        // The fisheye leaves the rest of the scale as it is, with the signs that stepped aside.
+        var zoomMarks = GardenLayout.Zoomed(marks.Where(m => m.Start <= reached).ToArray(), closer, 13, t => Map(t) - box.Left, Size, from, to,
+            m => fish ? m.X - Span * m.Start / model.Duration : 0);
+        foreach (var (mark, row) in zoomMarks)
         {
             double x = box.Left + mark.X;
             double size = Size(mark.Start);
-            double y = ground - 28 - (twoRows ? mark.Level * step : 0);
+            // Signs of the scale keep its heights and rise with their size; the ones seen only here sit on the tops of the grass.
+            double y = ground - (row == GardenRow.New ? Math.Min(45, GrassTop(mark.Start, size) + 7 * size)
+                : Ground + 13 - SignY(row == GardenRow.Daisy ? 1 : 0) + (size - 1) * 8);
             DrawStanding(dc, mark, x, ground, y, size, 1, Air(x));
             targets.Add((mark, new Rect(x - 9 * size, y - 9 * size, 18 * size, 18 * size)));
         }
+    }
+
+    /// <summary>The tallest blade beside a sign, so that its head is not lost in the grass.</summary>
+    private double GrassTop(double time, double size)
+    {
+        double around = 5 * size / Math.Max(1, CurrentZoom is { } zoom ? Fish ? Span * zoom.Stretch(time) : LoupeBounds.Width * model.Duration / zoom.Window : Span);
+        return Enumerable.Range(-2, 5).Max(i => model.Peak(PeakAt(time / model.Duration + i * around / 2))) * 20 * Math.Min(1.6, size);
     }
 
     private void DrawFish(DrawingContext dc, ScaleZoom zoom)
@@ -501,7 +510,7 @@ public sealed partial class GardenStrip
             dc.DrawLine(dash, new Point(x, box.Bottom), new Point(x, Ground - 26));
             dc.DrawRoundedRectangle((Brush)owner.FindResource("Raised"), Pen(edge, owner.zoomFrozen ? 1.5 : 1), box, 7, 7);
             dc.PushClip(new RectangleGeometry(box));
-            var scale = new Rect(box.Left + 10, box.Top + 22, Math.Max(1, box.Width - 20), 65);
+            var scale = new Rect(box.Left + 10, box.Top + 22, Math.Max(1, box.Width - 20), 83);
             owner.DrawZoomScale(dc, zoom, scale, false, owner.loupeHits);
             double cursor = scale.Left + scale.Width * zoom.LoupeFraction(owner.cursorTime);
             Line(dc, owner.Ink, .7, new(cursor, box.Top + 20), new(cursor, scale.Bottom));

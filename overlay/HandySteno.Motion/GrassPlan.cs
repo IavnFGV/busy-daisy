@@ -1,7 +1,7 @@
-namespace HandySteno.Overlay;
+namespace HandySteno.Motion;
 
-/// <summary>Rules of the grass, the same for the scale and for both kinds of zoom.</summary>
-internal static class GrassPlan
+/// <summary>Rules of the grass, the same for the scale and for both kinds of zoom. FU-9 of the motion model.</summary>
+public static class GrassPlan
 {
     /// <summary>The played grass is mown to this height; its tops stay pale, so the loudness can still be read.</summary>
     public const double Stubble = 4;
