@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Три кнопки и собеседники</title>
+<meta name="claude:search" content="Интерактивный макет плеера записи: кнопки «Слушать», «Кто говорит» и «Текст» с анимированными значками из лучей, садовник и агроном на шкале, ход работы ромашкой и окошко со списком собеседников. Имена и слова выдуманы.">
+<style>
+:root{--paper:#fbfaf8;--raised:#fff;--ink:#171513;--muted:#635d57;--line:#dedad5;--accent:#2b46c4;--tint:#eceffc;color-scheme:light}
+:root.dark{--paper:#1d1c1b;--raised:#272625;--ink:#f6f3ef;--muted:#b3aba3;--line:#47433f;--accent:#9db0ff;--tint:#2d3148;color-scheme:dark}
+*{box-sizing:border-box}
+body{margin:0;padding:18px;background:var(--paper);color:var(--ink);font:15px/1.4 "Segoe UI Variable","Segoe UI",sans-serif}
+main{max-width:1160px;margin:auto}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:26px 0 8px}p{margin:0 0 12px;color:var(--muted);max-width:860px}
+button,select,input{font:inherit;color:inherit}
+button{border:0;background:none;border-radius:9px;padding:6px 11px;min-height:36px;cursor:pointer}button:hover{background:var(--line)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.go{background:var(--accent);color:var(--paper);font-weight:600}.go:hover{background:var(--accent);opacity:.9}
+.tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;margin-bottom:12px}
+.tools label{display:grid;gap:3px;font-size:13px;color:var(--muted)}select{height:36px;border:1px solid var(--line);border-radius:9px;background:var(--raised);padding:0 8px;color:var(--ink)}
+.stage{position:relative}
+.win{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--paper);max-width:900px;margin:0 auto 0 0}
+.win.narrow{max-width:420px}
+.head{padding:10px 16px;border-bottom:1px solid var(--line);font-weight:600}.head span{font-weight:400;color:var(--muted);margin-left:8px}
+.feed{height:230px;overflow:auto;padding:10px 18px}.msg{margin-bottom:10px}.msg b{font-weight:600}.msg small{color:var(--muted)}.msg b+small{margin-left:8px}.msg.dim{opacity:.3}
+.shelf{border-top:1px solid var(--line)}.shelf .list{border:0;box-shadow:none;width:auto;position:static;border-radius:0}
+.player{position:relative;border-top:1px solid var(--line);background:var(--raised);height:236px}
+.row{display:flex;align-items:center;gap:2px;padding:6px 10px;height:58px}
+.big{display:flex;align-items:center;gap:4px;min-height:44px;padding:0 10px 0 48px;white-space:nowrap}
+#who{min-width:146px}#text{min-width:100px}.narrow #who,.narrow #text{min-width:0}.big[data-open=true]{background:var(--tint)}.time{margin-left:auto;font-size:13px;color:var(--muted);white-space:nowrap}
+.narrow .big{padding:0 0 0 44px;width:46px;font-size:0;gap:0}.count{font-size:13px;color:var(--muted)}.narrow .count{display:none}
+#scene{position:absolute;left:0;top:0;pointer-events:none}
+.status{position:absolute;left:25px;right:14px;bottom:8px;display:flex;justify-content:space-between;font-size:13px;color:var(--muted)}
+#arrow{padding:0 6px;min-width:44px;min-height:44px;font-size:13px;color:var(--muted)}#cart{position:absolute;width:60px;height:44px;padding:0;min-height:0}
+.list{position:absolute;z-index:4;width:330px;background:var(--raised);border:1px solid var(--line);border-radius:14px;box-shadow:0 10px 34px #0004;padding:0 14px 12px}
+.list header{display:flex;align-items:center;gap:8px;font-weight:600;min-height:46px;cursor:move}.shelf header{cursor:default}.list header button{margin-left:auto}
+.list .run{display:flex;align-items:center;gap:12px;padding:4px 0 10px}.run big{font-size:20px;font-weight:600;display:block}
+.person{border-top:1px solid var(--line);padding:8px 0;display:grid;grid-template-columns:46px 1fr auto;gap:2px 8px;align-items:center}
+.person input{width:100%;height:36px;border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:0 9px}
+.person .acts{grid-column:2/4;display:flex;flex-wrap:wrap;gap:2px;font-size:13px}.person .acts button,.person .acts select{min-height:32px;height:32px;padding:0 8px;font-size:13px;border:0;background:none}
+.person small{color:var(--muted);text-align:right}.shelf .people{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:0 20px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:10px}
+.card{border:1px solid var(--line);background:var(--raised);border-radius:12px;padding:10px 12px;text-align:left;display:block;min-height:0}.card[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
+.card canvas{display:inline-block;vertical-align:middle;margin-right:10px}.card b{display:block;margin-top:4px}.card small{color:var(--muted);display:block}
+</style>
+</head>
+<body><main>
+<h1>Три кнопки, три героя</h1>
+<p>Наведите на кнопки в плеере и нажмите «Кто говорит» или «Текст». Имена и слова выдуманы, звука нет.</p>
+<div class="tools">
+ <label>Запись<select id="record"><option value="raw">Текст есть, голоса не разобраны</option><option value="new">Новая: работают все трое</option><option value="done">Всё готово</option></select></label>
+ <label>Открыть список<select id="open"><option value="button">Нажать «Кто говорит» ещё раз</option><option value="arrow">Стрелка с числом людей рядом</option><option value="cart">Щёлкнуть тележку садовника</option></select></label>
+ <label>Где список<select id="place"><option value="float">Отдельное окошко</option><option value="shelf">Полка над плеером</option></select></label>
+ <label>Процент<select id="pct"><option value="button">Ромашка в кнопке</option><option value="hero">Ромашка над героем</option></select></label>
+ <label>Ширина<select id="width"><option value="">900</option><option value="narrow">420</option></select></label>
+ <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+ <button class="go" id="again">Сначала</button>
+</div>
+<div class="stage" id="stage"><div class="win" id="win">
+ <div class="head">Лекция 3. Как читать карту<span>33 минуты</span></div>
+ <div class="feed" id="feed"></div><div class="shelf" id="shelf" hidden></div>
+ <div class="player" id="player"><div class="row">
+  <button class="big" id="play" aria-label="Слушать">Слушать</button>
+  <button class="big" id="who">Кто говорит</button><button id="arrow" hidden></button>
+  <button class="big" id="text">Текст</button><span class="time">0:00 из 33:00</span></div>
+  <button id="cart" aria-label="Открыть список собеседников" title="Список собеседников" hidden></button>
+  <canvas id="scene"></canvas><div class="status"><span id="status" role="status"></span></div></div>
+</div><div id="float"></div></div>
+<h2>Значок «Кто говорит»</h2><div class="cards" id="whoCards"></div>
+<h2>Значок «Текст»</h2><div class="cards" id="textCards"></div>
+</main>
+<script>
+'use strict';
+// Heroes and rays come unchanged from the mockups speakers-button.html and agronomist.html.
+const $ = id => document.getElementById(id);
+const TAU = Math.PI * 2, N = 24, TAIL = TAU * 15 / N;
+const PAL = {
+  light: { accent: '#2b46c4', to: '#00808c', rest: '#635d57', ink: '#171513', line: '#dedad5', raised: '#fff', paper: '#fbfaf8', s: ['#2b46c4', '#00808c', '#b53700', '#7a3db8'] },
+  dark: { accent: '#9db0ff', to: '#63d6d6', rest: '#b3aba3', ink: '#f6f3ef', line: '#47433f', raised: '#272625', paper: '#1d1c1b', s: ['#9db0ff', '#63d6d6', '#ff8a5c', '#c59bff'] }
+};
+const clamp = (x, lo = 0, hi = 1) => Math.max(lo, Math.min(hi, x));
+const lerp = (a, b, p) => a + (b - a) * p;
+const ease = p => p * p * (3 - 2 * p);
+const crest = a => (.5 + .5 * Math.cos(3 * a)) ** 1.3;
+const turn = (a, b) => ((b - a + Math.PI / 2) % Math.PI + Math.PI) % Math.PI - Math.PI / 2;
+const ray = (x, y, a, h, w) => ({ x, y, a, h, w });
+const radial = (x, y, a, inner, outer, w) => {
+  const m = (inner + outer) / 2;
+  return ray(x + Math.sin(a) * m, y - Math.cos(a) * m, a - Math.PI / 2, (outer - inner) / 2, w);
+};
+const fly = (a, b, p, bow = 0) => ray(
+  lerp(a.x, b.x, p), lerp(a.y, b.y, p) - bow * 4 * p * (1 - p),
+  a.a + turn(a.a, b.a) * p, lerp(a.h, b.h, p), lerp(a.w, b.w, p));
+const decode = h => [1, 3, 5].map(i => parseInt(h.slice(i, i + 2), 16))
+  .map(v => v <= 10 ? v / (255 * 12.92) : ((v / 255 + .055) / 1.055) ** 2.4);
+const encode = v => Math.round(255 * (v <= .0031308 ? 12.92 * v : 1.055 * v ** (1 / 2.4) - .055));
+const ink = c => 'rgb(' + c.map(encode).join(',') + ')';
+const mixC = (a, b, p) => a.map((v, i) => lerp(v, b[i], p));
+const mixHex = (a, b, p) => ink(mixC(decode(a), decode(b), clamp(p)));
+const rayProgress = (p, i, n = N) => ease(clamp((p - .52 * i / (n - 1)) / .48));
+
+function strokeRay(g, r, color, alpha = 1) {
+  if (r.h <= 0 && r.w <= 0) return;
+  const dx = r.h * Math.cos(r.a), dy = r.h * Math.sin(r.a);
+  g.globalAlpha = alpha;
+  g.strokeStyle = color;
+  g.lineWidth = r.w;
+  g.lineCap = 'round';
+  g.beginPath();
+  g.moveTo(r.x - dx, r.y - dy);
+  g.lineTo(r.x + dx + .001, r.y + dy);
+  g.stroke();
+  g.globalAlpha = 1;
+}
+function daisyRays(x, y, theta = 0, scale = 1, n = N) {
+  return Array.from({ length: n }, (_, i) => {
+    const local = TAIL + TAU * i / n;
+    const peak = crest(local);
+    return radial(x, y, local + theta, (4.9 - .3 * peak) * scale, (6.6 + 1.35 * peak) * scale, 1.1 * Math.max(scale, .8));
+  });
+}
+const daisyTail = (x, y, theta = 0, scale = 1) => radial(x, y, TAIL + theta, 9.5 * scale, 12 * scale, 1.4 * Math.max(scale, .8));
+
+// ---------- The icon: contours in a box from -1 to 1, cut into rays along their length ----------
+const circlePts = (cx, cy, r, a0 = 0, a1 = TAU, n = 40) =>
+  Array.from({ length: n + 1 }, (_, i) => { const a = lerp(a0, a1, i / n); return [cx + r * Math.cos(a), cy + r * Math.sin(a)]; });
+const quadPts = (a, c, b, n = 20) => Array.from({ length: n + 1 }, (_, i) => {
+  const t = i / n, u = 1 - t;
+  return [u * u * a[0] + 2 * u * t * c[0] + t * t * b[0], u * u * a[1] + 2 * u * t * c[1] + t * t * b[1]];
+});
+const linePts = (a, b) => [a, b];
+function smoothPts(points, n = 8) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[Math.max(0, i - 1)], p1 = points[i], p2 = points[i + 1], p3 = points[Math.min(points.length - 1, i + 2)];
+    for (let j = 0; j < n; j++) {
+      const t = j / n, t2 = t * t, t3 = t2 * t;
+      out.push([0, 1].map(k => .5 * (2 * p1[k] + (-p0[k] + p2[k]) * t + (2 * p0[k] - 5 * p1[k] + 4 * p2[k] - p3[k]) * t2 + (-p0[k] + 3 * p1[k] - 3 * p2[k] + p3[k]) * t3)));
+    }
+  }
+  out.push(points[points.length - 1]);
+  return out;
+}
+function pathLength(pts) {
+  const cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]));
+  return cum;
+}
+function pointAt(pts, cum, d) {
+  let i = 1;
+  while (i < pts.length - 1 && cum[i] < d) i++;
+  const t = clamp((d - cum[i - 1]) / ((cum[i] - cum[i - 1]) || 1));
+  return [lerp(pts[i - 1][0], pts[i][0], t), lerp(pts[i - 1][1], pts[i][1], t)];
+}
+// Every contour gets rays in proportion to its length; a ray is a dash with room for its round caps.
+function cut(shapes, count, width) {
+  const cums = shapes.map(s => pathLength(s.pts));
+  const lengths = cums.map(c => c[c.length - 1]);
+  const fixed = shapes.reduce((a, s) => a + (s.fixed || 0), 0);
+  const free = lengths.reduce((a, l, i) => a + (shapes[i].fixed ? 0 : l), 0);
+  const counts = shapes.map((s, i) => s.fixed || Math.max(2, Math.round((count - fixed) * lengths[i] / free)));
+  let total = counts.reduce((a, b) => a + b, 0);
+  while (total !== count) {
+    let best = -1, score = total < count ? -Infinity : Infinity;
+    shapes.forEach((s, i) => {
+      if (s.fixed) return;
+      const k = lengths[i] / counts[i];
+      if (total < count ? k > score : (counts[i] > 2 && k < score)) { score = k; best = i; }
+    });
+    counts[best] += total < count ? 1 : -1;
+    total += total < count ? 1 : -1;
+  }
+  const out = [];
+  shapes.forEach((s, i) => {
+    const k = counts[i], L = lengths[i];
+    for (let j = 0; j < k; j++) {
+      const a = pointAt(s.pts, cums[i], L * j / k), b = pointAt(s.pts, cums[i], L * (j + 1) / k);
+      const len = Math.hypot(b[0] - a[0], b[1] - a[1]);
+      out.push({ x: (a[0] + b[0]) / 2, y: (a[1] + b[1]) / 2, a: Math.atan2(b[1] - a[1], b[0] - a[0]),
+        h: Math.max(.004, (len - width - .025) / 2), w: width, who: s.who });
+    }
+  });
+  return out;
+}
+// Cap and visor of the gardener: the same head as in plough.html.
+function capPts(hx, hy, r, dir) {
+  const k = r / 2.6;
+  return [
+    { pts: quadPts([hx - 2.8 * k, hy - 1.5 * k], [hx, hy - 4.7 * k], [hx + 2.8 * k, hy - 1.5 * k]) },
+    { pts: linePts([hx - dir * 2.8 * k, hy - 1.5 * k], [hx + dir * 4.5 * k, hy - 1.5 * k]) }
+  ];
+}
+const VARIANTS = [
+  {
+    name: 'Двое по плечи',
+    about: 'Голова и плечи, как значок «люди». Ромашка у рта говорящего, хвостик-ручка уходит к плечу. Проще всех читается в 32.',
+    mic: { x: -.2, y: -.16, r: .17, handle: .26, lift: .42 },
+    people(p) {
+      return [-1, 1].flatMap(s => [
+        { who: s, pts: circlePts(s * .6, -.36, .2) },
+        { who: s, pts: circlePts(s * .6, .88, .37, Math.PI, TAU, 30) }
+      ]);
+    }
+  },
+  {
+    name: 'Головы в кепках',
+    about: 'Только головы в кепке садовника, козырьком друг к другу. Ромашка крупная, её видно лучше всего.',
+    mic: { x: -.1, y: .24, r: .22, handle: .3, lift: .55 },
+    people(p) {
+      return [-1, 1].flatMap(s => [
+        { who: s, pts: circlePts(s * .64, -.02, .26) },
+        ...capPts(s * .64, -.02, .26, -s).map(c => ({ ...c, who: s }))
+      ]);
+    }
+  },
+  {
+    name: 'Человечки, как садовник',
+    about: 'Две фигурки во весь рост в стиле садовника и тракториста. Тот, у кого ромашка, держит её рукой, второй тянется навстречу.',
+    mic: { x: -.1, y: -.42, r: .16, handle: .24, lift: .35 },
+    people(p, tailEnd) {
+      return [-1, 1].flatMap(s => {
+        const x = s * .66, dir = -s, head = -.5, k = .11;
+        const hold = s < 0 ? clamp(1 - p * 2.2) : clamp((p - .55) * 2.2);
+        const reachMid = s < 0 ? ease(clamp(1 - Math.abs(p - .25) * 4)) : ease(clamp(1 - Math.abs(p - .75) * 4));
+        const rest = [x + dir * .22, .12];
+        const hand = [lerp(lerp(rest[0], x + dir * .32, reachMid), tailEnd[0], ease(hold)), lerp(lerp(rest[1], -.12, reachMid), tailEnd[1], ease(hold))];
+        const ground = .92;
+        return [
+          { who: s, pts: circlePts(x, head, .2) },
+          ...capPts(x, head, .2, dir).map(c => ({ ...c, who: s })),
+          { who: s, pts: linePts([x, ground - 9.5 * k], [x, ground - 5.6 * k]) },
+          { who: s, pts: [[x - .22, ground], [x - .08, ground - 2.6 * k], [x, ground - 5.6 * k], [x + .08, ground - 2.6 * k], [x + .22, ground]] },
+          { who: s, pts: linePts([x, ground - 9 * k], [x - dir * .22, .12]) },
+          { who: s, pts: quadPts([x, ground - 9 * k], [lerp(x, hand[0], .5), lerp(ground - 9 * k, hand[1], .5) + .05], hand, 8) }
+        ];
+      });
+    }
+  },
+  {
+    name: 'Профили лицом к лицу',
+    about: 'Два профиля: лоб, нос, губы, подбородок. Ромашка между ртами, как в разговоре. Нос и губы тонут в лучах: в 32 профили читаются как два овала.',
+    mic: { x: -.03, y: .1, r: .14, handle: .2, lift: .5 },
+    people(p) {
+      const face = [[-.74, .56], [-.8, .28], [-.94, .02], [-.92, -.34], [-.74, -.58], [-.5, -.64], [-.34, -.5], [-.31, -.32]];
+      return [-1, 1].flatMap(s => {
+        const m = ([x, y]) => [s < 0 ? x : -x, y];
+        // Sharp nose, lips and chin: straight strokes, so they survive the cut into rays.
+        const front = [[-.31, -.32], [-.1, -.1], [-.27, -.05], [-.22, .04], [-.29, .08], [-.23, .14], [-.3, .27], [-.46, .32], [-.46, .56]];
+        return [{ who: s, pts: smoothPts(face.map(m), 6) }, { who: s, pts: front.map(m) }, { who: s, fixed: 1, pts: linePts([s * .5, -.3], [s * .46, -.3]) }];
+      });
+    }
+  }
+];
+// The mic is the daisy: its rays and its tail; p moves it from the left person (0) to the right one (1).
+function micAt(v, p) {
+  const m = VARIANTS[v].mic;
+  const q = ease(p);
+  return { x: lerp(m.x, -m.x, q), y: lerp(m.y, m.y, q) - m.lift * 4 * q * (1 - q), theta: -Math.PI / 2 * q, r: m.r, handle: m.handle };
+}
+function micRays(mc, count, width) {
+  const rays = Array.from({ length: count }, (_, i) => {
+    const local = TAIL + TAU * i / count;
+    const peak = crest(local);
+    const r = radial(mc.x, mc.y, local + mc.theta, mc.r * (.42 - .05 * peak), mc.r * (.82 + .3 * peak), width * .9);
+    r.who = 0;
+    return r;
+  });
+  const tail = radial(mc.x, mc.y, TAIL + mc.theta, mc.r * 1.3, mc.r * 1.3 + mc.handle, width * 1.1);
+  tail.who = 0;
+  return { rays, tail };
+}
+// Rays of the icon in pixels; the mic rays come first, the tail is separate.
+function iconAt(v, p, n, cx, cy, size) {
+  const width = n > 24 ? .075 : .1;
+  const mc = micAt(v, p);
+  const micCount = n > 24 ? 12 : 8;
+  const mic = micRays(mc, micCount, width);
+  const t = mic.tail, tipD = t.h;
+  const tailEnd = [t.x + Math.cos(t.a) * tipD, t.y + Math.sin(t.a) * tipD];
+  const people = cut(VARIANTS[v].people(p, tailEnd), n - micCount, width);
+  const k = size / 2;
+  const px = r => ({ x: cx + r.x * k, y: cy + r.y * k, a: r.a, h: r.h * k, w: r.w * k, who: r.who, u: r.x });
+  return { rays: [...mic.rays, ...people].map(px), tail: px(mic.tail), micCount, p };
+}
+function iconColors(icon, pal) {
+  const tint = 'palette';
+  const a = pal.accent, b = pal.to;
+  const pick = r => tint === 'speakers'
+    ? (r.who < 0 ? pal.s[0] : r.who > 0 ? pal.s[1] : mixHex(pal.s[0], pal.s[1], icon.p))
+    : mixHex(a, b, (clamp(r.u, -1, 1) + 1) / 2);
+  return { rays: icon.rays.map(pick), tail: pick(icon.tail) };
+}
+// Rays sorted by angle from the tail, so that folding into the daisy takes the shortest way.
+function foldOrder(icon, cx, cy) {
+  const key = r => (((Math.atan2(r.x - cx, -(r.y - cy)) - TAIL) % TAU) + TAU) % TAU;
+  return icon.rays.map((r, i) => i).sort((i, j) => key(icon.rays[i]) - key(icon.rays[j]));
+}
+function rotateRays(rays, cx, cy, angle) {
+  const c = Math.cos(angle), s = Math.sin(angle);
+  return rays.map(r => ({ ...r, x: cx + (r.x - cx) * c - (r.y - cy) * s, y: cy + (r.x - cx) * s + (r.y - cy) * c, a: r.a + angle }));
+}
+const shakeAngle = age => age < 0 || age > .4 ? 0 : (6 * Math.PI / 180) * Math.exp(-age * 7) * Math.sin(age * TAU * 6.5);
+function drawIcon(g, icon, pal, alpha = 1) {
+  const c = iconColors(icon, pal);
+  icon.rays.forEach((r, i) => strokeRay(g, r, c.rays[i], alpha));
+  strokeRay(g, icon.tail, c.tail, alpha);
+}
+// The icon folded part way into a daisy centred at (cx, cy).
+function drawIconFold(g, icon, pal, fold, cx, cy, scale, phase = 0, theta = 0) {
+  const c = iconColors(icon, pal);
+  const order = foldOrder(icon, cx, cy);
+  const n = icon.rays.length;
+  const daisy = daisyRays(cx, cy, theta, scale, n);
+  const A = decode(pal.accent), B = decode(pal.to);
+  order.forEach((idx, k) => {
+    const q = rayProgress(fold, k, n);
+    const target = ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * k / n + phase)));
+    strokeRay(g, fly(icon.rays[idx], daisy[k], q, 2), q > .5 ? target : c.rays[idx]);
+  });
+  strokeRay(g, fly(icon.tail, daisyTail(cx, cy, theta, scale), ease(fold), 2), c.tail);
+}
+
+function outline(g, d, length, progress, color, width = 1.8) {
+  if (progress <= 0) return;
+  g.save();
+  g.globalAlpha = ease(clamp(progress));
+  g.strokeStyle = color; g.lineWidth = width; g.lineCap = 'round'; g.lineJoin = 'round';
+  if (progress < 1) g.setLineDash([length * ease(progress), 1000]);
+  g.stroke(new Path2D(d));
+  g.restore();
+}
+const RIM = Array.from({ length: 12 }, (_, i) => i), HUB = [20, 21, 22, 23];
+const SPOKES = Array.from({ length: N }, (_, i) => i).filter(i => !RIM.includes(i) && !HUB.includes(i));
+function wheelRays(x, y, theta) {
+  return Array.from({ length: N }, (_, i) => {
+    const rim = RIM.indexOf(i);
+    if (rim >= 0) { const a = TAIL + TAU * rim / 12 + theta; return ray(x + Math.sin(a) * 7.6, y - Math.cos(a) * 7.6, a, 1.55, 1.4); }
+    const hub = HUB.indexOf(i);
+    if (hub >= 0) { const a = theta + TAU * hub / 4; return ray(x + Math.sin(a) * 1.15, y - Math.cos(a) * 1.15, a, 1.05, 1); }
+    return radial(x, y, TAIL + TAU * SPOKES.indexOf(i) / 8 + theta, 2.1, 6.65, 1.15);
+  });
+}
+function drawWheelDaisy(g, x, y, theta, morph, phase) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to);
+  const d = daisyRays(x, y, theta), w = wheelRays(x, y, theta);
+  d.forEach((r, i) => strokeRay(g, fly(r, w[i], rayProgress(morph, i), 2.5), ink(mixC(A, B, .5 + .5 * Math.sin(TAIL + TAU * i / N + phase)))));
+}
+function drawTractor(g, x, theta, depth, reveal, phase, facing = 1, plough = true) {
+  const color = tractorColor(phase);
+  const part = start => clamp((reveal - start) / .2);
+  g.save();
+  g.translate(x, GROUND); g.scale(facing, 1);
+  outline(g, 'M -10 -10 Q -10 -19 0 -19 Q 8 -19 10 -11', 32, part(0), color, 1.6);
+  outline(g, 'M -6 -19 V -27 Q -6 -29 -3 -29 H 6 Q 9 -29 9 -26 V -17', 32, part(0), color);
+  outline(g, 'M -10 -29 Q 1 -31 12 -29', 23, part(0), color, 2);
+  outline(g, 'M 7 -26 V -20', 6, part(0), color, 1.6);
+  outline(g, 'M 10 -17 H 18 Q 23 -17 23 -12 V -7 H 10', 36, part(.2), color);
+  outline(g, 'M 15 -17 V -23 Q 15 -25 17 -25 H 18', 11, part(.6), color, 1.7);
+  // Driver: shoulders and a head with a cap.
+  outline(g, 'M -2 -19.5 Q -1.6 -21.5 1 -21.5 Q 3.6 -21.5 4 -19.5', 8, part(.3), color, 1.3);
+  outline(g, 'M 3 -24 A 2 2 0 1 1 -1 -24 A 2 2 0 1 1 3 -24 M -1.1 -25.1 Q 1 -27.5 3.1 -25.1 M -1.1 -25.1 H 4.4', 20, part(.3), color, 1.2);
+  outline(g, `M 24 -5 A 5 5 0 1 1 14 -5 A 5 5 0 1 1 24 -5`, 32, part(.4), color, 1.7);
+  if (plough) {
+    const d = lerp(-2.5, 12, depth);
+    outline(g, `M -7 -10 L -12 -8 L -15 -11`, 11, part(.8), color, 1.6);
+    outline(g, `M -12 -8 L -16 ${d} M -15 ${d - 1} Q -14 ${d + 3} -19 ${d + 3}`, 26, part(.8), color, 1.6);
+  }
+  g.restore();
+}
+function cartWidth() { return 15; }
+function drawCart(g, x, ground, petals, reveal, phase) {
+  const width = cartWidth(), color = tractorColor(phase), P = pal();
+  outline(g, `M ${x - width / 2} ${ground - 10} h ${width} l -1 5 h ${2 - width} Z`, width * 2 + 10, reveal, color, 1.6);
+  for (const side of [-1, 1]) outline(g, `M ${x + side * (width / 2 - 3) + 1.5} ${ground - 2.3} a 1.5 1.5 0 1 1 -3 0 a 1.5 1.5 0 1 1 3 0`, 10, reveal, color, 1.2);
+  for (let i = 0; i < 3; i++) {
+    const fx = x + (i - 1) * 3.6;
+    if (reveal <= 0) continue;
+    strokeRay(g, ray(fx, ground - 11.5, Math.PI / 2, 1.5, .7), P.s[i], reveal);
+    drawFlower(g, fx, ground - 14, 2.1, petals, P.s[i], reveal, reveal);
+  }
+}
+function drawFlower(g, x, y, r, petals, color, q, alpha = 1) {
+  if (q <= 0) return;
+  for (let i = 0; i < petals; i++) {
+    const a = TAIL + TAU * i / petals, peak = crest(a);
+    strokeRay(g, radial(x, y, a, r * (.59 - .035 * peak) * q, r * (.78 + .155 * peak) * q, r * .13 * q + .25), color, alpha);
+  }
+  g.globalAlpha = alpha * q; g.fillStyle = color;
+  g.beginPath(); g.arc(x, y, r * .16 * q + .3, 0, TAU); g.fill(); g.globalAlpha = 1;
+}
+const segmentRay = (x1, y1, x2, y2, width = 1.6) => ray((x1 + x2) / 2, (y1 + y2) / 2, Math.atan2(y2 - y1, x2 - x1), Math.hypot(x2 - x1, y2 - y1) / 2, width);
+function gardenerHeadRays(x, y, d) {
+  const segments = [[-2.8, -1.5, 0, -3.1], [0, -3.1, 2.8, -1.5], [-2.8, -1.5, 4.5, -1.5], [0, 2.6, 0, 4.2], [0, 4.2, 0, 6.4],
+    [-1, 3.4, -3.2, 5.4], [-3.2, 5.4, -5, 4.4], [1, 3.4, 2.5, 5], [2.5, 5, 2.8, 7],
+    [0, 6.4, -.4, 8.9], [-.4, 8.9, -1.6, 11.4], [-1.6, 11.4, -.2, 11.4], [0, 6.4, 1.4, 8.9], [1.4, 8.9, 1.6, 11.4], [1.6, 11.4, 3, 11.4]];
+  const head = Array.from({ length: 9 }, (_, i) => { const a = i * TAU / 9; return ray(x + 2.6 * Math.cos(a), y + 2.6 * Math.sin(a), a + Math.PI / 2, .92, 1.6); });
+  return [...head, ...segments.map(([a, b, c, e]) => segmentRay(x + d * a, y + b, x + d * c, y + e))];
+}
+// Daisy (0) to gardener (1), as drawGardenerMorph in plough.html.
+function drawGardenerMorph(g, x, ground, dir, progress, phase) {
+  const P = pal(), A = decode(P.accent), B = decode(P.to), S2 = decode(P.s[2]);
+  const head = gardenerHeadRays(x, ground - 12.4, dir);
+  const rays = daisyRays(x, ground - ROLL_R).map((r, i) => fly(r, head[i], rayProgress(progress, i), 2));
+  const tc = decode(tractorColor(phase));
+  rays.forEach((r, i) => {
+    const a = .5 + .5 * Math.sin(TAIL + TAU * i / N + phase);
+    strokeRay(g, r, ink(mixC(mixC(A, B, a), tc, rayProgress(progress, i))));
+  });
+  const hitch = segmentRay(x - dir * 5, ground - 8, x - dir * 10, ground - 6);
+  strokeRay(g, fly(daisyTail(x, ground - ROLL_R), hitch, ease(progress), 2), tractorColor(phase));
+  drawCart(g, x - dir * 17.5, ground, 8, clamp((progress - .6) / .4), phase);
+}
+function drawWalker(g, x, ground, dir, walk, moving, phase, reach = null, cart = true, sitting = false) {
+  const color = tractorColor(phase);
+  const step = 3.2, cycle = walk / (2 * step), ph = cycle * TAU, gait = moving ? 1 : 0;
+  const bob = -.7 * gait * Math.abs(Math.sin(ph));
+  const headY = -12.4 + bob;
+  g.save(); g.translate(x, ground); g.scale(dir, 1);
+  if (!sitting) for (const offset of [0, .5]) {
+    const p = ((cycle + offset) % 1 + 1) % 1;
+    const footX = lerp(offset ? -1.6 : 1.6, p < .5 ? step * (.5 - 2 * p) : step * (2 * p - 1.5), gait);
+    const lift = p >= .5 ? gait * 2.8 * Math.sin((p - .5) * TAU) : 0;
+    outline(g, `M 0 ${-6 + bob} L ${footX * .55 + .5} ${-3.5 - lift * .5} L ${footX} ${-1 - lift} h 1.4`, 10, 1, color, 1.6);
+  }
+  outline(g, `M 0 ${-9.5 + bob} L 0 ${-6 + bob}`, 10, 1, color);
+  outline(g, `M -1 ${-9 + bob} L -3.2 ${-7 + bob} L -5 -8`, 7, 1, color, 1.6);
+  const fx = reach ? (reach.x - x) * dir : 2.8 + gait * 2 * Math.sin(ph), fy = reach ? reach.y - ground : -5.4;
+  outline(g, `M 1 ${-9 + bob} Q 3 ${-7 + bob} ${fx} ${fy}`, 12, 1, color, 1.6);
+  g.translate(0, headY); g.rotate(.12);
+  outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0', 17, 1, color, 1.6);
+  outline(g, 'M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 M -2.8 -1.5 H 4.5', 15, 1, color, 1.6);
+  g.restore();
+  if (cart) {
+    const cx = x - dir * 17.5;
+    outline(g, `M ${x - dir * 5} ${ground - 8} L ${cx + dir * 7.5} ${ground - 6}`, 8, 1, color, 1.6);
+    drawCart(g, cx, ground, 8, 1, phase);
+  }
+}
+function agronomistHeadRays(x, y) {
+  const segments = [
+    [-2.6,-1.6,0,-3.25], [0,-3.25,2.6,-1.6], [-4.3,-.9,4.3,-.9],
+    [0,2.6,0,4.2], [0,4.2,0,6.4],
+    [-1,3.4,-1.8,5.7], [-1.8,5.7,-1.5,7.9],
+    [1,3.4,2.7,5.2], [2.7,5.2,3.6,6.8],
+    [0,6.4,-.4,8.9], [-.4,8.9,-1.6,11.4], [-1.6,11.4,-.2,11.4],
+    [0,6.4,1.4,8.9], [1.4,8.9,1.6,11.4], [1.6,11.4,3,11.4]
+  ];
+  const head = Array.from({length: 9}, (_, i) => {
+    const a = i * TAU / 9;
+    return ray(x + 2.6 * Math.cos(a), y + 2.6 * Math.sin(a), a + Math.PI/2, .92, 1.6);
+  });
+  return [...head, ...segments.map(([a,b,c,d]) => segmentRay(x+a,y+b,x+c,y+d))];
+}
+function drawAgronomistScope(g, bend, shrug, up, head, headAngle, hand, progress = 1) {
+  const p = ease(clamp(progress));
+  const mix = (a, b, q) => ({ x: lerp(a.x, b.x, q), y: lerp(a.y, b.y, q) });
+  const listening = ease(bend);
+  const ear = side => {
+    const dx = side * 2.8, dy = .6;
+    return mix(up(side * 2.5, -3.4), {
+      x: head.x + dx * Math.cos(headAngle) - dy * Math.sin(headAngle),
+      y: head.y + dx * Math.sin(headAngle) + dy * Math.cos(headAngle)
+    }, listening);
+  };
+  const junction = up(2.2, -1.7);
+  const piece = mix({ x: hand.x + 1.5, y: Math.min(-2, hand.y + 1.7) },
+    { x: junction.x + 2.5, y: junction.y + 3.8 }, shrug);
+  const radius = 1.7;
+  const tip = { x: piece.x, y: piece.y - radius };
+  const curve = { x: Math.max(junction.x, tip.x) + 1.4, y: (junction.y + tip.y) / 2 };
+  const tail = daisyTail(0, -ROLL_R);
+  const dx = tail.h * Math.cos(tail.a), dy = tail.h * Math.sin(tail.a);
+  const from = mix({ x: tail.x - dx, y: tail.y - dy }, junction, p);
+  const to = mix({ x: tail.x + dx, y: tail.y + dy }, tip, p);
+  const control = mix(tail, curve, p);
+  const color = ink(mixC(mixC(colors.a, colors.b, .5 + .5 * Math.sin(state.colorPhase)), colors.rest, p));
+  const width = lerp(tail.w, 1.15, p);
+  g.save();
+  g.globalAlpha = 1;
+  g.strokeStyle = color;
+  g.lineWidth = width;
+  g.beginPath();
+  g.moveTo(from.x, from.y);
+  g.quadraticCurveTo(control.x, control.y, to.x, to.y);
+  g.stroke();
+  const grow = ease(clamp((progress - .25) / .75));
+  if (grow > 0) {
+    g.lineWidth = width * grow;
+    for (const side of [-1, 1]) {
+      const end = mix(from, ear(side), grow);
+      const elbow = mix(from, up(side * 3, -1.9), grow);
+      g.beginPath();
+      g.moveTo(from.x, from.y);
+      g.quadraticCurveTo(elbow.x, elbow.y, end.x, end.y);
+      g.stroke();
+    }
+    // The ring stays attached to the moving tip as it grows or folds away.
+    const r = radius * grow;
+    g.beginPath();
+    g.arc(to.x, to.y + r, r, 0, TAU);
+    g.fillStyle = pal().raised;
+    g.fill();
+    g.stroke();
+  }
+  g.restore();
+}
+function drawAgronomistMorph(g, x, ground, progress) {
+  const p = clamp(progress);
+  const head = agronomistHeadRays(x, ground - 12.4);
+  const rays = daisyRays(x, ground - ROLL_R).map((r, i) => fly(r, head[i], rayProgress(p, i), 2));
+  for (let i = 0; i < N; i++) {
+    const a = .5 + .5 * Math.sin(TAIL + TAU * i / N + state.colorPhase);
+    const color = ink(mixC(mixC(colors.a, colors.b, a), mixC(colors.a, colors.b, .5 + .5 * Math.sin(state.colorPhase)), rayProgress(p, i)));
+    strokeRay(g, rays[i], color);
+  }
+  g.save();
+  g.translate(x, ground);
+  drawAgronomistScope(g, 0, 0, (dx, dy) => ({ x: dx, y: dy - 6 }),
+    { x: 0, y: -12.4 }, .12, { x: 3.6, y: -5.6 }, p);
+  g.restore();
+  g.globalAlpha = 1;
+}
+function drawAgronomist(g, a, x, ground) {
+  const color = tractorColor();
+  const { bend, shrug, gait, walk } = a;
+  const step = 3.5, cycle = walk / (2 * step), phase = cycle * TAU;
+  const bob = -.7 * gait * Math.abs(Math.sin(phase));
+  const hip = { x: -.8 * bend, y: -6 + bob + .8 * bend };
+  const lean = .95 * ease(bend);
+  const up = (dx, dy) => ({ x: hip.x + dx * Math.cos(lean) - dy * Math.sin(lean), y: hip.y + dx * Math.sin(lean) + dy * Math.cos(lean) });
+  const mix = (p, q, t) => ({ x: lerp(p.x, q.x, t), y: lerp(p.y, q.y, t) });
+  const neck = up(0, -3.5), head = up(0, -6.4), back = up(-1, -3), front = up(1, -3);
+  g.save();
+  g.translate(x, ground);
+  for (const offset of [0, .5]) {
+    const p = ((cycle + offset) % 1 + 1) % 1;
+    const footX = lerp(offset ? -1.6 : 1.6, p < .5 ? step * (.5 - 2 * p) : step * (2 * p - 1.5), gait);
+    const lift = p >= .5 ? gait * 2.8 * Math.sin((p - .5) * TAU) : 0;
+    outline(g, `M ${hip.x} ${hip.y} L ${footX * .55 + .5 + .6 * bend} ${-3.5 - lift * .5 + .3 * bend} L ${footX} ${-1 - lift} h 1.4`, 10, 1, color, 1.6);
+  }
+  outline(g, `M ${neck.x} ${neck.y} L ${hip.x} ${hip.y}`, 10, 1, color);
+  // The back arm swings free; in a shrug both forearms go up.
+  const swing = gait * 1.2 * Math.sin(phase);
+  const backElbow = mix({ x: back.x - .8 - .5 * swing, y: back.y + 2.3 }, { x: back.x - 3.2, y: back.y + 2 }, shrug);
+  const backHand = mix({ x: backElbow.x + .3 - .6 * swing, y: backElbow.y + 2.2 }, { x: back.x - 4.6, y: back.y - 1.4 }, shrug);
+  outline(g, `M ${back.x} ${back.y} L ${backElbow.x} ${backElbow.y} L ${backHand.x} ${backHand.y}`, 7, 1, color, 1.6);
+  const reach = ease(clamp((bend - .3) / .7));
+  const rest = { x: 3.6 + gait * 1.2 * Math.sin(phase + Math.PI), y: -5.6 + bob };
+  const hand = mix(mix(rest, { x: 6.3, y: -1.2 }, reach), { x: front.x + 4.8, y: front.y - 1.4 }, shrug);
+  const elbow = mix({ x: front.x + 2, y: front.y + 2 }, { x: front.x + 3.4, y: front.y + 2 }, shrug);
+  outline(g, `M ${front.x} ${front.y} Q ${elbow.x} ${elbow.y} ${hand.x} ${hand.y}`, 12, 1, color, 1.6);
+  g.save();
+  g.translate(head.x, head.y);
+  const headAngle = .12 + .55 * lean - .18 * shrug;
+  g.rotate(headAngle);
+  outline(g, 'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0', 17, 1, color, 1.6);
+  outline(g, 'M -2.6 -1.6 Q 0 -4.9 2.6 -1.6 M -4.3 -.9 Q 0 -2.4 4.3 -.9', 17, 1, color, 1.6);
+  g.restore();
+  drawAgronomistScope(g, bend, shrug, up, head, headAngle, hand);
+  g.restore();
+  g.globalAlpha = 1;
+}
+// ---------- Text icons: the same rays; the tail always means something ----------
+const TEXTS=[
+ {name:'Росток из строк',about:'Строки текста, над ними росток, как те, что сажает агроном. Хвостик — стебель.',tail:[0,.14,0,-.3],shapes:()=>[{pts:[[-.72,.36],[.72,.36]]},{pts:[[-.72,.66],[.72,.66]]},{pts:[[-.72,.94],[.2,.94]]},{pts:quadPts([0,-.34],[-.1,-.95],[-.7,-.84])},{pts:quadPts([-.7,-.84],[-.62,-.3],[0,-.34])},{pts:quadPts([0,-.34],[.1,-.95],[.7,-.84])},{pts:quadPts([.7,-.84],[.62,-.3],[0,-.34])}]},
+ {name:'Фонендоскоп',about:'Инструмент агронома: он слушает землю. Хвостик — трубка к головке.',tail:[.1,.62,.42,.62],shapes:()=>[{pts:smoothPts([[-.72,-.9],[-.76,-.4],[-.6,.02],[-.32,.14],[-.04,.02],[.12,-.4],[.08,-.9]])},{pts:smoothPts([[-.32,.14],[-.3,.45],[-.12,.62],[.06,.62]])},{pts:circlePts(.68,.62,.23)}]},
+ {name:'Слова в облачке',about:'Сказанное стало строчками. Хвостик — хвост облачка.',tail:[-.36,.56,-.62,.88],shapes:()=>[{pts:[[-.36,.5],[.7,.5],[.86,.34],[.86,-.62],[.7,-.78],[-.7,-.78],[-.86,-.62],[-.86,.34],[-.7,.5],[-.6,.5]]},{pts:[[-.5,-.36],[.5,-.36]]},{pts:[[-.5,.06],[.2,.06]]}]},
+ {name:'Буквы «Аа»',about:'Понятнее всего, но похоже на размер шрифта. Хвостик — перекладина.',tail:[-.64,.3,-.2,.3],shapes:()=>[{pts:[[-.92,.78],[-.42,-.78]]},{pts:[[-.42,-.78],[.08,.78]]},{pts:circlePts(.55,.4,.34)},{pts:[[.92,.04],[.92,.78]]}]}
+];
+function textIcon(v,cx,cy,size){const d=TEXTS[v],k=size/2,w=.08;const f=r=>({x:cx+r.x*k,y:cy+r.y*k,a:r.a,h:r.h*k,w:w*k,who:0,u:r.x});const [a,b,c,e]=d.tail;
+ return{rays:cut(d.shapes(),48,w).map(f),tail:f(segmentRay(a,b,c,e)),micCount:0,p:0}}
+const kind={who:0,text:0};
+const iconFor=(b,cx,cy,size,p=0,v=kind[b])=>b==='who'?iconAt(v,p,48,cx,cy,size):textIcon(v,cx,cy,size);
+function drawButtonIcon(g,b,cx,cy,size,age,P,v=kind[b]){ // age<0: at rest
+ if(age<0||still())return drawIcon(g,iconFor(b,cx,cy,size,0,v),P);
+ if(b==='who'){const t=age%3.2,p=t<.6?ease(t/.6):t<1.6?1:t<2.2?1-ease((t-1.6)/.6):0;return drawIcon(g,iconFor(b,cx,cy,size,p,v),P)}
+ const t=age%4,f=t<.6?ease(t/.6):t<2.4?1:t<3?1-ease((t-2.4)/.6):0;
+ if(f>0)drawIconFold(g,iconFor(b,cx,cy,size,0,v),P,f,cx,cy,size/28,0,t>.6&&t<2.4?TAU*ease((t-.6)/1.8):0);else drawIcon(g,iconFor(b,cx,cy,size,0,v),P)}
+
+// ---------- The recording ----------
+// first: what the gardener plants on the way; last: after he has heard everything.
+const SEG=[{to:.17,first:1},{to:.3,first:2},{to:.46,first:1},{to:.6,first:1,last:3},{to:.72,first:0,last:2},{to:.86,first:0},{to:1,first:2}].map((s,i,a)=>({...s,last:s.last??s.first,from:i?a[i-1].to:0,k:i}));
+const WORDS=['Проложим маршрут так, чтобы линии пересекались пореже.','Как понять, сколько займёт подъём?','Час на четыре километра и ещё час на каждые шестьсот метров набора.','А если тропа размыта после дождя?','Тогда берём запас.','Лучше вернуться засветло.','Кто возьмёт карту?'],TIMES=['0:06','5:40','10:02','15:20','19:51','23:48','28:30'];
+const fresh=()=>[1,2,3].map(id=>({id,name:'Собеседник '+id,named:false}));
+let jobs={},people=fresh(),into={},voices=false,words=true,ground=true,opened=false,hot=null,hover={},listen=null,offset=0,undo=null;
+const query=new URLSearchParams(location.search),still=()=>matchMedia('(prefers-reduced-motion: reduce)').matches;
+let clock=query.has('t')?+query.get('t'):performance.now()/1000;const state={get clock(){return clock},get colorPhase(){return clock*.8}};
+const pal=()=>PAL[$('theme').value],colors={get a(){return decode(pal().accent)},get b(){return decode(pal().to)},get rest(){return decode(pal().rest)}};
+const tractorColor=()=>mixHex(pal().accent,pal().to,.5+.5*Math.sin(state.colorPhase));
+let W=900;const H=236,GROUND=172,BASE=185,ROLL_R=8.5,LEFT=25,SPAN=()=>W-50,X=f=>LEFT+SPAN()*f;
+const who=id=>{while(into[id]!==undefined)id=into[id];return id},tone=id=>{id=who(id);return id===0?pal().rest:id===9?pal().ink:pal().s[id-1]},person=id=>people.find(p=>p.id===who(id));
+const loud=f=>{const e=SEG.some(s=>Math.abs(f-s.from)<.004&&s.from);return e?.08:clamp(.5+.32*Math.sin(f*330)*Math.sin(f*71)+.2*Math.sin(f*900),.08,1)};
+const flight=(A,B,p,l)=>{const u=1-p,cx=(A.x+B.x)/2,cy=Math.min(A.y,B.y)-l;return{x:u*u*A.x+2*u*p*cx+p*p*B.x,y:u*u*A.y+2*u*p*cy+p*p*B.y}};
+const home=b=>{const e=$(b);return{x:e.offsetLeft+(W<600?23:26),y:e.offsetTop+e.offsetHeight/2}};
+
+// The gardener's walk: every part has a start, so any moment can be drawn on its own.
+function route(){const out=[],speed=SPAN()/6.5;let x=X(0),t=0;const add=(act,d,to=x,o={})=>{out.push({act,t,d,a:x,b:to,dir:1,...o});t+=d;x=to};
+ for(const s of SEG){const to=X(s.from)-5;add('walk',Math.abs(to-x)/speed,to);add('think',s.first&&s.k!==3?.35:.95);add('plant',.35,x,{k:s.k,sp:s.first})}
+ add('walk',(X(.97)-x)/speed,X(.97));add('think',1);
+ for(const k of [4,3]){const to=X(SEG[k].from)+9;add('walk',Math.abs(to-x)/speed/1.3,to,{dir:-1});add('think',.9,x,{dir:-1});add('dig',1.1,x,{dir:-1,k,sp:SEG[k].last})}
+ return{out,total:t}}
+function planted(w,r){const m={};let far=X(0);for(const s of r.out){if(w<s.t)break;const q=clamp((w-s.t)/s.d);if(s.act==='walk'&&s.dir>0)far=Math.max(far,lerp(s.a,s.b,q));
+ if(s.act==='plant')m[s.k]={sp:s.sp,q:ease(q)};if(s.act==='dig')m[s.k]=q<.45?{...m[s.k],q:1-ease(q/.45),old:true}:{sp:s.sp,q:ease((q-.45)/.55)}}
+ return{m,far}}
+const F=.4,Y=.8,M=.45,TEXT=7,PLOUGH=7;
+function phase(j){const a=clock-j.at;if(a<0)return{n:'wait',q:0};let t=a;for(const [n,d] of [['fold',F],['fly',Y],['morph',M],['work',j.d],['back',M],['home',.9],['open',F]]){if(t<d)return{n,q:t/d,t};t-=d}return{n:'end',q:1}}
+const share=j=>{const p=phase(j);return p.n==='work'?p.q:['back','home','open','end'].includes(p.n)?1:0};
+function start(b,delay=0){if(jobs[b]&&phase(jobs[b]).n!=='end')return;jobs[b]={at:clock+delay,d:b==='who'?route().total:b==='text'?TEXT:PLOUGH}}
+function reset(){jobs={};people=fresh();into={};hot=listen=undo=null;const r=$('record').value;voices=r==='done';words=r!=='new';ground=r!=='new';opened=false;if(r==='new'){start('play');start('text',1.5);start('who',3)}panel();feed()}
+
+// ---------- Drawing ----------
+function progressDaisy(g,x,y,q,scale){const P=pal(),n=Math.floor(q*N);daisyRays(x,y,0,scale).forEach((r,k)=>{const i=k;const on=i<n,now=i===n;strokeRay(g,r,on?mixHex(P.accent,P.to,i/N):P.line);if(now){const z=q*N-n;strokeRay(g,{...r,h:r.h*z},P.accent)}});
+ // The tail leads: it goes round with the work.
+ strokeRay(g,daisyTail(x,y,TAU*q,scale),P.accent)}
+function sprouts(g,to,alpha){const P=pal();for(let x=LEFT+4;x<to;x+=6){const f=(x-LEFT)/SPAN();if(loud(f)<.24)continue;g.globalAlpha=alpha;g.strokeStyle=P.rest;g.lineWidth=.8;g.beginPath();g.moveTo(x,GROUND);g.lineTo(x,GROUND-3.6);g.stroke();g.fillStyle=P.to;for(const d of [-1,1]){g.beginPath();g.ellipse(x+d*1.1,GROUND-4.1,1.3,.6,d*.55,0,TAU);g.fill()}}g.globalAlpha=1}
+function flag(g,x,sp,q,dim){if(q<=0)return;const color=tone(sp);g.globalAlpha=1;const top=lerp(BASE,sp?BASE-68:BASE-46,q);g.save();if(dim)g.globalAlpha=.2;
+ if(sp){const a=dim?.2:1;strokeRay(g,segmentRay(x,BASE,x,top+5,.8),color,a);daisyRays(x,top,0,.68*q,12).forEach(r=>strokeRay(g,r,color,a))}
+ else{strokeRay(g,segmentRay(x,BASE,x,top+9,.8),color,dim?.2:1);g.globalAlpha=dim?.2:q;g.fillStyle=color;g.font='600 17px "Segoe UI"';g.textAlign='center';g.fillText('?',x,top+5);g.textAlign='left'}g.restore()}
+function hero(g,b,j,ends){const p=phase(j),h=home(b),P=pal();if(p.n==='wait'||p.n==='end')return p;const A={x:X(0)+4,y:GROUND-ROLL_R};
+ if(p.n==='fly'||p.n==='home'){const back=p.n==='home',q=ease(p.q),at=back?flight({x:ends,y:GROUND-ROLL_R},h,q,20):flight(h,A,q,14);daisyRays(at.x,at.y,q*TAU*.25).forEach((r,i)=>strokeRay(g,r,mixHex(P.accent,P.to,.5+.5*Math.sin(TAU*i/N+state.colorPhase))));strokeRay(g,daisyTail(at.x,at.y,q*TAU*.25),P.accent)}
+ return p}
+function button(g,b){const h=home(b),P=pal(),j=jobs[b],p=j?phase(j):{n:'end'},size=32;
+ if(b==='play'){ // The fan of PlayGlyph; the tractor lives here.
+  if(p.n==='end'||p.n==='wait'){for(let i=0;i<6;i++)strokeRay(g,{x:h.x-8.5+3.45*i,y:h.y,a:Math.PI/2,h:10.5-1.85*i,w:2.45},P.accent)}
+  else if(p.n==='work')progressDaisy(g,h.x,h.y,p.q,1.45);return}
+ if(p.n==='end'||p.n==='wait'){drawButtonIcon(g,b,h.x,h.y,size,hover[b]?clock-hover[b]:-1,P);return}
+ if(p.n==='fold'||p.n==='open')return drawIconFold(g,iconFor(b,h.x,h.y,size),P,p.n==='fold'?p.q:1-p.q,h.x,h.y,1);
+ if($('pct').value==='button'&&(p.n==='work'||p.n==='morph'||p.n==='back'))progressDaisy(g,h.x,h.y,share(j),1.45)}
+function dots(g,x,y){g.fillStyle=pal().ink;for(let i=0;i<3;i++){g.beginPath();g.arc(x+i*3.4,y-(Math.floor(clock*4)%3===i?1.6:0),.95,0,TAU);g.fill()}}
+function over(g,x,j){if($('pct').value!=='hero')return;const y=GROUND-46;progressDaisy(g,x,y,share(j),1.2);g.fillStyle=pal().ink;g.font='13px "Segoe UI"';g.fillText(Math.round(share(j)*100)+' %',Math.min(x+16,W-44),y+4)}
+function paint(){const c=$('scene'),d=devicePixelRatio||1;W=$('player').clientWidth;if(c.width!==Math.round(W*d)){c.width=W*d;c.height=H*d;c.style.width=W+'px';c.style.height=H+'px'}
+ const g=c.getContext('2d'),P=pal();g.setTransform(d,0,0,d,0,0);g.clearRect(0,0,W,H);
+ const jw=jobs.who,jt=jobs.text,jp=jobs.play,r=route(),pw=jw?phase(jw):null,pt=jt?phase(jt):null,pp=jp?phase(jp):null;
+ const w=!jw?(voices?1e9:-1):pw.n==='work'?pw.t:['back','home','open','end'].includes(pw.n)?1e9:-1,see=planted(w,r),far=w>=r.total?X(1)+9:w<0?0:see.far;
+ const ploughX=!jp||pp.n==='end'?1e9:pp.n==='work'?X(pp.q):['back','home','open'].includes(pp.n)?X(1):X(0);
+ const rise=!jp?1:pp.n==='end'?1:pp.n==='home'?ease(pp.q):pp.n==='open'?1:0;
+ // Furrow down while ploughing, grass up when it is ready.
+ if(rise<1){g.strokeStyle=P.line;g.lineWidth=1.2;g.beginPath();g.moveTo(LEFT,GROUND);g.lineTo(W-25,GROUND);g.stroke()}
+ g.lineCap='round';g.lineWidth=1.5;for(let x=LEFT;x<=W-25;x+=3.2){if(x>ploughX-14)break;const f=(x-LEFT)/SPAN(),s=SEG.find(s=>f<s.to)||SEG[6],m=see.m[s.k],sp=x<far&&m?m.sp:null,v=loud(f);
+  g.strokeStyle=sp===null?P.rest:tone(sp);g.globalAlpha=hot!==null&&(sp===null||who(sp)!==hot)?.18:sp===null?.55:.9;g.beginPath();if(rise<1){const b=lerp(GROUND,BASE,rise);g.moveTo(x,b);g.lineTo(x,b+lerp(v*9,-v*20,rise))}else{g.moveTo(x,BASE);g.lineTo(x,BASE-v*20)}g.stroke()}g.globalAlpha=1;
+ if(jt&&pt.n!=='end'){const to=pt.n==='work'?X(pt.q*.985):['back','home','open'].includes(pt.n)?X(1):0;sprouts(g,to,pt.n==='open'?1-pt.q:1)}else if(jp&&pp.n!=='end')sprouts(g,jt?X(1):0,1);
+ for(const s of SEG){const m=see.m[s.k];if(m)flag(g,X(s.from)+4,m.sp,m.q,hot!==null&&who(m.sp)!==hot)}
+ if(jp){hero(g,'play',jp,X(1)-20);if(['morph','work','back'].includes(pp.n)){const x=pp.n==='work'?X(pp.q):pp.n==='morph'?X(0)+4:X(1)-20,q=pp.n==='morph'?pp.q:pp.n==='back'?1-pp.q:1;drawTractor(g,Math.min(x,X(1)-20),0,pp.n==='work'?loud(pp.q):0,q,state.colorPhase);drawWheelDaisy(g,Math.min(x,X(1)-20),GROUND-ROLL_R,x/ROLL_R,q,state.colorPhase)}}
+ if(jt){hero(g,'text',jt,X(1)-6);const e=X(1)-6;if(pt.n==='morph')drawAgronomistMorph(g,X(0)+4,GROUND,pt.q);if(pt.n==='back')drawAgronomistMorph(g,e,GROUND,1-pt.q);
+  if(pt.n==='work'){const n=Math.max(8,Math.round(SPAN()/30)),s=pt.q*n,k=Math.floor(s),z=s-k,step=ease(clamp(z/.5)),x=lerp(X(0)+4,e,(k+step)/n),bend=z<.5?ease(clamp(1-z*5))*(k?1:0):ease(clamp((z-.5)*5));drawAgronomist(g,{bend,shrug:0,gait:z<.5?1:0,walk:x,question:-99},x,GROUND);over(g,x,jt)}}
+ let cart=null;if(jw){const last=r.out[r.out.length-1].b;hero(g,'who',jw,last);if(pw.n==='morph')drawGardenerMorph(g,X(0)+4,GROUND,1,pw.q,state.colorPhase);if(pw.n==='back')drawGardenerMorph(g,last,GROUND,-1,1-pw.q,state.colorPhase);
+  if(pw.n==='work'){const s=r.out.findLast(s=>pw.t>=s.t),q=clamp((pw.t-s.t)/s.d),x=lerp(s.a,s.b,q),dig=s.act==='plant'||s.act==='dig';const reach=s.act==='think'?{x:x+s.dir*3,y:GROUND-9.5}:dig?{x:x+s.dir*8,y:GROUND-4+3*Math.abs(Math.sin(q*Math.PI*(s.act==='dig'?3:1)))}:null;
+   drawWalker(g,x,GROUND,s.dir,x,s.act==='walk',state.colorPhase,reach);if(s.act==='think')dots(g,x+7,GROUND-24);over(g,x,jw)}}
+ const ready=voices&&(!jw||phase(jw).n==='end');$('cart').hidden=!(ready&&$('open').value==='cart');if(!$('cart').hidden){const x=X(1)-16;drawCart(g,x,GROUND,8,1,state.colorPhase);$('cart').style.left=x-30+'px';$('cart').style.top=GROUND-34+'px'}
+ for(const b of ['play','who','text'])button(g,b)}
+
+// ---------- The list ----------
+const esc=s=>s.replace(/[&<>"]/g,c=>'&#'+c.charCodeAt()+';');
+const running=()=>jobs.who&&phase(jobs.who).n!=='end',found=()=>{if(!running())return voices?null:{};const p=phase(jobs.who);return p.n==='work'?planted(p.t,route()).m:['back','home','open'].includes(p.n)?null:{}};
+function tally(){const m=found(),t={};for(const s of SEG){const sp=m===null?s.last:m[s.k]?.sp;if(sp===undefined)continue;const id=sp?who(sp):0;t[id]=(t[id]||0)+(s.to-s.from)}return t}
+let shape='';
+function panel(){const box=$('place').value==='shelf'?$('shelf'):$('float'),other=box===$('shelf')?$('float'):$('shelf');other.innerHTML='';$('shelf').hidden=!(opened&&box===$('shelf'));if(!opened){box.innerHTML='';return}
+ const t=tally(),ids=people.filter(p=>t[p.id]!==undefined);shape=JSON.stringify([ids.map(p=>p.id),running(),t[0]>0]);
+ box.innerHTML=`<section class="list" aria-label="Кто говорит"><header>Кто говорит<button data-do="close" aria-label="Закрыть">✕</button></header>
+ ${running()?'<div class="run"><canvas id="big" width="128" height="128" style="width:64px;height:64px"></canvas><div><big id="per"></big><span id="doing"></span></div><button data-do="stop" style="margin-left:auto">Стоп</button></div>':''}
+ <div class="people">${ids.map(p=>`<div class="person" data-id="${p.id}"><canvas class="mini" data-id="${p.id}" width="92" height="92" style="width:46px;height:46px"></canvas><input value="${esc(p.name)}" aria-label="Имя" ${running()?'disabled':''}><small></small>${running()?'':`<div class="acts"><button data-do="listen">${listen===p.id?'❚❚ Звучит':'▶ Послушать'}</button>${p.id===9?'':'<button data-do="me">Это я</button>'}${ids.length>1?`<select aria-label="Объединить"><option value="">Это тот же, что…</option>${ids.filter(o=>o!==p).map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>`:''}</div>`}</div>`).join('')||'<p style="padding:8px 0">Пока никого не услышали.</p>'}${t[0]?`<div class="person" data-id="0"><b style="font-size:24px;text-align:center">?</b><span>Не понятно, кто</span><small>${Math.round(t[0]*100)} %</small></div>`:''}</div>
+ ${running()?'':`<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px">${undo?'<button data-do="undo">Отменить</button>':'<span></span>'}<button data-do="redo">Разобрать заново</button></div>`}</section>`;
+ const l=box.querySelector('.list');if(box===$('float')){const s=$('stage').clientWidth,n=$('win').clientWidth;l.style.left=(s-n>=200?Math.min(n+12,s-330):Math.max(4,Math.min(n-340,s-334)))+'px';l.style.top='54px'}tick()}
+function tick(){if(!opened)return;const P=pal(),t=tally();if($('big')&&running()){const q=share(jobs.who),g=$('big').getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,64,64);progressDaisy(g,32,32,q,2.6);$('per').textContent=Math.round(q*100)+' %';$('doing').textContent=q>.78?'Перепроверяем':'Слушаем голоса'}
+ for(const c of document.querySelectorAll('.mini')){const id=+c.dataset.id,g=c.getContext('2d'),v=t[id]||0,beat=listen===id?1+.13*Math.abs(Math.sin(clock*7)):1;g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,46,46);daisyRays(23,23,0,1.75*beat).forEach((r,i)=>strokeRay(g,r,i<Math.max(1,Math.round(v*N))?tone(id):P.line));strokeRay(g,daisyTail(23,23,0,1.75*beat),tone(id));c.parentNode.querySelector('small').textContent=Math.round(v*100)+' %'}}
+function feed(){const m=found();$('feed').innerHTML=words||jobs.text?WORDS.map((s,k)=>{const sp=m===null?SEG[k].last:m[k]?.sp,n=sp===undefined?'':sp===0?'Не понятно':person(sp).name;return `<div class="msg ${hot!==null&&(sp===undefined||who(sp)!==hot)?'dim':''}">${n?`<b style="color:${tone(sp)}">${esc(n)}</b>`:''}<small>${TIMES[k]}</small><div>${s}</div></div>`}).slice(0,words?7:Math.floor(share(jobs.text)*7)).join('')||'<p>Слушаем запись…</p>':'<p>Слушаем запись…</p>'}
+const save=()=>{undo=JSON.stringify({people,into})};
+function merge(a,b){save();into[a]=b;people=people.filter(p=>p.id!==a);hot=null;if(b===9&&!people.some(p=>p.id===9))people.unshift({id:9,name:'Я',named:true});panel();feed()}
+function press(b){if(b==='who'){if(running()||voices&&$('open').value==='button'){opened=!opened;panel()}else if(!voices){start('who');panel()}else if($('open').value!=='button'){hot=null}}else if(b==='text')start('text')}
+$('who').onclick=()=>press('who');$('text').onclick=()=>press('text');$('arrow').onclick=$('cart').onclick=()=>{opened=!opened;panel()};
+for(const b of ['who','text']){$(b).onmouseenter=$(b).onfocus=()=>{hover[b]??=clock};$(b).onmouseleave=$(b).onblur=()=>{delete hover[b]}}
+$('stage').addEventListener('click',e=>{const d=e.target.dataset?.do;if(!d)return;const id=+e.target.closest('.person')?.dataset.id;
+ if(d==='close'){opened=false;hot=null}if(d==='stop'){delete jobs.who;voices=false}if(d==='listen')listen=listen===id?null:id;if(d==='me')return merge(id,9);
+ if(d==='redo'){voices=false;people=fresh();into={};undo=null;hot=null;delete jobs.who;start('who')}if(d==='undo'){({people,into}=JSON.parse(undo));undo=null}panel();feed()});
+$('stage').addEventListener('change',e=>{const id=+e.target.closest('.person')?.dataset.id;if(!id)return;if(e.target.tagName==='SELECT')return merge(id,+e.target.value);const n=e.target.value.trim();if(n){save();const p=person(id);p.name=n;p.named=true}panel();feed()});
+$('stage').addEventListener('mouseover',e=>{const p=e.target.closest?.('.person'),n=p&&!running()?+p.dataset.id:null;if(n!==hot){hot=n;feed()}});
+$('stage').addEventListener('pointerdown',e=>{const h=e.target.closest('#float header');if(!h||e.target.tagName==='BUTTON')return;const l=h.parentNode,x=e.clientX-l.offsetLeft,y=e.clientY-l.offsetTop;h.setPointerCapture(e.pointerId);h.onpointermove=m=>{l.style.left=m.clientX-x+'px';l.style.top=m.clientY-y+'px'};h.onpointerup=()=>{h.onpointermove=null}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened){opened=false;hot=null;panel();feed();$('who').focus()}});
+function dress(){document.documentElement.classList.toggle('dark',$('theme').value==='dark');$('win').className='win '+$('width').value;panel();feed();cards()}
+for(const i of ['theme','width','place','open','pct'])$(i).onchange=dress;$('record').onchange=$('again').onclick=reset;
+const swatches=[];function cards(){swatches.length=0;for(const [b,box,list] of [['who','whoCards',VARIANTS],['text','textCards',TEXTS]]){$(box).innerHTML=list.map((v,i)=>`<button class="card" data-b="${b}" data-i="${i}" aria-pressed="${kind[b]===i}"><canvas width="88" height="88" style="width:44px;height:44px"></canvas><canvas width="192" height="192" style="width:96px;height:96px"></canvas><b>${i+1}. ${v.name}</b><small>${v.about.replace(/ (Проще всех|Ромашка крупная|Нос и губы).*/,'')}</small></button>`).join('');
+ $(box).querySelectorAll('.card').forEach(c=>{const s={c,b,i:+c.dataset.i,at:-1};swatches.push(s);c.onmouseenter=c.onfocus=()=>{if(s.at<0)s.at=clock};c.onmouseleave=c.onblur=()=>{s.at=-1};c.onclick=()=>{kind[b]=s.i;$(box).querySelectorAll('.card').forEach(o=>o.setAttribute('aria-pressed',o===c))}})}}
+function frame(){if(!query.has('t'))clock=performance.now()/1000;
+ for(const b of Object.keys(jobs))if(phase(jobs[b]).n==='end'){if(b==='who')voices=true;if(b==='text')words=true;if(b==='play')ground=true;delete jobs[b];panel();feed()}
+ const rw=running(),m=JSON.stringify([rw,Object.keys(found()||{all:1}),jobs.text?Math.floor(share(jobs.text)*7):0]);if(m!==frame.m){frame.m=m;feed();const t=tally();if(opened&&shape!==JSON.stringify([people.filter(p=>t[p.id]!==undefined).map(p=>p.id),rw,t[0]>0]))panel()}
+ const n=people.length,pc=b=>$('pct').value==='button'&&jobs[b]&&share(jobs[b])<1&&phase(jobs[b]).n==='work'?Math.round(share(jobs[b])*100)+' %':null;
+ $('who').firstChild.data=pc('who')?pc('who')+' ':'Кто говорит';$('text').firstChild.data=pc('text')?pc('text')+' ':'Текст';$('who').dataset.open=opened;$('who').title=$('who').ariaLabel=rw?'Разбираемся, кто говорит. Нажмите, чтобы увидеть список':voices?'Кто говорит: список':'Разобрать, кто говорит';$('text').title=$('text').ariaLabel=jobs.text?'Распознаём текст':'Распознать текст заново';
+ $('arrow').hidden=!(voices&&!rw&&$('open').value==='arrow');$('arrow').textContent=n+(opened?' ▴':' ▾');$('arrow').title=$('arrow').ariaLabel='Список собеседников';
+ $('status').textContent=[jobs.play&&'Считаем громкость',jobs.text&&'распознаём текст',rw&&'разбираемся, кто говорит'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase())||(voices?'Говорили: '+n:'Голоса ещё не разобраны');
+ paint();tick();const P=pal();for(const s of swatches)s.c.querySelectorAll('canvas').forEach((c,i)=>{const z=i?96:44,g=c.getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,z,z);drawButtonIcon(g,s.b,z/2,z/2,i?88:32,s.at<0?-1:clock-s.at,P,s.i)});
+ requestAnimationFrame(frame)}
+for(const i of ['theme','width','place','open','pct','record'])if(query.has(i))$(i).value=query.get(i);
+{const at=clock;if(query.has('t'))clock=0;dress();reset();if(query.has('job'))start(query.get('job'));clock=at;if(query.has('list')){opened=true;panel()}}
+frame();
+</script></body></html>
