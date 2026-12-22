@@ -99,6 +99,24 @@ class BoundedAudioTests(unittest.TestCase):
         self.assertIn('диаризации', '\n'.join(logs.output))
         self.assertRegex('\n'.join(logs.output), r'пропущено [0-9]+\.[0-9]{3} с')
 
+    def test_sound_gathered_while_models_load_is_not_skipped(self):
+        def slow_models(session):
+            deadline = time.perf_counter() + 4
+            while session.audio.held['mic'] < 5 * BLOCK and time.perf_counter() < deadline:
+                time.sleep(.01)
+            return TestVAD(), SimpleNamespace(decode=lambda pcm, origin: [Word('слово', origin, origin + len(pcm))])
+
+        with workspace_temp() as folder, patch('session.RECOGNITION_BACKLOG_S', 2 * BLOCK / RATE), \
+                patch.object(Session, 'get_models', slow_models):
+            session = Session({'recordings': folder}, {'mic': lambda _: Signal(1), 'system': lambda _: Signal(0)},
+                              duration=10 * BLOCK)
+            session.worker.join(15)
+            self.assertFalse(session.worker.is_alive())
+            self.assertEqual(session.audio.dropped, {'mic': 0, 'system': 0})
+            self.assertEqual(session.jobs.dropped, {'mic': 0, 'system': 0})
+            self.assertEqual([row['status'] for row in session.results], ['ok'])
+            self.assertLessEqual(session.audio.limit, 10 * BLOCK)
+
 
 class JobsBoundTests(unittest.TestCase):
     def test_trim_cancels_promoted_early_job_and_preserves_disjoint_gaps(self):

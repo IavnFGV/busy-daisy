@@ -64,6 +64,18 @@ class BoundedAudio:
         self.next = dict.fromkeys(TRACKS, 0)
         self.condition = threading.Condition()
 
+    def loading(self):
+        """Nothing reads the queue while a model loads: that sound waits instead of being skipped."""
+        with self.condition:
+            self.limit += MODEL_LOAD_S * RATE
+
+    def loaded(self):
+        """Back to the usual bound plus the sound that has gathered. Returns that extra."""
+        with self.condition:
+            extra = max(self.held.values())
+            self.limit += extra - MODEL_LOAD_S * RATE
+            return extra
+
     def put(self, item):
         if self.track is None:
             track, value = item
@@ -721,6 +733,7 @@ class Session:
 
     def diarize(self):
         self.stage('speakers', 'loading')
+        self.diar_audio.loading()
         try:
             engine = (self.diar_factory() if self.diar_factory else OnlineDiarization(
                 DiarizationModels(self.settings['diarization_models'], self.settings.get('diarization_threads', 2)),
@@ -729,6 +742,7 @@ class Session:
                 if self.diar_abort.is_set():
                     return
                 self.diar_loaded = True
+                self.diar_audio.loaded()
                 self.stage('speakers', 'ready')
             while not self.diar_abort.is_set():
                 pcm = self.diar_audio.get()
@@ -1286,7 +1300,12 @@ class Session:
                 started.append(writer)
             if diar is not None:
                 diar.start()
-            vad, model = self.models if self.models is not None else self.get_models()
+            if self.models is None:
+                self.audio.loading()
+                vad, model = self.get_models()
+                self.jobs.limit += self.audio.loaded()
+            else:
+                vad, model = self.models
             self.device = getattr(model, 'device', None)
             self.events.put(('models', vad is not None and model is not None))
             analysis = threading.Thread(target=self.process_audio, name='vad', args=(
