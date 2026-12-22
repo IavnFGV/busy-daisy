@@ -26,6 +26,7 @@ public static class GardenModel
             new("HM-14", "разворачивается", "итог", "H", "unfold done", "shake"),
             new("HM-15", "итог", "складывается", "U", "галочка «Собеседники»", "fold"),
             new("HM-16", "итог", "складывается", "U", "«Разобрать, кто говорит» / кнопка «Кто говорит»", "fold"),
+            new("HM-17", "работает", "возвращается", "H", "проехал всю шкалу", "flight"),
         }));
 
     public static MotionHeroDefinition TR { get; } = new("TR",

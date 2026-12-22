@@ -6,7 +6,7 @@ using System.Windows.Media;
 namespace HandySteno.Overlay;
 
 /// <summary>
-/// When no hero is on the ready scale, only the wind moves there, and only near the hand. So the grass lies in short tiles and
+/// On the ready scale only the wind moves, near the hand, and the tractor of the check box with what is around it. So the grass lies in short tiles and
 /// every sign is a picture of its own: a frame of the breeze draws again what bends, WPF renders again that piece of the window.
 /// </summary>
 public sealed partial class GardenStrip
@@ -18,6 +18,9 @@ public sealed partial class GardenStrip
     {
         public double From, To;
         public bool Bent;
+        /// <summary>How far the tractor has changed what is drawn here: another number, another picture.</summary>
+        public Func<double>? Stage;
+        public double Painted;
         public required Action<DrawingContext> Draw;
         public void Paint() { using var dc = RenderOpen(); Draw(dc); }
         // Clicks belong to the strip: it knows where the signs rest.
@@ -26,8 +29,9 @@ public sealed partial class GardenStrip
 
     private readonly List<Tile> tiles = [];
     private bool tiled;
+    private Strip? tileStrip;
 
-    private bool Still => Embedded && ready && !FishActive && !SceneMoving && TractorFrame.State == "итог" && GardenerFrame.State is "итог" or "дома";
+    private bool Still => Embedded && ready && !FishActive && (scene.Trip || !SceneMoving) && TractorFrame.State == "итог" && GardenerFrame.State is "итог" or "дома";
 
     protected override int VisualChildrenCount => tiles.Count;
     protected override Visual GetVisualChild(int index) => tiles[index];
@@ -35,19 +39,28 @@ public sealed partial class GardenStrip
     private void PlaceTiles(Strip strip)
     {
         ClearTiles();
+        tileStrip = strip;
         int bars = barPieces.Length;
         for (int first = 0; first < bars; first += TileBars)
         {
             int from = first, to = Math.Min(bars, first + TileBars);
-            Add(new Tile { From = Left + Span * from / bars, To = Left + Span * to / bars, Draw = dc => DrawGrass(dc, strip, from, to) });
+            Add(new Tile { From = Left + Span * from / bars, To = Left + Span * to / bars, Draw = dc => DrawGrass(dc, tileStrip, from, to),
+                Stage = () => Enumerable.Range(from, to - from).Sum(i => Unit(ShakeAt(tileStrip, i))) });
         }
         foreach (var mark in marks)
         {
-            bool selected = selectedSign == hits.Count;
+            bool selected = !strip.Trip && selectedSign == hits.Count;
             Rect? bounds = null;
-            Add(new Tile { From = Left + mark.X, To = Left + mark.X, Draw = dc => bounds = DrawSign(dc, strip, mark, selected) });
-            if (bounds is { } place) hits.Add((mark, place));
+            Add(new Tile { From = Left + mark.X, To = Left + mark.X, Draw = dc => bounds = DrawSign(dc, tileStrip, mark, selected),
+                Stage = () => SignTurned(tileStrip, mark) });
+            // A sign that is being cut or grown is not there to be clicked.
+            if (!strip.Trip && bounds is { } place) hits.Add((mark, place));
         }
+        if (strip.Trip) Add(new Tile { From = Left, To = Left, Stage = () => Now, Draw = dc =>
+        {
+            DrawTrip(dc, tileStrip, HomeFrame);
+            DrawFlight(dc, tileStrip, HomeFrame);
+        } });
     }
 
     private void Add(Tile tile)
@@ -55,6 +68,7 @@ public sealed partial class GardenStrip
         tiles.Add(tile);
         AddVisualChild(tile);
         tile.Bent = Reached(tile);
+        tile.Painted = tile.Stage?.Invoke() ?? 0;
         tile.Paint();
     }
 
@@ -88,10 +102,18 @@ public sealed partial class GardenStrip
     private void Sway()
     {
         long since = BreezeBench.Current == null ? 0 : Stopwatch.GetTimestamp();
+        bool trip = tileStrip is { Trip: true };
+        if (trip)
+        {
+            var sweep = scene.Sweep;
+            tileStrip = tileStrip! with { Sweep = sweep.Progress, Speakers = sweep.State != "скрыт" };
+        }
         foreach (var tile in tiles)
         {
             bool bent = Reached(tile);
-            if (bent || tile.Bent) tile.Paint();
+            double stage = trip ? tile.Stage?.Invoke() ?? 0 : tile.Painted;
+            if (bent || tile.Bent || stage != tile.Painted) tile.Paint();
+            tile.Painted = stage;
             tile.Bent = bent;
         }
         BreezeBench.Current?.Painted(since);
