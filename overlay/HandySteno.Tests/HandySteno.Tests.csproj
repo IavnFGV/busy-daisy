@@ -81,5 +81,6 @@
     <Compile Include="..\HandySteno.Overlay\UpdateWork.cs" Link="UpdateWork.cs" />
     <Compile Include="..\HandySteno.Overlay\CardMorph.cs" Link="CardMorph.cs" />
     <Compile Include="..\HandySteno.Overlay\TaskbarButtonChoice.cs" Link="TaskbarButtonChoice.cs" />
+    <Compile Include="..\HandySteno.Overlay\TaskbarIdentity.cs" Link="TaskbarIdentity.cs" />
   </ItemGroup>
 </Project>
