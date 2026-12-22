@@ -133,6 +133,7 @@ public sealed partial class GardenStrip
         if (!IsVisible || SignMenuOpen) return;
         if (!Ctrl) escapeZoom = false;
         var p = e.GetPosition(this);
+        Blow(p);
         if (zoomDragging)
         {
             ShowSignTip(null);
@@ -382,6 +383,8 @@ public sealed partial class GardenStrip
         double ground = box.Bottom;
         double Map(double t) => box.Left + width * (fish ? zoom.Warp(t) : zoom.LoupeFraction(t));
         double Size(double t) => fish ? zoom.SignSize(t) : zoom.LoupeSize;
+        double hand = fish ? pointerX : Map(cursorTime);
+        double Air(double x) => breeze.At(x - hand, x, fish ? BreezeRadius : BreezeRadius * 1.4);
         for (double x = box.Left; x <= box.Right; x += fish ? 2 : 3)
         {
             double fraction = (x - box.Left) / width;
@@ -394,7 +397,7 @@ public sealed partial class GardenStrip
             double magnification = Math.Min(1.6, Size(t));
             double height = model.Peak(index) * 20 * magnification;
             if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
-            else Line(dc, brush, Math.Round(1.4 * magnification, 1), new(x, ground), new(x, ground - height));
+            else Blade(dc, brush, Math.Round(1.4 * magnification, 1), x, ground, height, 0, Air(x));
         }
         if (!showSpeakers) return;
         EnsureLayout();
@@ -409,10 +412,7 @@ public sealed partial class GardenStrip
             double x = box.Left + mark.X;
             double size = Size(mark.Start);
             double y = ground - 28 - (twoRows ? mark.Level * step : 0);
-            Line(dc, mark.Speaker is { } id ? ColorFor(id) : Muted, .8, new(x, ground), new(x, mark.Speaker == null ? y + 7.5 * size : y));
-            dc.PushTransform(new ScaleTransform(size, size, x, y));
-            DrawMark(dc, mark, x, y, 1, stem: false);
-            dc.Pop();
+            DrawStanding(dc, mark, x, ground, y, size, 1, Air(x));
             targets.Add((mark, new Rect(x - 9 * size, y - 9 * size, 18 * size, 18 * size)));
         }
     }

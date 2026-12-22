@@ -930,6 +930,19 @@ window.MOTION = {
      "time": null,
      "off": "это и есть",
      "status": "garden-wpf"
+    },
+    {
+     "id": "FU-7",
+     "from": "итог",
+     "to": "итог",
+     "cause": {
+      "kind": "U",
+      "event": "указатель у шкалы",
+      "text": "ветерок: травинки гнутся вслед за рукой и качаются, ближе и быстрее — сильнее; то же в лупе и «рыбьем глазе». Остановилась рука — затихает (#163)"
+     },
+     "time": "breeze",
+     "off": "без качания",
+     "status": "есть"
     }
    ],
    "part": "tractor"
@@ -1969,6 +1982,19 @@ window.MOTION = {
      "off": "итог.серый",
      "status": "нет",
      "decision": "D-GD-4"
+    },
+    {
+     "id": "ZN-11",
+     "from": "итог",
+     "to": "итог",
+     "cause": {
+      "kind": "U",
+      "event": "указатель у шкалы",
+      "text": "ветерок: головка знака качается на стебле вместе с травой; щёлкать по-прежнему там, где знак стоит (#163)"
+     },
+     "time": "breeze",
+     "off": "без качания",
+     "status": "есть"
     }
    ],
    "part": "gardener"
@@ -4654,6 +4680,13 @@ window.MOTION = {
    "s": 1.6,
    "where": "GardenStrip.Drawing.cs:85 (README: ≈1 с на всю ширину)",
    "question": "1 с из README или 1,6 из кода?",
+   "part": "gardener"
+  },
+  {
+   "id": "breeze",
+   "s": 1.0,
+   "where": "Breeze.cs",
+   "question": null,
    "part": "gardener"
   },
   {

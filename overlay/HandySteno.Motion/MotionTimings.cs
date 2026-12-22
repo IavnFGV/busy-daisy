@@ -31,6 +31,7 @@ public static class MotionTimings
             ["failed_fade"] = 0.45,
             ["plant"] = 0.15,
             ["grass_shake"] = 0.45,
+            ["breeze"] = 1,
             ["tr_catchup"] = 1.65,
             ["agro_flight"] = 0.7,
             ["agro_morph"] = 0.45,
