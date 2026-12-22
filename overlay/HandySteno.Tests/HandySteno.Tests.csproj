@@ -13,6 +13,7 @@
     <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />
     <Compile Include="..\HandySteno.Overlay\Palettes.cs" Link="Palettes.cs" />
     <Compile Include="..\HandySteno.Overlay\ScaleZoom.cs" Link="ScaleZoom.cs" />
+    <Compile Include="..\HandySteno.Overlay\GrassPlan.cs" Link="GrassPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenLayout.cs" Link="GardenLayout.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenData.cs" Link="GardenData.cs" />
     <Compile Include="..\HandySteno.Overlay\GardenHomeMotion.cs" Link="GardenHomeMotion.cs" />

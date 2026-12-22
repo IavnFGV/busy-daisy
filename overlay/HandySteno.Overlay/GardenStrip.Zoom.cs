@@ -6,6 +6,7 @@ using System.Windows.Documents;
 using System.Windows.Input;
 using System.Windows.Media;
 using HandySteno.Client;
+using HandySteno.Motion;
 
 namespace HandySteno.Overlay;
 
@@ -23,9 +24,20 @@ public sealed partial class GardenStrip
     internal event Action? ZoomChanged;
     internal Action<double>? ZoomSeek { get; set; }
     internal Action<double>? ZoomPreview { get; set; }
-    internal double PlaybackTime { get; set; }
+    private double playbackTime;
+    internal double PlaybackTime
+    {
+        get => playbackTime;
+        set
+        {
+            if (playbackTime == value) return;
+            playbackTime = value;
+            MowTo(X(value));
+        }
+    }
     private bool Fish => (Application.Current as App)?.Options.ScaleZoomMode == "fisheye";
     private ScaleZoom? CurrentZoom => zoomCenter is double center && model.Duration > 0 ? new(model.Duration, center, zoomWindow, zoomMotion) : null;
+    internal bool Measured => model.Duration > 0;
     internal bool FishActive => Fish && CurrentZoom != null;
     internal double ScaleFraction(double time) => FishActive ? CurrentZoom!.Warp(time) : model.Duration > 0 ? Math.Clamp(time / model.Duration, 0, 1) : 0;
     internal const string FrozenZoomHint = "Картинка замерла: щелчок — перемотка, по ромашке или вопросу — собеседник. Отпустите Ctrl — снова по шкале";
@@ -400,23 +412,32 @@ public sealed partial class GardenStrip
         double hand = fish ? pointerX : Map(cursorTime);
         double knob = Map(PlaybackTime);
         double Air(double x) => Both(x, hand, knob, fish ? BreezeRadius : BreezeRadius * 1.4);
-        for (double x = box.Left; x <= box.Right; x += fish ? 2 : 3)
+        EnsureLayout();
+        // The blades of the scale at their own times, with more of them between where the zoom gives room.
+        int bars = barPieces.Length;
+        double Place(double fraction) => Map(fraction * model.Duration);
+        int first = fish ? 0 : Math.Max(0, (int)(zoom.Start / model.Duration * bars));
+        int last = fish ? bars - 1 : Math.Min(bars - 1, (int)(zoom.End / model.Duration * bars));
+        Dictionary<double, SignFrame>? signs = ReadyVoice == null ? RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS) : null;
+        for (int bar = first; bar <= last; bar++)
         {
-            double fraction = (x - box.Left) / width;
-            double t = fish ? zoom.Unwarp(fraction) : zoom.Start + fraction * zoom.Window;
-            if (t < 0 || t > model.Duration) continue;
-            int index = Math.Clamp((int)(t / model.Duration * GardenData.Count), 0, GardenData.Count - 1);
-            if (index >= model.Received) continue;
-            int? voice = ReadyVoice != null ? ReadyVoice(t)
-                : model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t) is { } piece ? piece.Speaker ?? piece.SureVoice : null;
-            var brush = ColorFor(voice);
-            double magnification = Math.Min(1.6, Size(t));
-            double height = model.Peak(index) * 20 * magnification;
-            if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
-            else Blade(dc, brush, Math.Round(1.4 * magnification, 1), x, ground, height, 0, Air(x));
+            double room = Place((bar + 1.0) / bars) - Place((double)bar / bars);
+            if (!GrassPlan.Shown(bar, room)) continue;
+            int split = GrassPlan.Split(room);
+            for (int part = 0; part < split; part++)
+            {
+                double fraction = (bar + (part + .5) / split) / bars;
+                double x = Place(fraction);
+                int index = PeakAt(fraction);
+                if (x < box.Left || x > box.Right || index >= model.Received) continue;
+                double t = fraction * model.Duration;
+                var brush = signs != null ? BarBrush(bar, ready, signs) : ColorFor(split == 1 ? barVoices[bar] : ReadyVoice!(t));
+                double magnification = Math.Min(1.6, Size(t));
+                double tip = model.Peak(index) * 20 * magnification;
+                Grow(dc, brush, x, ground, tip, Lean(bar + part - split / 2, tip) * magnification, Air(x), magnification, knob - x);
+            }
         }
         if (!showSpeakers) return;
-        EnsureLayout();
         double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
         double step = 12 + 6 * largest;
         bool twoRows = box.Height - 32 - 5 * largest >= step;
@@ -436,12 +457,6 @@ public sealed partial class GardenStrip
 
     private void DrawFish(DrawingContext dc, ScaleZoom zoom)
     {
-        if (Embedded)
-        {
-            double played = Left + Span * zoom.Warp(PlaybackTime);
-            Line(dc, (Brush)FindResource("Line"), 4, new(Left, 99), new(Left + Span, 99));
-            if (played > Left) Line(dc, Accent, 4, new(Left, 99), new(played, 99));
-        }
         DrawZoomScale(dc, zoom, new Rect(Left, 22, Span, 87), true, hits);
         double x = Left + Span * zoom.Warp(cursorTime);
         dc.PushOpacity(.55);
