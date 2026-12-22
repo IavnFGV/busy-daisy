@@ -379,9 +379,9 @@ public sealed class GardenSceneTests
         Assert.All(scene.Heroes, hero => Assert.Equal("итог", hero.State));
         Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").PositionSeconds);
     }
-    private static void Speakers(GardenScene scene, string state, WorkSpeakerPiece[] added, WorkSpeakerPiece[]? revised = null)
+    private static void Speakers(GardenScene scene, string state, WorkSpeakerPiece[] added, WorkSpeakerPiece[]? revised = null, string? reason = null)
     {
-        scene.Apply(new WorkUpdate(new WorkJob("demo", "speakers", state, null, 0, 0, 100, 1, [], [], added), null, [], [], added, revised));
+        scene.Apply(new WorkUpdate(new WorkJob("demo", "speakers", state, reason, 0, 0, 100, 1, [], [], added), null, [], [], added, revised));
     }
 
     [Fact]
@@ -452,5 +452,47 @@ public sealed class GardenSceneTests
         Assert.Equal("итог", Assert.Single(scene.Signs).Motion.State);
         scene.ToggleSpeakers(false);
         Assert.Equal("скрыт", Hero(scene, "ZN").State);
+    }
+
+    private static List<string> Way(GardenScene scene, double from, double to)
+    {
+        var states = new List<string>();
+        for (var at = from; at <= to; at += .02)
+        {
+            scene.Advance(at);
+            var state = Hero(scene, "GD").State;
+            if (states.LastOrDefault() != state) states.Add(state);
+        }
+        return states;
+    }
+
+    [Fact]
+    public void GardenerOfReadyRecordingFliesFromHisButtonAndBack()
+    {
+        var scene = Ready();
+        WorkSpeakerPiece[] pieces = [new(0, 50, 1, null, WorkSigns.Sure), new(50, 100, 2, null, WorkSigns.Sure)];
+        Speakers(scene, "working", pieces);
+        Assert.Equal(["складывается", "летит", "превращается", "работает.идёт"], Way(scene, .02, 1.6).Take(4));
+        // He stays while the work goes on, however long nothing new comes.
+        Assert.StartsWith("работает.", Way(scene, 1.62, 30)[^1]);
+        Speakers(scene, "done", [], pieces);
+        var back = Way(scene, 30.02, 40);
+        Assert.Equal(["возвращается", "улетает", "раскрывается", "итог"], back.TakeLast(4));
+        Assert.Equal("итог", Home(scene));
+    }
+
+    [Fact]
+    public void StoppedGardenerGoesHomeAndOutAgain()
+    {
+        var scene = Ready();
+        Speakers(scene, "working", []);
+        scene.Advance(2);
+        Speakers(scene, "skipped", [], reason: "stopped");
+        Assert.Null(scene.Message);
+        Assert.Contains("улетает", Way(scene, 2.02, 2.8));
+        Speakers(scene, "working", []);
+        var states = Way(scene, 2.82, 6);
+        Assert.Contains("складывается", states);
+        Assert.StartsWith("работает.", states[^1]);
     }
 }

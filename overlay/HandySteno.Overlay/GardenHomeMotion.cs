@@ -24,4 +24,15 @@ internal static class GardenHomeMotion
         _ => new(GardenHomePlace.Scene, 1, 0)
     };
 
+    /// <summary>The gardener of a ready recording: he lives in the button «Кто говорит».</summary>
+    internal static GardenHomeFrame Gardener(HeroFrame frame) => frame.State switch
+    {
+        "складывается" => new(GardenHomePlace.Leaving, frame.Progress, 0),
+        "летит" => new(GardenHomePlace.Leaving, 1, frame.Progress),
+        "улетает" => new(GardenHomePlace.Returning, 1, frame.Progress),
+        "раскрывается" => new(GardenHomePlace.Returning, 1 - frame.Progress, 1),
+        // For one changed sign he still runs in from the edge of the scale.
+        "дома" or "итог" or "работает.меняет" => new(GardenHomePlace.Home, 0, 0),
+        _ => new(GardenHomePlace.Scene, 1, 0)
+    };
 }

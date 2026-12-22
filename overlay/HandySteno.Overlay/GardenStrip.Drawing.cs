@@ -201,7 +201,8 @@ public sealed partial class GardenStrip
                 }
             }
             var gd = GardenerFrame;
-            if (gd.TransitionId == "GD-18" && gd.Progress < 1 || gd.State.StartsWith("работает.") || gd.State is "ждёт" or "превращается" or "летит" or "возвращается")
+            if (gd.TransitionId is "GD-4" or "GD-14" or "GD-15" or "GD-16" or "GD-22" or "GD-23" && ready) DrawGardenerWay(dc, gd, now);
+            else if (gd.TransitionId == "GD-18" && gd.Progress < 1 || gd.State.StartsWith("работает.") || gd.State is "ждёт" or "превращается" or "летит" or "возвращается")
             {
                 string? mood = model.Pieces.LastOrDefault(p => p.StartS <= gardener)?.Sign;
                 var pose = gd.State == "работает.думает" ? GardenerPose.Think : gd.State is "работает.сажает" or "работает.пересаживает" or "работает.меняет" ? GardenerPose.Dig : GardenerPose.Stand;
@@ -376,10 +377,38 @@ public sealed partial class GardenStrip
         }
     }
 
+    /// <summary>From the button «Кто говорит» to the scale and back: a daisy flies, on the ground it is the gardener.</summary>
+    private void DrawGardenerWay(DrawingContext dc, HeroFrame gd, double now)
+    {
+        var ground = new Point(X(gardener), Ground - 9);
+        if (gd.State is "летит" or "улетает")
+        {
+            if (GardenerHome?.Invoke() is not Point house) return;
+            if (gd.State == "летит") DrawHomeFlight(dc, house, ground, gd.Progress, 16);
+            else DrawHomeFlight(dc, ground, house, gd.Progress, 24);
+            return;
+        }
+        double man = Ease(gd.State == "превращается" ? gd.Progress : 1 - gd.Progress);
+        if (man < 1)
+        {
+            dc.PushOpacity(1 - man);
+            dc.PushTransform(new ScaleTransform(1 - .5 * man, 1 - .5 * man, ground.X, ground.Y));
+            DrawHomeRing(dc, ground, Accent);
+            dc.Pop();
+            dc.Pop();
+        }
+        if (man <= 0) return;
+        dc.PushOpacity(man);
+        dc.PushTransform(new ScaleTransform(.5 + .5 * man, .5 + .5 * man, ground.X, Ground));
+        Walker(dc, ground.X, Ground, now, true, WorkSigns.Sure);
+        dc.Pop();
+        dc.Pop();
+    }
+
     private void DrawFlight(DrawingContext dc, Strip s, HeroFrame hm)
     {
         var state = GardenHomeMotion.At(hm);
-        if (Home?.Invoke() is not Point house || !state.Away || state.Place is not (GardenHomePlace.Leaving or GardenHomePlace.Returning)) return;
+        if ((gardenerTrip ? GardenerHome : Home)?.Invoke() is not Point house || !state.Away || state.Place is not (GardenHomePlace.Leaving or GardenHomePlace.Returning)) return;
         // On the grass the tractor stands lower than on the ribbon.
         Point start = new(Left, s.Trip ? Ground + 4 : Ground - 9);
         Point end = hm.TransitionId == "HM-17" ? new(Left + Span, Ground + 4)

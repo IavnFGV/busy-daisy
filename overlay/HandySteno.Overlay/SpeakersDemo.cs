@@ -18,7 +18,7 @@ internal sealed partial class RecordingsDemo
         Directory.CreateDirectory(shots!);
         async Task Until(Func<bool> done) { for (var i = 0; i < 200 && !done(); i++) await Task.Delay(30); await Task.Delay(150); }
         void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        void Work(string state, double? at, double[]? starts = null) => core.Say(new { type = "work", work = new { call = Unsplit, job = "speakers", state, reason = (string?)null, queue = 0, at_s = at, duration_s = 95.0, seq = ++voicesSeq,
+        void Work(string state, double? at, double[]? starts = null, string? why = null) => core.Say(new { type = "work", work = new { call = Unsplit, job = "speakers", state, reason = why, queue = 0, at_s = at, duration_s = 95.0, seq = ++voicesSeq,
             add = starts == null ? null : new { speakers = starts.Select((s, i) => new { start_s = s, end_s = s + 10, speaker = i % 2 + 1, sign = "sure" }).ToArray() } } });
         var player = window.Player;
         window.Width = 900;
@@ -42,7 +42,15 @@ internal sealed partial class RecordingsDemo
         await Until(() => listened != null);
         CheckReading(listened == Unsplit && player.People == null, "Первое нажатие запускает разбор, окошка нет");
         listened = null;
+        Work("queued", null);
+        await Until(() => player.WhoText.Text == "Ждёт");
         Work("working", 0);
+        var way = System.Diagnostics.Stopwatch.StartNew();
+        foreach (var (at, n) in new[] { 150, 400, 600, 800, 1000, 1300 }.Select((at, n) => (at, n)))
+        {
+            await Task.Delay(Math.Max(1, at - (int)way.ElapsedMilliseconds));
+            DemoSnapshot.Save(window, Path.Combine(shots!, $"out-{n}.png"));
+        }
         Work("working", 40, [0, 10, 20, 30]);
         await Until(() => player.WhoText.Text == "42 %");
         await Task.Delay(1500);
@@ -52,7 +60,22 @@ internal sealed partial class RecordingsDemo
         await Until(() => player.People != null);
         CheckReading(player.People != null && listened == null, "Второе нажатие открывает окошко и ничего не запускает");
         Shot("working");
+        Click(player.People!.StopButton);
+        await Until(() => commands.Any(text => text.Contains("pause_file")));
+        Work("skipped", 40, why: "stopped");
+        await Until(() => player.WhoText.Text == "Кто говорит");
+        CheckReading(commands.Any(text => text.Contains("pause_file")) && player.Garden.Status == "", "«Стоп» останавливает разбор, лишних слов под шкалой нет");
+        commands.Clear();
+        await Task.Delay(1600);
+        Work("working", 40);
+        await Task.Delay(1500);
         Work("done", 95);
+        way.Restart();
+        foreach (var (at, n) in new[] { 100, 250, 400, 600, 750, 950 }.Select((at, n) => (at, n)))
+        {
+            await Task.Delay(Math.Max(1, at - (int)way.ElapsedMilliseconds));
+            DemoSnapshot.Save(window, Path.Combine(shots!, $"back-{n}.png"));
+        }
         split = true;
         core.Say(new { type = "session_started", session = Session(Unsplit) });
         await Until(() => client.Speakers.Count == 3);

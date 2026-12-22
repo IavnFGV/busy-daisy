@@ -15,6 +15,8 @@
                 <TextBlock Text="Кто говорит" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <DockPanel x:Name="Work" DockPanel.Dock="Top" Margin="14,4,14,10" Visibility="Collapsed">
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="Стоп" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"
+                        ToolTip="Перестать разбирать. Прежние собеседники останутся."/>
                 <ContentControl x:Name="WorkSign" Width="60" Height="60" Focusable="False" Margin="0,0,12,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="WorkShare" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>

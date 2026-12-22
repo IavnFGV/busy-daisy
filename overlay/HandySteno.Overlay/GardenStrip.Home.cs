@@ -13,12 +13,21 @@ public sealed partial class GardenStrip
         set { home = value; ClipToBounds = value == null; }
     }
     internal event Action? LeftHome, CameHome;
-    internal event Action<GardenHomeFrame>? HomeChanged;
-    private GardenHomeFrame homeFrame;
+    internal event Action<GardenHomeFrame>? HomeChanged, GardenerHomeChanged;
+    /// <summary>The gardener in the button «Кто говорит»; null when there is no such button.</summary>
+    internal Func<Point?>? GardenerHome { get; set; }
+    private GardenHomeFrame homeFrame, tripFrame;
+    // The check box: whoever drives out for it goes from his own button and back to it.
+    private bool gardenerTrip;
     private void UpdateHome()
     {
         if (Home == null) return;
         var next = GardenHomeMotion.At(HomeFrame);
+        if (tripFrame.Place == GardenHomePlace.Home && next.Place != GardenHomePlace.Home)
+            gardenerTrip = scene.Trip && scene.Sweep.State == "скрыт" && GardenerHome?.Invoke() != null;
+        tripFrame = next;
+        GardenerHomeChanged?.Invoke(gardenerTrip && next.Place != GardenHomePlace.Home ? next : GardenHomeMotion.Gardener(GardenerFrame));
+        if (gardenerTrip) next = default;
         bool wasAway = homeFrame.Away;
         homeFrame = next;
         if (!wasAway && next.Away) LeftHome?.Invoke();

@@ -15,8 +15,12 @@ internal static class DanceShape
     private readonly record struct Point(double X, double Y);
     private sealed record Line(int Rays, params Point[] Points);
 
+    /// <summary>Which rays are the friend; the rest are the gardener with the daisy.</summary>
+    public static bool Friend(int ray) => ray >= Petals + Body / 2 && ray < Petals + Body;
+
     /// <summary>The petals, both people, the handle last. The left one is the gardener.</summary>
-    public static RayStroke[] Frame(double time)
+    /// <param name="think">The friend, left alone, holds his chin.</param>
+    public static RayStroke[] Frame(double time, bool think = false)
     {
         var t = (time % Seconds + Seconds) % Seconds;
         const double half = Seconds / 2;
@@ -51,6 +55,13 @@ internal static class DanceShape
             Point Knee(double foot, double bend) => new((hip.X + foot) / 2 + dir * (bend + .6 * dip), (hip.Y + Ground) / 2 - .02);
             var other = new Point(shoulder.X - dir * (.2 + .14 * go + .06 * proud), shoulder.Y + .36 - .34 * go - .22 * proud);
             var elbow = new Point((shoulder.X + hand.X) / 2 - dir * .02, (shoulder.Y + hand.Y) / 2 + .16 * (1 - go) + .03);
+            if (s > 0 && think)
+            {
+                Point chin = new(head.X + dir * .13, head.Y + .2), prop = new(hip.X + dir * .2, hip.Y - .22);
+                hand = chin;
+                elbow = new(prop.X + dir * .06, prop.Y + .06);
+                other = prop;
+            }
             const double r = .17, k = r / 2.6;
             lines.Add(new(5, Enumerable.Range(0, 41).Select(i => Math.Tau * i / 40)
                 .Select(a => new Point(head.X + r * Math.Cos(a), head.Y + r * Math.Sin(a))).ToArray()));

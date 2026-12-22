@@ -21,8 +21,8 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     }
     private readonly SortedDictionary<double, Sign> signs = new();
     private readonly Queue<double> replant = new();
-    private bool ready, finished, busy, failed, requested, visible = true;
-    private double lastPieces, now, limit, duration;
+    private bool ready, finished, busy, failed, skipped, requested, again, visible = true;
+    private double now, limit, duration;
     private double returnFrom;
     private double? activeReplant;
     private IReadOnlySet<double>? stops;
@@ -31,7 +31,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     public HeroFrame Ribbon => ribbon.Frame(now) with { Signs = Signs };
     public bool HeroesMoving => gardener.Progress(now) < 1 || ribbon.Progress(now) < 1;
     public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now), s.Fresh, s.Gone)).ToArray();
-    public bool Moving => gardener.State.StartsWith("работает.") && (gardener.State != "работает.думает" || ready && requested) || !gardener.Complete(now) || !ribbon.Complete(now) || signs.Values.Any(s => !s.Motion.Complete(now));
+    public bool Moving => gardener.State.StartsWith("работает.") && gardener.State != "работает.думает" || !gardener.Complete(now) || !ribbon.Complete(now) || signs.Values.Any(s => !s.Motion.Complete(now));
     public double NextEnd => signs.Values.Select(s => s.Motion.LastEnd).Append(gardener.LastEnd).Append(ribbon.LastEnd).Where(t => t > now).DefaultIfEmpty(double.PositiveInfinity).Min();
 
     public void OpenReady(IEnumerable<WorkSpeakerPiece> pieces, double length)
@@ -71,22 +71,24 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     {
         if (!ready || requested) return;
         requested = true;
-        finished = failed = busy = false;
+        finished = failed = busy = skipped = again = false;
         gardener.Position = 0;
         gardener.Reconcile("дома", now);
-        lastPieces = now;
     }
 
     public void Apply(WorkUpdate update, bool animate)
     {
         var work = update.Work;
         if (ready && work.State == "working" && !requested) Find();
+        // Asked once more while he is on his way home: he gets there first and goes out again.
+        else if (ready && work.State == "working" && gardener.State is "возвращается" or "улетает" or "раскрывается") again = true;
         bool wasBusy = busy;
         busy = work.State == "skipped" && work.Reason == "busy";
         failed = work.State == "failed";
-        finished = work.State == "done";
+        skipped = work.State == "skipped" && !busy;
+        finished = work.State == "done" || skipped;
         foreach (var piece in update.AddedSpeakers) Add(piece);
-        if (update.AddedSpeakers.Count > 0) { lastPieces = now; Choose(); }
+        if (update.AddedSpeakers.Count > 0) Choose();
         if (update.RevisedSpeakers is { } revised) Revise(revised);
         if (animate && gardener.State == "итог") StartReadyEdit();
         if (!animate) { Settle(); return; }
@@ -229,18 +231,26 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         switch (gardener.State)
         {
             case "превращается": gardener.Take(3, now); return;
+            case "складывается": gardener.Take(22, now); return;
             case "летит": gardener.Take(4, now); return;
             case "работает.сажает": gardener.Take(6, now); return;
             case "работает.меняет": gardener.Take(20, now); StartReadyEdit(); return;
+            case "возвращается" when ready: gardener.Take(23, now); return;
             case "возвращается":
                 gardener.Take(18, now); requested = false; return;
+            case "улетает": gardener.Take(24, now); return;
+            case "раскрывается":
+                gardener.Take(25, now);
+                requested = false;
+                if (again) { Find(); gardener.Take(2, now); }
+                return;
             case "дома" when finished: gardener.Reconcile("итог", now); return;
         }
         if (gardener.State is "дома" or "итог") return;
         double end = signs.Values.Select(s => s.Piece.EndS).DefaultIfEmpty(0).Max();
         double target = Math.Min(limit, end);
         if (gardener.State == "ждёт" && (target > gardener.Position || finished && target >= end)) gardener.Take(10, now);
-        if (gardener.State == "работает.думает" && (target > gardener.Position || finished || ready && now - lastPieces >= MotionTimings.Seconds("sow_idle"))) gardener.Take(8, now);
+        if (gardener.State == "работает.думает" && (target > gardener.Position || finished)) gardener.Take(8, now);
         if (gardener.State == "работает.пересаживает")
         {
             if (activeReplant is double active && signs[active].Motion.State != "итог") return;
@@ -257,6 +267,12 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         }
         if (gardener.State != "работает.идёт") return;
         var unplanted = signs.Values.FirstOrDefault(s => s.Motion.State == "нет" && s.Piece.StartS <= target && IsStop(s.Piece.StartS));
+        if (skipped)
+        {
+            if (replant.Count > 0) gardener.Take(13, now);
+            else Return(16);
+            return;
+        }
         double stop = unplanted == null ? target : Math.Min(target, unplanted.Piece.StartS);
         gardener.Position = Math.Min(stop, gardener.Position + duration * .4 * dt);
         if (unplanted != null && gardener.Position >= unplanted.Piece.StartS)
@@ -269,7 +285,6 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
             if (replant.Count > 0) gardener.Take(13, now);
             else Return(14);
         }
-        else if (ready && now - lastPieces >= MotionTimings.Seconds("sow_idle")) Return(16);
         else if (limit < end) gardener.Take(9, now);
         else gardener.Take(7, now);
     }
