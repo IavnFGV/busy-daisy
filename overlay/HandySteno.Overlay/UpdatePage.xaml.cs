@@ -112,7 +112,7 @@ public partial class UpdatePage : UserControl
         DownloadButton.Content = !canInstall ? "Скачать в браузере" : busy() ? "Поставить после звонка"
             : verified != null ? "Перезапустить" : selected != null ? "Продолжить" : "Обновить";
         Show(CancelButton, transfer != null || deferred && verified != null);
-        Show(ManualButton, canInstall && (available || selected != null));
+        Show(ManualButton, UpdateWork.OffersBrowser(canInstall, available || selected != null, installing));
         Show(ProgressPanel, selected != null && !restartRing);
         CheckButton.IsEnabled = !active && updates.State != UpdateState.Checking;
         Amounts.Text = progress.Total is > 0 and var total
