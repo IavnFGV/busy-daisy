@@ -3,6 +3,7 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Media;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
@@ -22,11 +23,15 @@ public partial class PlayerBar : UserControl
     private int demoGardenCursor;
     private readonly GardenFeed gardenFeed = new();
     private bool gardenLive, workSubscribed, gardenFeedReady;
+    private string? previewKey;
+    private string? previewShownKey;
+    private int previewSerial;
     public GardenStrip Garden => GardenView;
 
     public PlayerBar()
     {
         InitializeComponent();
+        VideoSign.State = new RaySignState { Form = RaySignForm.Camera, Count = 12, Quiet = true };
         Garden.Embedded = true;
         Garden.ZoomSeek = time => { dragging = false; listening?.Go(time); };
         Garden.ZoomPreview = time =>
@@ -53,22 +58,41 @@ public partial class PlayerBar : UserControl
         Seek.MouseLeave += (_, _) => ToolTipService.SetIsEnabled(Seek, true);
         IsVisibleChanged += (_, _) =>
         {
+            if (!IsVisible) { Garden.HideAllFrames(); ResetVideoPreview(); }
             if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
             if (listening != null) Draw();
         };
+        void FocusShift()
+        {
+            if (Seek.IsKeyboardFocusWithin || Garden.IsKeyboardFocusWithin) Garden.ShowKeyboardFrame();
+            else Garden.HideKeyboardFrame();
+        }
+        Garden.GotKeyboardFocus += (_, _) => FocusShift();
+        Garden.LostKeyboardFocus += (_, _) => FocusShift();
+        Seek.GotKeyboardFocus += (_, _) => FocusShift();
+        Seek.LostKeyboardFocus += (_, _) => FocusShift();
         Loaded += (_, _) => SubscribeWork(true);
         Unloaded += (_, _) => SubscribeWork(false);
-        Seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) => dragging = true));
+        Seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
+        {
+            dragging = true;
+            Garden.HoldFrame(true);
+        }));
         Seek.AddHandler(Thumb.DragCompletedEvent, new DragCompletedEventHandler((_, _) =>
         {
             dragging = false;
+            Garden.HoldFrame(false);
             listening.Go(Seek.Value);
+            UpdateVideoPreview(Seek.Value);
         }));
     }
 
     internal void Use(Listening value, CallClient call, bool showVideo = true)
     {
         (listening, client) = (value, call);
+        Garden.HideAllFrames();
+        Garden.UseFrames(null, null);
+        ResetVideoPreview();
         Garden.SpeakerFeed = listening.SpeakerFeed;
         videoButton = showVideo;
         listening.Changed += Draw;
@@ -115,7 +139,9 @@ public partial class PlayerBar : UserControl
     {
         if (!IsVisible) return;
         var choice = listening.Choice;
-        VideoButton.Visibility = videoButton && listening.HasVideo ? Visibility.Visible : Visibility.Collapsed;
+        var showVideo = videoButton && listening.HasVideo;
+        VideoButton.Visibility = showVideo ? Visibility.Visible : Visibility.Collapsed;
+        if (!showVideo) ResetVideoPreview();
         UpdateGardenState();
         Controls.Visibility = Visibility.Visible;
         PlayButton.IsEnabled = choice.Playable;
@@ -124,6 +150,7 @@ public partial class PlayerBar : UserControl
         ToolTipService.SetShowOnDisabled(PlayButton, true);
         DrawSeams();
         DrawGarden();
+        Garden.UseFrames(listening.HasVideo && !client.Project ? client.Frames : null, client.Folder);
         var playing = listening.Playing;
         PlayText.Text = playing ? "Пауза" : "Слушать";
         Glyph.Playing = playing;
@@ -241,6 +268,8 @@ public partial class PlayerBar : UserControl
             placing = false;
         }
         UpdateKnob();
+        UpdateVideoPreview(dragging ? Seek.Value : position);
+        Garden.RefreshKeyboardFrame();
         AutomationProperties.SetItemStatus(Seek, CallTime.Format(position));
         var now = PlayerPlan.Voice(client.Feed, position);
         if (now != voice)
@@ -274,7 +303,74 @@ public partial class PlayerBar : UserControl
     private void Moved(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
         if (placing) return;
-        if (dragging) NowText.Text = CallTime.Format(e.NewValue);
+        if (dragging)
+        {
+            NowText.Text = CallTime.Format(e.NewValue);
+            UpdateVideoPreview(e.NewValue);
+        }
         else listening.Go(e.NewValue);
+    }
+
+    private void ResetVideoPreview()
+    {
+        previewSerial++;
+        previewKey = null;
+        previewShownKey = null;
+        VideoImage.Source = null;
+        VideoPreview.Visibility = Visibility.Collapsed;
+        VideoText.Visibility = Visibility.Visible;
+    }
+
+    internal string FramePreviewState => VideoPreview.Visibility == Visibility.Visible ? "кадр"
+        : VideoButton.Visibility == Visibility.Visible ? "надпись" : "скрыто";
+
+    internal bool FramePreviewReadyAt(double time)
+    {
+        if (client == null || previewShownKey == null || VideoPreview.Visibility != Visibility.Visible) return false;
+        var frame = FramePlan.Nearest(client.Project ? null : client.Frames, time);
+        return frame != null && previewShownKey == (client.Folder ?? "") + "\n" + frame.File;
+    }
+
+    private void UpdateVideoPreview(double time)
+    {
+        if (client == null || listening == null || VideoButton.Visibility != Visibility.Visible) return;
+        var folder = client.Folder;
+        var frame = FramePlan.Nearest(client.Project ? null : client.Frames, time);
+        if (frame == null || string.IsNullOrWhiteSpace(folder))
+        {
+            if (previewKey == null) return;
+            previewSerial++;
+            previewKey = null;
+            previewShownKey = null;
+            VideoImage.Source = null;
+            VideoPreview.Visibility = Visibility.Collapsed;
+            VideoText.Visibility = Visibility.Visible;
+            return;
+        }
+        var key = folder + "\n" + frame.File;
+        if (key == previewKey) return;
+        previewKey = key;
+        var serial = ++previewSerial;
+        _ = LoadPreviewAsync(serial, key, folder, frame);
+    }
+
+    private async Task LoadPreviewAsync(int serial, string key, string folder, RecordingFrame frame)
+    {
+        ImageSource? picture;
+        try { picture = await FrameCache.Shared.Load(folder, frame); }
+        catch (Exception error) when (error is not OutOfMemoryException) { picture = null; }
+        if (serial != previewSerial) return;
+        if (picture == null)
+        {
+            previewShownKey = null;
+            VideoImage.Source = null;
+            VideoPreview.Visibility = Visibility.Collapsed;
+            VideoText.Visibility = Visibility.Visible;
+            return;
+        }
+        previewShownKey = key;
+        VideoImage.Source = picture;
+        VideoPreview.Visibility = Visibility.Visible;
+        VideoText.Visibility = Visibility.Collapsed;
     }
 }

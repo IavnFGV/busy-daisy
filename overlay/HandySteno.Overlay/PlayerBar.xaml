@@ -71,7 +71,28 @@
     <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="12,0">
         <StackPanel>
             <DockPanel>
-                <Button x:Name="VideoButton" DockPanel.Dock="Right" Content="Видео" Click="OpenVideo" FontSize="13" Visibility="Collapsed"/>
+                <Button x:Name="VideoButton" DockPanel.Dock="Right" Click="OpenVideo" FontSize="13" Padding="0"
+                        Visibility="Collapsed" ToolTip="Открыть видео" AutomationProperties.Name="Видео">
+                    <Grid>
+                        <TextBlock x:Name="VideoText" Text="Видео" Margin="10,0" VerticalAlignment="Center"/>
+                        <Border x:Name="VideoPreview" Width="58" Height="32" CornerRadius="8" Visibility="Collapsed"
+                                Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                            <Grid>
+                                <Image x:Name="VideoImage" Stretch="UniformToFill">
+                                    <Image.Clip>
+                                        <RectangleGeometry Rect="0,0,58,32" RadiusX="8" RadiusY="8"/>
+                                    </Image.Clip>
+                                </Image>
+                                <Border Width="22" Height="22" CornerRadius="6" HorizontalAlignment="Right" VerticalAlignment="Bottom"
+                                        Margin="0,0,3,3" Background="{DynamicResource Raised}"
+                                        BorderBrush="{DynamicResource Line}" BorderThickness="1">
+                                    <local:RaySign x:Name="VideoSign" Width="16" Height="16"
+                                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                                </Border>
+                            </Grid>
+                        </Border>
+                    </Grid>
+                </Button>
                 <DockPanel x:Name="Controls" LastChildFill="False">
                     <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="13"
                             HorizontalContentAlignment="Left" ToolTip="Пробел">

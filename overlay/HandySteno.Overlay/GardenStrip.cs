@@ -96,9 +96,10 @@ public sealed partial class GardenStrip : FrameworkElement
             AttachZoom();
             IsVisibleChanged += ZoomVisibility;
             RayMotion.Current.Changed += MotionChanged;
-            if (Application.Current is App app) app.ThemeChanged += InvalidateVisual;
+            if (Application.Current is App app) app.ThemeChanged += RefreshFrameTheme;
             MotionChanged();
         };
+        SizeChanged += (_, _) => RefreshFrameCard();
         Unloaded += (_, _) =>
         {
             if (!subscribed) return;
@@ -106,7 +107,7 @@ public sealed partial class GardenStrip : FrameworkElement
             IsVisibleChanged -= ZoomVisibility;
             DetachZoom();
             RayMotion.Current.Changed -= MotionChanged;
-            if (Application.Current is App app) app.ThemeChanged -= InvalidateVisual;
+            if (Application.Current is App app) app.ThemeChanged -= RefreshFrameTheme;
             Tick(false);
         };
         KeyDown += (_, e) =>
@@ -336,6 +337,7 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private void OpenMenu(Point point, GardenMark? chosen = null)
     {
+        HideFrameCard();
         var mark = chosen ?? Hit(point);
         if (mark == null) return;
         if (SpeakerFeed is { } feed)

@@ -31,12 +31,12 @@ public sealed partial class GardenStrip
     internal string ZoomHint => zoomFrozen ? FrozenZoomHint
         : "Зажмите Ctrl, чтобы выбрать на картинке · Ctrl + колесо — крупнее или мельче";
 
-    internal void ShowZoomForShot(double center, double seconds)
+    internal void ShowZoomForShot(double center, double seconds, bool frozen = true)
     {
         ResetZoom();
         zoomCenter = cursorTime = center;
         zoomWindow = ScaleZoom.ClampWindow(seconds);
-        zoomFrozen = true;
+        zoomFrozen = frozen;
         RefreshZoom();
     }
 
@@ -54,7 +54,7 @@ public sealed partial class GardenStrip
 
     private void ZoomVisibility(object sender, DependencyPropertyChangedEventArgs e)
     {
-        if (!IsVisible) ResetZoom();
+        if (!IsVisible) { ResetZoom(); HideAllFrames(); }
     }
 
     private void AttachZoom()
@@ -96,6 +96,7 @@ public sealed partial class GardenStrip
         }
         if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
         ResetZoom();
+        HideAllFrames();
         zoomOwner = null;
     }
 
@@ -130,13 +131,14 @@ public sealed partial class GardenStrip
 
     private void ZoomMove(object sender, MouseEventArgs e)
     {
-        if (!IsVisible || SignMenuOpen) return;
+        if (!IsVisible || SignMenuOpen) { HidePointerFrame(); return; }
         if (!Ctrl) escapeZoom = false;
         var p = e.GetPosition(this);
         Blow(p);
         if (zoomDragging)
         {
             ShowSignTip(null);
+            HidePointerFrame();
             dragTime = TimeAt(p);
             (ZoomPreview ?? ZoomSeek)?.Invoke(dragTime);
             return;
@@ -146,6 +148,7 @@ public sealed partial class GardenStrip
             enteredLoupe = true;
             cursorTime = TimeAt(p);
             ShowSignTip(loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark);
+            HidePointerFrame();
             RefreshZoom();
             return;
         }
@@ -157,12 +160,13 @@ public sealed partial class GardenStrip
         if (!OnScale(p))
         {
             ShowSignTip(null);
+            HidePointerFrame();
             // Keep the picture while crossing from the scale to the frozen loupe.
             if (zoomFrozen && !Fish && p.Y < 0 && p.Y >= LoupeBounds.Top && p.X >= LoupeBounds.Left && p.X <= LoupeBounds.Right) return;
             ResetZoom();
             return;
         }
-        if (Mouse.LeftButton == MouseButtonState.Pressed) { ShowSignTip(null); return; }
+        if (Mouse.LeftButton == MouseButtonState.Pressed) { ShowSignTip(null); HidePointerFrame(); return; }
         ShowSignTip(Hit(p));
         if (!zoomFrozen)
         {
@@ -174,11 +178,14 @@ public sealed partial class GardenStrip
         }
         else cursorTime = TimeAt(p);
         RefreshZoom();
+        if (zoomFrozen || Ctrl || Hit(p) != null || signTip?.IsOpen == true) HidePointerFrame();
+        else ShowPointerFrame(p, TimeAt(p));
     }
 
     private void ZoomDown(object sender, MouseButtonEventArgs e)
     {
         var p = e.GetPosition(this);
+        if (e.ChangedButton == MouseButton.Left) HidePointerFrame();
         if (OnScale(p) || OnLoupe(p)) ShowSignTip(null);
         if (e.ChangedButton != MouseButton.Left || ZoomSeek == null || !OnScale(p) && !OnLoupe(p)) return;
         if (!FishActive && !OnLoupe(p) && Embedded && p.Y >= 77) return;
@@ -216,6 +223,7 @@ public sealed partial class GardenStrip
         if (mark != null)
         {
             ShowSignTip(null);
+            HideFrameCard();
             if (!OnLoupe(p))
             {
                 Focus();
@@ -225,6 +233,7 @@ public sealed partial class GardenStrip
         }
         else
         {
+            HideFrameCard();
             var menu = ContextMenus.Create(this, position: p);
             menu.Items.Add(new MenuItem { Header = "Увеличение шкалы", IsEnabled = false });
             foreach (var (mode, title) in new[] { ("loupe", "Лупа над шкалой"), ("fisheye", "Шкала раздвигается") })
@@ -262,6 +271,7 @@ public sealed partial class GardenStrip
         {
             StopZoomMotion();
             zoomFrozen = true;
+            HidePointerFrame();
             RefreshZoom();
         }
         if (e.Key == Key.Escape && !SignMenuOpen)
@@ -304,12 +314,14 @@ public sealed partial class GardenStrip
 
     private void ZoomLeave(object? sender, EventArgs e)
     {
+        HidePointerFrame();
         if (!zoomDragging && !SignMenuOpen) ResetZoom();
     }
 
     internal void ResetZoom()
     {
         ShowSignTip(null);
+        HidePointerFrame();
         if (zoomDragging) { FinishZoomDrag(); ReleaseMouseCapture(); }
         if (zoomCenter == null && zoomPicture == null) return;
         zoomCenter = null;

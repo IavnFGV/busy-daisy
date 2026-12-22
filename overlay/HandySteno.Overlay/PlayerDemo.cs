@@ -1,8 +1,10 @@
+using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Threading.Channels;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using AppSupport;
@@ -36,9 +38,13 @@ internal sealed class PlayerDemo
     private readonly string root = Path.Combine(Path.GetTempPath(), "handy-steno-player-demo");
     private readonly DemoCore core = new();
     private readonly StringBuilder log = new();
+    private string framesFolder = "";
+    private DemoFrame[] frames = [];
     private CallClient client = null!;
     private Listening listening = null!;
     private MinutesWindow window = null!;
+
+    private sealed record DemoFrame(string File, double At, bool Cover);
 
     public PlayerDemo(string? shots) => this.shots = shots;
 
@@ -48,6 +54,10 @@ internal sealed class PlayerDemo
         var call = Folder("20261217-113000-call");
         WriteWave(Path.Combine(call, "mic.wav"), 16000, 1, speaker => speaker == 0);
         WriteWave(Path.Combine(call, "system.wav"), 16000, 1, speaker => speaker != 0);
+        framesFolder = Folder("20261217-113000-video-frames");
+        File.Copy(Path.Combine(call, "mic.wav"), Path.Combine(framesFolder, "mic.wav"), overwrite: true);
+        File.Copy(Path.Combine(call, "system.wav"), Path.Combine(framesFolder, "system.wav"), overwrite: true);
+        frames = WriteFrames(framesFolder);
         client = new CallClient(core);
         _ = client.RunAsync();
         core.Say(new { type = "snapshot", state = new { processing = "local", devices = new { mic = Array.Empty<object>(), system = Array.Empty<object>() }, notices = Array.Empty<object>(), session = Session(call) } });
@@ -242,6 +252,232 @@ internal sealed class PlayerDemo
         listening.Go(52);
         await Task.Delay(500);
         Save($"player-{theme}-narrow.png");
+
+        await ShootFrames(theme);
+    }
+
+    private async Task ShootFrames(string theme)
+    {
+        var garden = window.Player.Garden;
+        window.Width = 1180;
+        await Task.Delay(150);
+        await Open(framesFolder, null);
+        for (var wait = 0; wait < 60 && (!listening.HasVideo || client.Frames is not { Count: 10 }); wait++) await Task.Delay(50);
+        Expect(listening.HasVideo && client.Frames is { Count: 10 }, "Видео с кадрами открыто");
+        await Task.Delay(250);
+
+        foreach (var at in new[] { 13d, 43, 76 })
+        {
+            listening.Go(at);
+            await WaitPreview(at);
+            Save($"player-{theme}-frames-button-{at:0}.png");
+            log.AppendLine($"Кадры {CallTime.Format(at)}: кнопка {window.Player.FramePreviewState}");
+            Expect(window.Player.FramePreviewState == "кадр", $"Превью кадра на {CallTime.Format(at)}");
+        }
+
+        await ShowPointerFrameAt(43);
+        Save($"player-{theme}-frames-hover.png", includeZoom: true);
+        log.AppendLine($"Карточка мыши: {garden.FrameCardReady}");
+        Expect(garden.FrameCardReady, "Карточка над указателем");
+
+        garden.ResetZoom();
+        garden.ShowZoomForShot(13, 20, frozen: false);
+        await ShowPointerFrameAt(13, resetZoom: false);
+        Save($"player-{theme}-frames-hover-loupe.png", includeZoom: true);
+        log.AppendLine($"Карточка над лупой: {garden.FrameCardReady}");
+        Expect(garden.FrameCardReady, "Карточка над лупой");
+        garden.ResetZoom();
+        garden.HideFrameForShot();
+
+        window.Activate();
+        window.Player.Seek.Focus();
+        var focused = window.Player.Seek.IsKeyboardFocusWithin;
+        listening.Go(43);
+        await WaitCard();
+        Save($"player-{theme}-frames-focus.png", includeZoom: true);
+        log.AppendLine($"Фокус шкалы: {focused}, {Keyboard.FocusedElement?.GetType().Name}, карточка {garden.FrameCardReady}");
+        Expect(focused && garden.FrameCardReady, "Шкала в фокусе клавиатуры");
+        listening.Go(52);
+        await WaitCard();
+        Save($"player-{theme}-frames-focus-moved.png", includeZoom: true);
+        log.AppendLine($"Карточка фокуса после перемотки: {garden.FrameCardReady}");
+        Expect(garden.FrameCardReady, "Карточка фокуса следует за местом");
+        window.Player.PlayButton.Focus();
+        await Task.Delay(150);
+        log.AppendLine($"Карточка после ухода фокуса: {garden.FrameCardReady}");
+        Expect(!garden.FrameCardReady, "Фокус ушёл — карточка скрыта");
+
+        foreach (var width in new[] { 372, 420, 900 })
+        {
+            garden.ResetZoom();
+            window.Player.Width = width;
+            await Task.Delay(150);
+            await ShowPointerFrameAt(93, resetZoom: false);
+            Save($"player-{theme}-frames-width-{width}.png", includeZoom: true);
+            log.AppendLine($"Ширина {width}: карточка {garden.FrameCardReady}, кнопка {window.Player.FramePreviewState}");
+            Expect(garden.FrameCardReady, $"Карточка на ширине {width}");
+        }
+        window.Player.ClearValue(FrameworkElement.WidthProperty);
+        await Task.Delay(150);
+        garden.HideFrameForShot();
+
+        await File.WriteAllTextAsync(Path.Combine(framesFolder, "frames", "frame-broken.jpg"), "not a jpeg");
+        SendFrames(("frames/frame-broken.jpg", 0, false), ("frames/frame-missing.jpg", 60, false));
+        await Task.Delay(200);
+        listening.Go(13);
+        await WaitNoPreview();
+        garden.ShowPointerFrameForShot(new Point(garden.TimeX(13), 96), 13);
+        await Task.Delay(350);
+        listening.Play();
+        await Task.Delay(300);
+        Save($"player-{theme}-frames-broken.png");
+        log.AppendLine($"Битый кадр: кнопка {window.Player.FramePreviewState}, карточка {garden.FrameCardReady}, играет {listening.Playing}");
+        Expect(window.Player.FramePreviewState == "надпись" && !garden.FrameCardReady && listening.Playing, "Битый кадр не ломает плеер");
+        listening.Pause();
+        garden.HideFrameForShot();
+        listening.Go(60);
+        await WaitNoPreview();
+        log.AppendLine($"Пропавший кадр: кнопка {window.Player.FramePreviewState}");
+        Expect(window.Player.FramePreviewState == "надпись", "Пропавший кадр оставляет надпись");
+
+        SendFrames();
+        await Task.Delay(200);
+        listening.Go(43);
+        await WaitNoPreview();
+        log.AppendLine($"Без кадров: кнопка {window.Player.FramePreviewState}");
+        Expect(window.Player.FramePreviewState == "надпись", "Без кадров кнопка прежняя");
+        SendFrames(frames.Select(f => (f.File, f.At, f.Cover)).ToArray());
+        await Task.Delay(200);
+        listening.Go(43);
+        await WaitPreview(43);
+        Expect(window.Player.FramePreviewState == "кадр", "Кадры вернулись");
+
+        var motion = RayMotion.Current.User;
+        try
+        {
+            RayMotion.Current.User = false;
+            await Task.Delay(150);
+            await ShowPointerFrameAt(43);
+            Save($"player-{theme}-frames-still-hover.png", includeZoom: true);
+            log.AppendLine($"Без анимации, карточка мыши: {garden.FrameCardReady}");
+            Expect(garden.FrameCardReady, "Карточка без анимации");
+            garden.HideFrameForShot();
+            window.Activate();
+            window.Player.Seek.Focus();
+            await WaitCard();
+            Save($"player-{theme}-frames-still-focus.png", includeZoom: true);
+            Expect(garden.FrameCardReady, "Карточка фокуса без анимации");
+            window.Player.PlayButton.Focus();
+        }
+        finally
+        {
+            RayMotion.Current.User = motion;
+            garden.ResetZoom();
+            garden.HideAllFrames();
+        }
+    }
+
+    private async Task WaitPreview(double time)
+    {
+        for (var wait = 0; wait < 80 && !window.Player.FramePreviewReadyAt(time); wait++) await Task.Delay(50);
+        window.UpdateLayout();
+        await Task.Delay(100);
+    }
+
+    private async Task WaitNoPreview()
+    {
+        for (var wait = 0; wait < 80 && window.Player.FramePreviewState != "надпись"; wait++) await Task.Delay(50);
+        window.UpdateLayout();
+        await Task.Delay(100);
+    }
+
+    private async Task ShowPointerFrameAt(double time, bool resetZoom = true)
+    {
+        var garden = window.Player.Garden;
+        if (resetZoom) garden.ResetZoom();
+        garden.ShowPointerFrameForShot(new Point(garden.TimeX(time), 96), time);
+        await WaitCard();
+    }
+
+    private async Task WaitCard()
+    {
+        var garden = window.Player.Garden;
+        for (var wait = 0; wait < 80 && !garden.FrameCardReady; wait++) await Task.Delay(50);
+        window.UpdateLayout();
+        await Task.Delay(120);
+    }
+
+    private void SendFrames(params (string File, double At, bool Cover)[] items)
+    {
+        core.Say(new
+        {
+            type = "session",
+            session = new { frames = items.Select(f => new { file = f.File, at_s = f.At, cover = f.Cover }).ToArray() },
+        });
+    }
+
+    private void Expect(bool ok, string what)
+    {
+        log.AppendLine($"{what}: {(ok ? "да" : "нет")}");
+        if (!ok) throw new InvalidOperationException(what);
+    }
+
+    private static DemoFrame[] WriteFrames(string folder)
+    {
+        var directory = Path.Combine(folder, "frames");
+        Directory.CreateDirectory(directory);
+        double[] times = [0, 10, 20, 30, 43, 55, 65, 76, 86, 92];
+        var result = new DemoFrame[times.Length];
+        for (var i = 0; i < times.Length; i++)
+        {
+            var file = $"frames/frame-{i:00}.jpg";
+            WriteFrame(Path.Combine(directory, $"frame-{i:00}.jpg"), i, times[i]);
+            result[i] = new DemoFrame(file, times[i], i == 1);
+        }
+        return result;
+    }
+
+    private static void WriteFrame(string path, int index, double at)
+    {
+        (Color From, Color To)[] palette =
+        [
+            (Color.FromRgb(0x23, 0x3b, 0x5c), Color.FromRgb(0x5a, 0x8a, 0xb8)),
+            (Color.FromRgb(0x2a, 0x4a, 0x40), Color.FromRgb(0x66, 0xa8, 0x8e)),
+            (Color.FromRgb(0x4a, 0x3a, 0x22), Color.FromRgb(0xa8, 0x86, 0x4a)),
+            (Color.FromRgb(0x4b, 0x2a, 0x36), Color.FromRgb(0xa0, 0x5a, 0x76)),
+            (Color.FromRgb(0x2a, 0x33, 0x55), Color.FromRgb(0x70, 0x7e, 0xc0)),
+            (Color.FromRgb(0x3c, 0x46, 0x22), Color.FromRgb(0x8c, 0xa0, 0x52)),
+            (Color.FromRgb(0x4a, 0x2a, 0x22), Color.FromRgb(0xb0, 0x6a, 0x4a)),
+            (Color.FromRgb(0x22, 0x42, 0x4c), Color.FromRgb(0x52, 0x96, 0xa8)),
+            (Color.FromRgb(0x3a, 0x2a, 0x52), Color.FromRgb(0x82, 0x64, 0xb8)),
+            (Color.FromRgb(0x2c, 0x2c, 0x34), Color.FromRgb(0x7a, 0x7a, 0x90)),
+        ];
+        var (from, to) = palette[index % palette.Length];
+        var visual = new DrawingVisual();
+        using (var dc = visual.RenderOpen())
+        {
+            dc.DrawRectangle(new LinearGradientBrush(from, to, 35), null, new Rect(0, 0, 320, 180));
+            dc.DrawEllipse(new SolidColorBrush(Color.FromArgb(0x55, 0xff, 0xff, 0xff)), null,
+                new Point(64 + index * 24, 62 + index % 3 * 14), 34, 34);
+            dc.DrawRectangle(null, new Pen(new SolidColorBrush(Color.FromArgb(0x90, 0xff, 0xff, 0xff)), 3),
+                new Rect(16, 16, 288, 148));
+            dc.DrawRectangle(new SolidColorBrush(Color.FromArgb(0xB0, 0x12, 0x14, 0x18)), null, new Rect(0, 132, 320, 48));
+            var ru = CultureInfo.GetCultureInfo("ru-RU");
+            var time = new FormattedText(CallTime.Format(at), ru, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal), 28, Brushes.White, 1);
+            dc.DrawText(time, new Point(20, 136));
+            var label = new FormattedText($"Кадр {index + 1}", ru, FlowDirection.LeftToRight,
+                new Typeface(new FontFamily("Segoe UI"), FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 15,
+                new SolidColorBrush(Color.FromArgb(0xDD, 0xff, 0xff, 0xff)), 1);
+            dc.DrawText(label, new Point(208, 149));
+        }
+        var bitmap = new RenderTargetBitmap(320, 180, 96, 96, PixelFormats.Pbgra32);
+        bitmap.Render(visual);
+        bitmap.Freeze();
+        var jpeg = new JpegBitmapEncoder { QualityLevel = 88 };
+        jpeg.Frames.Add(BitmapFrame.Create(bitmap));
+        using var file = File.Create(path);
+        jpeg.Save(file);
     }
 
     private void Note(string what) =>
@@ -257,7 +493,8 @@ internal sealed class PlayerDemo
 
     private async Task Open(string folder, string? source)
     {
-        core.Say(new { type = "session_started", session = Session(folder, source) });
+        var own = string.Equals(folder, framesFolder, StringComparison.OrdinalIgnoreCase) ? frames : null;
+        core.Say(new { type = "session_started", session = Session(folder, source, own) });
         await Shown(Path.GetFileName(folder));
     }
 
@@ -268,7 +505,7 @@ internal sealed class PlayerDemo
         window.Open(calls: false);
     }
 
-    private static object Session(string folder, string? source = null)
+    private static object Session(string folder, string? source = null, DemoFrame[]? frameList = null)
     {
         object? file = null;
         if (source != null)
@@ -307,6 +544,8 @@ internal sealed class PlayerDemo
         return new
         {
             id = Path.GetFileName(folder), folder, past = true, phase = "done", elapsed_s = Length, speakers_state = "done",
+            kind = frameList != null ? "video" : null,
+            frames = frameList?.Select(f => (object)new { file = f.File, at_s = f.At, cover = f.Cover }).ToArray(),
             speakers = names.Skip(1).Select((name, i) => new { id = i + 1, name, count = 3 }),
             utterances, file,
             loudness = Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
