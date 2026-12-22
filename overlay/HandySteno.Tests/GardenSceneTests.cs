@@ -288,6 +288,70 @@ public sealed class GardenSceneTests
     }
 
     [Fact]
+    public void MowerStartsWhenItHasArrivedAndGoesStraightHome()
+    {
+        var scene = Ready();
+        scene.ToggleSpeakers(false);
+        double drive = 0;
+        string last = "";
+        var states = new List<string>();
+        for (double now = .01; now < 8; now += .01)
+        {
+            scene.Advance(now);
+            string home = Home(scene);
+            if (home != last) states.Add(last = home);
+            var ribbon = scene.Ribbon;
+            // Until the tractor is there the signs stand as they did.
+            if (home is "складывается" or "летит" or "превращается.раздвоение") Assert.Equal("итог", ribbon.State);
+            if (home == "работает") { Assert.True(ribbon.Progress - drive < .02); drive = ribbon.Progress; }
+            if (home == "возвращается") Assert.Equal(1, ribbon.Progress);
+            if (home != "итог") Assert.True(scene.HeroesMoving);
+        }
+        Assert.Equal(new[] { "складывается", "летит", "превращается.раздвоение", "работает", "возвращается", "разворачивается", "итог" }, states);
+        Assert.Equal("скрыт", scene.Ribbon.State);
+        Assert.False(scene.Trip);
+    }
+
+    [Theory]
+    [InlineData(.2)]
+    [InlineData(1.5)]
+    [InlineData(3.2)]
+    public void ClickOnTheWayIsDoneAfterThisDrive(double when)
+    {
+        var scene = Ready();
+        scene.ToggleSpeakers(false);
+        scene.Advance(when);
+        scene.ToggleSpeakers(true);
+        var before = scene.Ribbon;
+        for (double now = when + .01; now < 15; now += .01)
+        {
+            scene.Advance(now);
+            var ribbon = scene.Ribbon;
+            if (ribbon.State != before.State) Assert.Equal(1, before.Progress, 1);
+            before = ribbon;
+        }
+        Assert.Equal("итог", scene.Ribbon.State);
+        Assert.Equal("итог", Home(scene));
+    }
+
+    [Fact]
+    public void RecordingOpenedWithoutSignsSendsNobodyOut()
+    {
+        var scene = Ready();
+        scene.ToggleSpeakers(false, fly: false);
+        Assert.Equal("скрыт", scene.Ribbon.State);
+        Assert.Equal("итог", Home(scene));
+        Assert.False(scene.HeroesMoving);
+    }
+
+    private static GardenScene Ready()
+    {
+        var scene = new GardenScene();
+        scene.OpenReady(100, Enumerable.Repeat(.5, 1000).ToArray(), [new(0, 50, 1, null, WorkSigns.Sure), new(50, 100, 2, null, WorkSigns.Sure)]);
+        return scene;
+    }
+
+    [Fact]
     public void DefinitionsMatchDesignModel()
     {
         using var model = JsonDocument.Parse(File.ReadAllText(Path.Combine(AppContext.BaseDirectory, "motion-model.json")));

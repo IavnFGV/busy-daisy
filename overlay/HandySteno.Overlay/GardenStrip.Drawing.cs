@@ -125,16 +125,9 @@ public sealed partial class GardenStrip
         bool final = ready || !motion && !failed;
         var ribbon = RibbonFrame;
         double sweep = ribbon.Progress;
-        var home = Home?.Invoke();
-        var homeState = GardenHomeMotion.At(hm);
-        bool inFlight = home != null && homeState.Place is GardenHomePlace.Leaving or GardenHomePlace.Returning;
-        bool leaving = inFlight && homeState.Place == GardenHomePlace.Leaving;
+        bool leaving = Home?.Invoke() != null && GardenHomeMotion.At(hm).Place == GardenHomePlace.Leaving;
         bool displaySpeakers = ribbon.State != "скрыт";
-        bool mowing = !leaving && sweep < 1 && !displaySpeakers;
-        double mowFrom = Left - 10, mowTo = ActualWidth + 45;
-        double mowX = Mix(mowFrom, mowTo, sweep);
-        
-        var strip = new Strip(final, stopped, wave, sweep, displaySpeakers, leaving, mowing, mowFrom, mowTo, mowX,
+        var strip = new Strip(final, stopped, wave, sweep, displaySpeakers, final && scene.Trip,
             model.Duration > 0 ? Position / model.Duration : 0, ribbon.Signs.ToDictionary(s => s.Piece.StartS));
         int bars = barPieces.Length;
         // The ribbon becomes the ground where the grass has risen, so no line crosses the grass.
@@ -216,13 +209,8 @@ public sealed partial class GardenStrip
                 if (gd.State == "работает.меняет") x = Mix(x < ActualWidth / 2 ? -25 : ActualWidth + 25, x, Ease(Math.Min(gd.Progress * 4, (1 - gd.Progress) * 4)));
                 Walker(dc, x, Ground, now, gd.State == "работает.идёт", mood, pose);
             }
-            if (home is Point house && inFlight && homeState.Away)
-            {
-                Point start = new(Left, Ground - 9);
-                Point end = hm.TransitionId == "HM-11" ? new(X(Position), Ground - 8.5) : new(Left, Ground + 6);
-                if (leaving) DrawHomeFlight(dc, house, start, homeState.Flight, 16);
-                else DrawHomeFlight(dc, end, house, homeState.Flight, final ? 80 : 24);
-            }
+            if (strip.Trip) DrawTrip(dc, strip, hm);
+            DrawFlight(dc, strip, hm);
         }
         if (!Embedded && final && !failed && model.Received > 0)
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
@@ -231,9 +219,18 @@ public sealed partial class GardenStrip
     }
 
     /// <summary>What one picture of the whole scale needs, taken from the scene once.</summary>
-    private sealed record Strip(bool Final, bool Stopped, double Wave, double Sweep, bool Speakers, bool Leaving,
-        bool Mowing, double MowFrom, double MowTo, double MowX, double Progress, Dictionary<double, SignFrame> Signs)
+    private sealed record Strip(bool Final, bool Stopped, double Wave, double Sweep, bool Speakers, bool Trip,
+        double Progress, Dictionary<double, SignFrame> Signs)
     {
+        private static readonly double Total = MotionTimings.Seconds("sweep"), Cut = MotionTimings.Seconds("sign_cut");
+        /// <summary>The drive ends earlier than the sweep: the last sign needs time to fall or to grow.</summary>
+        private static readonly double Drive = Total - Cut;
+        /// <summary>How far along the scale the tractor is.</summary>
+        public double Driven => Unit(Sweep * Total / Drive);
+        /// <summary>Seconds since the front of the drive passed this place, below 0 before that.</summary>
+        public double Since(double fraction) => Sweep * Total - Unit(fraction) * Drive;
+        /// <summary>What has happened to the sign there: 0 not yet, 1 cut or grown.</summary>
+        public double Turned(double fraction) => Sweep >= 1 ? 1 : Unit(Since(fraction) / Cut);
         public double Rise(double fraction) => Stopped ? 0 : Final ? 1 : GardenData.WaveRise(Wave, fraction);
         /// <summary>Where the stems stand: on the ribbon, and on the ground with the grass when it has risen.</summary>
         public double Root(double fraction) => Mix(RopeY(fraction), Ground + 13, Rise(fraction));
@@ -242,6 +239,14 @@ public sealed partial class GardenStrip
 
     private static int PeakAt(double fraction) => Math.Clamp((int)(fraction * GardenData.Count), 0, GardenData.Count - 1);
     private bool Grown(double fraction, double progress) => fraction <= progress && PeakAt(fraction) < model.Received;
+
+    /// <summary>The blades around a sign shudder when it is cut or watered: 0..1 while they do.</summary>
+    private double ShakeAt(Strip s, int bar) => s.Sweep >= 1 || nearestChange[bar] is var origin && origin < 0 ? -1
+        : (s.Since(origin) - Math.Abs(origin - (bar + .5) / barPieces.Length) * .25) / MotionTimings.Seconds("grass_shake");
+
+    // The blades are in front of the tractor, the hand is in front of the gardener.
+    private double SignTurned(Strip s, GardenMark mark) =>
+        s.Turned((mark.X + (!s.Trip ? 0 : s.Speakers ? -PlantAhead : -MowerAhead)) / Span);
 
     private void DrawGrass(DrawingContext dc, Strip s, int from, int to)
     {
@@ -258,12 +263,7 @@ public sealed partial class GardenStrip
             double rise = s.Rise(fraction);
             double baseY = s.Root(fraction);
             double shake = 0;
-            if (s.Sweep < 1 && nearestChange[i] >= 0)
-            {
-                double origin = nearestChange[i];
-                double t = (s.Sweep * MotionTimings.Seconds("sweep") - origin * .8 - Math.Abs(origin - fraction) * .25) / MotionTimings.Seconds("grass_shake");
-                if (t >= 0 && t < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
-            }
+            if (ShakeAt(s, i) is var t and >= 0 and < 1) shake = Math.Sin(t * Math.Tau * 2.5) * (1 - t) * Math.PI / 30;
             if (rise < 1)
             {
                 double crest = 0;
@@ -309,19 +309,22 @@ public sealed partial class GardenStrip
         if (sign.Fresh && sign.Motion.State is ("стоит.на_ленте" or "уходит")) return null;
         double x = Left + mark.X;
         double f = mark.X / Span, root = s.Root(f);
-        double visibility = s.Speakers || s.Leaving && s.Final ? 1 : 0;
-        if (s.Sweep < 1 && s.Speakers) visibility = Ease((s.Sweep - f * .7) / .3);
-        if (s.Mowing)
+        double turned = SignTurned(s, mark);
+        double visibility = s.Speakers ? 1 - Math.Pow(1 - turned, 3) : 1 - Ease(turned);
+        if (s.Trip && !s.Speakers)
         {
             // The mower cuts the sign as its blades reach it; the head flies into the cart behind.
-            double flight = (s.Sweep - (x - 29 - s.MowFrom) / (s.MowTo - s.MowFrom)) * MotionTimings.Seconds("sweep") / MotionTimings.Seconds("grow");
+            double flight = turned;
             if (flight >= 1) return null;
             if (flight > 0)
             {
                 double top = SignY(mark.Level);
                 double lift = Ease(flight);
-                double fx = Mix(x, s.MowX - 23, lift), fy = Mix(top, Ribbon - 9, lift) - 14 * Math.Sin(Math.PI * flight);
-                Line(dc, Muted, .8, new(x, root), new(x, Mix(top, Ground - 3, Ease(flight * 3))));
+                double cart = Left + Span * s.Driven - CartBehind;
+                double fx = Mix(x, cart, lift), fy = Mix(top, Ground + 5, lift) - 10 * Math.Sin(Math.PI * flight);
+                // The cut stem goes with the head and is gone before the cart.
+                double stem = (root - top) * (1 - Unit(flight * 1.6));
+                if (stem > 1) Line(dc, mark.Speaker is { } id ? ColorFor(id) : Muted, .8, new(fx, fy), new(fx - (cart - x) * .15 * lift, fy + stem));
                 DrawMark(dc, mark, fx, fy, 1 - .45 * lift, stem: false);
                 return null;
             }
@@ -371,6 +374,52 @@ public sealed partial class GardenStrip
                 new(x + Math.Cos(a) * radius * .57, y + Math.Sin(a) * radius * .57),
                 new(x + Math.Cos(a) * r, y + Math.Sin(a) * r));
         }
+    }
+
+    private void DrawFlight(DrawingContext dc, Strip s, HeroFrame hm)
+    {
+        var state = GardenHomeMotion.At(hm);
+        if (Home?.Invoke() is not Point house || !state.Away || state.Place is not (GardenHomePlace.Leaving or GardenHomePlace.Returning)) return;
+        // On the grass the tractor stands lower than on the ribbon.
+        Point start = new(Left, s.Trip ? Ground + 4 : Ground - 9);
+        Point end = hm.TransitionId == "HM-17" ? new(Left + Span, Ground + 4)
+            : hm.TransitionId == "HM-11" ? new(X(Position), Ground - 8.5) : new(Left, Ground + 6);
+        if (state.Place == GardenHomePlace.Leaving) DrawHomeFlight(dc, house, start, state.Flight, 16);
+        else DrawHomeFlight(dc, end, house, state.Flight, s.Final ? 80 : 24);
+    }
+
+    private const double MowerAhead = 29, CartBehind = 23, RunnerSize = 1.4, PlantAhead = 7 * RunnerSize;
+
+    /// <summary>The check box: the tractor with blades and a cart takes the signs away, the gardener runs and sticks them back.</summary>
+    private void DrawTrip(DrawingContext dc, Strip s, HeroFrame hm)
+    {
+        double seen = hm.State switch
+        {
+            "превращается.раздвоение" => Ease(hm.Progress),
+            "работает" => 1,
+            "возвращается" => 1 - Ease(hm.Progress * 2.5),
+            _ => 0
+        };
+        if (seen <= 0) return;
+        // Before the drive the signs are still as they were.
+        bool building = hm.State == "превращается.раздвоение", plants = building ? !s.Speakers : s.Speakers;
+        double x = building ? Left : Left + Span * s.Driven, ground = Ground + 13;
+        dc.PushOpacity(seen);
+        if (plants)
+        {
+            // No time to think: every sign he runs past gets one jab.
+            double hand = x - Left + PlantAhead;
+            double jab = building ? 0 : marks.Select(m => 1 - Math.Abs(m.X - hand) / 9).Append(0).Max();
+            dc.PushTransform(new ScaleTransform(RunnerSize, RunnerSize, x, ground));
+            Walker(dc, x, ground, Now, !building && s.Driven < 1, WorkSigns.Sure, GardenerPose.Run, jab);
+            dc.Pop();
+        }
+        else
+        {
+            Cart(dc, x, ground, building ? [] : marks.Where(m => s.Turned((m.X - MowerAhead) / Span) >= 1).Select(m => m.Speaker is { } id ? ColorFor(id) : Muted).TakeLast(12).ToArray());
+            Tractor(dc, x, ground, (x - Left) / 8.5, -2.5, 1, false, false, mower: true);
+        }
+        dc.Pop();
     }
 
     private void Cart(DrawingContext dc, double x, double ground, IReadOnlyList<Brush> heads)
@@ -533,11 +582,11 @@ public sealed partial class GardenStrip
         dc.Pop();
     }
 
-    private enum GardenerPose { Stand, Think, Dig }
+    private enum GardenerPose { Stand, Think, Dig, Run }
 
-    private void Walker(DrawingContext dc, double x, double ground, double now, bool moving, string? emotion, GardenerPose pose = GardenerPose.Stand)
+    private void Walker(DrawingContext dc, double x, double ground, double now, bool moving, string? emotion, GardenerPose pose = GardenerPose.Stand, double jab = 0)
     {
-        double step = moving ? Math.Sin(now * 18) * 3 : 0;
+        double step = moving ? Math.Sin(now * (pose == GardenerPose.Run ? 30 : 18)) * (pose == GardenerPose.Run ? 4.5 : 3) : 0;
         dc.PushTransform(new TranslateTransform(x, ground));
         // Thinking: the head goes down a little, a hand to the chin, three dots run.
         double nod = pose == GardenerPose.Think ? 1.2 : pose == GardenerPose.Dig ? 2 : 0;
@@ -560,6 +609,11 @@ public sealed partial class GardenStrip
             double dig = Math.Abs(Math.Sin(now * 9)) * 3;
             Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(5, -5 + dig));
             Line(dc, Accent, 1.4, new(5, -5 + dig), new(7, 1 + dig * .4));
+        }
+        else if (pose == GardenerPose.Run)
+        {
+            Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(5, -8 + 4 * jab));
+            Line(dc, Accent, 1.4, new(5, -8 + 4 * jab), new(7, -5 + 5 * jab));
         }
         else Line(dc, Accent, 1.2, new(-8, -5), new(-3, -8), new(0, -8), new(3, -7), new(4, moving ? -5 : -11));
         dc.DrawRectangle(null, Pen(Accent), new Rect(-23, -6, 13, 5));

@@ -209,7 +209,7 @@ public sealed partial class GardenStrip : FrameworkElement
         model = GardenData.Ready(loudness, speakers, durationS);
         ResetScene();
         scene.OpenReady(durationS, loudness, speakers);
-        if (!showSpeakers) scene.ToggleSpeakers(false);
+        if (!showSpeakers) scene.ToggleSpeakers(false, fly: false);
         started = ready = true;
         stopped = noSpeech = false;
         RefreshPieces();
@@ -292,7 +292,7 @@ public sealed partial class GardenStrip : FrameworkElement
             ready = model.Finished && TractorFrame.State == "итог" && HomeFrame.State == "итог";
         if (failed && !ready) ready = !SceneMoving;
         UpdateHome();
-        if (tiled && Still) Sway();
+        if (tiled && Still && tileStrip?.Trip == scene.Trip) Sway();
         else InvalidateVisual();
         RefreshZoomPosition();
         Tick(moving);

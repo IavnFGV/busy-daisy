@@ -14,6 +14,8 @@ public sealed class GardenScene
     private double now, duration, at, silence, lastLook = double.NegativeInfinity, lastSmoke = double.NegativeInfinity;
     private int received, sequence, queue;
     private string? speechReason;
+    private bool trip;
+    private bool? wanted;
     private bool animate = true, done, noSpeech, busy, failed, readyDeparture, speakerRequest;
     private const double QuietPeak = .03;
     private const double NormalSpeed = .25;
@@ -31,6 +33,8 @@ public sealed class GardenScene
     public HeroFrame Tractor => tractor.Frame(now);
     public HeroFrame Gardener => gardener.Frame;
     public HeroFrame Ribbon => gardener.Ribbon;
+    /// <summary>The ribbon without its signs: cheap enough for every frame.</summary>
+    public HeroFrame Sweep => gardener.Sweep;
     public bool HeroesMoving => home.Progress(now) < 1 || tractor.Progress(now) < 1 || gardener.HeroesMoving;
     public IReadOnlyList<SignFrame> Signs => gardener.Signs;
     public bool GardenerMoving => gardener.Moving;
@@ -106,6 +110,8 @@ public sealed class GardenScene
             speechReason = null;
             silence = 0;
             lastLook = lastSmoke = double.NegativeInfinity;
+            trip = false;
+            wanted = null;
             jobs.Remove("text");
             jobs.Remove("speakers");
             gardener = NewGardener();
@@ -198,7 +204,38 @@ public sealed class GardenScene
         Settle();
     }
 
-    public void ToggleSpeakers(bool show = false) { gardener.Toggle(show, animate); UserDeparture(15); }
+    /// <summary>The heroes are out for the check box: the tractor mows the signs or the gardener plants them.</summary>
+    public bool Trip => trip;
+
+    /// <param name="fly">False: the recording opens like that, nobody needs to drive out.</param>
+    public void ToggleSpeakers(bool show = false, bool fly = true)
+    {
+        if (!animate || !fly) { gardener.Toggle(show, false); return; }
+        // Before the end of the work, or while the heroes are out for something else, the signs just fade.
+        if (!done || !trip && home.State != "итог") { gardener.Toggle(show, true); return; }
+        // Another click on the way: this drive ends first, so nothing jumps.
+        wanted = show;
+        if (trip) return;
+        trip = true;
+        home.Take(15, now);
+    }
+
+    private void ResolveTrip()
+    {
+        bool change = wanted is bool show && show != gardener.Visible;
+        if (home.State == "работает" && gardener.SweepDone(now))
+        {
+            if (change) { gardener.Toggle(wanted!.Value, true); return; }
+            wanted = null;
+            home.Return(17, now);
+        }
+        else if (home.State == "итог")
+        {
+            trip = change;
+            if (change) home.Take(15, now);
+        }
+    }
+
     public void FindSpeakers() { gardener.Find(); UserDeparture(16); }
     public void ReviseReadySpeakers(IReadOnlyList<WorkSpeakerPiece> pieces) => gardener.ReviseReady(pieces, animate);
     public void EditSpeaker(double position, int speaker) => gardener.Edit(position, speaker, animate);
@@ -220,7 +257,9 @@ public sealed class GardenScene
         if (Working) tractor.Take(21, now);
         tractor.Reconcile("итог", now);
         home.Reconcile("итог", now);
-        readyDeparture = speakerRequest = false;
+        readyDeparture = speakerRequest = trip = false;
+        if (wanted is bool show) gardener.Toggle(show, false);
+        wanted = null;
         tractor.Position = ReadySeconds;
         home.Position = 0;
         gardener.Advance(now, tractor.Position, duration, false, false);
@@ -306,6 +345,7 @@ public sealed class GardenScene
             if (tractor.State == "нет") tractor.Take(3, now);
             else if (tractor.State == "в очереди") tractor.Take(4, now);
         }
+        if (trip) ResolveTrip();
         if (readyDeparture && !speakerRequest && DownstreamFinished && home.State == "работает")
         {
             readyDeparture = false;
