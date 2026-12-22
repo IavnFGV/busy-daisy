@@ -140,4 +140,25 @@ internal static class PlayerPlan
         Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.End is not { } end || position <= end + 1)
             ? row.Mine ? 0 : row.Part.Speaker
             : null;
+
+    /// <summary>The same answer for a feed that does not change: a picture asks it for every blade of grass.</summary>
+    public static Func<double, int?> VoiceOf(IReadOnlyList<FeedRow> feed)
+    {
+        var order = Enumerable.Range(0, feed.Count).OrderBy(i => feed[i].Start).ToArray();
+        var starts = order.Select(i => feed[i].Start).ToArray();
+        // Rows may overlap and stand out of order: among those already begun the last one of the feed is heard.
+        for (int i = 1; i < order.Length; i++) order[i] = Math.Max(order[i], order[i - 1]);
+        return position =>
+        {
+            int low = 0, high = starts.Length;
+            while (low < high)
+            {
+                int middle = (low + high) / 2;
+                if (starts[middle] <= position + Lead) low = middle + 1; else high = middle;
+            }
+            if (low == 0) return null;
+            var row = feed[order[low - 1]];
+            return row.End is { } end && position > end + 1 ? null : row.Mine ? 0 : row.Part.Speaker;
+        };
+    }
 }

@@ -80,6 +80,13 @@ internal sealed class PlayerDemo
             Application.Current.Shutdown(Environment.ExitCode);
             return;
         }
+        if (Array.IndexOf(args, "--breeze-bench") is var benchAt and >= 0 && benchAt + 1 < args.Length)
+        {
+            await new BreezeBench(window).Run(args[benchAt + 1]);
+            window.CloseForGood();
+            Application.Current.Shutdown();
+            return;
+        }
         if (shots == null) return;
         try { await Shoot(call); }
         catch (Exception error) { log.AppendLine("Сбой: " + error); }

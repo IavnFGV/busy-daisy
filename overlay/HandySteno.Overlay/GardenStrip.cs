@@ -13,8 +13,8 @@ public sealed partial class GardenStrip : FrameworkElement
 {
     private GardenData model = new();
     private readonly Stopwatch clock = Stopwatch.StartNew();
-    private HeroFrame GardenerFrame => scene.Heroes[2];
-    private HeroFrame RibbonFrame => scene.Heroes[3];
+    private HeroFrame GardenerFrame => scene.Gardener;
+    private HeroFrame RibbonFrame => scene.Ribbon;
     private double gardener => GardenerFrame.PositionSeconds;
     private bool ticking, started, ready, showSpeakers = true, stopped, noSpeech, subscribed;
     private bool busy => model.Busy;
@@ -22,10 +22,10 @@ public sealed partial class GardenStrip : FrameworkElement
     private GardenScene scene = new();
     private bool externalWork;
     private int demoSequence;
-    private HeroFrame TractorFrame => scene.Heroes[1];
-    private HeroFrame HomeFrame => scene.Heroes[0];
+    private HeroFrame TractorFrame => scene.Tractor;
+    private HeroFrame HomeFrame => scene.Home;
     private double Position => TractorFrame.PositionSeconds;
-    private bool SceneMoving => scene.Heroes.Any(hero => hero.Progress < 1)
+    private bool SceneMoving => scene.HeroesMoving
         || scene.GardenerMoving || TractorFrame.State.StartsWith("работает.") && Position < scene.ReadySeconds;
 
     internal void ApplyWork(WorkUpdate update)
@@ -253,6 +253,7 @@ public sealed partial class GardenStrip : FrameworkElement
             UpdateHome();
             Tick(false);
             breeze.Calm();
+            played.Calm();
             if (zoomAnimating) { StopZoomMotion(); RefreshZoom(); }
             InvalidateVisual();
         }
@@ -283,13 +284,16 @@ public sealed partial class GardenStrip : FrameworkElement
     private void Frame(object? sender, EventArgs e)
     {
         scene.Advance(Now);
+        Rustle();
         breeze.Advance(Now);
-        bool moving = SceneMoving || breeze.Blowing(Now);
+        played.Advance(Now);
+        bool moving = SceneMoving || breeze.Blowing(Now) || played.Blowing(Now);
         if (started && !ready && !busy && !stopped)
             ready = model.Finished && TractorFrame.State == "итог" && HomeFrame.State == "итог";
         if (failed && !ready) ready = !SceneMoving;
         UpdateHome();
-        InvalidateVisual();
+        if (tiled && Still) Sway();
+        else InvalidateVisual();
         RefreshZoomPosition();
         Tick(moving);
     }

@@ -28,6 +28,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     private IReadOnlySet<double>? stops;
     public HeroFrame Frame => gardener.Frame(now);
     public HeroFrame Ribbon => ribbon.Frame(now) with { Signs = Signs };
+    public bool HeroesMoving => gardener.Progress(now) < 1 || ribbon.Progress(now) < 1;
     public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now), s.Fresh, s.Gone)).ToArray();
     public bool Moving => gardener.State.StartsWith("работает.") && (gardener.State != "работает.думает" || ready && requested) || !gardener.Complete(now) || !ribbon.Complete(now) || signs.Values.Any(s => !s.Motion.Complete(now));
     public double NextEnd => signs.Values.Select(s => s.Motion.LastEnd).Append(gardener.LastEnd).Append(ribbon.LastEnd).Where(t => t > now).DefaultIfEmpty(double.PositiveInfinity).Min();

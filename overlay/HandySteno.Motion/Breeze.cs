@@ -7,6 +7,8 @@ namespace HandySteno.Motion;
 public sealed class Breeze
 {
     private const double FullSpeed = 900; // Points a second of a quick hand.
+    /// <summary>In radiuses. Farther from the hand a blade would move by less than 0.03 px, so nothing is drawn again there.</summary>
+    public const double Edge = 2.6;
     private double lastX, lastY, movedAt = double.NegativeInfinity, steppedAt = double.NegativeInfinity;
     private double goal, level, direction, lean, time;
 
@@ -26,6 +28,12 @@ public sealed class Breeze
         goal = Math.Max(Target(now), power);
         if (Math.Abs(dx) > .5) direction = Math.Sign(dx);
         movedAt = goal > 0 ? now : first ? now - MotionTimings.Seconds("breeze") : movedAt;
+    }
+
+    /// <summary>A light wind that goes on while it is held, for the place that is being played; then it settles as usual.</summary>
+    public void Hold(double power, double now)
+    {
+        (goal, direction, movedAt) = (power, 1, now);
     }
 
     /// <summary>One frame: the grass follows the hand with a small delay, so nothing jumps.</summary>
@@ -48,7 +56,7 @@ public sealed class Breeze
     /// <param name="distance">From the pointer in the same picture.</param>
     public double At(double distance, double place, double radius)
     {
-        if (level <= 0) return 0;
+        if (level <= 0 || Math.Abs(distance) >= radius * Edge) return 0;
         double near = Math.Exp(-distance * distance / (radius * radius));
         double wave = .5 * lean + .4 * Math.Sin(time * Math.Tau * 1.9 - place * .045) + .1 * Math.Sin(time * 9 + place * 1.7);
         return level * near * wave;

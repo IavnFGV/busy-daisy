@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Windows.Controls.Primitives;
 using System.Windows;
 using System.Windows.Controls;
@@ -129,11 +130,12 @@ public sealed partial class GardenStrip
         return FishActive ? CurrentZoom!.Unwarp(f) : f * model.Duration;
     }
 
-    private void ZoomMove(object sender, MouseEventArgs e)
+    private void ZoomMove(object sender, MouseEventArgs e) => PointerMoved(e.GetPosition(this));
+
+    internal void PointerMoved(Point p)
     {
         if (!IsVisible || SignMenuOpen) { HidePointerFrame(); return; }
         if (!Ctrl) escapeZoom = false;
-        var p = e.GetPosition(this);
         Blow(p);
         if (zoomDragging)
         {
@@ -374,7 +376,7 @@ public sealed partial class GardenStrip
             zoomPicture.Opacity = zoomMotion;
             zoomPicture.InvalidateVisual();
         }
-        InvalidateVisual();
+        if (Fish) InvalidateVisual();
         ZoomChanged?.Invoke();
     }
 
@@ -396,7 +398,8 @@ public sealed partial class GardenStrip
         double Map(double t) => box.Left + width * (fish ? zoom.Warp(t) : zoom.LoupeFraction(t));
         double Size(double t) => fish ? zoom.SignSize(t) : zoom.LoupeSize;
         double hand = fish ? pointerX : Map(cursorTime);
-        double Air(double x) => breeze.At(x - hand, x, fish ? BreezeRadius : BreezeRadius * 1.4);
+        double knob = Map(PlaybackTime);
+        double Air(double x) => Both(x, hand, knob, fish ? BreezeRadius : BreezeRadius * 1.4);
         for (double x = box.Left; x <= box.Right; x += fish ? 2 : 3)
         {
             double fraction = (x - box.Left) / width;
@@ -404,8 +407,9 @@ public sealed partial class GardenStrip
             if (t < 0 || t > model.Duration) continue;
             int index = Math.Clamp((int)(t / model.Duration * GardenData.Count), 0, GardenData.Count - 1);
             if (index >= model.Received) continue;
-            var piece = model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t);
-            var brush = ColorFor(ReadyVoice != null ? ReadyVoice(t) : piece?.Speaker ?? piece?.SureVoice);
+            int? voice = ReadyVoice != null ? ReadyVoice(t)
+                : model.Pieces.LastOrDefault(p => p.StartS <= t && p.EndS >= t) is { } piece ? piece.Speaker ?? piece.SureVoice : null;
+            var brush = ColorFor(voice);
             double magnification = Math.Min(1.6, Size(t));
             double height = model.Peak(index) * 20 * magnification;
             if (height < .6) dc.DrawEllipse(Muted, null, new Point(x, ground), .65, .65);
@@ -416,7 +420,8 @@ public sealed partial class GardenStrip
         double largest = fish ? zoom.SignSize(zoom.Center) : zoom.LoupeSize;
         double step = 12 + 6 * largest;
         bool twoRows = box.Height - 32 - 5 * largest >= step;
-        var planted = model.Pieces.Where(p => p.StartS <= gardener).ToArray();
+        double reached = gardener;
+        var planted = model.Pieces.Where(p => p.StartS <= reached).ToArray();
         var zoomMarks = GardenLayout.Place(planted, width, 13, t => Map(t) - box.Left, Size,
             fish ? 0 : Math.Max(0, zoom.Start), fish ? model.Duration : Math.Min(model.Duration, zoom.End));
         foreach (var mark in zoomMarks)
@@ -464,6 +469,13 @@ public sealed partial class GardenStrip
             owner.zoomFrozen && owner.LoupeBounds.Contains(hit.HitPoint) ? new PointHitTestResult(this, hit.HitPoint) : null;
 
         protected override void OnRender(DrawingContext dc)
+        {
+            long since = BreezeBench.Current == null ? 0 : Stopwatch.GetTimestamp();
+            Paint(dc);
+            BreezeBench.Current?.Painted(since);
+        }
+
+        private void Paint(DrawingContext dc)
         {
             if (owner.CurrentZoom is not { } zoom || owner.Fish) return;
             owner.ReadTheme();

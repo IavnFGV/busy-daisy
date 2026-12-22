@@ -17,11 +17,27 @@ public sealed partial class GardenStrip
         {
             if (sheltered == value) return;
             sheltered = value;
-            if (value) breeze.Calm();
+            if (value) { breeze.Calm(); played.Calm(); }
         }
     }
 
-    private double Wind(double x) => breeze.At(x - (pointerOnLoupe ? X(cursorTime) : pointerX), x, BreezeRadius);
+    // The place that is being played makes its own light wind; it moves too slowly to be measured by speed like the hand.
+    private const double PlayedPower = .35;
+    // Do not skip frames to save work: without a new picture WPF leaves the rhythm of the monitor, 10 and 31 ms by turns.
+    private readonly Breeze played = new();
+    internal Func<bool>? IsPlaying { get; set; }
+
+    private double Wind(double x) => Both(x, HandX, X(PlaybackTime), BreezeRadius);
+    private double Both(double x, double hand, double knob, double radius) =>
+        Math.Clamp(breeze.At(x - hand, x, radius) + played.At(x - knob, x, radius), -1, 1);
+
+    /// <summary>The recording plays: the grass and the signs near the played place sway.</summary>
+    internal void Rustle()
+    {
+        if (sheltered || !Animate || !IsLoaded || !IsVisible || !started || zoomOwner?.WindowState == WindowState.Minimized || IsPlaying?.Invoke() != true) return;
+        played.Hold(PlayedPower, Now);
+        Tick(true);
+    }
 
     private void Blow(Point p)
     {
