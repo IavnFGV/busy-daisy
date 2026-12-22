@@ -184,5 +184,6 @@ public partial class SpeakersWindow : Window
 
     private void Undo(object sender, RoutedEventArgs e) => run(client.UndoAsync);
     private void Again(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.FindSpeakersAsync(id)); }
+    private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }
     private void Dismiss(object sender, RoutedEventArgs e) => Close();
 }

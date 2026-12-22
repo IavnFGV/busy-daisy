@@ -48,6 +48,8 @@ public partial class PlayerBar : UserControl
         ZoomHintSpace.Text = GardenStrip.FrozenZoomHint;
         Garden.Home = () => Glyph.IsVisible && Glyph.ActualWidth > 0
             ? Glyph.TranslatePoint(new Point(Glyph.ActualWidth / 2, Glyph.ActualHeight / 2), Garden) : null;
+        Garden.GardenerHome = () => WhoSign.IsVisible && WhoSign.ActualWidth > 0 ? WhoSign.TranslatePoint(WhoSign.GardenerPlace, Garden) : null;
+        Garden.GardenerHomeChanged += WhoSign.ShowHome;
         Garden.IsPlaying = () => listening?.Playing == true;
         Garden.LeftHome += Glyph.LeaveHome;
         Garden.CameHome += Glyph.ArriveHome;
@@ -133,6 +135,8 @@ public partial class PlayerBar : UserControl
                 case GardenDemoAction.Speakers: Garden.AddSpeakers(c.Pieces!); break;
                 case GardenDemoAction.Revise: Garden.Revise(c.Pieces!); break;
                 case GardenDemoAction.Finish: Garden.Finish(); break;
+                // The grass of a ready recording stays whatever happens to the voices; the scene says it in words.
+                case GardenDemoAction.Stop when update.Work.Job == "speakers" && client.File is { State: "done" }: break;
                 case GardenDemoAction.Stop: Garden.Stop(c.State!, c.Reason); break;
             }
         }
@@ -183,8 +187,9 @@ public partial class PlayerBar : UserControl
         WhoText.Visibility = room >= 460 ? Visibility.Visible : Visibility.Collapsed;
         if (!here) { people?.Close(); return; }
         var progress = SpeakersPlan.Progress(client);
-        WhoSign.Progress = progress;
-        WhoText.Text = progress is > 0 and var share ? $"{Math.Round(share * 100)} %" : progress != null ? "Ждёт" : "Кто говорит";
+        // In the queue nobody works yet: the two still stand there.
+        WhoSign.Progress = SpeakersPlan.Waits(client) ? null : progress;
+        WhoText.Text = SpeakersPlan.Waits(client) ? "Ждёт" : progress is { } share ? $"{Math.Round(share * 100)} %" : "Кто говорит";
         var name = progress != null ? "Разбираемся, кто говорит. Показать собеседников"
             : SpeakersPlan.Starts(client) ? "Разобрать, кто говорит" : "Кто говорит: собеседники";
         WhoButton.ToolTip = name;
@@ -227,6 +232,7 @@ public partial class PlayerBar : UserControl
             demoGardenCursor = 0;
             gardenLive = gardenFeedReady = false;
             Glyph.ResetHome();
+            WhoSign.ResetHome();
             Garden.ResetForPlayer();
             if (client.NoSpeech is { } reason && GardenDemoPlayback.Current?.Contains(client.Id) != true) Garden.ShowNoSpeech(reason);
         }

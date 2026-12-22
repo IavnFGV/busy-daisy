@@ -1299,6 +1299,33 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
             service.find_speakers(folder.name)
         self.assertEqual(error.exception.code, 'unavailable')
 
+    def test_stopped_voice_job_says_so_and_starts_again(self):
+        service, jobs = self.manual_queue()
+        service.media_jobs.closed.set()
+        service.media_jobs.thread.join(5)
+        folder = self.make_import()
+        self.assertEqual(self.work(folder, Words()), 0)
+        self.assertTrue(service.open_call(folder.name))
+        before = PastSession(folder).rows()
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        process.poll.return_value = None
+        process.kill.side_effect = lambda: setattr(process.poll, 'return_value', KILLED)
+        jobs.start = Mock(return_value=process)
+        for running in (False, True):
+            with self.subTest(running=running):
+                process.poll.return_value = None
+                self.assertTrue(service.command('find_speakers', dict(call=folder.name)))
+                if running:
+                    jobs.tick()
+                self.assertTrue(service.command('pause_file', dict(call=folder.name)))
+                jobs.tick()
+                last = [item for item in self.events.work_updates if item['job'] == 'speakers'][-1]
+                self.assertEqual((last['state'], last['reason']), ('skipped', 'stopped'))
+                self.assertFalse(jobs.busy(folder))
+        self.assertEqual(PastSession(folder).rows(), before)
+
     def test_interrupted_model_loading_can_resume_old_and_new_checkpoints(self):
         for stage in ('loading', 'speech'):
             with self.subTest(stage=stage):

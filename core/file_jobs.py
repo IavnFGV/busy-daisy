@@ -363,7 +363,7 @@ class FileJobs:
                 slot.send_failed = slot.retry_crash = False
                 if retry or result == 2:
                     if self.work:
-                        self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy')
+                        self.work.finish(slot.folder.name, 'speakers', 'skipped', 'busy' if slot.wanted else 'stopped')
                     if slot.wanted:
                         self.voices[slot.folder]['revise'] = None
                         self.publish(slot, 'waiting')
@@ -445,7 +445,7 @@ class FileJobs:
                 reason = code.get('code')
                 self.work.finish(slot.folder.name, 'speakers',
                                  'done' if phase == 'done' else 'skipped' if phase == 'paused' else 'failed',
-                                 None if phase == 'done' else 'busy' if phase == 'paused' else
+                                 None if phase == 'done' else 'stopped' if phase == 'paused' else
                                  reason if reason in ('offline', 'missing') else 'error',
                                  revise=voice['revise'] if phase == 'done' else None)
         self.publish(slot, phase, data, error)
@@ -563,7 +563,7 @@ class FileJobs:
             if folder in self.pending:
                 self.pending.remove(folder)
                 if self.voices.pop(folder, None) is not None and self.work:
-                    self.work.finish(folder.name, 'speakers', 'skipped', 'busy')
+                    self.work.finish(folder.name, 'speakers', 'skipped', 'stopped')
                 elif self.work:
                     self.work.finish(folder.name, 'text', 'skipped', 'busy')
                     self.work.finish(folder.name, 'speakers', 'skipped', 'busy')

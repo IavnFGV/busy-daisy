@@ -7,7 +7,8 @@ namespace HandySteno.Overlay;
 
 /// <summary>
 /// The sign of «Кто говорит»: two people hand a daisy over while the pointer is on the button. While the voices are being
-/// told apart they are the daisy of progress: its petals light up one by one, the tail goes round with the work.
+/// told apart the left one, the gardener, is away on the scale, and his friend thinks and becomes the daisy of progress:
+/// its petals light up one by one, the tail goes round with the work.
 /// </summary>
 internal sealed class WhoGlyph : FrameworkElement
 {
@@ -18,11 +19,13 @@ internal sealed class WhoGlyph : FrameworkElement
         new FrameworkPropertyMetadata(Brushes.Gray, FrameworkPropertyMetadataOptions.AffectsRender));
 
     // Which ray of the figure becomes which ray of the ring: sorted by the angle from the tail, so none crosses the picture.
-    private static readonly int[] Order = Pair();
+    private static readonly (int Ray, int Petal)[] Both = Pair(_ => true, 0), Friend = Pair(DanceShape.Friend, 0), Gardener = Pair(i => !DanceShape.Friend(i), Side);
+    private const double Side = -.64, Daisy = 8;
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private readonly RayTicker ticker;
-    private double last, dance, fold, shown;
-    private bool hovered;
+    private double last, dance, fold, shown, think;
+    private bool hovered, apart;
+    private GardenHomeFrame home;
     private double? progress;
 
     public WhoGlyph()
@@ -56,6 +59,23 @@ internal sealed class WhoGlyph : FrameworkElement
         }
     }
 
+    /// <summary>Where the gardener stands: from here he flies to the scale.</summary>
+    internal Point GardenerPlace => new(ActualWidth / 2 + Side * Figure, ActualHeight / 2);
+
+    internal void ResetHome() { home = default; apart = false; think = 0; if (progress == null) fold = 0; InvalidateVisual(); }
+
+    internal void ShowHome(GardenHomeFrame frame)
+    {
+        if (frame == home) return;
+        var leaves = home.Place == GardenHomePlace.Home && frame.Place != GardenHomePlace.Home;
+        home = frame;
+        // Already one daisy of both: he goes out of it, there is nobody to fold.
+        if (leaves) apart = fold == 0;
+        else if (frame.Place == GardenHomePlace.Home) apart = false;
+        InvalidateVisual();
+        Wake();
+    }
+
     internal void ShowForShot(double danceAt) { dance = danceAt; InvalidateVisual(); }
 
     private static bool Moves => RayMotion.Current.Allows(RayRole.Morph);
@@ -78,6 +98,7 @@ internal sealed class WhoGlyph : FrameworkElement
     private void Still()
     {
         ticker.Want(false);
+        think = home.Place == GardenHomePlace.Home ? 0 : 1;
         (dance, fold, shown) = (0, progress == null ? 0 : 1, progress ?? shown);
         InvalidateVisual();
     }
@@ -89,18 +110,25 @@ internal sealed class WhoGlyph : FrameworkElement
         var step = Math.Min(now - last, .05);
         last = now;
         var working = progress != null;
-        fold = Math.Clamp(fold + (working ? step : -step) / FoldSeconds, 0, 1);
+        var together = home.Place == GardenHomePlace.Home;
+        // He thinks while his friend is leaving, then he is the progress.
+        var folds = working && home.Place != GardenHomePlace.Leaving;
+        fold = Math.Clamp(fold + (folds || working && fold > 0 ? step : -step) / FoldSeconds, 0, 1);
+        if (fold == 1 && !together) apart = true;
+        think = Math.Clamp(think + (together ? -step : step) / FoldSeconds, 0, 1);
         if (progress is { } goal) shown = Math.Abs(goal - shown) < .001 ? goal : shown + (goal - shown) * Math.Min(1, step * 5);
         // The pointer has gone: the daisy still comes back to the hand it started from.
-        if (hovered && !working) dance += step;
+        if (hovered && !working && together) dance += step;
         else if (dance > 0)
         {
             var turn = Math.Floor(dance / DanceShape.Seconds);
             dance += step;
-            if (working || Math.Floor(dance / DanceShape.Seconds) > turn) dance = 0;
+            // Leaving in the middle of the dance they fold from where they are.
+            if (working || !together) dance = fold == 1 || think == 1 ? 0 : dance - step;
+            else if (Math.Floor(dance / DanceShape.Seconds) > turn) dance = 0;
         }
         InvalidateVisual();
-        if (!(hovered && !working) && dance == 0 && fold == (working ? 1 : 0) && (!working || shown == progress)) ticker.Want(false);
+        if (!(hovered && !working && together) && dance == 0 && fold == (folds ? 1 : 0) && think == (together ? 0 : 1) && (!working || shown == progress)) ticker.Want(false);
     }
 
     protected override Size MeasureOverride(Size available) => new(44, 44);
@@ -108,21 +136,39 @@ internal sealed class WhoGlyph : FrameworkElement
     protected override void OnRender(DrawingContext context)
     {
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
-        if (fold >= 1) { DrawShare(context, center, Ring, shown, i => Between(Accent, Others, i / 24.0), Accent, Rest); return; }
         var figure = DanceShape.Frame(dance);
-        var p = RaySignShape.Smooth(fold);
-        var ring = p > 0 ? RaySignShape.Ring(RaySignShape.LogoBars) : null;
-        for (var i = 0; i < figure.Length; i++)
+        if (think > 0)
         {
-            var ray = figure[i];
-            var ink = Between(Accent, Others, (Math.Clamp(ray.X, -1, 1) + 1) / 2);
-            var stroke = Scaled(ray, Figure);
-            if (ring != null)
-            {
-                stroke = RaySignShape.Blend(stroke, Scaled(ring[Order[i]], Ring), p);
-                ink = Between(ink, Order[i] == RaySignShape.LogoBars || Order[i] < shown * RaySignShape.LogoBars ? Accent : Rest, p);
-            }
-            Draw(context, center, stroke, ink);
+            var pose = DanceShape.Frame(0, true);
+            for (var i = 0; i < figure.Length; i++) figure[i] = RaySignShape.Blend(figure[i], pose[i], RaySignShape.Smooth(think));
+        }
+        var alone = apart || fold == 0 && home.Place != GardenHomePlace.Home;
+        if (fold >= 1) DrawShare(context, center, Ring, shown, i => Between(Accent, Others, i / 24.0), Accent, Rest);
+        else
+            Fold(context, center, figure, alone ? Friend : Both, alone ? DanceShape.Friend : _ => true, RaySignShape.Smooth(fold), center, Ring,
+                petal => petal == RaySignShape.LogoBars || petal < shown * RaySignShape.LogoBars ? Accent : Rest);
+        // The gardener folds into the daisy that flies; back home beside a daisy of progress he is a part of it.
+        if (alone && !home.Away && (progress == null || home.Place == GardenHomePlace.Leaving))
+            Fold(context, center, figure, Gardener, i => !DanceShape.Friend(i), RaySignShape.Smooth(home.Fold), GardenerPlace, Daisy, _ => Accent);
+    }
+
+    private void Fold(DrawingContext context, Point center, RayStroke[] figure, (int Ray, int Petal)[] pairs, Func<int, bool> own, double p,
+        Point ringCenter, double radius, Func<int, Brush> color)
+    {
+        Brush Own(RayStroke ray) => Between(Accent, Others, (Math.Clamp(ray.X, -1, 1) + 1) / 2);
+        if (p <= 0)
+        {
+            for (var i = 0; i < figure.Length; i++)
+                if (own(i)) Draw(context, center, Scaled(figure[i], Figure), Own(figure[i]));
+            return;
+        }
+        var ring = RaySignShape.Ring(RaySignShape.LogoBars);
+        var shift = ringCenter - center;
+        foreach (var (i, petal) in pairs)
+        {
+            var to = Scaled(ring[petal], radius);
+            to = to with { X = to.X + shift.X, Y = to.Y + shift.Y };
+            Draw(context, center, RaySignShape.Blend(Scaled(figure[i], Figure), to, p), Between(Own(figure[i]), color(petal), p));
         }
     }
 
@@ -158,22 +204,24 @@ internal sealed class WhoGlyph : FrameworkElement
     private static Brush Between(Brush from, Brush to, double p)
     {
         if (from is not SolidColorBrush { Color: var a } || to is not SolidColorBrush { Color: var b }) return p < .5 ? from : to;
-        byte Mix(byte x, byte y) => (byte)Math.Round(x + (y - x) * p);
-        var brush = new SolidColorBrush(Color.FromRgb(Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B)));
+        // The line color is see-through: each color counts by its own opacity, or the middle would be black.
+        double alpha = a.A + (b.A - a.A) * p;
+        byte Mix(byte x, byte y) => alpha <= 0 ? (byte)0 : (byte)Math.Round((x * a.A * (1 - p) + y * b.A * p) / alpha);
+        var brush = new SolidColorBrush(Color.FromArgb((byte)Math.Round(alpha), Mix(a.R, b.R), Mix(a.G, b.G), Mix(a.B, b.B)));
         brush.Freeze();
         return brush;
     }
 
-    private static int[] Pair()
+    // Every petal gets a ray and every ray a petal, whichever there are more of.
+    private static (int, int)[] Pair(Func<int, bool> own, double x)
     {
         var figure = DanceShape.Frame(0);
         const int count = RaySignShape.LogoBars;
-        var order = new int[figure.Length];
-        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X, -ray.Y) - RaySignShape.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
-        var sorted = Enumerable.Range(0, figure.Length - 1).OrderBy(i => FromTail(figure[i])).ToArray();
-        for (var i = 0; i < sorted.Length; i++) order[sorted[i]] = i * count / sorted.Length;
-        order[^1] = count;
-        return order;
+        var handle = figure.Length - 1;
+        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X - x, -ray.Y) - RaySignShape.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
+        var sorted = Enumerable.Range(0, handle).Where(own).OrderBy(i => FromTail(figure[i])).ToArray();
+        var pairs = Math.Max(sorted.Length, count);
+        return [.. Enumerable.Range(0, pairs).Select(i => (sorted[i * sorted.Length / pairs], i * count / pairs)), (own(handle) ? handle : sorted[0], count)];
     }
 }
 

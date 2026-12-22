@@ -16,6 +16,9 @@ internal static class SpeakersPlan
         return work.State == "working" && work is { AtS: { } at, DurationS: > 0 and var length } ? Math.Clamp(at / length, 0, 1) : 0;
     }
 
+    public static bool Waits(CallClient client) =>
+        client.Id is { } id && client.Works.TryGetValue((id, "speakers"), out var work) && work.State == "queued";
+
     /// <summary>A click starts the work only when nobody has been told apart yet; later it opens the window.</summary>
     public static bool Starts(CallClient client) => Progress(client) == null && RecordMinutes.NeedsSpeakers(client);
 
