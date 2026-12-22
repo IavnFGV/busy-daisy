@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Стенограф — макет: протокол по ходу разговора</title>
+<link rel="stylesheet" href="stage.css">
+<style>
+:root{color-scheme:light dark;--surface:light-dark(#fbfaf8,#1d1c1b);--raised:light-dark(#fff,#2a2827);--ink:light-dark(#171513,#f6f3ef);--muted:light-dark(#635d57,#b3aba3);--line:light-dark(#17151322,#ffffff24);--accent:light-dark(#2b46c4,#9db0ff);--tint:light-dark(#2b46c414,#9db0ff24);--s0:var(--muted);--s1:light-dark(#1f5fd0,#8fb8ff);--s2:light-dark(#00736a,#63d6c6);--s3:light-dark(#ad1f69,#ff9ccb)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+.top label{display:flex;align-items:center;gap:8px;margin:0}.top select{min-height:44px;font:inherit}
+.stage{display:flex;flex-wrap:wrap;gap:28px;align-items:flex-start;justify-content:center;padding:8px 20px 48px}
+figure{margin:0;max-width:100%}figcaption{margin:0 0 10px 4px;max-width:62ch;font-size:14px;line-height:20px;color:light-dark(#55504b,#b3aba3)}figcaption b{color:light-dark(#171513,#f6f3ef)}
+.win{width:660px;max-width:100%;height:760px;display:flex;flex-direction:column;overflow:hidden;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:14px;font:15px/21px "Segoe UI Variable Text","Segoe UI",system-ui,sans-serif}
+[data-width=narrow] .win{width:420px}
+.win button{font:inherit;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}
+.win button:hover{background:var(--line)}.win button:focus-visible,.page:focus-visible{outline:2px solid var(--accent);outline-offset:-2px}
+.head{flex:none;display:flex;align-items:center;gap:8px;min-height:52px;padding:0 12px 0 20px;border-bottom:1px solid var(--line)}.head b{font-weight:600}.head time{color:var(--muted)}.head i{flex:1}
+.seg{display:flex;padding:3px;border-radius:10px;background:var(--line)}.seg button{min-height:30px;padding:0 10px;font-size:13px}.seg [aria-pressed=true]{background:var(--surface);font-weight:600}
+.page{container-type:inline-size;flex:1;overflow:auto;scrollbar-width:thin;padding:20px 20px 28px}
+.page h2{margin:28px 0 4px;font-size:17px;line-height:24px;font-weight:600;text-wrap:balance}.page h2:first-child{margin-top:0}
+.sum{margin:0 0 8px;max-width:64ch;color:var(--ink)}
+.row{display:flex;gap:12px;width:calc(100% + 20px);margin-left:-10px;padding:6px 10px;text-align:left}
+.row time{flex:none;width:40px;font-size:13px;color:var(--muted);font-variant-numeric:tabular-nums}
+.words{flex:1;min-width:0}.kind{font-weight:600}.words small{display:block;font-size:13px;line-height:18px;color:var(--muted)}
+.row.off .t{text-decoration:line-through;color:var(--muted)}
+.name{font-weight:600}.none{color:var(--muted)}
+.mark{flex:none;width:18px;height:18px;margin-top:2px;stroke:var(--muted);stroke-width:1.8;fill:none;stroke-linecap:round;stroke-linejoin:round}
+.mark.decision,.mark.action{stroke:var(--accent)}
+/* B: the story. What was agreed stands out of the text. */
+.tale{margin:0;padding:0;list-style:none;counter-reset:n}.tale .num::before{counter-increment:n;content:counter(n)}.num{flex:none;width:18px;color:var(--muted);text-align:right;font-variant-numeric:tabular-nums}
+.win .key{margin:4px 0;padding:8px 12px;width:100%;background:var(--tint)}.win .key:hover{background:var(--line)}
+/* C: one thread of time. */
+.thread .row{position:relative;gap:14px}.thread .row::before{content:"";position:absolute;left:73px;top:0;bottom:0;width:2px;background:var(--line)}.thread .row:first-child::before{top:14px}.thread .row:last-child::before{bottom:calc(100% - 14px)}
+.dot{box-sizing:border-box;position:relative;flex:none;width:10px;height:10px;margin:6px 4px 0;border-radius:50%;background:var(--muted);box-shadow:0 0 0 4px var(--surface)}.dot.question{background:var(--surface);border:2px solid var(--accent)}.dot.decision,.dot.action{background:var(--accent)}
+.end{margin-top:30px;padding-top:4px;border-top:1px solid var(--line)}
+.todo{display:flex;gap:12px}.todo .who{flex:none;width:112px}.todo .due{flex:none;width:96px;color:var(--muted);font-size:13px}
+@container (max-width:460px){.todo{flex-wrap:wrap;gap:0 12px}.todo .words{flex-basis:100%}.todo .who,.todo .due{width:auto;font-size:13px}}
+</style>
+</head>
+<body>
+<header class="top">
+  <div><h1>Протокол по ходу разговора</h1><p>Задача #179. Оба звонка выдуманы. Вариант А советую по умолчанию.</p></div>
+  <div class="states" id="talks"><button data-v="steps">Звонок о порядке шагов</button><button data-v="move">Обычный звонок</button></div>
+  <label>Ширина <select id="width"><option value="wide">Обычная</option><option value="narrow">Узкая, 420</option></select></label>
+  <label>Тема <select id="theme"><option value="">Как в системе</option><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
+</header>
+<main class="stage" id="stage"></main>
+<script>
+const root=document.documentElement,ask=new URLSearchParams(location.search),$=id=>document.getElementById(id);
+const people=['Я','Марта','Олег','Ира'];
+// Item: kind, time, text, and for a question the answer, for an action who and when; off — taken back later.
+const calls={
+steps:{long:'32 минуты',topics:[
+ ['Что готово к открытию кофейни','Сверили, что уже сделано. Ремонт закончен, мебель стоит, не хватает только вывески и разрешения на неё.',[
+  ['point','01:10','Зал и кухня готовы, мебель расставлена'],
+  ['question','03:42','Есть ли разрешение на вывеску?','Заявка подана, ответ придёт на этой неделе'],
+  ['point','05:20','Без вывески открыться можно, но прохожие не поймут, что здесь кофейня']]],
+ ['В каком порядке открываемся','Договорились идти от малого к большому: сначала свои, потом соседи, потом все. Каждый шаг начинается, когда предыдущий прошёл спокойно.',[
+  ['point','08:15','Сначала пробный день для друзей: проверить кассу и кофемашину'],
+  ['point','11:02','Затем неделя для соседей по дому, с коротким меню'],
+  ['question','13:37','Нужна ли скидка в неделю для соседей?',''],
+  ['decision','15:48','Выпечку добавляем только после недели для соседей'],
+  ['point','18:26','Последним — открытие для всех, с вывеской и полным меню']]],
+ ['Что может сдвинуть сроки','Самое слабое место — кофемашина: мастер бывает раз в две недели. Поэтому её проверяют раньше всего остального.',[
+  ['point','22:05','Если машина сломается, пробный день переносится целиком'],
+  ['decision','26:31','Кофемашину проверяем до пробного дня, а не во время него']]]]},
+move:{long:'24 минуты',topics:[
+ ['Переезд офиса','Выбирали перевозчика и день. С перевозчиком решили, а день пришлось отменить: в новом здании отключат лифты.',[
+  ['question','01:05','Сколько рабочих мест на новом этаже?','Сорок два, и ещё шесть, если убрать шкаф'],
+  ['decision','03:12','Берём перевозчика, который упаковывает сам'],
+  ['action','03:50','Подписать договор с перевозчиком',1,'вторник'],
+  ['question','04:36','Входят ли коробки для личных вещей в цену?',''],
+  ['decision','07:20','Переезжаем в субботу, двадцать третьего',,,1],
+  ['action','20:14','Узнать у управляющего, когда заработают лифты',2,'завтра']]],
+ ['Бюджет на следующий квартал','Разобрали рост расходов на связь: он временный. Новые кресла отложили, про обучение подумают позже.',[
+  ['question','10:02','Почему расходы на связь выросли вдвое?','Два месяца платим за оба офиса'],
+  ['point','12:18','Обучение, может быть, урежут, но не сейчас'],
+  ['action','13:40','Разделить связь в таблице на две строки',2,'пятница'],
+  ['action','15:25','Собрать счета за старый офис','Сергей','четверг'],
+  ['decision','17:33','Новые кресла в этом квартале не покупаем']]]]}};
+const words={point:'',question:'Вопрос',decision:'Решили',action:'Поручение'};
+const icons={point:'<path d="M9 12h6"/>',question:'<path d="M8.5 9a3.5 3.5 0 1 1 5.2 3c-1.2.7-1.7 1.3-1.7 2.6M12 18.5v.01"/>',decision:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',action:'<path d="M5 12h13M13 7l5 5-5 5"/>'};
+const who=x=>x===''||x==null?'<span class="none">Не назначен</span>':typeof x==='number'?`<span class="name" style="color:var(--s${x})">${people[x]}</span>`:`<span class="name">${x}</span>`;
+const mark=k=>`<svg class="mark ${k}" viewBox="0 0 24 24" aria-hidden="true">${icons[k]}</svg>`;
+function text([kind,,t,a,due,off],label=true){
+ const under=kind==='question'?(a||'Ответа пока нет'):kind==='action'?`${who(a)}, ${due||'без срока'}`:off?'Отменили позже в разговоре':'';
+ return `<span class="words">${label&&words[kind]?`<span class="kind">${words[kind]}:</span> `:''}<span class="t">${t}</span>${under?`<small>${under}</small>`:''}</span>`}
+const btn=(x,inner,cls='')=>`<button class="row ${cls}${x[5]?' off':''}" title="Показать в разговоре">${inner}</button>`;
+function todo(call){const rows=call.topics.flatMap(t=>t[2]).filter(x=>x[0]==='action'&&!x[5]);
+ return rows.length?`<section class="end"><h2>Кто что делает</h2>${rows.map(x=>btn(x,`<span class="words">${x[2]}</span><span class="who">${who(x[3])}</span><span class="due">${x[4]||'без срока'}</span>`,'todo')).join('')}</section>`:''}
+const views={
+ now(call){const all=call.topics.flatMap(t=>t[2]),part=(title,rows)=>rows.length?`<h2>${title}</h2>`+rows.map(x=>btn(x,mark(x[0])+text(x,false))).join(''):'';
+  return `<h2>О чём говорили</h2>${call.topics.map(t=>btn([],`${mark('point')}<span class="words">${t[0]}</span>`)).join('')}`+part('Ждут ответа',all.filter(x=>x[0]==='question'&&!x[3]))+part('Кто что делает',all.filter(x=>x[0]==='action'))+part('Решения',all.filter(x=>x[0]==='decision'))+part('Вопросы с ответом',all.filter(x=>x[0]==='question'&&x[3]))},
+ a(call){return call.topics.map(([name,sum,items])=>`<h2>${name}</h2><p class="sum">${sum}</p>`+items.map(x=>btn(x,mark(x[0])+text(x)+`<time>${x[1]}</time>`)).join('')).join('')+todo(call)},
+ b(call){return call.topics.map(([name,sum,items])=>`<h2>${name}</h2><p class="sum">${sum}</p><ol class="tale">${items.map(x=>x[0]==='point'||x[0]==='question'?`<li>${btn(x,`<span class="num"></span>${text(x)}`)}</li>`:`<li>${btn(x,text(x),'key')}</li>`).join('')}</ol>`).join('')+todo(call)},
+ c(call){return call.topics.map(([name,,items])=>`<h2>${name}</h2><div class="thread">${items.map(x=>btn(x,`<time>${x[1]}</time><i class="dot ${x[0]}"></i>${text(x)}`)).join('')}</div>`).join('')+todo(call)}};
+const about={now:['Сейчас: по видам','Упрощённо. Порядок разговора не читается. Остаётся вторым видом в переключателе.'],
+ a:['А. По ходу, с кратким содержанием','Тема, о чём говорили, затем пункты по очереди. Поручения собраны ещё раз в конце. Советую.'],
+ b:['Б. Рассказ с шагами','Мысли и вопросы пронумерованы, договорённости выделены фоном. Хорош для плана работ, но номера могут принять за сам план.'],
+ c:['В. Лента времени','Только время и пункты, без краткого содержания. Меньше просим от модели, но смысл темы человек собирает сам.']};
+let talk=ask.get('talk')||'steps';
+function draw(){const call=calls[talk],only=ask.get('view');
+ document.querySelectorAll('#talks button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===talk));
+ $('stage').innerHTML=Object.keys(views).filter(v=>!only||only.split(',').includes(v)).map(v=>`<figure><figcaption><b>${about[v][0]}</b><br>${about[v][1]}</figcaption><section class="win" aria-label="${about[v][0]}"><div class="head"><b>Протокол</b><time>${call.long}</time><i></i><div class="seg" role="group" aria-label="Вид протокола"><button aria-pressed="${v!=='now'}">По ходу</button><button aria-pressed="${v==='now'}">По видам</button></div></div><div class="page" tabindex="0" aria-label="Пункты протокола">${views[v](call)}</div></section></figure>`).join('')}
+$('talks').onclick=e=>{if(e.target.dataset.v){talk=e.target.dataset.v;draw()}};
+$('width').onchange=e=>root.dataset.width=e.target.value;$('theme').onchange=e=>root.dataset.theme=e.target.value;
+root.dataset.width=$('width').value=ask.get('width')||'wide';if(ask.get('theme'))root.dataset.theme=$('theme').value=ask.get('theme');
+draw();
+</script>
+</body>
+</html>
