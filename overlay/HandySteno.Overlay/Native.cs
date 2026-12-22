@@ -185,7 +185,7 @@ internal static class Native
     [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
     [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
 
-    internal static void UseDemoTaskbar() => SetCurrentProcessExplicitAppUserModelID("HandySteno.Demo");
+    internal static void UseTaskbarId(string id) => SetCurrentProcessExplicitAppUserModelID(id);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
     private static extern int SetCurrentProcessExplicitAppUserModelID(string appId);

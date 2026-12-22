@@ -88,7 +88,9 @@ public partial class App : Application
         }
         // An invented call must not get into the journal of real ones.
         var demo = Demo = e.Args.Contains("--demo");
-        if (demo) Native.UseDemoTaskbar();
+        // Before the first window: later Windows does not take it.
+        if (demo) Native.UseTaskbarId(TaskbarIdentity.Demo);
+        else if (!TaskbarIdentity.PinnedByPath(TaskbarIdentity.Pins())) Native.UseTaskbarId(TaskbarIdentity.Id);
         var menuShotsAt = Array.IndexOf(e.Args, "--shots");
         var menuShots = demo && menuShotsAt >= 0 && menuShotsAt + 1 < e.Args.Length ? e.Args[menuShotsAt + 1] : null;
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare

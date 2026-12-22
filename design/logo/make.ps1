@@ -92,7 +92,7 @@ public static class StenoLogo
         using (var canvas = Graphics.FromImage(image))
         using (var brush = new System.Drawing.Drawing2D.LinearGradientBrush(new PointF(0, 0), new PointF(16, 0),
             Color.FromArgb(0x5B, 0x78, 0xF0), Color.FromArgb(0x0F, 0x93, 0xA0)))
-        using (var pen = new Pen(brush, 1.85f))
+        using (var pen = new Pen(brush, 2.3f))
         using (var png = new MemoryStream())
         {
             pen.StartCap = pen.EndCap = System.Drawing.Drawing2D.LineCap.Round;
