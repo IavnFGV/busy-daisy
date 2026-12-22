@@ -27,6 +27,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     private double? activeReplant;
     private IReadOnlySet<double>? stops;
     public HeroFrame Frame => gardener.Frame(now);
+    public HeroFrame Sweep => ribbon.Frame(now);
     public HeroFrame Ribbon => ribbon.Frame(now) with { Signs = Signs };
     public bool HeroesMoving => gardener.Progress(now) < 1 || ribbon.Progress(now) < 1;
     public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now), s.Fresh, s.Gone)).ToArray();
@@ -139,6 +140,9 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         gardener.Take(19, now);
         signs[position].Motion.Take(5, now);
     }
+
+    public bool Visible => visible;
+    public bool SweepDone(double time) => ribbon.Complete(time);
 
     public void Toggle(bool show, bool animate)
     {
