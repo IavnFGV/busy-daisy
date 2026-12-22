@@ -18,7 +18,7 @@ button{border:0;background:none;border-radius:9px;padding:6px 11px;min-height:36
 .tools{display:flex;flex-wrap:wrap;gap:8px 14px;align-items:end;margin-bottom:12px}
 .tools label{display:grid;gap:3px;font-size:13px;color:var(--muted)}select{height:36px;border:1px solid var(--line);border-radius:9px;background:var(--raised);padding:0 8px;color:var(--ink)}
 .stage{position:relative}
-.win{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--paper);max-width:900px;margin:0 auto 0 0}
+.win{position:relative;border:1px solid var(--line);border-radius:14px;overflow:hidden;background:var(--paper);max-width:780px;margin:0 auto 0 0}
 .win.narrow{max-width:420px}
 .head{padding:10px 16px;border-bottom:1px solid var(--line);font-weight:600}.head span{font-weight:400;color:var(--muted);margin-left:8px}
 .feed{height:230px;overflow:auto;padding:10px 18px}.msg{margin-bottom:10px}.msg b{font-weight:600}.msg small{color:var(--muted)}.msg b+small{margin-left:8px}.msg.dim{opacity:.3}
@@ -38,6 +38,9 @@ button{border:0;background:none;border-radius:9px;padding:6px 11px;min-height:36
 .person input{width:100%;height:36px;border:1px solid var(--line);border-radius:9px;background:var(--paper);padding:0 9px}
 .person .acts{grid-column:2/4;display:flex;flex-wrap:wrap;gap:2px;font-size:13px}.person .acts button,.person .acts select{min-height:32px;height:32px;padding:0 8px;font-size:13px;border:0;background:none}
 .person small{color:var(--muted);text-align:right}.shelf .people{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:0 20px}
+.hole,.note{border-top:1px solid var(--line);padding:4px 0;display:flex;align-items:center;gap:4px;min-height:44px}.hole small,.last small{color:var(--muted)}.hole b{font-weight:600;min-width:44px}.hole small{margin-right:auto}.hole button,.note button{font-size:13px;padding:6px 8px;min-height:32px}.note button{margin-left:auto;color:var(--accent)}
+.wide{width:100%;background:var(--tint);color:var(--accent);font-weight:600;margin:4px 0 8px}.last{border-top:1px solid var(--line);padding-top:6px}.last button{margin-left:-8px;padding:6px 8px}.last small{display:block}
+.gap{color:var(--muted);border-bottom:2px dotted var(--muted)}.gap.hot{color:var(--accent);border-color:var(--accent);background:var(--tint)}.fresh{background:var(--tint)}
 .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:10px}
 .card{border:1px solid var(--line);background:var(--raised);border-radius:12px;padding:10px 12px;text-align:left;display:block;min-height:0}.card[aria-pressed=true]{border-color:var(--accent);background:var(--tint)}
 .card canvas{display:inline-block;vertical-align:middle;margin-right:10px}.card b{display:block;margin-top:4px}.card small{color:var(--muted);display:block}
@@ -51,7 +54,7 @@ button{border:0;background:none;border-radius:9px;padding:6px 11px;min-height:36
  <label>Открыть список<select id="open"><option value="button">Нажать «Кто говорит» ещё раз</option><option value="arrow">Стрелка с числом людей рядом</option><option value="cart">Щёлкнуть тележку садовника</option></select></label>
  <label>Где список<select id="place"><option value="float">Отдельное окошко</option><option value="shelf">Полка над плеером</option></select></label>
  <label>Процент<select id="pct"><option value="button">Ромашка в кнопке</option><option value="hero">Ромашка над героем</option></select></label>
- <label>Ширина<select id="width"><option value="">900</option><option value="narrow">420</option></select></label>
+ <label>Ширина<select id="width"><option value="">780</option><option value="narrow">420</option></select></label>
  <label>Тема<select id="theme"><option value="light">Светлая</option><option value="dark">Тёмная</option></select></label>
  <button class="go" id="again">Сначала</button>
 </div>
@@ -663,7 +666,21 @@ function phase(j){const a=clock-j.at;if(a<0)return{n:'wait',q:0};let t=a;
 for(const [n,d] of [['fold',F],['fly',Y],['morph',M],['work',j.d],['back',M],['home',.9],['open',F]]){if(t<d)return{n,q:t/d,t};t-=d}return{n:'end',q:1}}
 const share=j=>{const p=phase(j);return p.n==='work'?p.q:OVER.includes(p.n)?1:0};
 function start(b,delay=0,crew=false){if(jobs[b]&&phase(jobs[b]).n!=='end')return;jobs[b]={at:clock+delay,d:b==='who'?route().total:b==='text'?TEXT:PLOUGH,crew}}
-function reset(){jobs={};people=fresh();into={};hot=listen=undo=null;const r=$('record').value;voices=r==='done';words=r!=='new';ground=r!=='new';opened=false;if(r==='new'){start('play',0,true);start('text',1.5,true);start('who',3,true)}panel();feed()}
+// Places the model could not read: line of the text, length, and what a second try gives (nothing, if it fails again).
+const HOLES=[{k:3,at:'16:04',len:'14 секунд',a:.35,b:.6,text:'После дождя лучше идти верхом.'},{k:6,at:'30:12',len:'9 секунд',a:.4,b:.55,text:''}];
+let fixed=new Set(),before=null,hotHole=null,note='',playing=null,busyWas=false;
+const holes=()=>HOLES.filter(h=>!fixed.has(h.k)),textBusy=()=>!!jobs.text&&share(jobs.text)<1,holeAt=(h,q=.5)=>{const s=SEG[h.k];return X(s.from+((SEG[h.k+1]?.from??1)-s.from)*lerp(h.a,h.b,q))};
+const places=n=>n+(n===1?' место':n<5?' места':' мест');
+function again(part){busyWas=null;before=[...fixed];note='';playing=hotHole=null;delete jobs.text;start('text');Object.assign(jobs.text,{again:true,part,d:part?5:TEXT})}
+function textDone(){if(!jobs.text||jobs.text.read||share(jobs.text)<1)return;const j=jobs.text;j.read=true;if(j.again){const was=holes().length;for(const h of HOLES)if(h.text)fixed.add(h.k);const n=was-holes().length;note=n?'Распознали ещё '+places(n):'Новых слов не нашлось'}feed();panel()}
+function textPanel(box){const busy=textBusy(),first=busy&&!jobs.text.again,list=holes();box.innerHTML=`<section class="list" aria-label="Текст"><header>Текст<button data-do="close" aria-label="Закрыть">✕</button></header>
+ <div class="run"><canvas id="textBig" width="128" height="128" style="width:64px;height:64px"></canvas><div><big id="textPer"></big><span>${busy?(first?'Слушаем и записываем':'Прежний текст пока на месте'):list.length?'Не распознано: '+places(list.length):'Распознано всё'}</span></div>${busy?'<button data-do="textStop" style="margin-left:auto">Стоп</button>':''}</div>
+ ${busy?'':`${note?`<div class="note" role="status">${note}${before?'<button data-do="textUndo">Вернуть прежний</button>':''}</div>`:''}
+ ${list.map(h=>`<div class="hole" data-k="${h.k}"><b>${h.at}</b><small>${h.len}</small><button data-do="hear">${playing===h.k?'❚❚ Звучит':'▶ Послушать'}</button><button data-do="show">Показать</button></div>`).join('')}
+ ${list.length?`<button class="wide" data-do="textPart">Распознать только ${list.length>1?'эти места':'это место'}</button>`:''}
+ <div class="hole"><button data-do="copy">Скопировать</button><button data-do="file">Сохранить в файл</button></div>
+ <div class="last"><button data-do="textAll">Распознать всё заново</button><small>Около 4 минут. Имена и прежний текст сохранятся.</small></div>`}</section>`;place(box)}
+function reset(){busyWas=null;fixed=new Set();before=hotHole=playing=null;note='';jobs={};people=fresh();into={};hot=listen=undo=null;const r=$('record').value;voices=r==='done';words=r!=='new';ground=r!=='new';opened=false;if(r==='new'){start('play',0,true);start('text',1.5,true);start('who',3,true)}panel();feed()}
 
 // ---------- Drawing ----------
 function progressDaisy(g,x,y,q,scale){const P=pal(),n=Math.floor(q*N);daisyRays(x,y,0,scale).forEach((r,k)=>{const i=k;const on=i<n,now=i===n;strokeRay(g,r,on?mixHex(P.accent,P.to,i/N):P.line);if(now){const z=q*N-n;strokeRay(g,{...r,h:r.h*z},P.accent)}});
@@ -703,7 +720,8 @@ function paint(){const c=$('scene'),d=devicePixelRatio||1;W=$('player').clientWi
  if(front>LEFT){g.strokeStyle=P.line;g.lineWidth=1.2;g.beginPath();g.moveTo(LEFT,GROUND);g.lineTo(Math.min(W-25,front),GROUND);g.stroke()}
  g.lineCap='round';g.lineWidth=1.5;for(let x=LEFT;x<=W-25;x+=3.2){if(x>ploughX-14)break;const f=(x-LEFT)/SPAN(),s=SEG.find(s=>f<s.to)||SEG[6],m=see.m[s.k],sp=x<far&&m?m.sp:null,v=loud(f);
   g.strokeStyle=sp===null?P.rest:tone(sp);g.globalAlpha=hot!==null&&(sp===null||who(sp)!==hot)?.18:sp===null?.55:.9;const rise=riseAt(x);g.beginPath();if(rise<1){const b=lerp(GROUND,BASE,rise);g.moveTo(x,b);g.lineTo(x,b+lerp(v*9,-v*20,rise))}else{g.moveTo(x,BASE);g.lineTo(x,BASE-v*20)}g.stroke()}g.globalAlpha=1;
- if(jt&&pt.n!=='end'){const to=pt.n==='work'?X(pt.q*.985):OVER.includes(pt.n)?X(1):0;sprouts(g,Math.min(to,front===-1e9&&!wet?0:wet?to:front),wet&&pt.n==='open'?1-pt.q:1)}
+ if(jt&&!jt.part&&pt.n!=='end'){const to=pt.n==='work'?X(pt.q*.985):OVER.includes(pt.n)?X(1):0;sprouts(g,Math.min(to,front===-1e9&&!wet?0:wet?to:front),wet&&pt.n==='open'?1-pt.q:1)}
+ if(words||jt&&pt.n!=='work')for(const h of holes()){const on=hotHole===h.k,a=holeAt(h,0),b=holeAt(h,1);g.save();g.strokeStyle=on?P.accent:P.rest;g.lineWidth=on?3:1.8;g.setLineDash([2,3]);g.beginPath();g.moveTo(a,BASE+7);g.lineTo(b,BASE+7);g.stroke();g.restore()}
  for(const s of SEG){const m=see.m[s.k];if(m)flag(g,X(s.from)+4,m.sp,m.q,hot!==null&&who(m.sp)!==hot,riseAt(X(s.from)+4))}
  const at=(y,f)=>{g.save();g.translate(0,y-GROUND);f();g.restore()};
  if(jp){hero(g,'play',jp,crew?left:X(1)-20,crew?SKY:GROUND);const n=pp.n;if(['morph','work','stay','board','ride','back'].includes(n)){const x=n==='work'?Math.min(X(pp.q),X(1)-20):n==='morph'?X(0)+4:n==='stay'?X(1)-20:crew?tx:X(1)-20,q=n==='morph'?pp.q:n==='back'?1-pp.q:1,turn=n==='board'?lerp(1,-1,ease(clamp(pp.q*1.6))):crew&&flying?-1:1;
@@ -718,7 +736,8 @@ function paint(){const c=$('scene'),d=devicePixelRatio||1;W=$('player').clientWi
  const rider=(k,q,from,draw)=>{const c=seat(k),z=stand?ease(q):1,x=lerp(from,c.x,z),y=lerp(GROUND,c.y-7,z)-(stand?26*Math.sin(Math.PI*z):0);g.save();if(z>.85){g.beginPath();g.rect(0,0,W,c.y-9.5);g.clip()}draw(x,y);g.restore()};
  if(jt){const n=pt.n,e=crew?X(1)-48:X(1)-6;hero(g,'text',jt,crew?seat(0).x:e,crew?SKY-6:GROUND);if(n==='morph')drawAgronomistMorph(g,X(0)+4,GROUND,pt.q);if(n==='back')drawAgronomistMorph(g,crew?seat(0).x:e,crew?SKY-6:GROUND,1-pt.q);
   const calm=x=>({bend:0,shrug:0,gait:0,walk:0,question:-99});if(n==='stay')drawAgronomist(g,calm(),e,GROUND);if(n==='board'||n==='ride')rider(0,clamp(pt.q*1.5),e,(x,y)=>drawAgronomist(g,calm(),x,y));
-  if(n==='work'){const c=Math.max(8,Math.round(SPAN()/30)),s=pt.q*c,k=Math.floor(s),z=s-k,step=ease(clamp(z/.5)),x=lerp(X(0)+4,e,(k+step)/c),bend=z<.5?ease(clamp(1-z*5))*(k?1:0):ease(clamp((z-.5)*5));drawAgronomist(g,{bend,shrug:0,gait:z<.5?1:0,walk:x,question:-99},x,GROUND);over(g,x,jt)}}
+  if(n==='work'&&jt.part){const go=[X(0)+4,...(jt.stops??=holes()).map(h=>holeAt(h)),e],c=go.length-1,k=Math.min(c-1,Math.floor(pt.q*c)),z=pt.q*c-k,x=lerp(go[k],go[k+1],ease(clamp(z/.55))),bend=z<.55?ease(clamp(1-z*6))*(k?1:0):k<c-1?ease(clamp((z-.55)*6)):0;drawAgronomist(g,{bend,shrug:0,gait:z<.55?1:0,walk:x,question:-99},x,GROUND);over(g,x,jt)}
+  else if(n==='work'){const c=Math.max(8,Math.round(SPAN()/30)),s=pt.q*c,k=Math.floor(s),z=s-k,step=ease(clamp(z/.5)),x=lerp(X(0)+4,e,(k+step)/c),bend=z<.5?ease(clamp(1-z*5))*(k?1:0):ease(clamp((z-.5)*5));drawAgronomist(g,{bend,shrug:0,gait:z<.5?1:0,walk:x,question:-99},x,GROUND);over(g,x,jt)}}
  if(jw){const n=pw.n,last=r.out[r.out.length-1].b,end=crew?seat(1).x:last;hero(g,'who',jw,end,crew?SKY-6:GROUND);if(n==='morph')drawGardenerMorph(g,X(0)+4,GROUND,1,pw.q,state.colorPhase);if(n==='back'){g.save();if(crew){g.beginPath();g.rect(0,0,end+9,H);g.clip()}drawGardenerMorph(g,end,crew?SKY-6:GROUND,-1,1-pw.q,state.colorPhase);g.restore()}
   if(n==='stay')drawWalker(g,last,GROUND,1,0,false,state.colorPhase);if(n==='board'||n==='ride')rider(1,clamp(pw.q*1.5-.5*(n==='board')),last,(x,y)=>drawWalker(g,x,y,facing,0,false,state.colorPhase,n==='ride'?{x:x+7*facing,y:y-10}:null,n==='board'&&pw.q<.34));
   if(n==='work'){const s=r.out.findLast(s=>pw.t>=s.t),q=clamp((pw.t-s.t)/s.d),x=lerp(s.a,s.b,q),dig=s.act==='plant'||s.act==='dig';const reach=s.act==='think'?{x:x+s.dir*3,y:GROUND-9.5}:dig?{x:x+s.dir*8,y:GROUND-4+3*Math.abs(Math.sin(q*Math.PI*(s.act==='dig'?3:1)))}:null;
@@ -732,41 +751,50 @@ const running=()=>jobs.who&&phase(jobs.who).n!=='end',found=()=>{if(!running())r
 function tally(){const m=found(),t={};for(const s of SEG){const sp=m===null?s.last:m[s.k]?.sp;if(sp===undefined)continue;const id=sp?who(sp):0;t[id]=(t[id]||0)+(s.to-s.from)}return t}
 let shape='';
 function panel(){const box=$('place').value==='shelf'?$('shelf'):$('float'),other=box===$('shelf')?$('float'):$('shelf');other.innerHTML='';$('shelf').hidden=!(opened&&box===$('shelf'));if(!opened){box.innerHTML='';return}
+ if(opened==='text')return textPanel(box);
  const t=tally(),ids=people.filter(p=>t[p.id]!==undefined);shape=JSON.stringify([ids.map(p=>p.id),running(),t[0]>0]);
  box.innerHTML=`<section class="list" aria-label="Кто говорит"><header>Кто говорит<button data-do="close" aria-label="Закрыть">✕</button></header>
  ${running()?'<div class="run"><canvas id="big" width="128" height="128" style="width:64px;height:64px"></canvas><div><big id="per"></big><span id="doing"></span></div><button data-do="stop" style="margin-left:auto">Стоп</button></div>':''}
  <div class="people">${ids.map(p=>`<div class="person" data-id="${p.id}"><canvas class="mini" data-id="${p.id}" width="92" height="92" style="width:46px;height:46px"></canvas><input value="${esc(p.name)}" aria-label="Имя" ${running()?'disabled':''}><small></small>${running()?'':`<div class="acts"><button data-do="listen">${listen===p.id?'❚❚ Звучит':'▶ Послушать'}</button>${p.id===9?'':'<button data-do="me">Это я</button>'}${ids.length>1?`<select aria-label="Объединить"><option value="">Это тот же, что…</option>${ids.filter(o=>o!==p).map(o=>`<option value="${o.id}">${esc(o.name)}</option>`).join('')}</select>`:''}</div>`}</div>`).join('')||'<p style="padding:8px 0">Пока никого не услышали.</p>'}${t[0]?`<div class="person" data-id="0"><b style="font-size:24px;text-align:center">?</b><span>Не понятно, кто</span><small>${Math.round(t[0]*100)} %</small></div>`:''}</div>
  ${running()?'':`<div style="display:flex;justify-content:space-between;border-top:1px solid var(--line);padding-top:6px">${undo?'<button data-do="undo">Отменить</button>':'<span></span>'}<button data-do="redo">Разобрать заново</button></div>`}</section>`;
- const l=box.querySelector('.list');if(box===$('float')){const s=$('stage').clientWidth,n=$('win').clientWidth;l.style.left=(s-n>=200?Math.min(n+12,s-330):Math.max(4,Math.min(n-340,s-334)))+'px';l.style.top='54px'}tick()}
-function tick(){if(!opened)return;const P=pal(),t=tally();if($('big')&&running()){const q=share(jobs.who),g=$('big').getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,64,64);progressDaisy(g,32,32,q,2.6);$('per').textContent=Math.round(q*100)+' %';$('doing').textContent=q>.78?'Перепроверяем':'Слушаем голоса'}
+ place(box)}
+function place(box){const l=box.querySelector('.list');if(box===$('float')){const s=$('stage').clientWidth,n=$('win').clientWidth;l.style.left=(s-n>=200?Math.min(n+12,s-330):Math.max(4,Math.min(n-340,s-334)))+'px';l.style.top='54px'}tick()}
+function tick(){if(!opened)return;const P=pal(),t=tally();
+ if(opened==='text'){const c=$('textBig');if(!c)return;const q=!textBusy()?1-holes().length*.02:share(jobs.text),g=c.getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,64,64);progressDaisy(g,32,32,q,2.6);$('textPer').textContent=Math.round(q*100)+' %';return}
+ if($('big')&&running()){const q=share(jobs.who),g=$('big').getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,64,64);progressDaisy(g,32,32,q,2.6);$('per').textContent=Math.round(q*100)+' %';$('doing').textContent=q>.78?'Перепроверяем':'Слушаем голоса'}
  for(const c of document.querySelectorAll('.mini')){const id=+c.dataset.id,g=c.getContext('2d'),v=t[id]||0,beat=listen===id?1+.13*Math.abs(Math.sin(clock*7)):1;g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,46,46);daisyRays(23,23,0,1.75*beat).forEach((r,i)=>strokeRay(g,r,i<Math.max(1,Math.round(v*N))?tone(id):P.line));strokeRay(g,daisyTail(23,23,0,1.75*beat),tone(id));c.parentNode.querySelector('small').textContent=Math.round(v*100)+' %'}}
-function feed(){const m=found();$('feed').innerHTML=words||jobs.text?WORDS.map((s,k)=>{const sp=m===null?SEG[k].last:m[k]?.sp,n=sp===undefined?'':sp===0?'Не понятно':person(sp).name;return `<div class="msg ${hot!==null&&(sp===undefined||who(sp)!==hot)?'dim':''}">${n?`<b style="color:${tone(sp)}">${esc(n)}</b>`:''}<small>${TIMES[k]}</small><div>${s}</div></div>`}).slice(0,words?7:Math.floor(share(jobs.text)*7)).join('')||'<p>Слушаем запись…</p>':'<p>Слушаем запись…</p>'}
+const gap=k=>{const h=HOLES.find(h=>h.k===k);return !h?'':fixed.has(k)?` <span class="${note?'fresh':''}">${h.text}</span>`:` <span class="gap ${hotHole===k?'hot':''}">не распознано, ${h.len}</span>`};
+function feed(){const m=found();$('feed').innerHTML=words||jobs.text?WORDS.map((s,k)=>{const sp=m===null?SEG[k].last:m[k]?.sp,n=sp===undefined?'':sp===0?'Не понятно':person(sp).name;return `<div class="msg ${hot!==null&&(sp===undefined||who(sp)!==hot)?'dim':''}">${n?`<b style="color:${tone(sp)}">${esc(n)}</b>`:''}<small>${TIMES[k]}</small><div>${s}${gap(k)}</div></div>`}).slice(0,words?7:Math.floor(share(jobs.text)*7)).join('')||'<p>Слушаем запись…</p>':'<p>Слушаем запись…</p>'}
 const save=()=>{undo=JSON.stringify({people,into})};
 function merge(a,b){save();into[a]=b;people=people.filter(p=>p.id!==a);hot=null;if(b===9&&!people.some(p=>p.id===9))people.unshift({id:9,name:'Я',named:true});panel();feed()}
-function press(b){if(b==='who'){if(running()||voices&&$('open').value==='button'){opened=!opened;panel()}else if(!voices){start('who');panel()}else if($('open').value!=='button'){hot=null}}else if(b==='text')start('text')}
-$('who').onclick=()=>press('who');$('text').onclick=()=>press('text');$('arrow').onclick=$('cart').onclick=()=>{opened=!opened;panel()};
+function press(b){if(b==='who'){if(running()||voices&&$('open').value==='button'){opened=opened==='who'?false:'who';panel()}else if(!voices){start('who');panel()}else if($('open').value!=='button'){hot=null}}else if(b==='text'){if(words||jobs.text){opened=opened==='text'?false:'text';panel()}else start('text')}}
+$('who').onclick=()=>press('who');$('text').onclick=()=>press('text');$('arrow').onclick=$('cart').onclick=()=>{opened=opened==='who'?false:'who';panel()};
 for(const b of ['who','text']){$(b).onmouseenter=$(b).onfocus=()=>{hover[b]=enter(hover[b],turnOf(b,kind[b]))};$(b).onmouseleave=$(b).onblur=()=>{leave(hover[b])}}
 $('stage').addEventListener('click',e=>{const d=e.target.dataset?.do;if(!d)return;const id=+e.target.closest('.person')?.dataset.id;
- if(d==='close'){opened=false;hot=null}if(d==='stop'){delete jobs.who;voices=false}if(d==='listen')listen=listen===id?null:id;if(d==='me')return merge(id,9);
- if(d==='redo'){voices=false;people=fresh();into={};undo=null;hot=null;delete jobs.who;start('who')}if(d==='undo'){({people,into}=JSON.parse(undo));undo=null}panel();feed()});
+ const k=+e.target.closest('.hole')?.dataset.k;
+ if(d==='textPart')again(true);if(d==='textAll')again(false);if(d==='textStop'){delete jobs.text;before=null}if(d==='textUndo'){fixed=new Set(before);before=null;note=''}if(d==='hear')playing=playing===k?null:k;if(d==='copy')note='Скопировано';if(d==='file')note='Сохранено';if(d==='copy'||d==='file')before=null;
+ if(d==='show'){hotHole=k;feed();const m=$('feed').children[k];$('feed').scrollTop=m.offsetTop-$('feed').offsetTop-60;return}
+ if(d==='close'){opened=false;hot=hotHole=null}if(d==='stop'){voices=!!jobs.who?.again;delete jobs.who}if(d==='listen')listen=listen===id?null:id;if(d==='me')return merge(id,9);
+ if(d==='redo'){voices=false;undo=null;hot=null;delete jobs.who;start('who');jobs.who.again=true}if(d==='undo'){({people,into}=JSON.parse(undo));undo=null}panel();feed()});
 $('stage').addEventListener('change',e=>{const id=+e.target.closest('.person')?.dataset.id;if(!id)return;if(e.target.tagName==='SELECT')return merge(id,+e.target.value);const n=e.target.value.trim();if(n){save();const p=person(id);p.name=n;p.named=true}panel();feed()});
-$('stage').addEventListener('mouseover',e=>{const p=e.target.closest?.('.person'),n=p&&!running()?+p.dataset.id:null;if(n!==hot){hot=n;feed()}});
+$('stage').addEventListener('mouseover',e=>{const p=e.target.closest?.('.person'),n=p&&!running()?+p.dataset.id:null;if(n!==hot){hot=n;feed()}const h=e.target.closest?.('.hole'),k=h?.dataset.k?+h.dataset.k:null;if(h&&k!==hotHole){hotHole=k;feed()}});
 $('stage').addEventListener('pointerdown',e=>{const h=e.target.closest('#float header');if(!h||e.target.tagName==='BUTTON')return;const l=h.parentNode,x=e.clientX-l.offsetLeft,y=e.clientY-l.offsetTop;h.setPointerCapture(e.pointerId);h.onpointermove=m=>{l.style.left=m.clientX-x+'px';l.style.top=m.clientY-y+'px'};h.onpointerup=()=>{h.onpointermove=null}});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened){opened=false;hot=null;panel();feed();$('who').focus()}});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&opened){const b=opened;opened=false;hot=hotHole=null;panel();feed();$(b).focus()}});
 function dress(){document.documentElement.classList.toggle('dark',$('theme').value==='dark');$('win').className='win '+$('width').value;panel();feed();cards()}
 for(const i of ['theme','width','place','open','pct'])$(i).onchange=dress;$('record').onchange=$('again').onclick=reset;
 const swatches=[];function cards(){swatches.length=0;for(const [b,box,list] of [['who','whoCards',VARIANTS],['text','textCards',TEXTS]]){$(box).innerHTML=list.map((v,i)=>b==='who'&&i!==kind[b]?'':`<button class="card" data-b="${b}" data-i="${i}" aria-pressed="${kind[b]===i}"><canvas width="88" height="88" style="width:44px;height:44px"></canvas><canvas width="320" height="320" style="width:160px;height:160px"></canvas><b>${v.name}</b><small>${v.about.replace(/ (Проще всех|Ромашка крупная|Нос и губы).*/,'')}</small></button>`).join('');
  $(box).querySelectorAll('.card').forEach(c=>{const s={c,b,i:+c.dataset.i,h:null};swatches.push(s);c.onmouseenter=c.onfocus=()=>{s.h=enter(s.h,turnOf(b,s.i))};c.onmouseleave=c.onblur=()=>{leave(s.h)};c.onclick=()=>{kind[b]=s.i;$(box).querySelectorAll('.card').forEach(o=>o.setAttribute('aria-pressed',o===c))}})}}
 function frame(){if(!query.has('t'))clock=performance.now()/1000;
- for(const b of Object.keys(jobs))if(phase(jobs[b]).n==='end'){if(b==='who')voices=true;if(b==='text')words=true;if(b==='play')ground=true;delete jobs[b];panel();feed()}
- const rw=running(),m=JSON.stringify([rw,Object.keys(found()||{all:1}),jobs.text?Math.floor(share(jobs.text)*7):0]);if(m!==frame.m){frame.m=m;feed();const t=tally();if(opened&&shape!==JSON.stringify([people.filter(p=>t[p.id]!==undefined).map(p=>p.id),rw,t[0]>0]))panel()}
+ textDone();for(const b of Object.keys(jobs))if(phase(jobs[b]).n==='end'){if(b==='who')voices=true;if(b==='text')words=true;if(b==='play')ground=true;delete jobs[b];panel();feed()}
+ if(textBusy()!==busyWas){busyWas=textBusy();if(opened==='text')panel()}
+ const rw=running(),m=JSON.stringify([rw,Object.keys(found()||{all:1}),jobs.text?Math.floor(share(jobs.text)*7):0]);if(m!==frame.m){frame.m=m;feed();const t=tally();if(opened==='who'&&shape!==JSON.stringify([people.filter(p=>t[p.id]!==undefined).map(p=>p.id),rw,t[0]>0]))panel()}
  const n=people.length,pc=b=>$('pct').value==='button'&&jobs[b]&&share(jobs[b])<1&&phase(jobs[b]).n==='work'?Math.round(share(jobs[b])*100)+' %':null;
- $('who').firstChild.data=pc('who')?pc('who')+' ':'Кто говорит';$('text').firstChild.data=pc('text')?pc('text')+' ':'Текст';$('who').dataset.open=opened;$('who').title=$('who').ariaLabel=rw?'Разбираемся, кто говорит. Нажмите, чтобы увидеть список':voices?'Кто говорит: список':'Разобрать, кто говорит';$('text').title=$('text').ariaLabel=jobs.text?'Распознаём текст':'Распознать текст заново';
- $('arrow').hidden=!(voices&&!rw&&$('open').value==='arrow');$('arrow').textContent=n+(opened?' ▴':' ▾');$('arrow').title=$('arrow').ariaLabel='Список собеседников';
+ $('who').firstChild.data=pc('who')?pc('who')+' ':'Кто говорит';$('text').firstChild.data=pc('text')?pc('text')+' ':'Текст';$('who').dataset.open=opened==='who';$('text').dataset.open=opened==='text';$('who').title=$('who').ariaLabel=rw?'Разбираемся, кто говорит. Нажмите, чтобы увидеть список':voices?'Кто говорит: список':'Разобрать, кто говорит';$('text').title=$('text').ariaLabel=jobs.text?'Распознаём текст. Нажмите, чтобы увидеть подробности':words?'Текст: что распознано':'Распознать текст';
+ $('arrow').hidden=!(voices&&!rw&&$('open').value==='arrow');$('arrow').textContent=n+(opened==='who'?' ▴':' ▾');$('arrow').title=$('arrow').ariaLabel='Список собеседников';
  $('status').textContent=jobs.play?.crew&&phase(jobs.play).n==='ride'?'Готово: поливаем всходы':[jobs.play&&share(jobs.play)<1&&'Считаем громкость',jobs.text&&share(jobs.text)<1&&'распознаём текст',rw&&share(jobs.who)<1&&'разбираемся, кто говорит'].filter(Boolean).join(' · ').replace(/^./,c=>c.toUpperCase())||(voices?'Говорили: '+n:'Голоса ещё не разобраны');
  paint();tick();const P=pal();for(const s of swatches)s.c.querySelectorAll('canvas').forEach((c,i)=>{const z=i?160:44,g=c.getContext('2d');g.setTransform(2,0,0,2,0,0);g.clearRect(0,0,z,z);drawButtonIcon(g,s.b,z/2,z/2,i?150:32,ageOf(s.h,turnOf(s.b,s.i)),P,s.i)});
  requestAnimationFrame(frame)}
 for(const i of ['theme','width','place','open','pct','record'])if(query.has(i))$(i).value=query.get(i);
-{const at=clock;if(query.has('t'))clock=0;dress();reset();if(query.has('job'))start(query.get('job'));clock=at;if(query.has('list')){opened=true;panel()}}
+{const at=clock;if(query.has('t'))clock=0;dress();reset();if(query.has('job'))start(query.get('job'));clock=at;if(query.has('list')){opened=query.get('list')==='text'?'text':'who';panel()}}
 frame();
 </script></body></html>
