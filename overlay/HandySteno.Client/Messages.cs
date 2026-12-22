@@ -194,6 +194,15 @@ public sealed class SpeakerShareConverter : JsonConverter<SpeakerShare>
     }
 }
 
+/// <summary>A recording or a project that has stayed as it was, and why.</summary>
+public sealed record ItemError(string Id, string Code, string Message);
+
+/// <summary>The answer of delete_items. Undo: the mark for restore_items, null when nothing can come back.</summary>
+public sealed record DeletedItems(IReadOnlyList<string> Deleted, IReadOnlyList<string> Projects, IReadOnlyList<ItemError> Skipped, string? Undo = null);
+
+/// <summary>The answer of restore_items.</summary>
+public sealed record RestoredItems(IReadOnlyList<string> Restored, IReadOnlyList<string> Projects, IReadOnlyList<ItemError> Failed);
+
 /// <summary>One file of import_files. Call: a new recording; Same: the one made from this file before; Error: why not.</summary>
 public sealed record ImportedFile(string Path, bool Changed, string? Call = null, string? Same = null, FileError? Error = null);
 

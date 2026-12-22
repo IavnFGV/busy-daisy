@@ -12,10 +12,11 @@ import re
 from queue import Empty, Full, Queue
 import threading
 import time
+from uuid import uuid4
 
 import psutil
 
-from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_recycled
+from archive import Busy, PastSession, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled
 from audio import LABEL, TRACKS
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
@@ -103,7 +104,7 @@ class CallService:
         self.importing = threading.Lock()
         self.remove = remove
         self.restore = restore or (restore_recycled if remove is recycle else None)
-        self.deleted_call = None
+        self.deleted_call = self.deleted_items = None
         self.reading_calls = set()
         self.read_sessions = {}
         self.microphone = microphone
@@ -154,6 +155,7 @@ class CallService:
                              start_minutes=self.start_minutes, stop_minutes=self.stop_minutes, pause_minutes=self.pause_minutes,
                              resume_minutes=self.resume_minutes, update_minutes=self.update_minutes,
                              list_calls=self.list_calls, open_call=self.open_call, read_call=self.read_call, close_read_call=self.close_read_call, edit_read_call=self.edit_read_call, delete_call=self.delete_call, restore_call=self.restore_call,
+                             delete_items=self.delete_items, restore_items=self.restore_items,
                              edit_minutes=self.edit_minutes, set_model_key=self.set_model_key,
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
@@ -1231,6 +1233,122 @@ class CallService:
             raise CommandError('storage', 'Не удалось вернуть запись из корзины.') from error
         self.deleted_call = None
         return True
+
+    def delete_items(self, calls, projects, keep_calls=False):
+        """Several recordings and projects at once. What is busy stays and says why, the rest goes."""
+        for ids in (calls, projects):
+            if not isinstance(ids, list) or any(not isinstance(item, str) for item in ids):
+                raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if not isinstance(keep_calls, bool) or not calls and not projects:
+            raise CommandError('bad_arguments', 'Выберите, что удалить.')
+        deleted, skipped, touched, gone = [], [], [], []
+        failure = None
+
+        def skip(item, error):
+            skipped.append(dict(id=item, code=error.code, message=str(error)))
+
+        try:
+            with self.project_storage() as storage, storage.change() as data:
+                chosen = [p for p in data if p['id'] in projects]
+                known = {p['id'] for p in chosen}
+                for project in dict.fromkeys(projects):
+                    if project not in known:
+                        skip(project, CommandError('unknown_project', 'Этого проекта уже нет.'))
+                inside = {call for p in chosen for call in p['calls']}
+                targets = [call for call in dict.fromkeys(calls) if call not in inside]
+                if not keep_calls:
+                    targets += [call for p in chosen for call in p['calls'] if find_call(storage.root, call) is not None]
+                # As it was before, for the undo.
+                touched = [(index, deepcopy(p)) for index, p in enumerate(data)
+                           if p['id'] in known or set(p['calls']).intersection(targets)]
+                for call in targets:
+                    folder = storage.root / call
+                    try:
+                        self.delete_saved_call(call, projects=storage, data=data)
+                    except CommandError as error:
+                        if error.code == 'unknown_call' or folder.exists():
+                            skip(call, error)
+                            continue
+                        # The folder is in the recycle bin, only the list of projects could not be written: the end tries again.
+                        with self.lock:
+                            self.forget_file(folder)
+                    deleted.append(call)
+                stayed = {item['id'] for item in skipped}
+                for project in chosen:
+                    if not keep_calls and stayed.intersection(project['calls']):
+                        skip(project['id'], CommandError('project_kept', 'В проекте остались неудалённые записи.'))
+                    else:
+                        data.remove(project)
+                        gone.append(project['id'])
+        except CommandError as error:
+            if not deleted:
+                raise
+            failure = error
+        if failure is not None:
+            for project in gone:
+                skip(project, failure)
+            gone = []
+        undo = None
+        if deleted or gone:
+            if self.restore is not None:
+                undo = uuid4().hex
+            self.deleted_items = undo and dict(undo=undo, calls=deleted, projects=touched, gone=set(gone), root=self.recordings.folder)
+        shown = self.session
+        if isinstance(shown, ProjectSession):
+            if shown.project in gone:
+                self.close_project(shown.project)
+            elif shown.project in {p['id'] for _, p in touched}:
+                with suppress(CommandError):
+                    self.open_project(shown.project, expected=shown)
+        return dict(changed=bool(deleted or gone), deleted=deleted, projects=gone, skipped=skipped, undo=undo)
+
+    def restore_items(self, undo):
+        """Everything of the last delete_items. What did not come back can be asked for again with the same mark."""
+        batch = self.deleted_items
+        if batch is None or undo != batch['undo'] or batch['root'] != self.recordings.folder:
+            raise CommandError('unknown_call', 'Это удаление уже нельзя отменить.')
+        root = batch['root']
+        wanted = [root / call for call in batch['calls'] if not (root / call).exists()]
+        if wanted and self.restore is restore_recycled:
+            with suppress(OSError):  # Which folders are back is seen below.
+                restore_all_recycled(wanted)
+        elif self.restore is not None:
+            for folder in wanted:
+                with suppress(OSError):
+                    self.restore(folder, None)
+        restored = [call for call in batch['calls'] if (root / call).is_dir()]
+        lost = [call for call in batch['calls'] if call not in restored]
+        returned = []
+        with self.project_storage() as storage, storage.change() as data:
+            for index, before in batch['projects']:
+                project = next((p for p in data if p['id'] == before['id']), None)
+                back = set(restored)
+                if project is None:
+                    if before['id'] not in batch['gone']:
+                        continue  # Taken apart after the deletion: its recordings stay outside.
+                    project = dict(before, calls=[], saved={})
+                    data.insert(index, project)
+                    returned.append(project['id'])
+                    back = set(before['calls']).difference(lost)
+                taken = {call for p in data for call in p['calls']}
+                present = set(project['calls'])
+                present.update(call for call in before['calls'] if call in back and call not in taken)
+                extra = [call for call in project['calls'] if call not in before['calls']]
+                if present.difference(project['calls']):
+                    project['calls'] = [call for call in before['calls'] if call in present] + extra
+                    for call in present:
+                        project['saved'].setdefault(call, before['saved'].get(call))
+        batch['gone'].difference_update(returned)
+        if lost:
+            batch['calls'] = lost
+        else:
+            self.deleted_items = None
+        shown = self.session
+        if isinstance(shown, ProjectSession) and shown.project in {p['id'] for _, p in batch['projects']}:
+            with suppress(CommandError):
+                self.open_project(shown.project, expected=shown)
+        return dict(changed=bool(restored or returned), restored=restored, projects=returned,
+                    failed=[dict(id=call, code='storage', message='Не удалось вернуть запись из корзины.') for call in lost])
 
     def delete_saved_call(self, call, *, projects=None, data=None):
         """The whole folder: sound, text and minutes."""

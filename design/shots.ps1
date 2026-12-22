@@ -1,7 +1,8 @@
 ﻿# Снимает экраны программы для design/screens и часть снимков README (docs/images).
 # Звонок и записи выдуманные, настройки и записи пользователя не трогаются.
-# powershell -File design/shots.ps1 [-Python путь\python.exe] [-Themes dark]
-param([string]$Python, [string[]]$Themes = @('light', 'dark'))
+# powershell -File design/shots.ps1 [-Python путь\python.exe] [-Themes dark] [-ListOnly]
+# -ListOnly: только список записей и выбор строк, около двух минут на тему.
+param([string]$Python, [string[]]$Themes = @('light', 'dark'), [switch]$ListOnly)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $screens = Join-Path $PSScriptRoot 'screens'
@@ -196,11 +197,18 @@ try {
     # С адресом в обращении видна кнопка «Отправить», как в выпуске. Адрес нерабочий, скрипт её не нажимает.
     [IO.File]::WriteAllText((Join-Path $app 'report-hub.json'), '{"url":"http://127.0.0.1:9/v1/reports","token":"invented"}')
     foreach ($theme in $Themes) {
-        $tour = Invoke-Tour $theme 'menu' '--demo' 'menu.txt'
-        if ($theme -eq 'light') { Copy-Shots $tour $images $theme 'tray-menu', 'call-prepare', 'records-gear-live', 'update-ready' }
+        if (-not $ListOnly) {
+            $tour = Invoke-Tour $theme 'menu' '--demo' 'menu.txt'
+            if ($theme -eq 'light') { Copy-Shots $tour $images $theme 'tray-menu', 'call-prepare', 'records-gear-live', 'update-ready' }
+        }
         $tour = Invoke-Tour $theme 'recordings' '--demo', '--recordings' 'recordings.txt'
         Copy-Shots $tour $screens $theme 'list-separate', 'record-separate', 'project-search', 'project-narrow',
             'record-search', 'record-search-narrow', 'record-protocol-search', 'record-protocol-narrow'
+        Copy-Shots $tour $images $theme 'row-menu'
+        if ($theme -eq 'light') { Copy-Shots $tour $images $theme 'list-deleted' }
+        $tour = Invoke-Tour $theme 'bulk' '--demo', '--recordings', '--bulk-delete-check' 'recordings.txt'
+        Copy-Shots $tour $images $theme $(if ($theme -eq 'light') { 'bulk-selected-900' } else { 'bulk-question-900' })
+        if ($ListOnly) { continue }
 
         # Звонок без протокола. Окно записей одно и то же, меняется только его заголовок.
         $overlay = Start-Program $theme (Join-Path $work "data-$theme") "{$hotkey}" '--demo' '-demo'
