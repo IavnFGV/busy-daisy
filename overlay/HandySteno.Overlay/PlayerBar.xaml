@@ -98,6 +98,13 @@
                             <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
                         </StackPanel>
                     </Button>
+                    <Button x:Name="WhoButton" DockPanel.Dock="Left" Click="ShowWho" Height="44" Padding="0" FontSize="13"
+                            HorizontalContentAlignment="Left" Visibility="Collapsed">
+                        <StackPanel Orientation="Horizontal">
+                            <local:WhoGlyph x:Name="WhoSign" Width="44" Height="44"/>
+                            <TextBlock x:Name="WhoText" Width="78" Margin="2,0,6,0" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
+                        </StackPanel>
+                    </Button>
                     <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="13" TextAlignment="Center"
                                VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="Текущее время"/>
                     <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="13" ToolTip="Скорость"/>

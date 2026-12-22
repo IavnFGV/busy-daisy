@@ -91,6 +91,7 @@ internal sealed partial class RecordingsDemo
             if (gardenCheck) await CheckGardenStream();
             else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
             else if (Environment.GetCommandLineArgs().Contains("--minutes-queue-check")) await CheckMinutesQueue();
+            else if (Environment.GetCommandLineArgs().Contains("--speakers-check")) await CheckSpeakers();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -803,6 +804,12 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "stop_minutes":
                     demo.StopComposing();
+                    break;
+                case "find_speakers" when demo.slowVoices:
+                    demo.listened = args.GetProperty("call").GetString()!;
+                    break;
+                case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker":
+                    demo.commands.Add(line);
                     break;
                 case "find_speakers" when args.GetProperty("call").GetString() == Unsplit:
                     demo.split = true;

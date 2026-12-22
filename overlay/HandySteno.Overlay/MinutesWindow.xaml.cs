@@ -78,6 +78,7 @@ public partial class MinutesWindow : Window
         SizeChanged += (_, _) => DrawReadingLayout();
         MinutesList.Use(client, Run, listening);
         MinutesList.Chosen += ShowWords;
+        Player.Run = Run;
         Player.Use(listening, client);
         CallsPage.Use(client, Run, listening, files);
         CallsPage.Opened += ShowRecord;

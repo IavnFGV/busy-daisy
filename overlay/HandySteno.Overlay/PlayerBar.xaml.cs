@@ -59,7 +59,7 @@ public partial class PlayerBar : UserControl
         Seek.MouseLeave += (_, _) => ToolTipService.SetIsEnabled(Seek, true);
         IsVisibleChanged += (_, _) =>
         {
-            if (!IsVisible) { Garden.HideAllFrames(); ResetVideoPreview(); }
+            if (!IsVisible) { Garden.HideAllFrames(); ResetVideoPreview(); people?.Close(); }
             if (!IsVisible && GardenDemoPlayback.Current?.Contains(gardenCall) == true) gardenCall = null;
             if (listening != null) Draw();
         };
@@ -72,6 +72,7 @@ public partial class PlayerBar : UserControl
         Garden.LostKeyboardFocus += (_, _) => FocusShift();
         Seek.GotKeyboardFocus += (_, _) => FocusShift();
         Seek.LostKeyboardFocus += (_, _) => FocusShift();
+        Controls.SizeChanged += (_, _) => DrawWho();
         Loaded += (_, _) => SubscribeWork(true);
         Unloaded += (_, _) => SubscribeWork(false);
         Seek.AddHandler(Thumb.DragStartedEvent, new DragStartedEventHandler((_, _) =>
@@ -114,6 +115,7 @@ public partial class PlayerBar : UserControl
 
     private void ApplyWork(WorkUpdate update)
     {
+        if (update.Work.Job == "speakers") DrawWho();
         var calls = gardenFeed.Map(update);
         // Projects glue several recordings on one scale; their items' work is not drawn yet.
         if (client.Project || update.Work.Call != client.Id || update.Work.Call != gardenCall) return;
@@ -149,6 +151,7 @@ public partial class PlayerBar : UserControl
         SpeedButton.IsEnabled = choice.Playable;
         PlayButton.ToolTip = choice.Message ?? "Пробел";
         ToolTipService.SetShowOnDisabled(PlayButton, true);
+        DrawWho();
         DrawSeams();
         DrawGarden();
         Garden.UseFrames(listening.HasVideo && !client.Project ? client.Frames : null, client.Folder);
@@ -162,6 +165,43 @@ public partial class PlayerBar : UserControl
         AutomationProperties.SetName(SpeedButton, "Скорость " + speed);
         TotalText.Text = CallTime.Format(listening.Length);
         Place();
+    }
+
+    /// <summary>How a command of the window «Кто говорит» runs: its failure is shown by the recording. Null: no such button.</summary>
+    internal Action<Func<Task>>? Run { get; set; }
+    private SpeakersWindow? people;
+    internal SpeakersWindow? People => people;
+
+    private void DrawWho()
+    {
+        if (client == null) return;
+        var here = Run != null && !client.Project && client.Id != null && client.Phase == Phase.Done;
+        WhoButton.Visibility = here ? Visibility.Visible : Visibility.Collapsed;
+        // Signs stay, words go first when there is no room.
+        var room = Controls.ActualWidth;
+        PlayText.Visibility = !here || room >= 380 ? Visibility.Visible : Visibility.Collapsed;
+        WhoText.Visibility = room >= 460 ? Visibility.Visible : Visibility.Collapsed;
+        if (!here) { people?.Close(); return; }
+        var progress = SpeakersPlan.Progress(client);
+        WhoSign.Progress = progress;
+        WhoText.Text = progress is > 0 and var share ? $"{Math.Round(share * 100)} %" : progress != null ? "Ждёт" : "Кто говорит";
+        var name = progress != null ? "Разбираемся, кто говорит. Показать собеседников"
+            : SpeakersPlan.Starts(client) ? "Разобрать, кто говорит" : "Кто говорит: собеседники";
+        WhoButton.ToolTip = name;
+        AutomationProperties.SetName(WhoButton, name);
+        people?.Draw();
+    }
+
+    // The first click starts the work, later ones only open and close the window: nothing starts by accident.
+    private void ShowWho(object sender, RoutedEventArgs e)
+    {
+        if (people != null) { people.Close(); return; }
+        if (Run == null || client.Id is not { } id) return;
+        if (SpeakersPlan.Starts(client)) { Run(() => client.FindSpeakersAsync(id)); return; }
+        if (Window.GetWindow(this) is not { } owner) return;
+        people = new SpeakersWindow(client, listening, Run);
+        people.Closed += (_, _) => people = null;
+        people.OpenBeside(owner);
     }
 
     private void DrawSeams()

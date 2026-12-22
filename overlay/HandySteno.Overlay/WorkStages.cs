@@ -65,7 +65,7 @@ public sealed class WorkStages : UserControl
     {
         if (client.Id is not { } id) return false;
         var work = Jobs.Select(job => client.Works.GetValueOrDefault((id, job))).ToArray();
-        return work.Any(WorkStageText.Pending) || client.File is { Active: true } && work.Any(item => item == null);
+        return work.Any(item => WorkStageText.Stage(item, client.File)) || client.File is { Active: true } && work.Any(item => item == null);
     }
 
     private void MotionChanged()
