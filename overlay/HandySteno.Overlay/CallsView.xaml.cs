@@ -129,7 +129,7 @@ public partial class CallsView : UserControl
     private void DrawWorking()
     {
         var working = AllWork().Where(item => Shelf.InWork(item.Work)).ToList();
-        var queue = client.MinutesQueue;
+        var queue = client.VisibleMinutesQueue;
         var count = working.Count + queue.Count(item => item.Active);
         DrawMinutesQueue();
         if (working.Count == 0 && queue.Count == 0 && filter == ShelfFilter.Working) filter = ShelfFilter.All;
@@ -321,7 +321,7 @@ public partial class CallsView : UserControl
             ? [Shelf.Queue(calls, call => files.Of(call.Id, call.File) ?? files.Job(call.Id), client.FileJobs)]
             : Shelf.Group(calls, filter, now);
         DrawEmpty(calls.Count, shelf.Count);
-        if (filter == ShelfFilter.Working && client.MinutesQueue.Count > 0) Empty.Visibility = Visibility.Collapsed;
+        if (filter == ShelfFilter.Working && client.VisibleMinutesQueue.Count > 0) Empty.Visibility = Visibility.Collapsed;
 
         foreach (var gone in rows.Keys.Except(calls.SelectMany(call => new[] { call.Id }.Concat(call.Items?.Select(item => item.Id) ?? []))).ToList()) rows.Remove(gone);
         var wanted = new List<UIElement>();
@@ -729,7 +729,7 @@ public partial class CallsView : UserControl
             if (call.Sort == Kinds.Project)
             {
                 Add("Переименовать", () => list.Rename(call), rename.IsEnabled, "F2");
-                Add("Составить протоколы", () => list.AskQueue(call.Items ?? []), !list.client.MinutesQueue.Any(item => item.Active));
+                Add("Составить протоколы", () => list.AskQueue(call.Items ?? [], () => list.FocusRow(id)), !list.client.MinutesQueue.Any(item => item.Active));
                 Line();
                 Add("Разобрать проект — записи останутся", () => list.run(() => list.client.DissolveProjectAsync(id)));
                 Add("Удалить вместе с записями…", () => list.DeleteProject(call), call.Items?.Any(item => list.IsSeparate?.Invoke(item.Id) == true) != true);

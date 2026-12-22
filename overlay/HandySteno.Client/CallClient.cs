@@ -1,4 +1,4 @@
-﻿using System.Collections.ObjectModel;
+using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.Text.Json;
@@ -95,6 +95,22 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Microphone? Microphone { get; private set; }
     public IReadOnlyList<Speaker> Speakers { get; private set; } = [];
     public IReadOnlyList<MinutesQueueItem> MinutesQueue { get; private set; } = [];
+    private bool minutesQueueHidden;
+    public IReadOnlyList<MinutesQueueItem> VisibleMinutesQueue => minutesQueueHidden ? [] : MinutesQueue;
+
+    public void HideMinutesQueue()
+    {
+        if (MinutesQueue.Count == 0 || MinutesQueue.Any(item => item.Active)) return;
+        minutesQueueHidden = true;
+        PropertyChanged?.Invoke(this, Everything);
+    }
+
+    private void SetMinutesQueue(IReadOnlyList<MinutesQueueItem> queue)
+    {
+        if (!MinutesQueue.SequenceEqual(queue) || queue.Any(item => item.Active))
+            minutesQueueHidden = false;
+        MinutesQueue = queue;
+    }
     public IReadOnlyList<MinutesModel> MinutesModels { get; private set; } = [];
     /// <summary>Null when this core has no such choices.</summary>
     public MinutesOptions? MinutesOptions { get; private set; }
@@ -399,7 +415,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
-                MinutesQueue = state.TryGetProperty("minutes_queue", out _) ? Read<MinutesQueueItem[]>(state, "minutes_queue") : [];
+                SetMinutesQueue(state.TryGetProperty("minutes_queue", out _) ? Read<MinutesQueueItem[]>(state, "minutes_queue") : []);
                 if (state.TryGetProperty("minutes_models", out _)) MinutesModels = Read<MinutesModel[]>(state, "minutes_models");
                 // Unfinished work missing from a new snapshot ended while we were away.
                 foreach (var key in works.Where(pair => pair.Value.State is "queued" or "working").Select(pair => pair.Key).ToList())
@@ -435,7 +451,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                     message.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
                     MicrophoneLogged?.Invoke(name.GetString()!, details.Clone());
                 return;
-            case "minutes_queue": MinutesQueue = Read<MinutesQueueItem[]>(message, "minutes_queue"); break;
+            case "minutes_queue": SetMinutesQueue(Read<MinutesQueueItem[]>(message, "minutes_queue")); break;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
             case "file_jobs": FileJobs = message.GetProperty("file_jobs").Deserialize<FileWork[]>(Json) ?? []; break;

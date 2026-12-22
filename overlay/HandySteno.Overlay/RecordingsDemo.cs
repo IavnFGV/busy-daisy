@@ -90,6 +90,7 @@ internal sealed partial class RecordingsDemo
         {
             if (gardenCheck) await CheckGardenStream();
             else if (Environment.GetCommandLineArgs().Contains("--bulk-delete-check")) await CheckBulkDelete();
+            else if (Environment.GetCommandLineArgs().Contains("--minutes-queue-check")) await CheckMinutesQueue();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -655,7 +656,7 @@ internal sealed partial class RecordingsDemo
         };
     }
 
-    private void Finish(string id)
+    private void Finish(string id, bool openSession = true)
     {
         var job = jobs[id];
         (job["state"], job["stage"], job["processed_s"], job["progress"]) = ("done", "done", job["duration_s"], null);
@@ -664,7 +665,7 @@ internal sealed partial class RecordingsDemo
         ((Dictionary<string, object?>)call["file"]!)["state"] = "done";
         ((Dictionary<string, object?>)call["file"]!)["stage"] = "done";
         core.Say(new { type = "file_jobs", file_jobs = Jobs() });
-        core.Say(new { type = "session_started", session = Session(id) });
+        if (openSession) core.Say(new { type = "session_started", session = Session(id) });
     }
 
     private static double Seconds(string at) => at.Split(':').Aggregate(0.0, (sum, part) => sum * 60 + double.Parse(part));
@@ -723,7 +724,8 @@ internal sealed partial class RecordingsDemo
                 }
                 minutesQueue[i] = item with { State = "running" };
                 QueueChanged();
-                await Task.Delay(1800);
+                if (demo.queueSteps != null) await demo.queueSteps.WaitAsync();
+                else await Task.Delay(1800);
                 if (generation != queueGeneration) return;
                 if (!minutesQueue[i].Active) continue;
                 if (item.Call == "20000000-zvuk")
