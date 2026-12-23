@@ -22,6 +22,7 @@ from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, Parakeet
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
+from text_versions import FRESH, write_json
 
 
 DATABASE = 'file-import.sqlite3'
@@ -42,7 +43,12 @@ def store(folder, create=False):
 
 
 def create_import(folder, source):
-    with store(folder, create=True) as db, db:
+    with store(folder, create=True) as db:
+        create_tables(db, source)
+
+
+def create_tables(db, source):
+    with db:
         db.execute('CREATE TABLE state (data TEXT NOT NULL)')
         db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
         db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
@@ -596,6 +602,21 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
     return 0
 
 
+def hear_again(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None):
+    """Recognizes a ready recording from its start. The core puts the result in place of the present text."""
+    source = imported(folder)['source']
+    with hold_source(source), closing(sqlite3.connect(':memory:')) as db:
+        create_tables(db, source)
+        loaded = models(settings)
+        with reader(source['path']) as (duration, blocks):
+            state = {**state_of(db), 'stage': 'speech', 'total': duration}
+            emit(dict(job='text', at_s=0, duration_s=duration))
+            recognize(db, state, blocks, *loaded,
+                      emit=lambda piece: emit({key: value for key, value in piece.items() if key != 'text'}))
+        write_json(folder / FRESH, [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))])
+    return 0
+
+
 def waiting_stages():
     return [dict(id=name, state='waiting', done=0, total=0) for name in ('speech', 'text')]
 
@@ -905,17 +926,18 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
             try:
                 folder, settings = request_of(message)
                 only_voices = message.get('find_speakers', False)
-                only_gaps = message.get('find_text', False)
-                following = {'following': {}} if work is transcribe and settings.get('diarization_models') and not only_voices and not only_gaps else {}
+                only_text = (fill_gaps if message.get('find_text') else
+                             hear_again if message.get('recognize_again') else None)
+                following = {'following': {}} if work is transcribe and settings.get('diarization_models') and not only_voices and not only_text else {}
                 with ExitStack() as lock:
                     code = 2
                     if lock.enter_context(recording_lock(folder)):
-                        code = 0 if only_voices else fill_gaps(
+                        code = 0 if only_voices else only_text(
                             folder, settings, models=loaded.models, emit=lambda piece, folder=folder: emit(folder, piece)
-                        ) if only_gaps else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
+                        ) if only_text else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
                                     speech_only=True, locked=True, emit=lambda piece, folder=folder: emit(folder, piece),
                                     **following)
-                    if not code and not only_gaps and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
+                    if not code and not only_text and (only_voices or (imported(folder) or {}).get('stage') == 'speakers'):
                         if not only_voices:
                             emit(folder, dict(job='text', state='done'))
                         # The file stays locked while it waits for the other thread.

@@ -67,6 +67,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public bool Marked { get; private set; }
     /// <summary>The text of a file is still being recognised: it can be read, but speakers cannot be changed.</summary>
     public bool ReadOnly { get; private set; }
+    /// <summary>The other text of this recording that can be taken back: "earlier", "later" or null.</summary>
+    public string? PreviousText { get; private set; }
     /// <summary>Who spoke how long. Null until the core knows.</summary>
     public IReadOnlyList<SpeakerShare>? Parts { get; private set; }
     public IReadOnlyList<RecordingFrame>? Frames { get; private set; }
@@ -266,9 +268,13 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> RelinkFileAsync(string call, string path) => Command("relink_file", new { call, path });
     /// <summary>In a recording from a file nobody is known to be the user until the user says so.</summary>
     public Task<bool> MarkMeAsync(int speaker) => Command("mark_file_me", new { speaker });
-    /// <summary>Marks speakers of a saved call in the background. True when the work is queued.</summary>
+    /// <summary>Recognizes the whole recording again. Speakers and minutes are carried over, the present text is kept.</summary>
+    public Task<bool> RecognizeAgainAsync(string call) => Command("recognize_again", new { call });
+    /// <summary>Exchanges the present text and the one kept beside it.</summary>
+    public Task<bool> RestoreTextAsync(string call) => Command("restore_text", new { call });
     /// <summary>Listens again only to the places without words; the ready words stay.</summary>
     public Task<bool> FindTextAsync(string call) => Command("find_text", new { call });
+    /// <summary>Marks speakers of a saved call in the background. True when the work is queued.</summary>
     public Task<bool> FindSpeakersAsync(string call) => Command("find_speakers", new { call });
 
     public Task<bool> ListCallsAsync() => Command("list_calls", new { });
@@ -367,7 +373,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             {
                 if (readClosed) throw new CoreException("Окно записи уже закрыто.");
                 JsonElement result;
-                if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file")
+                if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file"
+                    or "find_text" or "recognize_again" or "restore_text")
                     result = await parent.Request(command, args);
                 else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "mark_file_me" or "edit_minutes")
                     result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
@@ -536,7 +543,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         File = null; // Only a recording from a file has it.
         Items = [];
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
-        NoSpeech = null;
+        NoSpeech = PreviousText = null;
         LoudnessReady = 1;
         ReadSession(session);
         if (Project)
@@ -567,7 +574,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Items = [];
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
-        NoSpeech = null;
+        NoSpeech = PreviousText = null;
         LoudnessReady = 1;
     }
 
@@ -601,6 +608,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "loudness": Loudness = field.Value.Deserialize<double[]?>(Json); break;
                 case "loudness_ready": LoudnessReady = field.Value.GetDouble(); break;
                 case "no_speech": NoSpeech = field.Value.GetString(); break;
+                case "previous_text": PreviousText = field.Value.GetString(); break;
                 case "drafts":
                     foreach (var draft in field.Value.EnumerateObject())
                         SetDraft(draft.Name, draft.Value.GetString()!);

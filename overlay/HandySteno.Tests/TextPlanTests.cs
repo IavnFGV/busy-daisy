@@ -28,4 +28,18 @@ public class TextPlanTests
     [InlineData("Лекция: карта?", "Лекция  карта.txt")]
     [InlineData("  ...", "Запись.txt")]
     public void NameOfTheFileIsAcceptedByWindows(string title, string name) => Assert.Equal(name, TextPlan.FileName(title));
+
+    [Theory]
+    [InlineData(true, 2, "Текст получился таким же.")]
+    [InlineData(false, 0, "Распознали заново.")]
+    [InlineData(false, 2, "Распознали заново. Не распознано: 2 места.")]
+    public void ResultOfTheWholeIsToldInWords(bool same, int gaps, string words) => Assert.Equal(words, TextPlan.HeardAll(same, gaps));
+
+    [Fact]
+    public void OnlyAnotherTextIsOffered()
+    {
+        Assert.Null(TextPlan.Other(null));
+        Assert.Equal("Вернуть прежний текст", TextPlan.Other("earlier"));
+        Assert.Equal("Вернуть новый текст", TextPlan.Other("later"));
+    }
 }

@@ -61,7 +61,7 @@ if os.read(0, 1) == b'1':
 """
 
 
-REPEATS = ('find_speakers', 'find_text')  # Work over a ready recording; the models are the same.
+REPEATS = ('find_speakers', 'find_text', 'recognize_again')  # Work over a ready recording; the models are the same.
 IDLE_S = 180  # Loaded models wait this long for the next queued file.
 
 

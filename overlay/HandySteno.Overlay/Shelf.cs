@@ -143,6 +143,7 @@ internal static class Shelf
         { State: "waiting" } => call ? "Ждёт конца звонка" : place is { } n ? $"В очереди: {n}-й" : "Ждёт очереди",
         { State: "running", Stage: "loading" } => "Загружаем модели",
         { State: "running", Stage: "gaps" } => "Слушаем непонятные места ещё раз",
+        { State: "running", Stage: "again" } => "Распознаём текст заново",
         { State: "running", Stage: "speakers" } => "Разбираемся, кто говорит" + (Percent(work) is { } voices ? $", {voices}%" : ""),
         { State: "running" } => Percent(work) is { } percent ? $"Распознаётся, {percent}%"
             : work.ProcessedS > 0 ? $"Распознано {MinutesText.Time(work.ProcessedS)}" : "Распознаётся",

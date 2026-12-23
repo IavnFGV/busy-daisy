@@ -20,6 +20,8 @@ public partial class TextWindow : Window
     private readonly string? call;
     private string? drawn, told;
     private int? before;
+    private string? words; // Before the whole recording was sent to be recognized again.
+    private string? note;
 
     internal TextWindow(CallClient client, Listening listening, Action<Func<Task>> run, Action<FeedRow> show, string title)
     {
@@ -44,12 +46,23 @@ public partial class TextWindow : Window
         ShareText.Text = waits ? "Ждёт очереди" : $"{Math.Round((progress ?? 0) * 100)} %";
         ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         var again = client.File is { State: "done" };
-        if (progress != null && again) before ??= gaps.Count;
+        var whole = client.FileJobs.LastOrDefault(job => job.Call == call) is { Stage: "again" };
+        if (progress != null && again)
+        {
+            note = null;
+            if (whole) words ??= TextPlan.Words(client.Feed); else before ??= gaps.Count;
+        }
         AgainButton.Visibility = again && progress == null && !client.Busy && gaps.Any(gap => !gap.Partly) ? Visibility.Visible : Visibility.Collapsed;
+        var free = again && progress == null && !client.Busy;
+        WholeButton.Visibility = WholeHint.Visibility = free ? Visibility.Visible : Visibility.Collapsed;
+        RestoreButton.Content = TextPlan.Other(client.PreviousText);
+        RestoreButton.Visibility = free && RestoreButton.Content != null ? Visibility.Visible : Visibility.Collapsed;
         var result = progress == null ? client.Works.GetValueOrDefault((call!, "text"))?.State : null;
-        StateText.Text = progress != null && again ? "Слушаем непонятные места. Остальной текст не меняется."
+        StateText.Text = progress != null && again ? whole ? "Распознаём заново. Пока здесь прежний текст." : "Слушаем непонятные места. Остальной текст не меняется."
+            : note != null ? note
+            : words is { } old && result == "done" ? TextPlan.HeardAll(old == TextPlan.Words(client.Feed), gaps.Count)
             : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count)
-            : before != null && result == "failed" ? "Не получилось. Текст остался прежним."
+            : (before != null || words != null) && result == "failed" ? "Не получилось. Текст остался прежним."
             : progress != null ? waits ? "Готовое появится здесь же." : "Слушаем и записываем."
             : stopped ? "Распознано не до конца. Продолжить можно внизу окна записи."
             : empty ? "В этой записи нет речи."
@@ -114,8 +127,26 @@ public partial class TextWindow : Window
 
     private void Again(object sender, RoutedEventArgs e)
     {
-        before = null;
+        (before, words, note) = (null, null, null);
         if (call is { } id) run(() => client.FindTextAsync(id));
+    }
+
+    private void AgainWhole(object sender, RoutedEventArgs e)
+    {
+        (before, words, note) = (null, null, null);
+        if (call is { } id) run(() => client.RecognizeAgainAsync(id));
+    }
+
+    private void Restore(object sender, RoutedEventArgs e)
+    {
+        var earlier = client.PreviousText == "earlier";
+        if (call is not { } id) return;
+        run(async () =>
+        {
+            await client.RestoreTextAsync(id);
+            (before, words, note) = (null, null, earlier ? "Вернули прежний текст." : "Вернули новый текст.");
+            Draw();
+        });
     }
 
     private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }

@@ -33,6 +33,7 @@ from media_jobs import MediaJobs
 from work import Work
 from projects import Projects, ProjectError, ProjectSession
 from session import recording_lock, recover_recordings
+from text_versions import FRESH, PREVIOUS, exchange, move_references, numbered, previous, read_json
 import vd_import
 
 
@@ -164,7 +165,8 @@ class CallService:
                              set_model=self.set_model, check_model=self.check_model, tune_minutes=self.tune_minutes,
                              limit_spending=self.limit_spending, import_file=self.import_file, import_files=self.import_files,
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
-                             resume_file=self.resume_file, find_speakers=self.find_speakers, find_text=self.find_text, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
+                             resume_file=self.resume_file, find_speakers=self.find_speakers, find_text=self.find_text,
+                             recognize_again=self.recognize_again, restore_text=self.restore_text, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
                              create_project=self.create_project, rename_project=self.rename_project,
                              add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
@@ -176,7 +178,7 @@ class CallService:
                                         blocked=self.file_processing, work=self.work) if recordings else None
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
                                       before_start=self.media_jobs.prepare, work=self.work,
-                                      speakers_ready=self.speakers_ready) if file_settings and recordings else None
+                                      speakers_ready=self.speakers_ready, text_ready=self.text_ready) if file_settings and recordings else None
             if self.media_jobs is not None:
                 self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
@@ -679,6 +681,92 @@ class CallService:
     def find_text(self, call):
         return self.repeat_file('find_text', call)
 
+    def recognize_again(self, call):
+        folder = self.call_folder(call)
+        with self.lock:
+            self.check_minutes_rest(folder)
+            return self.repeat_file('recognize_again', call)
+
+    def check_minutes_rest(self, folder):
+        """Minutes point to utterances of the present text, so nobody may be writing them while it is replaced."""
+        keepers = [*self.keepers, *([self.queue_keeper] if self.queue_keeper else [])]
+        if any(k.folder == folder and (k.wanted() or k.job) for k in keepers):
+            raise CommandError('busy', 'Протокол этой записи ещё составляется. Дождитесь его или остановите.')
+
+    def text_ready(self, folder):
+        self.replace_text(folder, read_json(folder / FRESH), later=False)
+
+    def restore_text(self, call):
+        """Exchange the present text and the one before it."""
+        folder = self.call_folder(call)
+        with self.lock:
+            if self.active and self.session.folder == folder:
+                raise CommandError('busy', 'Этот звонок ещё идёт.')
+            if self.file_jobs is not None and self.file_jobs.busy(folder):
+                raise CommandError('busy', 'Эта запись уже обрабатывается.')
+            self.check_minutes_rest(folder)
+        try:
+            kept = read_json(folder / PREVIOUS)
+            return self.replace_text(folder, kept['utterances'], later=not kept['later'])
+        except FileNotFoundError as error:
+            raise CommandError('unavailable', 'Прежнего текста у этой записи нет.') from error
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', 'Не удалось вернуть прежний текст. Нынешний остался на месте.') from error
+
+    def replace_text(self, folder, rows, *, later):
+        """Call without the lock: it waits for the thread that writes the minutes."""
+        self.settle(folder)
+        shown = False
+        try:
+            with self.lock:
+                with recording_lock(folder) as free:
+                    if not free:
+                        raise CommandError('busy', 'Эту запись обрабатывает другая копия программы.')
+                    if self.session is not None and self.session.folder == folder and not self.active:
+                        shown = True
+                        self.leave()  # Nothing may save the old rows over the new ones.
+                    self.read_sessions.pop(folder, None)
+                    changed = exchange(folder, rows, later=later,
+                                       move_minutes=lambda old, new: self.move_minutes(folder, old, new))
+        finally:
+            if shown:
+                self.show_call(folder.name)
+        if changed:
+            latest = PastSession(folder)
+            data = refresh_parts(folder, [part for _, parts in latest.rows() for part in parts], latest.clock.target()[0] / RATE)
+            with self.lock:
+                if self.session is not None and self.session.folder == folder and not self.active:
+                    self.update(self.session, parts=data['parts'])
+            self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts']))
+        return changed
+
+    def move_minutes(self, folder, old, new):
+        path = folder / 'minutes.json'
+        if not path.is_file():
+            return
+        def turns(rows):
+            result = {}
+            for row in numbered(rows):
+                turn = result.setdefault(row['utterance_id'], dict(id=row['utterance_id'], track=row['track'], parts=[]))
+                turn['parts'].append(wire_part({**row, 'speaker_pending': False}))
+            return result
+        data = json.loads(path.read_text(encoding='utf-8'))
+        minutes = Minutes(turns(old))
+        try:
+            minutes.restore(data)
+        except Rejected:
+            return  # It could not be read before either.
+        minutes.items = move_references(minutes.items, old, new)
+        def notice(_, message):
+            if message:
+                raise OSError(message)
+        desk = Desk(threading.RLock())
+        with desk.ready:
+            keeper = Keeper(turns(new), lambda: 0, lambda *_: None, notice, folder, desk)
+            keeper.reopen({**data, 'source': minutes.stored()})
+            keeper.refresh()
+        keeper.save()
+
     def find_speakers(self, call):
         return self.repeat_file('find_speakers', call)
 
@@ -1047,6 +1135,7 @@ class CallService:
                         session.file['state'] = job['state']
                     data['file'] = session.file
                 data['no_speech'] = no_speech(folder, media=data)
+                data['previous_text'] = previous(folder)
                 notices = [dict(code=code, message=message, level='error')
                            for code, message in self.gap_notices(data.get('audio_gaps', {}))]
                 if (folder / 'minutes.json').is_file():
@@ -1208,6 +1297,7 @@ class CallService:
                     session.file['state'] = job['state']
                 self.state['session']['file'] = session.file
             self.state['session']['no_speech'] = no_speech(folder, media=self.state['session'])
+            self.state['session']['previous_text'] = previous(folder)
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
             self.publish_gaps(session_info.get('audio_gaps', {}))
@@ -1770,6 +1860,8 @@ class CallService:
         with self.lock:
             if self.queue_keeper is not None and self.queue_keeper.folder == session.folder:
                 raise CommandError('busy', 'Протокол этой записи уже составляется.')
+            if self.file_jobs is not None and self.file_jobs.replaces_text(session.folder):
+                raise CommandError('busy', 'Текст этой записи распознаётся заново. Составьте протокол после этого.')
             if self.session is not session:
                 raise CommandError('no_session', 'Эта запись уже закрыта.')
             if call is not None and self.state['session']['id'] != call:
