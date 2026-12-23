@@ -1,0 +1,71 @@
+using System.Diagnostics;
+using System.IO;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+
+namespace HandySteno.Overlay;
+
+public partial class OverlayWindow
+{
+    /// <summary>
+    /// Folds the window into the bar and back while the invented call goes on: --demo --bar-check report.txt.
+    /// A layout of the conversation that never settles holds the window forever, so another thread watches it (#228).
+    /// </summary>
+    internal async void BarCheck(string report)
+    {
+        const int presses = 24;
+        var pressed = 0;
+        var alive = Stopwatch.StartNew();
+        var watch = new Thread(() =>
+        {
+            while (true)
+            {
+                var answer = Dispatcher.InvokeAsync(alive.Restart, System.Windows.Threading.DispatcherPriority.Send);
+                Thread.Sleep(500);
+                if (alive.Elapsed < TimeSpan.FromSeconds(15)) continue;
+                answer.Abort();
+                File.WriteAllText(report, $"Сбой: окно не отвечает 15 секунд после нажатия {pressed} из {presses}.");
+                Environment.Exit(1);
+            }
+        }) { IsBackground = true };
+        try
+        {
+            // The freeze needs the motion of the window, and a server has it switched off.
+            RayMotion.Current.User = RayMotion.Current.Windows = true;
+            (Width, Height) = (452, 632);
+            await Until(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
+            watch.Start();
+            Minutes().PrepareCall!();
+            await Until(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying && StartButton.IsVisible, "Окно звонка не открылось.");
+            StartButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            await Until(() => Recording && FoldButton.IsVisible, "Звонок не начался.");
+            await Task.Delay(4000);
+            // The rows must come while the bar folds and unfolds, and be more than the window shows.
+            while (pressed < presses || client.Feed.Count < 10)
+            {
+                if (pressed > presses * 3) throw new InvalidOperationException($"Реплик только {client.Feed.Count}.");
+                pressed++;
+                FoldButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+                await Task.Delay(1500);
+            }
+            File.WriteAllText(report, $"Нажатий: {pressed}, реплик: {client.Feed.Count}. Окно отвечает.");
+        }
+        catch (Exception error)
+        {
+            File.WriteAllText(report, "Сбой: " + error.Message);
+            Environment.ExitCode = 1;
+        }
+        Environment.Exit(Environment.ExitCode);
+
+        // The first start on a server is slow.
+        static async Task Until(Func<bool> ready, string message)
+        {
+            for (var i = 0; !ready(); i++)
+            {
+                if (i == 600) throw new InvalidOperationException(message);
+                await Task.Delay(50);
+            }
+        }
+    }
+}

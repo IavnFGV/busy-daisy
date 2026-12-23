@@ -136,6 +136,16 @@ jobs:
           test -f app/HandySteno.exe
           python -B core/main.py --core --demo < /dev/null > ../core.jsonl
           grep -q '"snapshot"' ../core.jsonl
+      # The conversation once laid itself out forever while the window folded (#228). The demo has no sound and no models.
+      - name: The call window folds and unfolds without freezing
+        shell: pwsh
+        run: |
+          $report = "$env:RUNNER_TEMP/bar.txt"
+          $window = Start-Process dist/HandySteno/app/HandySteno.exe -ArgumentList '--demo', '--bar-check', $report -PassThru
+          $done = $window.WaitForExit(240000)
+          if (-not $done) { $window.Kill($true) }
+          if (Test-Path $report) { Get-Content -Encoding utf8 $report }
+          if (-not $done -or $window.ExitCode) { throw 'The call window froze or failed' }
       - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
