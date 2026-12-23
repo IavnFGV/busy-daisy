@@ -13,7 +13,7 @@ PLURALS = dict(topic='topics', question='questions', decision='decisions', actio
 EDITABLE = dict(topic=('text',), question=('text', 'answer'), decision=('text', 'cancelled'),
                 action=('text', 'owner', 'due', 'cancelled'))
 TEXT_MAX, NAME_MAX = 500, 100
-CODE = re.compile(r'\b[SN]\d{1,4}\b')
+CODE = re.compile(r'\b[SN\u0421]\d{1,4}\b')  # In a Russian text a model may write S as the Cyrillic letter Es.
 TURN = re.compile(r'(\d{1,9})(?::(\d{1,9}))?')
 
 
@@ -30,7 +30,7 @@ def line(value, limit=TEXT_MAX):
 
 
 # Small models write "no value" as a word.
-NOTHING = {'none', 'null', 'nil', 'n/a', 'na', '-', '?', 'unknown', 's?'}
+NOTHING = {'none', 'null', 'nil', 'n/a', 'na', '-', '?', 'unknown', 's?', '\u0441?'}
 
 
 def given(value, limit=NAME_MAX):
@@ -60,6 +60,10 @@ def part_at(utterances, ref):
 
 def speaker_code(speaker):
     return f'S{speaker}' if speaker >= 0 else f'N{-speaker}'  # Negative numbers are people added by hand.
+
+
+def codes(text):
+    return [code.replace('\u0421', 'S') for code in CODE.findall(text)]
 
 
 def voice(utterance, part):
@@ -166,8 +170,8 @@ class Minutes:
         value = given(value)
         if not value:
             return None
-        if re.fullmatch(r'[SN]\d+', value):
-            found = voices.nearest(value, self.start(ref))
+        if CODE.fullmatch(value):
+            found = voices.nearest(*codes(value), self.start(ref))
             return found and dict(ref=found)
         return dict(name=value)
 
@@ -414,14 +418,14 @@ class Minutes:
     def names(self):
         """Present names for the speaker codes that a model has left in its texts, though it is told not to."""
         used = {code for x in self.items for text in (x['text'], x['due'], x['answer'] and x['answer']['text']) if text
-                for code in CODE.findall(text)}
+                for code in codes(text)}
         names = {}
         if used:
             for utterance in self.utterances.values():
                 for part in utterance['parts']:
                     names[voice(utterance, part)] = part['label']
             # The same letters may really have been said: then they are not a code.
-            used -= {code for utterance in self.utterances.values() for code in CODE.findall(spoken(utterance))}
+            used -= {code for utterance in self.utterances.values() for code in codes(spoken(utterance))}
         return {code: names[code] for code in used if code in names}
 
     def view(self):
@@ -429,7 +433,7 @@ class Minutes:
         result, names = [], self.names()
 
         def clear(text):
-            return CODE.sub(lambda match: names.get(match[0], match[0]), text) if text and names else text
+            return CODE.sub(lambda match: names.get(*codes(match[0]), match[0]), text) if text and names else text
 
         for x in self.ordered():
             if x['deleted']:
