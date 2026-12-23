@@ -6,7 +6,8 @@ namespace HandySteno.Overlay;
 
 /// <summary>
 /// The player of the shown recording, one for both windows: the place, play and pause, speed, and why it is silent.
-/// A call is read by <see cref="CallPlayer"/>, other files by Windows through <see cref="MediaSound"/>.
+/// Everything the program can read sounds through <see cref="CallPlayer"/>. Windows (<see cref="MediaSound"/>) shows the picture
+/// of a video, brought to that sound, and plays the sound itself only when the program cannot read it.
 /// </summary>
 internal sealed class Listening
 {
@@ -15,7 +16,11 @@ internal sealed class Listening
     private readonly CallPlayer call = new();
     private readonly MediaSound media = new();
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
-    private readonly HashSet<string> refused = [];
+    // Refused: nobody can play it. Foreign: only Windows can. Blind: Windows cannot show it.
+    private readonly DispatcherTimer chase = new(DispatcherPriority.Render) { Interval = TimeSpan.FromMilliseconds(15) };
+    private readonly HashSet<string> refused = [], foreign = [], blind = [];
+    private readonly PictureSync sync = new();
+    private bool loud; // Windows plays the sound itself.
     private string? shown;
     private FileSource? shownSource;
     private VideoWindow? video;
@@ -35,10 +40,17 @@ internal sealed class Listening
         media.Changed += () => { Ended(); Changed?.Invoke(); };
         media.Refused += file =>
         {
-            refused.Add(file);
+            blind.Add(file);
+            if (loud || foreign.Contains(file)) refused.Add(file);
+            else if (!Playing) Ask(file);
             Changed?.Invoke();
         };
-        clock.Tick += (_, _) => Moved?.Invoke();
+        clock.Tick += (_, _) =>
+        {
+            Follow(media);
+            Moved?.Invoke();
+        };
+        chase.Tick += (_, _) => Follow(media);
     }
 
     /// <summary>Started, stopped, another speed or another reason to be silent.</summary>
@@ -70,10 +82,38 @@ internal sealed class Listening
 
     internal VideoWindow? Video => video;
 
+    /// <summary>Windows cannot show this file: the window need not wait for the picture.</summary>
+    internal bool Blind => client.File is { } file && blind.Count > 0 && Locate(file) is { } path && blind.Contains(path);
+
+    // The picture is refused before anything sounded: the sound may still be fine.
+    private async void Ask(string file)
+    {
+        if (await Task.Run(() => MediaReader.Reads(file))) return;
+        refused.Add(file);
+        Changed?.Invoke();
+    }
+
+    private static double Now => Environment.TickCount64 / 1000.0;
+
+    /// <summary>The picture is needed only while its window is seen, and it goes where the sound is.</summary>
+    private void Follow(MediaSound picture)
+    {
+        var needed = playing == SoundFrom.Windows && !loud && picture.Playing;
+        if (needed && video?.IsVisible != true) picture.Stop();
+        else if (needed && picture.Opened && sync.Next(Now, picture.Position - call.Position, speed) is { } other) picture.SetSpeed(other);
+        chase.IsEnabled = needed && picture.Playing && sync.Catching;
+    }
+
     internal void PrepareVideo()
     {
-        if (!HasVideo || client.File?.Source == null || media.Path != null || !Choice.Playable) return;
-        try { media.Prepare(Soundtrack.Locate(client.File!.Source), position, speed); }
+        if (!HasVideo || client.File?.Source == null || !Choice.Playable || Blind) return;
+        var along = playing == SoundFrom.Windows && !loud;
+        if (media.Path != null && (!along || media.Playing || media.Completed)) return;
+        try
+        {
+            media.Prepare(Soundtrack.Locate(client.File!.Source), along ? call.Position : position, speed, along, quiet: true);
+            sync.Start(Now);
+        }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
         {
             Failed?.Invoke(VideoPlan.Cannot);
@@ -89,7 +129,7 @@ internal sealed class Listening
 
     public double Position => playing switch
     {
-        SoundFrom.Windows => partStart + media.Position,
+        SoundFrom.Windows when loud => partStart + media.Position,
         SoundFrom.None => position,
         _ => partStart + call.Position,
     };
@@ -100,7 +140,7 @@ internal sealed class Listening
     public double Level => playing switch
     {
         SoundFrom.None => 0,
-        SoundFrom.Windows => PlayerPlan.Voice(client.Feed, Position) == null ? .1 : .6 + .4 * Math.Abs(Math.Sin(Environment.TickCount64 / 170.0)),
+        SoundFrom.Windows when loud => PlayerPlan.Voice(client.Feed, Position) == null ? .1 : .6 + .4 * Math.Abs(Math.Sin(Environment.TickCount64 / 170.0)),
         _ => call.Level,
     };
 
@@ -158,6 +198,7 @@ internal sealed class Listening
         if (!Playing) return;
         position = Position;
         Halt();
+        if (media.Path != null) media.Seek(position - partStart, speed);
         Changed?.Invoke();
     }
 
@@ -185,9 +226,13 @@ internal sealed class Listening
     {
         speed = PlayerPlan.NextSpeed(speed);
         // On the way, without a stop and a new start: that would cut the sound.
-        if (playing == SoundFrom.Windows) media.SetSpeed(speed);
-        else if (Playing) call.SetSpeed(speed);
-        else media.Seek(position - (CurrentItem?.StartS ?? 0), speed);
+        if (!Playing) media.Seek(position - (CurrentItem?.StartS ?? 0), speed);
+        else
+        {
+            if (!loud) call.SetSpeed(speed);
+            if (playing == SoundFrom.Windows) media.SetSpeed(loud || !media.Playing ? speed : sync.Change(Now, speed));
+            if (!loud) Follow(media);
+        }
         Changed?.Invoke();
     }
 
@@ -235,7 +280,19 @@ internal sealed class Listening
         try
         {
             partStart = CurrentItem?.StartS ?? 0;
-            if (from == SoundFrom.Windows) media.Start(Soundtrack.Locate(SoundFile!.Source), at - partStart, speed);
+            loud = false;
+            if (from == SoundFrom.Windows)
+            {
+                var path = Soundtrack.Locate(SoundFile!.Source);
+                loud = foreign.Contains(path);
+                if (loud) media.Start(path, at - partStart, speed);
+                else
+                {
+                    call.Start(new MediaReader(path), at - partStart, speed);
+                    if (HasVideo && video?.IsVisible == true && !blind.Contains(path)) media.Start(path, at - partStart, speed, quiet: true);
+                    sync.Start(Now);
+                }
+            }
             else call.Start(from == SoundFrom.Call ? new Soundtrack(SoundFolder!) : new Soundtrack(SoundFile!.Source), at - partStart, speed);
         }
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
@@ -256,19 +313,27 @@ internal sealed class Listening
         playing = SoundFrom.None;
         clock.Stop();
         if (was == SoundFrom.Windows) media.Stop();
-        else if (was != SoundFrom.None) call.Stop();
+        if (was != SoundFrom.None && !loud) call.Stop();
     }
 
     /// <summary>The sound itself has stopped: at the end of the file, or the device failed.</summary>
     private void Ended()
     {
         if (playing == SoundFrom.None) return;
-        var still = playing == SoundFrom.Windows ? media.Playing : call.Playing;
-        if (still) return;
-        var completed = playing == SoundFrom.Windows ? media.Completed : call.Completed;
-        position = partStart + (playing == SoundFrom.Windows ? media.Position : call.Position);
+        if (loud ? media.Playing : call.Playing) return;
+        if (playing == SoundFrom.Windows && !loud && call.Unreadable && SoundFile is { } file && Locate(file) is { } path)
+        {
+            // The program cannot read this sound, Windows may.
+            foreign.Add(path);
+            loud = true;
+            if (!refused.Contains(path)) media.Start(path, position - partStart, speed);
+            if (media.Playing) return;
+        }
+        var completed = loud ? media.Completed : call.Completed;
+        position = Position;
         playing = SoundFrom.None;
         clock.Stop();
+        if (!loud) media.Stop();
         if (client.Project && completed)
         {
             var ended = ProjectTimeline.At(client.Items, partStart);

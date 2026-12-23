@@ -5,17 +5,17 @@ using System.Windows.Threading;
 namespace HandySteno.Overlay;
 
 /// <summary>
-/// Plays a saved call, or a WAV of the same kind, through the usual speakers, faster if asked.
+/// Plays a saved call or the sound of a file through the usual speakers, faster if asked.
 /// Whether it may sound at all is decided by <see cref="Listening"/>: never during a call.
 /// </summary>
 internal sealed class CallPlayer
 {
-    // Whole pieces of the stretch, 60 ms each: together they are how late another speed is heard.
-    private const int Buffers = 4, BufferSamples = 960;
+    // Each buffer is this many pieces of the stretch, 60 ms: together they are how late another speed is heard.
+    private const int Buffers = 4, Pieces = 4;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private Thread? thread;
     private AutoResetEvent? wake;
-    private volatile bool stopping, ended;
+    private volatile bool stopping, ended, unreadable;
     private volatile string? trouble;
     private volatile float level;
     private double wanted = 1;
@@ -32,7 +32,10 @@ internal sealed class CallPlayer
     public event Action<string>? Failed;
 
     public bool Playing => thread != null;
-    public bool Completed => ended && !stopping && trouble == null;
+    public bool Completed => ended && !stopping && !unreadable && trouble == null;
+
+    /// <summary>The sound did not open: nothing was heard.</summary>
+    public bool Unreadable => unreadable;
 
     /// <summary>The place in the recording, also after the sound has stopped.</summary>
     public double Position => place.At(Interlocked.Read(ref played));
@@ -41,14 +44,14 @@ internal sealed class CallPlayer
     public double Level => Playing ? level : 0;
 
     /// <summary>Takes the sound and closes it when done.</summary>
-    public void Start(Soundtrack sound, double from, double rate)
+    public void Start(ISound sound, double from, double rate)
     {
         Stop();
-        sound.Seek(from);
+        unreadable = false;
         (place, wanted, played, stopping, ended, trouble, level) = (new(from, rate), rate, 0, false, false, null, 0);
         wake = new AutoResetEvent(false);
-        var (stretch, track) = (new SpeechStretch(rate), place);
-        thread = new Thread(() => Play(sound, stretch, track, wake)) { IsBackground = true, Name = "player" };
+        var track = place;
+        thread = new Thread(() => Play(sound, from, rate, track, wake)) { IsBackground = true, Name = "player" };
         thread.Start();
         clock.Start();
         Changed?.Invoke();
@@ -78,13 +81,27 @@ internal sealed class CallPlayer
 
     // The thread
 
-    private void Play(Soundtrack sound, SpeechStretch stretch, PlayedPlace track, AutoResetEvent ready)
+    private void Play(ISound sound, double from, double rate, PlayedPlace track, AutoResetEvent ready)
     {
         var headers = new List<IntPtr>();
         var device = IntPtr.Zero;
         try
         {
-            var format = new WaveFormat { Tag = 1, Channels = 1, Rate = Soundtrack.Rate, BytesPerSecond = Soundtrack.Rate * 2, Block = 2, Bits = 16 };
+            try
+            {
+                sound.Open();
+                sound.Seek(from);
+            }
+            catch (Exception error) when (MediaReader.IsRefusal(error))
+            {
+                unreadable = true;
+                return;
+            }
+            var (perSecond, channels) = (sound.Rate, sound.Channels);
+            track.SetRate(perSecond);
+            var stretch = new SpeechStretch(rate, perSecond, channels);
+            var length = SpeechStretch.HopOf(perSecond) * Pieces * channels;
+            var format = new WaveFormat { Tag = 1, Channels = (ushort)channels, Rate = (uint)perSecond, BytesPerSecond = (uint)(perSecond * channels * 2), Block = (ushort)(channels * 2), Bits = 16 };
             const uint signalEvent = 0x50000, anyDevice = uint.MaxValue;
             if (waveOutOpen(out device, anyDevice, ref format, ready.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, signalEvent) != 0)
             {
@@ -95,13 +112,13 @@ internal sealed class CallPlayer
             var size = Marshal.SizeOf<WaveHeader>();
             for (var i = 0; i < Buffers; i++)
             {
-                var header = Marshal.AllocHGlobal(size + BufferSamples * 2);
+                var header = Marshal.AllocHGlobal(size + length * 2);
                 headers.Add(header);
-                Marshal.StructureToPtr(new WaveHeader { Data = header + size, Length = BufferSamples * 2 }, header, false);
+                Marshal.StructureToPtr(new WaveHeader { Data = header + size, Length = (uint)length * 2 }, header, false);
                 Check(waveOutPrepareHeader(device, header, size));
             }
-            var samples = new short[BufferSamples];
-            var scratch = new short[BufferSamples];
+            var samples = new short[length];
+            var scratch = new short[length];
             var peaks = new Dictionary<IntPtr, float>();
             var free = new Queue<IntPtr>(headers);
             var queued = new Queue<IntPtr>();
@@ -111,22 +128,22 @@ internal sealed class CallPlayer
             {
                 while (more && free.Count > 0)
                 {
-                    var rate = Volatile.Read(ref wanted);
-                    if (rate != stretch.Speed)
+                    var now = Volatile.Read(ref wanted);
+                    if (now != stretch.Speed)
                     {
-                        stretch.Change(rate);
-                        track.Change(written, rate);
+                        stretch.Change(now);
+                        track.Change(written, now);
                     }
                     more = Fill(sound, stretch, samples, scratch, ref read) > 0;
                     if (!more) break;
-                    written += samples.Length;
+                    written += samples.Length / channels;
                     var header = free.Dequeue();
                     Marshal.Copy(samples, 0, header + size, samples.Length);
                     peaks[header] = samples.Max(sample => Math.Abs((float)sample)) / short.MaxValue;
                     Check(waveOutWrite(device, header, size));
                     queued.Enqueue(header);
                 }
-                ready.WaitOne(50);
+                ready.WaitOne(15); // The place is asked for often: the picture of a video goes by it.
                 while (queued.Count > 0 && (Marshal.PtrToStructure<WaveHeader>(queued.Peek()).Flags & 1) != 0) free.Enqueue(queued.Dequeue());
                 level = queued.Count > 0 ? peaks[queued.Peek()] : 0;
                 var time = new WaveTime { Type = 2 }; // In samples.
@@ -151,7 +168,7 @@ internal sealed class CallPlayer
 
     /// <summary>The next buffer at the present speed. Returns 0 at the end; the rest of the buffer is silent.</summary>
     /// <param name="more">The recording has not been read to its end.</param>
-    private static int Fill(Soundtrack sound, SpeechStretch stretch, short[] samples, short[] scratch, ref bool more)
+    private static int Fill(ISound sound, SpeechStretch stretch, short[] samples, short[] scratch, ref bool more)
     {
         Array.Clear(samples);
         var filled = 0;
@@ -163,7 +180,7 @@ internal sealed class CallPlayer
             if (!more) break;
             var read = sound.Read(scratch);
             more = read > 0;
-            stretch.Add(more ? scratch.AsSpan(0, read) : new short[SpeechStretch.Rest]);
+            stretch.Add(more ? scratch.AsSpan(0, read) : new short[stretch.Rest]);
         }
         return filled;
     }
