@@ -93,10 +93,12 @@ public partial class App : Application
         else if (!TaskbarIdentity.PinnedByPath(TaskbarIdentity.Pins())) Native.UseTaskbarId(TaskbarIdentity.Id);
         var menuShotsAt = Array.IndexOf(e.Args, "--shots");
         var menuShots = demo && menuShotsAt >= 0 && menuShotsAt + 1 < e.Args.Length ? e.Args[menuShotsAt + 1] : null;
+        var barCheckAt = Array.IndexOf(e.Args, "--bar-check");
+        var barCheck = demo && barCheckAt >= 0 && barCheckAt + 1 < e.Args.Length ? e.Args[barCheckAt + 1] : null;
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
             : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
-        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
+        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : barCheck != null ? @"Local\HandySteno-bar-check" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
         instance = SingleInstance.Take(instanceName,
             e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
         if (instance == null)
@@ -150,7 +152,7 @@ public partial class App : Application
                     Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
-            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg != "--updated" &&
+            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check") && arg != barCheck &&
                 !arg.StartsWith("--taskbar-", StringComparison.Ordinal)).ToArray());
             if (!demo) preparation = new Preparation(root);
         }
@@ -168,6 +170,7 @@ public partial class App : Application
         first.Closed += (_, _) => Shutdown();
         if (launch != LaunchAction.Show) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.FromTaskbar(launch));
         if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.MenuShots(menuShots));
+        if (barCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.BarCheck(barCheck));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
     }
 

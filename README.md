@@ -155,7 +155,7 @@ Windows 10 или 11 (64 бита), 16 ГБ памяти и 7 ГБ на диск
 6. Снова откройте пару перенесённых записей и убедитесь, что всё на месте.
 
 ## Запуск из исходного кода
-Нужен [.NET SDK 8](https://dotnet.microsoft.com/download/dotnet/8.0). Python ставить не нужно, `setup.cmd` положит свой в папку `runtime`. Модели общие с установленной программой.
+Нужен [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0). Python ставить не нужно, `setup.cmd` положит свой в папку `runtime`. Модели общие с установленной программой.
 
 ```
 git clone https://github.com/IavnFGV/handy-steno
