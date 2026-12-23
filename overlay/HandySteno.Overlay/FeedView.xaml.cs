@@ -191,6 +191,18 @@ public partial class FeedView : UserControl
     private void RowChanged(object sender, DependencyPropertyChangedEventArgs e)
     {
         ((Border)sender).ClearValue(Border.BackgroundProperty);
+        Remeasure((Border)sender);
+    }
+
+    /// <summary>
+    /// New words make only their own text dirty, so the bubble would keep the height of its former row until the next layout.
+    /// .NET 10 gives the rows other bubbles in every layout, and such a layout never ended (#228).
+    /// </summary>
+    private static void Remeasure(UIElement part)
+    {
+        part.InvalidateMeasure();
+        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(part); i++)
+            if (VisualTreeHelper.GetChild(part, i) is UIElement child) Remeasure(child);
     }
 
     private void GoToHidden(int index)
