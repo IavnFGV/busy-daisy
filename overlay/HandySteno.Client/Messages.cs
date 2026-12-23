@@ -47,6 +47,8 @@ public sealed record MinutesModel(
 {
     public const string OwnId = "own";
     public bool Own => Id == OwnId;
+    /// <summary>The program Codex with the subscription of the user. It is asked once, after the call.</summary>
+    public bool Codex => Id == "codex";
     /// <summary>The text leaves this computer, so the consent is needed.</summary>
     public bool Cloud => Place != "local";
     public bool Ready => Key != "none" && Address != "";
@@ -86,7 +88,7 @@ public sealed record MinutesRequest(string Provider, bool Consent, string? Addre
 /// <summary>A topic, question, decision or action. It points to the word of the turn where it was said.</summary>
 public sealed record MinuteItem(
     string Id, string Kind, string Text, int? Utterance, int? Offset, int? Speaker, string? Label,
-    MinuteOwner? Owner, string? Due, MinuteAnswer? Answer, MinutePlace? Cancelled)
+    MinuteOwner? Owner, string? Due, MinuteAnswer? Answer, MinutePlace? Cancelled, string? Summary = null)
 {
     public bool Open => Kind == "question" && Answer == null;
 }

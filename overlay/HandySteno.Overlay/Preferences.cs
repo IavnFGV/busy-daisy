@@ -52,6 +52,9 @@ public sealed record Preferences
     /// <summary>Who kept the minutes last time. The consent to send text is asked for every call again.</summary>
     public string? Minutes { get; init; }
 
+    /// <summary>Ready minutes are shown by kinds, not in the order of the conversation.</summary>
+    public bool MinutesByKind { get; init; }
+
     /// <summary>The window with the minutes.</summary>
     public MinutesPlace? MinutesWindow { get; init; }
     public VideoPlace? VideoWindow { get; init; }

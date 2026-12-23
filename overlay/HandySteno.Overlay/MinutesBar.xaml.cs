@@ -144,7 +144,7 @@ public partial class MinutesBar : UserControl
         else
         {
             AddAction(client.Busy ? "Обновить сейчас" : "Собрать заново", () => Do(client.UpdateMinutesAsync),
-                enabled: status.State is not ("updating" or "finishing"));
+                enabled: status.State is not ("updating" or "finishing" or "later"));
             if (client.Busy) AddAction("Пауза", () => Do(client.PauseMinutesAsync));
             else if (status.State is not "done") AddAction("Остановить", () => Do(client.StopMinutesAsync));
             if (status.Held > 0)
@@ -153,7 +153,7 @@ public partial class MinutesBar : UserControl
                 AddAction(status.Cloud ? "Отправить и это" : "Учесть и это", () => Do(() => client.ResumeMinutesAsync(true)));
             }
         }
-        AddNote(MinutesText.Usage(status.Usage));
+        AddNote(MinutesText.Usage(status.Usage, status.Provider == "codex"));
         if (client.MinutesOptions != null) AddAction("Ещё", ShowMore);
     }
 
@@ -196,7 +196,9 @@ public partial class MinutesBar : UserControl
             return;
         }
         BeginPage($"Отправлять текст {MinutesText.To(model.Id, model.Name)}?");
-        AddNote($"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.");
+        AddNote(model.Codex ? "Текст уйдёт одним заданием, когда звонок закончится. Звук и имена, которые вы вписали, остаются на компьютере."
+            : $"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.");
+        AddNote(MinutesText.Warning(model), "Warning");
         if (client.Feed.Count == 0) AddAction("Разрешить на этот звонок", () => TurnOn(model, earlier: true, call), primary: true);
         else if (client.Busy)
         {

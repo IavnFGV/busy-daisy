@@ -891,7 +891,7 @@ public partial class MinutesWindow : Window
         else Fail("Папка записи не найдена.");
     }
 
-    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems), (Button)sender, "Скопировать протокол");
+    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems, MinutesList.ByFlow), (Button)sender, "Скопировать протокол");
 
     private void OpenCopyMenu(object sender, RoutedEventArgs e)
     {
@@ -910,7 +910,7 @@ public partial class MinutesWindow : Window
     private void CopyTalk(object sender, RoutedEventArgs e) => CopyFromMenu(MinutesText.Copy(client.Feed));
 
     private void CopyForAi(object sender, RoutedEventArgs e) => CopyFromMenu(
-        MinutesText.ForAi(client.File == null ? client.Started : null, client.Elapsed.TotalSeconds, client.Speakers, client.MinuteItems, client.Feed));
+        MinutesText.ForAi(client.File == null ? client.Started : null, client.Elapsed.TotalSeconds, client.Speakers, client.MinuteItems, client.Feed, MinutesList.ByFlow));
 
     private void CopyFromMenu(string text)
     {

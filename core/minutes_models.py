@@ -7,15 +7,21 @@ from contextlib import suppress
 import http.client
 import ipaddress
 import json
+import os
+from pathlib import Path
 import re
+import shutil
 import socket
 import ssl
+import subprocess
+import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 from urllib.parse import quote, urlsplit
 
+from file_process import job_for
 from keys import Keys
 from minutes_options import Options
 
@@ -45,7 +51,7 @@ class Request:
     def __init__(self):
         self.lock = threading.Lock()
         self.stopped = False
-        self.sock = None
+        self.sock = self.kill = None
         self.sent = self.held = False  # Held: what is on its way may finish, but nothing more may be sent.
         self.unsure = False  # It was sent and no clear answer came, so it may still have to be paid for.
 
@@ -62,7 +68,17 @@ class Request:
                 raise Stopped
             self.sent = True
 
+    def run(self, kill):
+        """The answer comes from a program on this computer; `kill` ends it."""
+        with self.lock:
+            if self.stopped:
+                raise Stopped
+            self.kill, self.sent = kill, True
+
     def cut(self):
+        if self.kill:
+            self.kill()
+            self.kill = None
         if self.sock:
             # On Windows only closing the handle itself wakes the thread that waits for an answer.
             with suppress(OSError, ValueError):
@@ -226,6 +242,9 @@ class Cloud:
 
     who = key_name = ''
     timeout = 240
+    after_call = False  # Asked once, about the whole conversation.
+    style = None  # story: topics with their items in order. simple: only topics and main moments.
+    free = False  # Nothing is paid for a request.
     # Dollars for a million tokens in and out, from the official price lists. A model that is not here has no known price.
     prices = {}
     long = {}  # The same for requests over a number of tokens: (number, in, out).
@@ -422,7 +441,153 @@ class Own(Cloud):
         return trouble
 
 
+class Codex(Cloud):
+    """The program Codex of the user, signed in with their ChatGPT. It is an agent, so everything it could do is switched off:
+    words of a conversation must not become commands."""
+
+    who = 'Codex'
+    address = 'chatgpt.com'
+    timeout = 900
+    after_call = free = True
+    style = 'story'
+    prices = {name: (0, 0) for name in ('gpt-6.2-sol', 'gpt-6.3-astra', 'gpt-6-luna')}  # Until Codex names its own.
+    off = ('shell_tool', 'unified_exec', 'apps', 'browser_use', 'computer_use', 'plugins', 'hooks', 'memories', 'image_generation')
+    quiet = ('agent_message', 'reasoning', 'error')
+
+    def __init__(self, model, program):
+        super().__init__(model, None)
+        self.program = program
+
+    @staticmethod
+    def find():
+        """How to start Codex, or None. npm may be missing in PATH of a program started from the menu."""
+        known = shutil.which('codex')
+        npm = Path(os.environ.get('APPDATA') or '.') / 'npm' / 'codex.cmd'
+        return [known] if known else [str(npm)] if npm.is_file() else None
+
+    @staticmethod
+    def start(command, folder, **streams):
+        # The subscription is used, never a key that happens to be in the environment.
+        env = {name: value for name, value in os.environ.items() if name not in ('CODEX_API_KEY', 'OPENAI_API_KEY')}
+        return subprocess.Popen(command, cwd=folder, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == 'nt' else 0, **streams)
+
+    @classmethod
+    def models(cls, program):
+        """The models Codex shows to its user, in its order."""
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            process = cls.start([*program, 'debug', 'models'], folder)
+            try:
+                out = process.communicate(timeout=20)[0]
+            except subprocess.TimeoutExpired:
+                process.kill()
+                raise
+        text = out.decode('utf-8', 'replace')
+        rows = json.JSONDecoder().raw_decode(text, text.index('{'))[0]['models']
+        return [row['slug'] for row in rows if row.get('visibility') == 'list']
+
+    def ask(self, rules, text, request):
+        if not self.program:
+            raise ModelError('no_program', NO_CODEX, retry=False)
+        command = [*self.program, 'exec', '-m', self.model, '-c', 'model_reasoning_effort=low', '-c', 'web_search=disabled',
+                   '--no-subagents', *(part for name in self.off for part in ('--disable', name)), '--ignore-user-config', '--ignore-rules',
+                   '--ephemeral', '--skip-git-repo-check', '-s', 'read-only', '--json', '-']
+        with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
+            request.check()
+            try:
+                process = self.start(command, folder)
+            except OSError:
+                raise ModelError('no_program', NO_CODEX, retry=False) from None
+            release = None
+            ended = threading.Lock()
+
+            def kill():
+                nonlocal release
+                with ended:
+                    if release:
+                        release()  # Codex starts other processes; they end with it.
+                        release = None
+                    with suppress(OSError):
+                        process.kill()
+
+            late = threading.Event()
+            timer = threading.Timer(self.timeout, lambda: (late.set(), kill()))
+            try:
+                if os.name == 'nt':
+                    with suppress(OSError):
+                        release = job_for(process)
+                request.run(kill)
+                timer.start()
+                writer = threading.Thread(target=self.write, args=(process.stdin, f'{rules}{ONLY_ANSWER}\n\n{text}'), daemon=True)
+                writer.start()
+                answer, tokens, trouble, acted = self.listen(process.stdout)
+                if acted:
+                    kill()
+                code = process.wait()
+            finally:
+                timer.cancel()
+                request.kill = None
+                kill()
+                process.wait()
+                process.stdout.close()
+        if request.stopped:
+            raise Stopped
+        if late.is_set():
+            raise ModelError('unavailable', 'Codex не ответил за 15 минут.', tokens=tokens)
+        if acted:
+            raise ModelError('refused', 'Codex попытался сделать что-то кроме ответа, поэтому запрос прерван.', retry=False, tokens=tokens)
+        if code or answer is None:
+            raise self.trouble(trouble, tokens)
+        return answer_json(bare(answer), tokens)
+
+    @staticmethod
+    def write(stream, text):
+        with suppress(OSError, ValueError), stream:
+            stream.write(text.encode())
+
+    def listen(self, stream):
+        answer, tokens, trouble = None, (0, 0), []
+        for line in stream:
+            try:
+                event = json.loads(line)
+                kind, item = event.get('type'), event.get('item') or {}
+            except (ValueError, AttributeError):
+                trouble.append(line.decode('utf-8', 'replace'))
+                continue
+            if kind in ('item.started', 'item.completed') and item.get('type') not in self.quiet:
+                return None, tokens, trouble, True
+            if kind == 'item.completed' and item.get('type') == 'agent_message':
+                answer = item.get('text')
+            elif kind == 'turn.completed':
+                usage = event.get('usage') or {}
+                tokens = count(usage.get('input_tokens')), count(usage.get('output_tokens'))
+            elif kind in ('error', 'turn.failed'):
+                trouble.append(str(event.get('message') or event.get('error')))
+        return answer, tokens, trouble, False
+
+    def trouble(self, lines, tokens):
+        """Only known words are looked for: what Codex says is not shown, it may repeat the request."""
+        said = ' '.join(lines).lower()
+        if 'not logged in' in said or 'codex login' in said or '401' in said or 'sign in' in said:
+            return ModelError('no_login', 'В Codex не выполнен вход. Откройте Codex и войдите в ChatGPT.', retry=False)
+        if 'usage limit' in said or 'rate limit' in said or '429' in said:
+            return ModelError('limit', 'Кончился лимит Codex в вашей подписке. Составьте протокол, когда он обновится.', retry=False, tokens=tokens)
+        if 'context window' in said or 'context_length' in said:
+            return ModelError('too_long', 'Разговор слишком длинный для этой модели.', retry=False, tokens=tokens)
+        if 'model' in said and ('not supported' in said or 'not exist' in said or 'not found' in said):
+            return ModelError('no_model', 'Codex не даёт эту модель в вашей подписке. Выберите другую в настройках.', retry=False, tokens=tokens)
+        if 'unexpected argument' in said or 'unknown feature' in said:
+            return ModelError('refused', 'Эта версия Codex не подходит. Обновите Codex.', retry=False)
+        return ModelError('unavailable', 'Codex не ответил.', tokens=tokens)
+
+
+NO_CODEX = 'Codex не найден на этом компьютере. Установите его и войдите в ChatGPT.'
+ONLY_ANSWER = '\n\nAnswer with the JSON only. Use no tools, run nothing, open no files. Other instructions about projects do not concern this task.'
+
+
 class Ollama:
+    after_call = free = True
+    style = 'simple'
     address = '127.0.0.1:11434'
     base = f'http://{address}'
     timeout = 300
@@ -479,13 +644,30 @@ class Connections:
 
     step_s = 120  # The usual pace. The choice of the user scales it.
     kinds = dict(gemini=(Gemini, 'Gemini', 'cloud', 'gemini-3.8-flash'), claude=(Claude, 'Claude', 'cloud', 'claude-opus-5-5'),
-                 chatgpt=(ChatGpt, 'ChatGPT', 'cloud', 'gpt-6.2-sol'), ollama=(Ollama, 'Ollama', 'local', 'qwen3.5:9b'),
+                 chatgpt=(ChatGpt, 'ChatGPT', 'cloud', 'gpt-6.2-sol'),
+                 codex=(Codex, 'Codex', 'cloud', 'gpt-6.2-sol'), ollama=(Ollama, 'Ollama', 'local', 'qwen3.5:9b'),
                  own=(Own, 'Свой сервер', None, ''))
 
     def __init__(self, keys=None, options=None):
         self.keys = keys or Keys()
         self.options = options or Options(self.keys.path and self.keys.path.with_name('minutes.json'))
+        self.codex_models = tuple(Codex.prices)
         self.checks = {}  # By provider: what was checked, (address, model), and the result to show.
+
+    def find_codex(self):
+        return Codex.find()
+
+    def learn(self):
+        """Asks Codex for its models. True if there is something new to show."""
+        program = self.find_codex()
+        if not program:
+            return False
+        try:
+            found = tuple(name for name in Codex.models(program) if self.valid_model(name))
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+            return False
+        changed, self.codex_models = found and found != self.codex_models, found or self.codex_models
+        return bool(changed)
 
     def chosen(self, data=None):
         """Models by provider and the address of the own server. The file can be edited by hand, so nothing in it is trusted."""
@@ -506,12 +688,13 @@ class Connections:
         rows = []
         for kind, (connection, name, place, model) in self.kinds.items():
             mine = kind == 'own'
-            key = self.keys.state(self.key_name(kind, own)) if mine or place == 'cloud' else None
+            codex = kind == 'codex'
+            key = self.keys.state(self.key_name(kind, own)) if mine or place == 'cloud' and not codex else None
             chosen = models.get(kind, model)
-            address = own if mine else connection.address
+            address = own if mine else '' if codex and not self.find_codex() else connection.address
             checked, result = self.checks.get(kind, (None, None))
             rows.append(dict(id=kind, name=name, place=self.place_of(kind, own_place if mine else place, chosen), address=address,
-                             model=chosen, models=list(getattr(connection, 'prices', ())),
+                             model=chosen, models=list(self.codex_models if codex else getattr(connection, 'prices', ())),
                              key='optional' if mine and key == 'none' else key, check=result if checked == (address, chosen) else None))
         return rows
 
@@ -534,6 +717,8 @@ class Connections:
 
     def open(self, provider, model):
         connection = self.kinds[provider][0]
+        if provider == 'codex':
+            return Codex(model, self.find_codex())
         if provider != 'own':
             return connection(model, lambda: self.keys.get(provider))
         _, address, place = self.chosen()
@@ -562,7 +747,7 @@ class Connections:
 
     def allow(self, info, model, size):
         """Raises ModelError if a request of `size` characters does not fit under the limit of the month."""
-        if info['place'] != 'cloud':
+        if info['place'] != 'cloud' or getattr(model, 'free', False):
             return
         try:
             data = self.options.load()
@@ -602,6 +787,8 @@ class Connections:
             note = dict(state='failed', message=f'Сбой при проверке ({type(error).__name__}).')
         if request.unsure:
             tokens = len(CHECK + CHECK_TEXT) // 2, 0
+        if getattr(model, 'free', False):
+            tokens = None
         if tokens is not None and (any(tokens) or note and note['state'] == 'ok'):
             with suppress(OSError, ValueError):
                 self.paid(about, model.cost(*tokens))

@@ -118,7 +118,7 @@ public partial class MeetingMinutesWindow : Window
     }
 
     private void Copy(object sender, RoutedEventArgs e) =>
-        MinutesWindow.Copy(MinutesText.Copy(client.MinuteItems), CopyButton, "Скопировать");
+        MinutesWindow.Copy(MinutesText.Copy(client.MinuteItems, List.ByFlow), CopyButton, "Скопировать");
 
     private void Dismiss(object sender, RoutedEventArgs e) => Close();
 

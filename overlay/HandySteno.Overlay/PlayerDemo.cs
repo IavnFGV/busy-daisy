@@ -17,7 +17,7 @@ namespace HandySteno.Overlay;
 /// The call, its words and its sound are invented: tones are written to a temporary folder.
 /// With --shots folder it goes through the states, saves pictures there and closes.
 /// </summary>
-internal sealed class PlayerDemo
+internal sealed partial class PlayerDemo
 {
     private const int Length = 95;
     private static readonly (string At, int? Speaker, string Text)[] Lines =
@@ -96,6 +96,15 @@ internal sealed class PlayerDemo
                 Directory.CreateDirectory(shots);
                 await File.WriteAllTextAsync(Path.Combine(shots, "speed.txt"), log.ToString());
             }
+            window.CloseForGood();
+            Application.Current.Shutdown(Environment.ExitCode);
+            return;
+        }
+        if (shots != null && args.Contains("--minutes-view-check"))
+        {
+            try { await CheckMinutesView(); }
+            catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
+            await File.WriteAllTextAsync(Path.Combine(shots, "minutes-view.txt"), log.ToString());
             window.CloseForGood();
             Application.Current.Shutdown(Environment.ExitCode);
             return;
@@ -600,10 +609,10 @@ internal sealed class PlayerDemo
                 },
             },
         });
-        object Item(string id, string kind, string text, int utterance, int? owner = null, string? due = null) => new
+        object Item(string id, string kind, string text, int utterance, int? owner = null, string? due = null, string? answer = null, string? summary = null) => new
         {
             id, kind, text, utterance, offset = 0, speaker = Lines[utterance - 1].Speaker, label = names[Lines[utterance - 1].Speaker ?? 0],
-            owner = owner is { } o ? new { speaker = o, label = names[o] } : null, due, answer = (object?)null, cancelled = (object?)null,
+            owner = owner is { } o ? new { speaker = o, label = names[o] } : null, due, answer = answer == null ? null : new { text = answer }, cancelled = (object?)null, summary,
         };
         return new
         {
@@ -620,12 +629,15 @@ internal sealed class PlayerDemo
             },
             minutes_items = new[]
             {
-                Item("Q1", "question", "Хватит ли розеток у стены?", 6),
-                Item("Q2", "question", "Печатаем двести каталогов, как в прошлом году?", 10),
+                Item("T1", "topic", "Подготовка стенда к выставке", 1, summary: "Договорились о дне монтажа и о том, кто встречает машину. Про розетки спросят у площадки."),
+                Item("Q1", "question", "В какой день привезут стенд?", 1, answer: "В четверг утром, перевозчик подтвердил"),
+                Item("D1", "decision", "Монтаж в четверг в два часа", 3),
                 Item("A1", "action", "Встретить машину со стендом", 5, 3, "четверг"),
                 Item("A2", "action", "Прислать номер водителя", 6, 2, "после звонка"),
-                Item("A3", "action", "Написать площадке про розетки и свет", 8, 1, "сегодня"),
-                Item("D1", "decision", "Монтаж в четверг в два часа", 3),
+                Item("Q2", "question", "Хватит ли розеток у стены?", 6),
+                Item("P1", "point", "В прошлый раз интернета не было полдня", 9),
+                Item("T2", "topic", "Каталоги", 10, summary: "Успели только спросить, сколько печатать."),
+                Item("Q3", "question", "Печатаем двести каталогов, как в прошлом году?", 10),
             },
         };
     }

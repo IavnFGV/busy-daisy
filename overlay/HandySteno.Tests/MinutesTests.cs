@@ -134,7 +134,7 @@ public sealed class MinutesTests
         Assert.Equal("Разрешаю отправлять текст этого звонка в Gemini", MinutesText.Consent(gemini));
         Assert.Equal("Разрешаю отправлять текст этого звонка на ваш сервер http://10.0.0.1/v1", MinutesText.Consent(Own("network", "http://10.0.0.1/v1")));
         Assert.Equal("Текст получит ваш сервер на этом компьютере.", MinutesText.Stays(Own("local", "http://localhost/v1")));
-        Assert.Contains("меньше, чем Gemini", MinutesText.Stays(new("ollama", "Ollama", "local", "localhost", "m", null)));
+        Assert.Contains("основные моменты", MinutesText.Stays(new("ollama", "Ollama", "local", "localhost", "m", null)));
     }
 
     [Fact]
@@ -188,6 +188,13 @@ public sealed class MinutesTests
     public void DescribesTheStateAndTheCost()
     {
         Assert.Equal("Не ведётся", MinutesText.State(null));
+        Assert.Equal("Составит после звонка", MinutesText.State(In("later")));
+        Assert.Equal("За звонок: 1 запрос, из лимита Codex.", MinutesText.Usage(new(1, 0), subscription: true));
+        var codex = new MinutesModel("codex", "Codex", "cloud", "chatgpt.com", "gpt-6.2-sol", null);
+        Assert.True(codex.Ready);
+        Assert.Contains("конфиденциальное", MinutesText.Warning(codex));
+        Assert.Contains("Data Controls", MinutesText.About(codex));
+        Assert.Equal("Codex не установлен", MinutesText.Place(codex with { Address = "" }));
         Assert.Equal("Ждёт текста", MinutesText.State(In("waiting")));
         Assert.Equal("Обновлён на 1:15", MinutesText.State(In("waiting", updated: 75)));
         Assert.StartsWith("За звонок: 3 запроса, около 0", MinutesText.Usage(new(3, 0.034)));
@@ -206,5 +213,21 @@ public sealed class MinutesTests
         Assert.Equal(["T1", "T2"], MinutesText.Sections(items, live: false).First().Items.Select(item => item.Id));
         Assert.Contains("- Когда? — В четверг", MinutesText.Copy(items));
         Assert.Contains("- Кто? — ответа нет", MinutesText.Copy(items));
+    }
+
+    [Fact]
+    public void MinutesFollowTheConversationWithTasksRepeatedAtTheEnd()
+    {
+        MinuteItem[] items = [Item("P1", "point", "Начали"), Item("T1", "topic", "Стенд") with { Summary = "О стенде." }, Item("A1", "action", "Встретить"),
+            Item("A2", "action", "Не надо") with { Cancelled = new(3) }, Item("T2", "topic", "Каталоги"), Item("Q1", "question", "Когда?", "В четверг")];
+        var flow = MinutesText.Flow(items);
+        Assert.Equal([null, "T1", "T2"], flow.Select(part => part.Topic?.Id));
+        Assert.Equal(["P1", "A1", "A2", "Q1"], flow.SelectMany(part => part.Items).Select(item => item.Id));
+        Assert.Equal(["A1"], MinutesText.Tasks(items).Select(item => item.Id));
+        var text = MinutesText.Copy(items, flow: true).ReplaceLineEndings("\n");
+        Assert.Contains("Стенд\nО стенде.\n- Поручение: Встретить", text);
+        Assert.Contains("Каталоги\n- Вопрос: Когда? — В четверг", text);
+        Assert.Contains("Кто что делает\n- Встретить", text);
+        Assert.Empty(MinutesText.Flow([Item("Q1", "question", "Когда?")]));
     }
 }

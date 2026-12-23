@@ -8,11 +8,11 @@ from contextlib import suppress
 import re
 
 
-KINDS = dict(topic='T', question='Q', decision='D', action='A')
-PLURALS = dict(topic='topics', question='questions', decision='decisions', action='actions')
-EDITABLE = dict(topic=('text',), question=('text', 'answer'), decision=('text', 'cancelled'),
+KINDS = dict(topic='T', point='P', question='Q', decision='D', action='A')
+PLURALS = dict(topic='topics', point='points', question='questions', decision='decisions', action='actions')
+EDITABLE = dict(topic=('text',), point=('text',), question=('text', 'answer'), decision=('text', 'cancelled'),
                 action=('text', 'owner', 'due', 'cancelled'))
-TEXT_MAX, NAME_MAX = 500, 100
+TEXT_MAX, NAME_MAX, SUMMARY_MAX = 500, 100, 1000
 CODE = re.compile(r'\b[SN\u0421]\d{1,4}\b')  # In a Russian text a model may write S as the Cyrillic letter Es.
 TURN = re.compile(r'(\d{1,9})(?::(\d{1,9}))?')
 
@@ -98,6 +98,22 @@ class Voices:
         if not turns or code == 'S?':
             return None
         return min(turns, key=lambda turn: (turn[0] < start, abs(turn[0] - start)))[1]
+
+
+def flat(result):
+    """The answer to STORY as `Minutes.replace` takes it."""
+    lists = {plural: [] for plural in PLURALS.values()}
+    if not isinstance(result.get('topics'), list):
+        raise Rejected('answer')
+    for topic in result['topics']:
+        rows = [row for row in topic['items'] if isinstance(row, dict)] if isinstance(topic, dict) and isinstance(topic.get('items'), list) else None
+        if rows is None:
+            raise Rejected('answer')
+        lists['topics'].append(dict(text=topic.get('title'), summary=topic.get('summary'), turn=topic.get('turn')))
+        for row in rows:
+            if row.get('kind') in ('point', 'question', 'decision', 'action'):
+                lists[PLURALS[row['kind']]].append(row)
+    return lists
 
 
 class Minutes:
@@ -201,6 +217,7 @@ class Minutes:
             raise Rejected('removed')
         action = kind == 'action'
         return dict(id=None, kind=kind, text=text, heard=text, ref=ref, answer=None, cancelled=None,
+                    summary=line(change.get('summary'), SUMMARY_MAX) or None if kind == 'topic' else None,
                     owner=self.owner(change.get('owner'), ref, voices) if action else None,
                     due=given(change.get('due')) if action else None, edited=[], deleted=False)
 
@@ -285,12 +302,15 @@ class Minutes:
         self.items.append(item)
         return item, True
 
-    def replace(self, result, shown, voices):
-        """Take the minutes made from the whole call. What the user did stays, and so does what the model could not see."""
+    def replace(self, result, shown, voices, kinds=()):
+        """Take the minutes made from the whole call. What the user did stays, and so does what the model could not see.
+        With `kinds` the model was asked for these only, and the other items stay."""
         fresh, used, rejected = [], set(), []
         self.verdicts = []
         for kind, plural in PLURALS.items():
-            rows = result.get(plural)
+            if kinds and kind not in kinds:
+                continue
+            rows = result.get(plural, [] if kind == 'point' and not kinds else None)
             if not isinstance(rows, list):
                 raise Rejected('answer')
             for row in rows:
@@ -311,7 +331,8 @@ class Minutes:
                 except Rejected as reason:
                     rejected.append(str(reason))
                     self.verdicts.append(str(reason))
-        kept = [x for x in self.items if x['id'] not in used and (x['edited'] or x['deleted'] or x['ref'][0] not in shown)]
+        kept = [x for x in self.items if x['id'] not in used and (x['edited'] or x['deleted'] or x['ref'][0] not in shown
+                                                              or kinds and x['kind'] not in kinds)]
         # An answer that lost most of the minutes is broken, not better.
         if 2 * len(self.vital(fresh + kept)) < len(self.vital(self.items)):
             raise Rejected('answer')
@@ -322,7 +343,7 @@ class Minutes:
         return rejected
 
     def vital(self, items):
-        return [x for x in items if x['kind'] != 'topic' and not x['deleted']]
+        return [x for x in items if x['kind'] not in ('topic', 'point') and not x['deleted']]
 
     def complete(self, item, row, shown):
         if item['kind'] == 'question' and isinstance(row.get('answer'), dict):
@@ -387,7 +408,7 @@ class Minutes:
         return voice(self.utterances[ref[0]], part_at(self.utterances, ref))
 
     def ordered(self):
-        return sorted(self.items, key=lambda x: (self.start(x['ref']), x['ref'], x['id']))
+        return sorted(self.items, key=lambda x: (self.start(x['ref']), x['ref'], x['kind'] != 'topic', x['id']))
 
     def prompt(self):
         """The minutes as a model sees them."""
@@ -417,7 +438,7 @@ class Minutes:
 
     def names(self):
         """Present names for the speaker codes that a model has left in its texts, though it is told not to."""
-        used = {code for x in self.items for text in (x['text'], x['due'], x['answer'] and x['answer']['text']) if text
+        used = {code for x in self.items for text in (x['text'], x.get('summary'), x['due'], x['answer'] and x['answer']['text']) if text
                 for code in codes(text)}
         names = {}
         if used:
@@ -442,13 +463,13 @@ class Minutes:
             if owner:
                 place = self.place(owner.get('ref'))
                 owner = dict(speaker=place['speaker'], label=owner.get('name') or place['label'])
-            result.append(dict(id=x['id'], kind=x['kind'], text=clear(x['text']), **self.place(x['ref']), owner=owner, due=clear(x['due']),
+            result.append(dict(id=x['id'], kind=x['kind'], text=clear(x['text']), summary=clear(x.get('summary')), **self.place(x['ref']), owner=owner, due=clear(x['due']),
                                answer=x['answer'] and dict(text=clear(x['answer']['text']), **self.place(x['answer']['ref'])),
                                cancelled=x['cancelled'] and self.place(x['cancelled']['ref']), edited=list(x['edited'])))
         return result
 
 
-TITLES = (('topic', 'Темы'), ('question', 'Вопросы'), ('decision', 'Решения'), ('action', 'Поручения'))
+TITLES = (('topic', 'Темы'), ('point', 'Основные моменты'), ('question', 'Вопросы'), ('decision', 'Решения'), ('action', 'Поручения'))
 
 
 def as_text(view, start):
@@ -467,7 +488,7 @@ def as_text(view, start):
                 row += f" — {x['owner']['label']}"
             if x['due']:
                 row += f", срок: {x['due']}"
-            rows.append(row + (' (отменено)' if x['cancelled'] else ''))
+            rows.append(row + (' (отменено)' if x['cancelled'] else '') + (f"\n  {x['summary']}" if x['summary'] else ''))
         if rows:
             blocks.append(f'{title}\n' + '\n'.join(rows) + '\n')
     return '\n'.join(blocks) or 'Протокол пуст.\n'
