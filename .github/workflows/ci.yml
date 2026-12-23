@@ -79,7 +79,7 @@ jobs:
           cache-dependency-path: requirements-ci.txt
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: "8.0.x"
+          dotnet-version: "10.0.x"
       # Python with the libraries, Inno Setup and NuGet packages: everything is pinned, so the files name the content.
       - uses: actions/cache@v6
         with:
