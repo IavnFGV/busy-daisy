@@ -70,7 +70,7 @@ public partial class VideoWindow : Window
         Title = NameText.Text + " — Стенограф";
         var media = listening.Media;
         var message = VideoPlan.Message(client.Kind, listening.Recording, !listening.Choice.Playable,
-            media.Opened, media.Player?.HasVideo == true);
+            media.Opened || listening.Blind, media.Player?.HasVideo == true);
         Message.Text = message ?? "";
         Message.Visibility = message == null ? Visibility.Collapsed : Visibility.Visible;
         Picture.Source = message == null && media.Player is { } player

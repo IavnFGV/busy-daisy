@@ -6,12 +6,15 @@ using HandySteno.Client;
 namespace HandySteno.Overlay;
 
 /// <summary>Both tracks of a saved call as one sound, or a file that is stored in the same way.</summary>
-internal sealed class Soundtrack : IDisposable
+internal sealed class Soundtrack : ISound
 {
     public const int Rate = 16000;
     private readonly List<(FileStream File, long Start, long? End)> tracks = [];
     private static (FileSource Source, string Path, FileError? Problem)? known;
     private byte[] bytes = [];
+    int ISound.Rate => Rate;
+    int ISound.Channels => 1;
+    void ISound.Open() { } // The files are open since it was made.
 
     public Soundtrack(string folder)
     {

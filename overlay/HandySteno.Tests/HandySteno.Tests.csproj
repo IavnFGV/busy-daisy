@@ -55,6 +55,8 @@
     <Compile Include="..\HandySteno.Overlay\MediaTransport.cs" Link="MediaTransport.cs" />
     <Compile Include="..\HandySteno.Overlay\SpeechStretch.cs" Link="SpeechStretch.cs" />
     <Compile Include="..\HandySteno.Overlay\PlayedPlace.cs" Link="PlayedPlace.cs" />
+    <Compile Include="..\HandySteno.Overlay\PictureSync.cs" Link="PictureSync.cs" />
+    <Compile Include="..\HandySteno.Overlay\ISound.cs" Link="ISound.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayState.cs" Link="TrayState.cs" />
     <Compile Include="..\HandySteno.Overlay\TrayShell.cs" Link="TrayShell.cs" />
     <Compile Include="..\HandySteno.Overlay\Preferences.cs" Link="Preferences.cs" />

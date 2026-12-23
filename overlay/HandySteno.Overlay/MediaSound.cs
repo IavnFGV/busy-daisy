@@ -3,14 +3,14 @@ using System.Windows.Media;
 namespace HandySteno.Overlay;
 
 /// <summary>
-/// Sound of a file the program does not read itself, played by Windows. The same player also supplies the video drawing.
+/// Windows plays a file: the picture of a video, silent, or also the sound when the program cannot read it itself.
 /// The file is opened at the first play or when the video window needs a paused picture.
 /// </summary>
 internal sealed class MediaSound
 {
     private MediaPlayer? media;
     private string? path;
-    private bool opened;
+    private bool opened, silent;
     private readonly MediaTransport transport = new();
     private bool playing { get => transport.Playing; set => transport.Playing = value; }
 
@@ -32,13 +32,15 @@ internal sealed class MediaSound
 
     public string? Path => path;
 
-    public void Start(string file, double at, double rate) => Prepare(file, at, rate, true);
+    /// <param name="quiet">Only the picture: the sound comes from <see cref="CallPlayer"/>.</param>
+    public void Start(string file, double at, double rate, bool quiet = false) => Prepare(file, at, rate, true, quiet);
 
-    public void Prepare(string file, double at, double rate, bool play = false)
+    public void Prepare(string file, double at, double rate, bool play = false, bool quiet = false)
     {
         Completed = false;
         if (file != path) Close();
-        path = file;
+        (path, silent) = (file, quiet);
+        if (opened) media!.Volume = Volume;
         transport.Prepare(at, rate, play);
         if (media == null)
         {
@@ -49,7 +51,7 @@ internal sealed class MediaSound
                 if (media != current) return;
                 opened = true;
                 Go();
-                media.Volume = .5;
+                media.Volume = Volume;
                 Changed?.Invoke();
             };
             media.MediaEnded += (_, _) =>
@@ -76,6 +78,8 @@ internal sealed class MediaSound
         else if (opened) Go();
         Changed?.Invoke();
     }
+
+    private double Volume => silent ? 0 : .5;
 
     public void Seek(double at, double rate)
     {

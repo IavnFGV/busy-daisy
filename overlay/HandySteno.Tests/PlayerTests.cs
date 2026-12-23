@@ -180,12 +180,57 @@ public sealed class PlayerTests
         var sound = Enumerable.Range(0, 9600).Select(_ => (short)random.Next(-9000, 9000)).ToArray();
         var stretch = new SpeechStretch(1);
         stretch.Add(sound);
-        stretch.Add(new short[SpeechStretch.Rest]);
+        stretch.Add(new short[stretch.Rest]);
         var heard = new short[12000];
         var count = stretch.Take(heard);
         Assert.InRange(count, sound.Length, heard.Length);
         // The first piece only fades in.
         for (var i = 240; i < sound.Length; i++) Assert.InRange(heard[i] - sound[i], -1, 1);
+    }
+
+    [Fact]
+    public void BothSidesOfAStereoSoundKeepTheirOwnPitch()
+    {
+        const int rate = 48000;
+        var sound = Enumerable.Range(0, rate * 2 + 4000).SelectMany(i => new[] { 220, 330 }.Select(tone => (short)(8000 * Math.Sin(2 * Math.PI * tone * i / rate)))).ToArray();
+        var stretch = new SpeechStretch(1.5, rate, 2);
+        stretch.Add(sound);
+        var heard = new short[1440 * 80];
+        Assert.Equal(heard.Length, stretch.Take(heard));
+        foreach (var (side, tone) in new[] { (0, 220), (1, 330) })
+        {
+            var one = heard.Where((_, i) => i % 2 == side).Skip(2000).ToArray();
+            var crossings = one.Zip(one.Skip(1)).Count(pair => pair.First < 0 != pair.Second < 0);
+            Assert.InRange(crossings * (double)rate / one.Length, 2 * tone * .95, 2 * tone * 1.05);
+        }
+    }
+
+    [Fact]
+    public void PictureIsBroughtToTheSoundOnceItHasSettled()
+    {
+        var sync = new PictureSync();
+        // Windows as it was measured: every change of speed stops the picture for a while, then it goes evenly.
+        foreach (var stop in new[] { .07, .115, .15 })
+        {
+            var (picture, sound, now, ratio, stands) = (-.8, 0.0, 10.0, 1.0, 0.0); // The picture starts late.
+            void Set(double value) => (ratio, stands) = (value, now + stop);
+            sync.Start(now);
+            foreach (var speed in new[] { 1, 1.25, 1.5, 2, 1 })
+            {
+                if (speed != 1 || now > 11) Set(sync.Change(now, speed));
+                var changes = 0;
+                for (var step = 0; step < 400; step++)
+                {
+                    now += .015;
+                    sound += .015 * speed;
+                    if (now > stands) picture += .015 * ratio;
+                    if (sync.Next(now, picture - sound, speed) is { } other) { Set(other); changes++; }
+                }
+                Assert.InRange(Math.Abs(picture - sound) / speed, 0, PictureSync.Allowed + .001);
+                Assert.Equal(speed, ratio);
+                Assert.InRange(changes, 0, 5);
+            }
+        }
     }
 
     [Fact]

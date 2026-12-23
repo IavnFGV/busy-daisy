@@ -87,9 +87,9 @@ internal sealed class PlayerDemo
             Application.Current.Shutdown();
             return;
         }
-        if (args.Contains("--speed-check"))
+        if (Array.IndexOf(args, "--speed-check") is var speedAt and >= 0)
         {
-            try { await CheckSpeed(call); }
+            try { await CheckSpeed(call, speedAt + 1 < args.Length && File.Exists(args[speedAt + 1]) ? args[speedAt + 1] : null); }
             catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
             if (shots != null)
             {
@@ -109,38 +109,43 @@ internal sealed class PlayerDemo
     }
 
     /// <summary>Another speed while it sounds: the place must go on, without a stop and a new start.</summary>
-    private async Task CheckSpeed(string call)
+    /// <param name="film">A video of a minute or longer, if there is one: its picture must stay with the sound.</param>
+    private async Task CheckSpeed(string call, string? film)
     {
         var wave = Path.Combine(root, "лекция.wav");
         WriteWave(wave, 44100, 2, _ => true);
         var starts = 0;
         listening.PlayingStarted += () => starts++;
         var failed = false;
-        foreach (var windows in new[] { false, true })
+        foreach (var kind in film == null ? new[] { "Звонок", "Файл" } : ["Видео"])
         {
-            await Open(windows ? Folder("20261217-120000-file") : call, windows ? wave : null);
+            await Open(kind == "Звонок" ? call : Folder("20261217-120000-" + (film == null ? "file" : "film")), film ?? (kind == "Файл" ? wave : null));
+            if (film != null) core.Say(new { type = "session", session = new { kind = "video", title = "Проверка" } });
             await Task.Delay(500);
+            if (film != null) listening.OpenVideo();
             listening.Go(20);
             listening.Play();
-            await Task.Delay(2000);
+            await Task.Delay(film == null ? 2000 : 6000);
             starts = 0;
             for (var press = 0; press < 6; press++)
             {
                 var watch = System.Diagnostics.Stopwatch.StartNew();
-                var (from, last, moved, still, back) = (listening.Position, listening.Position, 0.0, 0.0, 0.0);
+                var (from, last, moved, still, back, apart) = (listening.Position, listening.Position, 0.0, 0.0, 0.0, 0.0);
                 if (press > 0) listening.NextSpeed(); // The first time shows the usual step of the clock.
                 var busy = watch.Elapsed.TotalMilliseconds;
-                while (watch.ElapsedMilliseconds < 1500)
+                while (watch.ElapsedMilliseconds < (film == null ? 1500 : 3000))
                 {
                     await Task.Delay(5);
                     var (at, now) = (listening.Position, watch.Elapsed.TotalMilliseconds);
                     back = Math.Max(back, last - at);
                     if (at > last) (last, moved) = (at, now);
                     still = Math.Max(still, now - moved);
+                    if (film != null && now > 1500) apart = Math.Max(apart, Math.Abs(listening.Media.Position - at) / listening.Speed);
                 }
-                log.AppendLine($"{(windows ? "Windows" : "Звонок")} {listening.Speed}: нажатие {busy:0} мс, место стояло {still:0} мс, назад {back * 1000:0} мс, " +
-                               $"прошло {last - from:0.00} с за {watch.Elapsed.TotalSeconds:0.00} с, пусков {starts}");
-                failed |= !listening.Playing || starts > 0 || back > .05 || !windows && still > 150;
+                log.AppendLine($"{kind} {listening.Speed}: нажатие {busy:0} мс, место стояло {still:0} мс, назад {back * 1000:0} мс, " +
+                               $"прошло {last - from:0.00} с за {watch.Elapsed.TotalSeconds:0.00} с, пусков {starts}" +
+                               (film == null ? "" : $", картинка {(listening.Media.Playing ? "идёт" : "стоит")}, расходится не больше {apart * 1000:0} мс"));
+                failed |= !listening.Playing || starts > 0 || back > .05 || still > 150 || film != null && (apart > .12 || !listening.Media.Playing);
             }
             listening.Pause();
         }
