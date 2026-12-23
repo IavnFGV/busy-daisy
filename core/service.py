@@ -24,7 +24,7 @@ from file_transcription import has_import
 from mic_check import MicCheck
 from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
-from minutes_models import Connections, Request, own_address
+from minutes_models import NO_CODEX, Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
 from recording_info import read_info, write_info
@@ -183,6 +183,7 @@ class CallService:
                 self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
         self.tidy_thread = None
+        threading.Thread(target=self.learn_models, name='codex models', daemon=True).start()
         if recordings is not None:
             self.tidy_thread = threading.Thread(target=self.tidy_loop, name='old sound', daemon=True)
             self.tidy_thread.start()
@@ -1514,6 +1515,8 @@ class CallService:
             raise CommandError('bad_arguments', 'Неизвестное подключение.')
         if place not in (None, *PLACES):
             raise CommandError('bad_arguments', 'Неверные параметры команды.')
+        if not about['address'] and provider == 'codex':
+            raise CommandError('no_program', NO_CODEX)
         if not about['address']:
             raise CommandError('no_address', 'Сначала укажите адрес своего сервера в настройках.')
         if address is not None and address != about['address']:
@@ -1571,6 +1574,10 @@ class CallService:
     def publish_models(self):
         with self.reading_options:
             return self.publish_read('minutes_models', self.connections.state())
+
+    def learn_models(self):
+        if self.connections.learn() and not self.closed:
+            self.publish_models()
 
     def publish_read(self, name, value):
         with self.lock:
@@ -1675,6 +1682,8 @@ class CallService:
         about = self.connections.describe(provider)
         if about is None:
             raise CommandError('bad_arguments', 'Неизвестное подключение.')
+        if not about['address'] and provider == 'codex':
+            raise CommandError('no_program', NO_CODEX)
         if not about['address']:
             raise CommandError('no_address', 'Сначала укажите адрес своего сервера.')
         if about['key'] == 'none':

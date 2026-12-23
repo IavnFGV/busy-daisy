@@ -194,7 +194,7 @@ public partial class CallsView
         QueueConfirm.IsEnabled = model != null && queueCalls.Length > 0;
         QueueConfirm.Content = model is { Cloud: true } ? "Разрешить и составить" : "Составить протоколы";
         QueueConsentText.Text = model == null ? "Настройте подключение к модели." : model.Cloud
-            ? $"Разрешить отправку текста {BulkDelete.Records(queueCalls.Length, genitive: true)} в {model.Name} ({model.Model}), {model.Address}?"
+            ? $"Разрешить отправку текста {BulkDelete.Records(queueCalls.Length, genitive: true)} в {model.Name} ({model.Model}), {model.Address}? {MinutesText.Warning(model)}"
             : $"Модель {model.Model}: текст этих записей остаётся на компьютере.";
     }
 

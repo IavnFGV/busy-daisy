@@ -154,7 +154,7 @@ class ModelTests(unittest.TestCase):
         connections = Connections(keys)
         self.assertEqual({item['id']: (item['place'], item['key']) for item in connections.state()},
                          dict(gemini=('cloud', 'memory'), claude=('cloud', 'none'), chatgpt=('cloud', 'none'),
-                              ollama=('local', None), own=('cloud', 'optional')))
+                              codex=('cloud', None), ollama=('local', None), own=('cloud', 'optional')))
         self.assertNotIn('invented-key', repr(vars(connections.open('gemini', 'm'))))
         self.assertTrue(connections.valid_model('qwen3.5:9b'))
         for name in ('', '../x', 'a b', 'a?key=1', None, 'a' * 101):

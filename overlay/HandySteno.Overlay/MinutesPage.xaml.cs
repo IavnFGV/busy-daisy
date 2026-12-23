@@ -93,6 +93,7 @@ public partial class MinutesPage : UserControl
         SaveButton.IsEnabled = !saving && KeyWaitsText.Text == "" && client.Connected && KeyBox.Password.Trim() != "" && (provider != "gemini" || PaidBox.IsChecked == true);
 
         // Unsaved fields are not what would be checked.
+        CheckButton.ToolTip = model.Codex ? "Короткий запрос без текста звонка. Займёт немного лимита Codex." : "Короткий запрос без текста звонка";
         CheckButton.IsEnabled = model.Ready && !saving && client.Connected && model.Check?.State != "checking" && !(model.Own && OwnChanged(model));
         CheckText.Text = MinutesText.Check(model.Check);
         Show(CheckText, CheckText.Text != "");

@@ -399,7 +399,7 @@ public partial class OverlayWindow : Window
         {
             null => "",
             { Cloud: false } => MinutesText.Stays(model),
-            _ when ConsentBox.IsChecked == true => "Звук остаётся на компьютере.",
+            _ when ConsentBox.IsChecked == true => (model.Codex ? "Протокол будет после звонка. " : "") + "Звук остаётся на компьютере. " + MinutesText.Warning(model),
             _ => "Без разрешения запись пойдёт без протокола.",
         };
         Show(MinutesNote, MinutesNote.Text != "");

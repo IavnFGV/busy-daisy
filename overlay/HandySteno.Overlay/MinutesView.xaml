@@ -11,6 +11,15 @@
                     <TextBlock Text="Пункт удалён" FontSize="13" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
             </Border>
+            <Border x:Name="Order" DockPanel.Dock="Top" Width="200" HorizontalAlignment="Left" Margin="28,10,14,0" Padding="3" CornerRadius="9"
+                    Background="{DynamicResource Line}" Visibility="Collapsed">
+                <UniformGrid Rows="1">
+                    <RadioButton x:Name="FlowChoice" Content="По ходу" ToolTip="Темы и пункты в том порядке, в каком шёл разговор"
+                                 Style="{StaticResource Choice}" FontSize="13" Checked="OrderChosen"/>
+                    <RadioButton x:Name="KindChoice" Content="По видам" ToolTip="Отдельно вопросы, поручения и решения"
+                                 Style="{StaticResource Choice}" FontSize="13" Checked="OrderChosen"/>
+                </UniformGrid>
+            </Border>
             <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="True" Padding="18,20,14,24"
                           FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Протокол">
                 <Grid>

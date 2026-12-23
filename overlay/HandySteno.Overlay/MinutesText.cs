@@ -14,6 +14,7 @@ internal static class MinutesText
         "retrying" => "Сбой, повторит сам",
         "failed" => "Остановился",
         "done" => "Готов",
+        "later" => "Составит после звонка",
         _ when status.UpdatedS is { } at => $"Обновлён на {Time(at)}",
         _ => "Ждёт текста",
     };
@@ -24,6 +25,7 @@ internal static class MinutesText
         (false, _) when status.Provider == MinutesModel.OwnId => "Текст получает ваш сервер на этом компьютере",
         (false, _) => "Текст остаётся на этом компьютере",
         (_, "paused" or "retrying" or "failed") => "Сейчас текст не уходит",
+        (_, "later") => $"Текст уйдёт {To(status.Provider, name)} после звонка",
         (_, "done") => $"Текст звонка отправлен {To(status.Provider, name)}",
         _ => $"Текст уходит {To(status.Provider, name)}",
     };
@@ -34,20 +36,28 @@ internal static class MinutesText
     public static string Place(MinutesModel model) => model switch
     {
         { Ready: false, Own: true } => "Сначала нужен адрес",
+        { Ready: false, Codex: true } => "Codex не установлен",
         { Ready: false } => "Сначала нужен ключ",
+        { Codex: true } => "По подписке ChatGPT, один раз после звонка",
         { Cloud: true, Own: true } => $"Текст уйдёт на {model.Address}",
         { Cloud: true } => $"Текст уйдёт в {model.Name}",
         { Own: true } => "Текст получит ваш сервер на этом компьютере",
-        _ => "Текст останется здесь. Находит заметно меньше",
+        _ => "Текст останется здесь. Только темы и главное, после звонка",
     };
 
     /// <summary>What the user agrees to before a call. The own server is named by its address: it may have changed.</summary>
     public static string Consent(MinutesModel model) =>
         $"Разрешаю отправлять текст этого звонка {To(model.Id, model.Name)}" + (model.Own ? $" {model.Address}" : "");
 
+    /// <summary>What to know before the text goes there. Empty when the consent says it all.</summary>
+    public static string Warning(MinutesModel model) => model.Codex
+        ? "Текст уйдёт в OpenAI. Не отправляйте конфиденциальное. На личной подписке разговоры могут идти на обучение моделей: " +
+          "это выключается в ChatGPT, Settings → Data Controls."
+        : model.Cloud ? "Не отправляйте конфиденциальное." : "";
+
     /// <summary>The note before a call when the text stays here.</summary>
     public static string Stays(MinutesModel model) =>
-        model.Own ? Place(model) + "." : "Текст остаётся на этом компьютере. Находит заметно меньше, чем Gemini.";
+        model.Own ? Place(model) + "." : "Текст остаётся на этом компьютере. После звонка будет короткий список: о чём говорили и основные моменты.";
 
     /// <summary>The line in the settings: where the text of a call goes when this connection keeps the minutes.</summary>
     public static string About(MinutesModel model) => model switch
@@ -59,8 +69,10 @@ internal static class MinutesText
         { Id: "gemini" } => "Текст звонка уходит в Google, только если вы разрешили это для звонка. Час разговора стоит примерно 4 цента.",
         { Id: "claude" } => "Текст звонка уходит в Anthropic, только если вы разрешили это для звонка. На настоящем Claude протокол ещё не проверяли.",
         { Id: "chatgpt" } => "Текст звонка уходит в OpenAI, только если вы разрешили это для звонка. На настоящем ChatGPT протокол ещё не проверяли.",
+        { Codex: true, Address: "" } => "Codex не найден на этом компьютере. Установите его, войдите в ChatGPT и откройте «Стенограф» заново.",
+        { Codex: true } => "Работает через ваш Codex и подписку ChatGPT, ключ не нужен. Расходует лимит Codex. Протокол составляется один раз, после звонка. " + Warning(model),
         _ => $"Работает на этом компьютере, текст никуда не уходит. Нужны запущенная Ollama и модель {model.Model}. " +
-             "Во время звонка находит меньше половины пунктов, после звонка — больше.",
+             "После звонка составляет короткий список: о чём говорили и основные моменты. Поручения и решения отдельно не выписывает.",
     };
 
     public static string Key(MinutesModel model) => model.Key switch
@@ -107,13 +119,14 @@ internal static class MinutesText
         double.TryParse(text.Trim().TrimEnd('$').Trim().Replace(',', '.'), System.Globalization.NumberStyles.AllowDecimalPoint,
             System.Globalization.CultureInfo.InvariantCulture, out var usd) && usd is >= 0.01 and <= 10000 ? usd : null;
 
-    public static string Usage(MinutesUsage usage)
+    public static string Usage(MinutesUsage usage, bool subscription = false)
     {
         if (usage.Requests == 0) return "Запросов ещё не было.";
         var requests = $"{usage.Requests} {Plural(usage.Requests, "запрос", "запроса", "запросов")}";
         return usage.CostUsd switch
         {
             null => $"За звонок: {requests}, цена неизвестна.",
+            0 when subscription => $"За звонок: {requests}, из лимита Codex.",
             0 => $"За звонок: {requests}, бесплатно.",
             < 0.01 => $"За звонок: {requests}, меньше 0,01 $.",
             { } cost => $"За звонок: {requests}, около {cost:0.00} $.",
@@ -141,12 +154,53 @@ internal static class MinutesText
         var sections = new (string, IReadOnlyList<MinuteItem>)[]
         {
             live ? ("Сейчас обсуждают", topics.TakeLast(1).ToList()) : ("О чём говорили", topics),
+            ("Основные моменты", Of("point")),
             ("Ждут ответа", items.Where(item => item.Open).ToList()),
             ("Кто что делает", Of("action")),
             ("Решения", Of("decision")),
             ("Вопросы с ответом", items.Where(item => item.Kind == "question" && !item.Open).ToList()),
         };
         return sections.Where(section => section.Item2.Count > 0);
+    }
+
+    /// <summary>The minutes in the order of the conversation: a topic and what was said in it. The core sends them in this order.
+    /// The first topic is null when something was said before it. Empty without topics: then there is nothing to follow.</summary>
+    public static IReadOnlyList<(MinuteItem? Topic, IReadOnlyList<MinuteItem> Items)> Flow(IReadOnlyList<MinuteItem> items)
+    {
+        if (items.All(item => item.Kind != "topic")) return [];
+        var parts = new List<(MinuteItem?, List<MinuteItem>)>();
+        foreach (var item in items)
+            if (item.Kind == "topic") parts.Add((item, []));
+            else
+            {
+                if (parts.Count == 0) parts.Add((null, []));
+                parts[^1].Item2.Add(item);
+            }
+        return parts.Select(part => (part.Item1, (IReadOnlyList<MinuteItem>)part.Item2)).ToList();
+    }
+
+    /// <summary>The tasks once more, after the whole flow.</summary>
+    public static IReadOnlyList<MinuteItem> Tasks(IReadOnlyList<MinuteItem> items) =>
+        items.Where(item => item.Kind == "action" && item.Cancelled == null).ToList();
+
+    public static string Kind(MinuteItem item) => item.Kind switch
+    {
+        "question" => "Вопрос",
+        "decision" => "Решили",
+        "action" => "Поручение",
+        _ => "",
+    };
+
+    /// <summary>Titles with their lines, for a text. By kinds when asked or when there are no topics.</summary>
+    private static IEnumerable<(string Title, string? Summary, IEnumerable<string> Lines)> Parts(IReadOnlyList<MinuteItem> items, bool flow)
+    {
+        if (!flow || Flow(items) is not { Count: > 0 } parts)
+            return Sections(items, live: false).Select(section => (section.Title, (string?)null,
+                section.Items.Select(item => $"- {item.Text}{Tail(item)}{(item.Summary == null ? "" : $" — {item.Summary}")}")));
+        var result = parts.Select(part => (part.Topic?.Text ?? "В начале", part.Topic?.Summary,
+            part.Items.Select(item => $"- {(Kind(item) is { Length: > 0 } kind ? kind + ": " : "")}{item.Text}{Tail(item)}")));
+        return Tasks(items) is { Count: > 0 } tasks
+            ? result.Append(("Кто что делает", null, tasks.Select(item => $"- {item.Text}{Tail(item)}"))) : result;
     }
 
     public static string Count(int items) => $"{items} {Plural(items, "пункт", "пункта", "пунктов")}";
@@ -160,14 +214,14 @@ internal static class MinutesText
             $"[{Time(row.Part.Start)}] {row.Part.Label}: {Words(row)}"));
 
     /// <summary>The minutes for another program.</summary>
-    public static string Copy(IReadOnlyList<MinuteItem> items) => string.Join(Environment.NewLine + Environment.NewLine,
-        Sections(items, live: false).Select(section => section.Title + Environment.NewLine + string.Join(Environment.NewLine,
-            section.Items.Select(item => $"- {item.Text}{Tail(item)}"))));
+    public static string Copy(IReadOnlyList<MinuteItem> items, bool flow = false) => string.Join(Environment.NewLine + Environment.NewLine,
+        Parts(items, flow).Select(part => string.Join(Environment.NewLine,
+            new[] { part.Title, part.Summary }.OfType<string>().Concat(part.Lines))));
 
     /// <summary>The whole call for Claude, ChatGPT and the like: they must know what they read and how far to trust it.</summary>
     /// <param name="started">Null for a recording from a file: nobody knows when it was made.</param>
     public static string ForAi(DateTime? started, double length, IReadOnlyList<Speaker> speakers, IReadOnlyList<MinuteItem> items,
-        IReadOnlyCollection<FeedRow> feed)
+        IReadOnlyCollection<FeedRow> feed, bool flow = false)
     {
         var others = speakers.Where(speaker => speaker.Count > 0).Select(speaker => speaker.Name).ToList();
         if (others.Count == 0) others = feed.Where(row => !row.Mine).Select(row => row.Part.Label).Distinct().ToList();
@@ -181,10 +235,11 @@ internal static class MinutesText
         if (items.Count > 0)
         {
             text.AddRange(["", "## Протокол", "", "Его составила модель, часть пунктов мог исправить человек. Если он расходится с разговором, верен разговор."]);
-            foreach (var (title, section) in Sections(items, live: false))
+            foreach (var (title, summary, lines) in Parts(items, flow))
             {
                 text.AddRange(["", $"### {title}", ""]);
-                text.AddRange(section.Select(item => $"- {item.Text}{Tail(item)}"));
+                if (summary != null) text.AddRange([summary, ""]);
+                text.AddRange(lines);
             }
         }
         text.AddRange(["", "## Разговор", ""]);

@@ -9,7 +9,7 @@ import numpy as np
 from diarization import Span, default_speaker
 from headset import Headsets
 from microphone import Microphone
-from minutes_keeper import STEP
+from minutes_keeper import STEP, STORY
 from minutes_models import CHECK, Connections, Stopped
 from segment import RATE
 from session import Session
@@ -42,6 +42,8 @@ FOUND = {
     8: [dict(do='add', kind='action', text='Написать площадке про розетки, свет и интернет', turn=8, owner='S1', due='сегодня')],
     10: [dict(do='add', kind='question', text='Печатаем двести каталогов, как в прошлом году?', turn=10)],
 }
+POINTS = (dict(turn=9, text='В прошлый раз интернета не было полдня'),)
+SUMMARY = 'Договорились о дне монтажа и о том, кто встречает машину. Про розетки, свет и интернет спросят у площадки.'
 
 
 class DemoModel:
@@ -72,6 +74,10 @@ class DemoModel:
                 result[change['kind'] + 's'].append({**change, 'answer': None})
             else:
                 result['questions'][0]['answer'] = change
+        if rules == STORY and result['topics']:
+            items = [{**row, 'kind': kind} for kind in ('question', 'decision', 'action') for row in result[kind + 's']]
+            points = [dict(kind='point', **point) for point in POINTS if point['turn'] in map(int, turns)]
+            return dict(topics=[dict(title=result['topics'][0]['text'], turn=0, summary=SUMMARY, items=items + points)]), 0, 0
         return result, 0, 0
 
 
@@ -84,7 +90,16 @@ class DemoConnections(Connections):
         self.step_s = 6 * pace
 
     def open(self, provider, model):
-        return DemoModel(self.pace)
+        opened = DemoModel(self.pace)
+        opened.after_call = provider == 'codex'
+        opened.style = 'story' if opened.after_call else None
+        return opened
+
+    def find_codex(self):
+        return ['demo']
+
+    def learn(self):
+        return False
 
 
 def demo_microphone(folder, headset=None):

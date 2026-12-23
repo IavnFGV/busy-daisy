@@ -1,6 +1,7 @@
 """Quality of the minutes on an invented call, with a real model. Not a part of CI.
 
     python -B scripts/minutes_check.py ollama
+    python -B scripts/minutes_check.py codex --talk move           through the subscription, uses its limit
     python -B scripts/minutes_check.py gemini --limit 0.10     the key comes from GEMINI_API_KEY
 
 Only the invented talks next to this file are sent. Their marks: T1 a topic, Q1 a question, Q1= its answer, D1 a decision,
@@ -48,6 +49,7 @@ class Metered:
 
     def __init__(self, model, limit):
         self.model, self.limit = model, limit
+        self.after_call, self.style = model.after_call, model.style
         self.spent, self.seconds, self.errors = 0, [], []
 
     def cost(self, *tokens):
@@ -169,7 +171,7 @@ def report(title, result, gold):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('provider', choices=('gemini', 'ollama'))
+    parser.add_argument('provider', choices=('gemini', 'codex', 'ollama'))
     parser.add_argument('--model')
     parser.add_argument('--talk', default='bikes', choices=sorted(p.stem for p in (ROOT / 'minutes_talks').glob('*.txt')))
     parser.add_argument('--minutes', type=float, default=60, help='сколько длился разговор')
@@ -187,9 +189,12 @@ def main():
     info = dict(provider=args.provider, model=name, place=about['place'], address=about['address'])
     with tempfile.TemporaryDirectory(prefix='handy-steno-minutes-') as folder:
         live, final = run(turns, model, info, args.minutes, Path(folder))
-    report('На ходу', live, gold)
+    if model.style == 'simple':
+        gold = {key: want for key, want in gold.items() if key[0] == 'T'}  # Nothing else is asked for.
+    if live[2]:
+        report('На ходу', live, gold)
     report('После полного прохода', final, gold)
-    steps = sorted(model.seconds[:live[2]])
+    steps = sorted(model.seconds[:live[2]]) or [0]
     print(f'\nОтвет на ходу: медиана {statistics.median(steps):.1f} с, p90 {steps[int(len(steps) * .9)]:.1f} с, худший {steps[-1]:.1f} с. '
           f'Полный проход {sum(model.seconds[live[2]:]):.1f} с. Сбои: {model.errors or "нет"}. Расход {model.spent:.4f} $')
     if args.save:
