@@ -43,6 +43,8 @@ public sealed class VideoTests
         Assert.Equal((34d, 1.5, false), (transport.Position, transport.Speed, transport.Playing));
         transport.Prepare(transport.Position, 2, true);
         Assert.Equal((34d, 2d, true), (transport.Position, transport.Speed, transport.Playing));
+        transport.SetSpeed(1.25);
+        Assert.Equal((34d, 1.25, true), (transport.Position, transport.Speed, transport.Playing));
     }
 
     [Fact]

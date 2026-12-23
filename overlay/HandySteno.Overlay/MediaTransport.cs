@@ -9,6 +9,9 @@ internal sealed class MediaTransport
 
     public void Seek(double position, double speed) => (Position, Speed) = (position, speed);
 
+    /// <summary>The place is not touched: moving to it would interrupt the sound.</summary>
+    public void SetSpeed(double speed) => Speed = speed;
+
     public void Prepare(double position, double speed, bool play)
     {
         Seek(position, speed);

@@ -184,8 +184,11 @@ internal sealed class Listening
     public void NextSpeed()
     {
         speed = PlayerPlan.NextSpeed(speed);
-        if (Playing) Go(Position);
-        else { media.Seek(position - (CurrentItem?.StartS ?? 0), speed); Changed?.Invoke(); }
+        // On the way, without a stop and a new start: that would cut the sound.
+        if (playing == SoundFrom.Windows) media.SetSpeed(speed);
+        else if (Playing) call.SetSpeed(speed);
+        else media.Seek(position - (CurrentItem?.StartS ?? 0), speed);
+        Changed?.Invoke();
     }
 
     /// <summary>Silence at once: a recording begins, a window closes, files are thrown away.</summary>

@@ -10,15 +10,16 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed class CallPlayer
 {
-    // Whole pieces of the stretch, about 0.1 s.
-    private const int Buffers = 4, BufferSamples = 1680;
+    // Whole pieces of the stretch, 60 ms each: together they are how late another speed is heard.
+    private const int Buffers = 4, BufferSamples = 960;
     private readonly DispatcherTimer clock = new() { Interval = TimeSpan.FromMilliseconds(100) };
     private Thread? thread;
     private AutoResetEvent? wake;
     private volatile bool stopping, ended;
     private volatile string? trouble;
     private volatile float level;
-    private double begin, speed = 1;
+    private double wanted = 1;
+    private PlayedPlace place = new(0, 1);
     private long played;
 
     public CallPlayer() => clock.Tick += (_, _) =>
@@ -34,7 +35,7 @@ internal sealed class CallPlayer
     public bool Completed => ended && !stopping && trouble == null;
 
     /// <summary>The place in the recording, also after the sound has stopped.</summary>
-    public double Position => begin + Interlocked.Read(ref played) * speed / Soundtrack.Rate;
+    public double Position => place.At(Interlocked.Read(ref played));
 
     /// <summary>The peak of what sounds now, from 0 to 1.</summary>
     public double Level => Playing ? level : 0;
@@ -44,14 +45,17 @@ internal sealed class CallPlayer
     {
         Stop();
         sound.Seek(from);
-        (begin, speed, played, stopping, ended, trouble, level) = (from, rate, 0, false, false, null, 0);
+        (place, wanted, played, stopping, ended, trouble, level) = (new(from, rate), rate, 0, false, false, null, 0);
         wake = new AutoResetEvent(false);
-        var stretch = rate == 1 ? null : new SpeechStretch(rate);
-        thread = new Thread(() => Play(sound, stretch, wake)) { IsBackground = true, Name = "player" };
+        var (stretch, track) = (new SpeechStretch(rate), place);
+        thread = new Thread(() => Play(sound, stretch, track, wake)) { IsBackground = true, Name = "player" };
         thread.Start();
         clock.Start();
         Changed?.Invoke();
     }
+
+    /// <summary>Another speed without a break: what is already with the device sounds as it was, the rest goes at the new speed.</summary>
+    public void SetSpeed(double rate) => Volatile.Write(ref wanted, rate);
 
     /// <summary>When this returns, the files are closed.</summary>
     public void Stop()
@@ -74,7 +78,7 @@ internal sealed class CallPlayer
 
     // The thread
 
-    private void Play(Soundtrack sound, SpeechStretch? stretch, AutoResetEvent ready)
+    private void Play(Soundtrack sound, SpeechStretch stretch, PlayedPlace track, AutoResetEvent ready)
     {
         var headers = new List<IntPtr>();
         var device = IntPtr.Zero;
@@ -101,11 +105,21 @@ internal sealed class CallPlayer
             var peaks = new Dictionary<IntPtr, float>();
             var free = new Queue<IntPtr>(headers);
             var queued = new Queue<IntPtr>();
-            var more = true;
+            var (more, read) = (true, true);
+            long written = 0;
             while (!stopping && (more || queued.Count > 0))
             {
-                while (more && free.Count > 0 && (more = Fill(sound, stretch, samples, scratch) > 0))
+                while (more && free.Count > 0)
                 {
+                    var rate = Volatile.Read(ref wanted);
+                    if (rate != stretch.Speed)
+                    {
+                        stretch.Change(rate);
+                        track.Change(written, rate);
+                    }
+                    more = Fill(sound, stretch, samples, scratch, ref read) > 0;
+                    if (!more) break;
+                    written += samples.Length;
                     var header = free.Dequeue();
                     Marshal.Copy(samples, 0, header + size, samples.Length);
                     peaks[header] = samples.Max(sample => Math.Abs((float)sample)) / short.MaxValue;
@@ -135,10 +149,10 @@ internal sealed class CallPlayer
         }
     }
 
-    /// <summary>The next buffer, stretched if faster. Returns 0 at the end; the rest of the buffer is silent.</summary>
-    private static int Fill(Soundtrack sound, SpeechStretch? stretch, short[] samples, short[] scratch)
+    /// <summary>The next buffer at the present speed. Returns 0 at the end; the rest of the buffer is silent.</summary>
+    /// <param name="more">The recording has not been read to its end.</param>
+    private static int Fill(Soundtrack sound, SpeechStretch stretch, short[] samples, short[] scratch, ref bool more)
     {
-        if (stretch == null) return sound.Read(samples);
         Array.Clear(samples);
         var filled = 0;
         while (filled < samples.Length)
@@ -146,9 +160,10 @@ internal sealed class CallPlayer
             var taken = stretch.Take(samples.AsSpan(filled));
             filled += taken;
             if (taken > 0) continue;
+            if (!more) break;
             var read = sound.Read(scratch);
-            if (read == 0) break;
-            stretch.Add(scratch.AsSpan(0, read));
+            more = read > 0;
+            stretch.Add(more ? scratch.AsSpan(0, read) : new short[SpeechStretch.Rest]);
         }
         return filled;
     }

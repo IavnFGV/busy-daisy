@@ -174,6 +174,53 @@ public sealed class PlayerTests
     }
 
     [Fact]
+    public void UsualSpeedKeepsTheSoundAsItIs()
+    {
+        var random = new Random(5);
+        var sound = Enumerable.Range(0, 9600).Select(_ => (short)random.Next(-9000, 9000)).ToArray();
+        var stretch = new SpeechStretch(1);
+        stretch.Add(sound);
+        stretch.Add(new short[SpeechStretch.Rest]);
+        var heard = new short[12000];
+        var count = stretch.Take(heard);
+        Assert.InRange(count, sound.Length, heard.Length);
+        // The first piece only fades in.
+        for (var i = 240; i < sound.Length; i++) Assert.InRange(heard[i] - sound[i], -1, 1);
+    }
+
+    [Fact]
+    public void SpeedChangesOnTheWayWithoutAGapOrAClick()
+    {
+        const int rate = Soundtrack.Rate, piece = 960;
+        var tone = Enumerable.Range(0, rate * 6).Select(i => (short)(8000 * Math.Sin(2 * Math.PI * 220 * i / rate))).ToArray();
+        var stretch = new SpeechStretch(1);
+        var place = new PlayedPlace(10, 1);
+        stretch.Add(tone);
+        var heard = new List<short>();
+        var buffer = new short[piece];
+        foreach (var speed in new[] { 1, 1.25, 1.5, 2, 1, 1.25 })
+        {
+            if (speed != stretch.Speed)
+            {
+                stretch.Change(speed);
+                place.Change(heard.Count, speed);
+            }
+            for (var i = 0; i < 8; i++)
+            {
+                Assert.Equal(piece, stretch.Take(buffer));
+                heard.AddRange(buffer);
+            }
+        }
+        // 0.48 s at each speed.
+        Assert.Equal(10 + .48 * (1 + 1.25 + 1.5 + 2 + 1 + 1.25), place.At(heard.Count), 6);
+        Assert.Equal(10 + .48 + .24 * 1.25, place.At(piece * 12), 6);
+        var sound = heard.Skip(480).ToArray();
+        // The tone itself moves by 691 between two samples; a click would move further, a gap would be quiet.
+        Assert.InRange(sound.Zip(sound.Skip(1)).Max(pair => Math.Abs(pair.First - pair.Second)), 0, 1000);
+        foreach (var part in sound.Chunk(160).Where(part => part.Length == 160)) Assert.True(part.Max(sample => Math.Abs((int)sample)) > 6500);
+    }
+
+    [Fact]
     public void QuickVoiceAnswersLikeTheSearchThroughTheFeed()
     {
         var random = new Random(3);

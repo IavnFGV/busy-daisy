@@ -83,6 +83,13 @@ internal sealed class MediaSound
         if (opened) Go();
     }
 
+    /// <summary>Another speed while it sounds, without a stop.</summary>
+    public void SetSpeed(double rate)
+    {
+        transport.SetSpeed(rate);
+        if (opened) media!.SpeedRatio = rate;
+    }
+
     public void Stop()
     {
         if (!playing) return;
