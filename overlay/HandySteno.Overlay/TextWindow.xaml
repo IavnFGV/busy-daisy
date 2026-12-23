@@ -27,6 +27,14 @@
                 <Button x:Name="CopyButton" Content="Скопировать" Click="Copy" Style="{StaticResource Quiet}"/>
                 <Button x:Name="SaveButton" Content="Сохранить в файл" Click="Save" Style="{StaticResource Quiet}"/>
             </WrapPanel>
+            <StackPanel x:Name="Whole" DockPanel.Dock="Bottom" Margin="4,0,4,6">
+                <Button x:Name="RestoreButton" Click="Restore" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
+                        ToolTip="Оба текста сохранятся. Имена собеседников и протокол останутся."/>
+                <Button x:Name="WholeButton" Content="Распознать всё заново" Click="AgainWhole" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
+                        AutomationProperties.HelpText="Имена, протокол и прежний текст сохранятся."/>
+                <TextBlock x:Name="WholeHint" Text="Имена, протокол и прежний текст сохранятся." FontSize="13" Margin="10,0,10,4"
+                           Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
+            </StackPanel>
             <Button x:Name="AgainButton" DockPanel.Dock="Bottom" Content="Распознать только эти места" Click="Again" Style="{StaticResource Quiet}"
                     HorizontalAlignment="Left" Margin="4,0,4,6" ToolTip="Послушать их ещё раз. Остальной текст не изменится."/>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">

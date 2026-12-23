@@ -10,6 +10,7 @@ namespace HandySteno.Overlay;
 internal sealed partial class RecordingsDemo
 {
     private bool? gaps;
+    private string? previousText;
 
     private async Task CheckText()
     {
@@ -82,6 +83,39 @@ internal sealed partial class RecordingsDemo
         await Until(() => player.Words == null);
         CheckReading(player.Words == null, "«Кто говорит» закрывает окошко «Текст»");
         player.People?.Close();
+        Click(player.TextButton);
+        await Until(() => player.Words != null);
+        words = player.Words!;
+        commands.Clear();
+        Click(words.WholeButton);
+        await Until(() => commands.Count > 0);
+        CheckReading(commands[0].Contains("recognize_again"), "Вся запись распознаётся заново по своей кнопке");
+        void Stage(string stage) => core.Say(new { type = "file_jobs", file_jobs = Jobs().Append(new { call = Unsplit, name = "Запись.mp4", state = stage == "done" ? "done" : "running", stage, processed_s = 55.0, duration_s = 55.0, progress = (double?)null, error = (object?)null, stages = (object?)null }).ToArray() });
+        Stage("again");
+        Hear("working", 33);
+        await Until(() => words.ShareText.Text == "60 %");
+        CheckReading(words.StateText.Text == "Распознаём заново. Пока здесь прежний текст." && !words.WholeButton.IsVisible && player.IsVisible, "Пока распознаём заново, виден прежний текст");
+        await Task.Delay(500);
+        Shot("whole");
+        (gaps, previousText) = (false, "earlier");
+        core.Say(new { type = "session_started", session = Session(Unsplit) });
+        Hear("done", 55);
+        Stage("done");
+        await Until(() => words.StateText.Text.StartsWith("Распознали заново"));
+        CheckReading(words.StateText.Text == "Распознали заново." && (string)words.RestoreButton.Content == "Вернуть прежний текст" && words.RestoreButton.IsVisible, "После нового распознавания можно вернуть прежний текст");
+        await Task.Delay(500);
+        Shot("whole-done");
+        commands.Clear();
+        Click(words.RestoreButton);
+        await Until(() => commands.Count > 0);
+        (gaps, previousText) = (null, "later");
+        core.Say(new { type = "session_started", session = Session(Unsplit) });
+        await Until(() => (string)words.RestoreButton.Content == "Вернуть новый текст");
+        CheckReading(commands[0].Contains("restore_text") && words.StateText.Text == "Вернули прежний текст.", "Прежний текст вернулся, новый остался рядом");
+        Shot("whole-back");
+        Click(player.TextButton);
+        await Until(() => player.Words == null);
+        previousText = null;
         gaps = false;
         core.Say(new { type = "session_started", session = Session(Unsplit) });
         await Task.Delay(500);

@@ -62,13 +62,18 @@ class Slot:
         self.old_stages = None
 
 
+# What the worker is asked to do at each stage of repeated work.
+REPEATED = dict(speakers='find_speakers', gaps='find_text', again='recognize_again')
+
+
 class FileJobs:
-    def __init__(self, settings, lock, report, start=None, observe=None, before_start=None, work=None, speakers_ready=None):
+    def __init__(self, settings, lock, report, start=None, observe=None, before_start=None, work=None, speakers_ready=None,
+                 text_ready=None):
         self.settings, self.lock, self.report = settings, lock, report
         self.start = Workers() if start is None else start
         self.observe = observe
         self.before_start = before_start
-        self.work, self.speakers_ready = work, speakers_ready
+        self.work, self.speakers_ready, self.text_ready = work, speakers_ready, text_ready
         self.voices = {}
         self.slots = []
         self.previous = None
@@ -133,6 +138,10 @@ class FileJobs:
 
     def repeats(self, folder, job):
         return self.voices.get(folder, {}).get('job') == job
+
+    def replaces_text(self, folder):
+        with self.lock:
+            return self.voices.get(folder, {}).get('stage') == 'again'
 
     def positions(self):
         if self.work:
@@ -278,7 +287,7 @@ class FileJobs:
         try:
             settings = self.settings()
             if slot.folder in self.voices:
-                settings = {**settings, 'find_speakers' if self.repeats(slot.folder, 'speakers') else 'find_text': True}
+                settings = {**settings, REPEATED[self.voices[slot.folder]['stage']]: True}
             with self.lock:
                 if not self.ready(slot):
                     return
@@ -362,6 +371,11 @@ class FileJobs:
                         other.retry_crash = True
         retry = interrupted or slot.retry_crash
         if slot.folder in self.voices:
+            if result == 0 and not retry and self.replaces_text(slot.folder) and self.text_ready:
+                try:
+                    self.text_ready(slot.folder)  # Takes the locks it needs itself.
+                except Exception:
+                    result = 1  # The present text stays.
             with self.lock:
                 process.close()
                 slot.process = slot.stopping = None
@@ -489,6 +503,9 @@ class FileJobs:
 
     def find_text(self, folder):
         return self.repeat(folder, 'text', 'gaps')
+
+    def recognize_again(self, folder):
+        return self.repeat(folder, 'text', 'again')
 
     def repeat(self, folder, job, stage):
         with self.lock:

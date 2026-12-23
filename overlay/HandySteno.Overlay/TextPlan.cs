@@ -32,6 +32,16 @@ internal static class TextPlan
         ? $"Распознали ещё {Places(before - now)}." + (now > 0 ? $" Осталось: {now}." : " Теперь распознано всё.")
         : "Послушали ещё раз: слов там не разобрать.";
 
+    /// <summary>The words of the shown text without speakers, to tell whether another recognition gave the same.</summary>
+    public static string Words(IReadOnlyList<FeedRow> feed) => string.Join("\n", feed.Where(row => row.Utterance >= 0).OrderBy(row => row.Start).Select(row => row.Part.Text));
+
+    /// <summary>What came out of recognizing the whole recording again.</summary>
+    public static string HeardAll(bool same, int gaps) => same ? "Текст получился таким же."
+        : "Распознали заново." + (gaps > 0 ? $" Не распознано: {Places(gaps)}." : "");
+
+    /// <summary>What the button that exchanges the two texts offers, or null when there is one text only.</summary>
+    public static string? Other(string? kept) => kept switch { "earlier" => "Вернуть прежний текст", "later" => "Вернуть новый текст", _ => null };
+
     public static string Places(int count) => $"{count} {MinutesText.Plural(count, "место", "места", "мест")}";
 
     public static string Seconds(double length) => $"{Math.Max(1, Math.Round(length))} с";

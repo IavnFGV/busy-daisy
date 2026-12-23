@@ -653,7 +653,7 @@ internal sealed partial class RecordingsDemo
             minutes = composing.TryGetValue(id, out var provider) ? MinutesNow("finishing", provider)
                 : id == "20000000-lekcia" ? MinutesNow("done", "ollama") : null,
             minutes_items = id == "20000000-lekcia" || composed.Contains(id) ? Items() : [],
-            title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial,
+            title = call["title"], kind = call["kind"], marked = call["marked"], read_only = partial, previous_text = previousText,
             parts = partial ? null : call["parts"] ?? new double?[][] { [1, .34], [0, .12], [2, .3], [1, .24] },
             frames = call["frames"], loudness = id == bareLoudness && partial || id == "20000000-planerka" || GardenDemoPlayback.Current?.Contains(id) == true ? null : Enumerable.Range(0, 1000).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray(),
         };
@@ -810,7 +810,7 @@ internal sealed partial class RecordingsDemo
                 case "find_speakers" when demo.slowVoices:
                     demo.listened = args.GetProperty("call").GetString()!;
                     break;
-                case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker" or "pause_file" or "find_text":
+                case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker" or "pause_file" or "find_text" or "recognize_again" or "restore_text":
                     demo.commands.Add(line);
                     break;
                 case "find_speakers" when args.GetProperty("call").GetString() == Unsplit:

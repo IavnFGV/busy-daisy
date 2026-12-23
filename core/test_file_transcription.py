@@ -1399,6 +1399,70 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertEqual([part['text'] for part in service.utterances[1]['parts']], ['слово160000 слово176000 слово192000'])
         self.assertFalse(any(item['job'] == 'speakers' for item in self.events.work_updates))
 
+    def test_whole_text_is_heard_again_and_can_be_taken_back(self):
+        service, jobs = self.manual_queue()
+        service.media_jobs.closed.set()
+        service.media_jobs.thread.join(5)
+        folder, before = self.with_gap()
+        place = dict(utterance=2, offset=0, speaker=2, label='Собеседник 2')
+        item = dict(id='D1', kind='decision', text='Решили', heard='Решили', ref=[2, 0], owner=None, due=None, answer=None,
+                    cancelled=None, edited=[], deleted=False)
+        (folder / 'minutes.json').write_text(json.dumps(dict(
+            version=1, complete=True, items=[{**item, **place}],
+            source=dict(items=[item], counts=dict(topic=0, question=0, decision=1, action=0)))), 'utf-8')
+        self.assertTrue(service.open_call(folder.name))
+        self.assertIsNone(service.state['session']['previous_text'])
+        process = Mock()
+        process.worker = process
+        process.work = SimpleQueue()
+        jobs.start = Mock(return_value=process)
+
+        def run(model):
+            process.poll.return_value = None
+            self.assertTrue(service.command('recognize_again', dict(call=folder.name)))
+            with self.assertRaises(CommandError):
+                service.restore_text(folder.name)
+            jobs.tick()
+            self.assertEqual(jobs.start.call_args.args[1], {'recognize_again': True})
+            self.assertEqual(jobs.jobs[folder]['stage'], 'again')
+            replies = []
+            serve_files([json.dumps(dict(id=1, folder=str(folder), settings={}, recognize_again=True))], replies.append,
+                        loaded=Loaded(lambda _: (Speech(), model)))
+            process.poll.return_value = replies[-1]['code']
+            jobs.tick()
+            return [item for item in self.events.work_updates if item['call'] == folder.name][-1]['state'], replies
+
+        self.assertEqual(run(Words(1, RuntimeError()))[0], 'done')  # One failure of the model is tried again.
+        session = service.state['session']
+        self.assertEqual((session['id'], session['previous_text']), (folder.name, 'earlier'))
+        shown = [part for turn in service.utterances.values() for part in turn['parts']]
+        usual = self.make_import()
+        self.assertEqual(self.work(usual, Words()), 0)
+        self.assertEqual(' '.join(part['text'] for part in shown),
+                         ' '.join(row['text'] for row in load_utterances(usual / 'session.json')))
+        self.assertEqual([next(part['speaker'] for part in shown if part['start'] <= at <= part['end']) for at in (4, 13)], [0, 2])
+        moved = session['minutes_items'][0]
+        said = next(part for part in service.utterances[moved['utterance']]['parts'] if part['offset'] == moved['offset'])
+        self.assertTrue(said['start'] <= 13 <= said['end'])
+        self.assertEqual((imported(folder)['stage'], imported(folder)['error']), ('done', None))
+
+        fresh = (folder / 'session.json').read_bytes()
+        state, replies = run(Words())
+        self.assertEqual((state, (folder / 'session.json').read_bytes()), ('done', fresh))
+        self.assertFalse(any('text' in reply['work'] for reply in replies[:-1]))
+
+        self.assertTrue(service.command('restore_text', dict(call=folder.name)))
+        self.assertEqual(load_utterances(folder / 'session.json'), before)
+        self.assertEqual(service.state['session']['previous_text'], 'later')
+        self.assertEqual(service.state['session']['minutes_items'][0]['utterance'], 2)
+        self.assertEqual(service.read_call(folder.name)['session']['previous_text'], 'later')
+
+        class Broken(Words):
+            def decode(self, samples, origin):
+                raise RuntimeError
+        self.assertEqual(run(Broken())[0], 'failed')
+        self.assertEqual(load_utterances(folder / 'session.json'), before)
+
     def test_stopped_voice_job_says_so_and_starts_again(self):
         service, jobs = self.manual_queue()
         service.media_jobs.closed.set()

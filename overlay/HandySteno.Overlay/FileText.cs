@@ -101,6 +101,7 @@ internal static class FileText
             "running" when work.Stage == "loading" => "Загружаем модели",
             "running" when work.Stage == "speakers" => "Текст готов, различаем собеседников",
             "running" when work.Stage == "gaps" => "Слушаем непонятные места ещё раз",
+            "running" when work.Stage == "again" => "Распознаём текст заново",
             "running" => text == "" ? "Готовимся распознавать" : text,
             "paused" when work.Stage == "speakers" => "Остановлено. Текст готов, собеседники ещё не различены." + lost,
             "paused" => (text == "" ? "Остановлено." : $"Остановлено. {text}.") + lost,
@@ -120,6 +121,7 @@ internal static class FileText
         { Stage: "loading" } => "Загружаем модели",
         { Stage: "speakers" } => "Разбираемся, кто говорит",
         { Stage: "gaps" } => "Слушаем непонятные места ещё раз",
+        { Stage: "again" } => "Распознаём текст заново",
         { ProcessedS: <= 0 } => "Читаем файл",
         _ => "Распознаём речь",
     };
