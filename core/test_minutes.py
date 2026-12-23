@@ -53,6 +53,19 @@ class MinutesTests(unittest.TestCase):
         self.turns[2]['parts'][0]['text'] = 'Файлы лежат в S2'
         self.assertEqual(self.item('A1')['text'], 'Передать S2 и S9 стойки')
 
+    def test_codes_with_a_russian_letter_are_understood_too(self):
+        es = '\u0421'
+        self.apply(add('action', f'Передать {es}2 и {es}9 стойки', 2, owner=f'{es}1', due=f'когда решит {es}2'),
+                   add('action', 'Купить краску', 2, owner=f'{es}?'))
+        item = self.item('A1')
+        self.assertEqual((item['text'], item['due']), (f'Передать Вера и {es}9 стойки', 'когда решит Вера'))
+        self.assertEqual(item['owner'], dict(speaker=1, label='Собеседник 1'))
+        self.assertIsNone(self.item('A2')['owner'])
+        # Said aloud with either letter, it is not a code.
+        for letter in ('S', es):
+            self.turns[2]['parts'][0]['text'] = f'Файлы лежат в {letter}2'
+            self.assertEqual(self.item('A1')['text'], f'Передать {es}2 и {es}9 стойки')
+
     def test_valid_changes_apply_and_the_rest_are_dropped(self):
         rejected = self.apply(
             add('question', 'Кто позвонит в парк?', 0),
