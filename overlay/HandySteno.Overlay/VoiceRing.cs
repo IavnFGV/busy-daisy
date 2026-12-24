@@ -149,6 +149,13 @@ public sealed class VoiceRing : FrameworkElement
         }).ToArray();
     }
 
+    private const double Empty = 0.64;
+
+    /// <summary>How far from the middle words may go without touching the rays.</summary>
+    internal double Hole => Radius * Empty;
+
+    private double Radius => Math.Min(ActualWidth, ActualHeight) / 2 / 1.34;
+
     /// <summary>Where a bar starts and ends, in radiuses of the logo.</summary>
     private (double Inner, double Outer) Edges(double angle, double time)
     {
@@ -156,7 +163,7 @@ public sealed class VoiceRing : FrameworkElement
         var wave = 0.5 + 0.22 * Math.Sin(3 * angle + 1.3 * time) + 0.16 * Math.Sin(5 * angle - 1.9 * time)
                        + 0.12 * Math.Sin(2 * angle + 0.7 * time);
         var ripple = 0.6 + 0.4 * Math.Sin(11 * angle + 6 * time);
-        var inner = 0.64 + (bothEdges ? 0.05 * Math.Sin(2 * angle - 1.1 * time) + 0.035 * Math.Sin(3 * angle + 0.8 * time) : 0);
+        var inner = Empty + (bothEdges ? 0.05 * Math.Sin(2 * angle - 1.1 * time) + 0.035 * Math.Sin(3 * angle + 0.8 * time) : 0);
         var outer = Math.Min(inner + 0.06 + 0.36 * wave * wave + 0.2 * voice * ripple, 1.06);
         // The logo: an even circle outside, three crests inside. They keep breathing a little.
         var crest = Math.Pow(0.5 + 0.5 * Math.Cos(3 * angle), 1.3);
@@ -166,7 +173,7 @@ public sealed class VoiceRing : FrameworkElement
 
     protected override void OnRender(DrawingContext context)
     {
-        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / 1.34;
+        var radius = Radius;
         if (radius < 20) return;
         if (lit == null) MakeBrushes();
         var still = !RayMotion.Current.Allows(RayRole.Wave);

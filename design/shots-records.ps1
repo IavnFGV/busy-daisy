@@ -9,6 +9,7 @@ $out = Join-Path $PSScriptRoot 'screens'
 $work = Join-Path $env:PUBLIC ('steno-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 $app = Join-Path $work 'stage\app'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+. (Join-Path $PSScriptRoot 'empty-shot.ps1')
 Add-Type @'
 using System; using System.Runtime.InteropServices;
 public static class Shot {
@@ -69,6 +70,7 @@ function Save-Window($window, [string]$name) {
     $dpi = [Shot]::GetDpiForWindow($handle) / 96
     $part = New-Object Drawing.Rectangle(0, 0, $image.Width, [Math]::Min($image.Height, [int](300 * $dpi)))
     $cut = $image.Clone($part, $image.PixelFormat)
+    Assert-Drawn $cut $name
     $cut.Save((Join-Path $out "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $cut.Dispose(); $image.Dispose()
     Write-Host $name
 }

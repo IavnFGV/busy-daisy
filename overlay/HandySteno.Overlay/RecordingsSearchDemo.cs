@@ -11,13 +11,15 @@ internal sealed partial class RecordingsDemo
     private void CheckReading(bool passed, string name)
     {
         log.AppendLine($"{name}: {(passed ? "да" : "НЕТ")}");
-        // The demo compares Russian texts. In English it only walks on, to see the windows.
-        if (!passed && Speech.Russian) throw new InvalidOperationException(name);
+        if (!passed) throw new InvalidOperationException(name);
     }
+
+    /// <summary>The longest piece of a phrase between its values, for a check that does not know the values.</summary>
+    private static string Fixed(string key) => Speech.Text(key, "\0").Split('\0').MaxBy(piece => piece.Length)!.Trim();
 
     private async Task CheckReadingSearch()
     {
-        CheckReading(window.SearchCount.Text == "1 из 3", "Поиск по трём записям проекта");
+        CheckReading(window.SearchCount.Text == Speech.Text("common.of", 1, 3), "Поиск по трём записям проекта");
         window.SearchBox.Focus();
         window.RaiseEvent(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Enter)
             { RoutedEvent = Keyboard.PreviewKeyDownEvent });
@@ -25,11 +27,11 @@ internal sealed partial class RecordingsDemo
         CheckReading(Math.Abs(listening.Position - first.Start) < .01 && !listening.Playing, "Enter переносит к найденной фразе без запуска звука");
         window.Feed.NextSearch(1);
         await Task.Delay(100);
-        CheckReading(window.SearchCount.Text == "2 из 3", "Следующее совпадение");
+        CheckReading(window.SearchCount.Text == Speech.Text("common.of", 2, 3), "Следующее совпадение");
         window.Feed.NextSearch(-1);
         window.Feed.NextSearch(-1);
         await Task.Delay(150);
-        CheckReading(window.SearchCount.Text == "3 из 3", "Предыдущее совпадение с переходом через начало");
+        CheckReading(window.SearchCount.Text == Speech.Text("common.of", 3, 3), "Предыдущее совпадение с переходом через начало");
         var target = client.Feed.Last(row => row.Part.Text.Contains("карты"));
         var link = SearchLinks(window.Feed).LastOrDefault();
         CheckReading(link != null, "Виртуализированная найденная фраза видна");
@@ -41,7 +43,7 @@ internal sealed partial class RecordingsDemo
             { RoutedEvent = Keyboard.PreviewKeyDownEvent });
         CheckReading(window.SearchBar.Visibility == Visibility.Collapsed && !SearchLinks(window.Feed).Any(), "Esc закрывает поиск и снимает подсветку");
         window.FindConversation("нет такой фразы");
-        CheckReading(window.SearchCount.Text == "Не найдено", "Нет совпадений");
+        CheckReading(window.SearchCount.Text == Speech.Text("minutes.not-found"), "Нет совпадений");
         window.FindConversation("карт");
     }
 

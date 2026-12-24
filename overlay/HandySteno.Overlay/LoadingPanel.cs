@@ -11,10 +11,11 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed class LoadingPanel : StackPanel
 {
+    private const double WordsWidth = 92; // Two lines of words keep away from the rays.
     private readonly TextBlock label = new TextBlock
     {
         FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
-        VerticalAlignment = VerticalAlignment.Center, MaxWidth = 130, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
+        VerticalAlignment = VerticalAlignment.Center, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
     }.Sized("PageSize");
     private readonly StackPanel rows = new();
     private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
@@ -63,6 +64,7 @@ internal sealed class LoadingPanel : StackPanel
     public void Say(string text, string size)
     {
         label.Text = text;
+        label.MaxWidth = WordsWidth;
         label.Sized(size);
     }
 
@@ -117,6 +119,7 @@ internal sealed class LoadingPanel : StackPanel
         if (done > 0) share = Math.Max(share, Ring.Share); // A stage may learn its size late. The ring must not go back.
         Ring.Share = share;
         label.Text = $"{Math.Round(share * 100)}%";
+        label.MaxWidth = double.PositiveInfinity;
         label.Sized("PageSize");
     }
 }

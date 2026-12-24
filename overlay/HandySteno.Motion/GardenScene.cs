@@ -41,7 +41,11 @@ public sealed class GardenScene
     public double ReadySeconds => Math.Min(at, duration * received / peaks.Length);
     // A key, not a phrase: the scene lives longer than the language.
     private (string Key, int? Place)? message;
-    public string? Message => message is not { } told ? null : told.Place is { } place ? Speech.Text(told.Key, place) : Speech.Text(told.Key);
+    public string? Message => Told(message);
+    public static string QueueMessage(int place) => Told(QueueWords(place))!;
+    public static string? SpeechMessage(string? reason) => Told(SpeechWords(reason));
+    private static string? Told((string Key, int? Place)? words) =>
+        words is not { } told ? null : told.Place is { } place ? Speech.Text(told.Key, place) : Speech.Text(told.Key);
     public bool Animate
     {
         get => animate;
@@ -271,22 +275,22 @@ public sealed class GardenScene
     {
         message = work.State switch
         {
-            "queued" when queue > 0 => QueueMessage(queue),
+            "queued" when queue > 0 => QueueWords(queue),
             "failed" => ("scene.could-not-measure-the-loudness", null),
             "skipped" when work.Reason == "busy" => ("scene.waiting-a-call-is-going", null),
             "skipped" when work.Reason == "offline" => ("scene.the-file", null),
             "skipped" when work.Reason == "missing" => ("scene.the-original-file-is-gone", null),
-            _ => SpeechMessage(speechReason)
+            _ => SpeechWords(speechReason)
         };
     }
 
-    private static (string, int?) QueueMessage(int place) => place switch
+    private static (string Key, int? Place) QueueWords(int place) => place switch
     {
         1 => ("scene.first-in-the-queue", null), 2 => ("scene.second-in-the-queue", null), 3 => ("scene.third-in-the-queue", null),
         4 => ("scene.fourth-in-the-queue", null), 5 => ("scene.fifth-in-the-queue", null), _ => ("scene.place-in-the-queue", place)
     };
 
-    private static (string, int?)? SpeechMessage(string? reason) => reason switch
+    private static (string Key, int? Place)? SpeechWords(string? reason) => reason switch
     {
         "silence" => ("scene.quiet-nothing-can-be-heard", null),
         "sound" => ("scene.there-is-sound-but-no", null),
@@ -296,7 +300,7 @@ public sealed class GardenScene
 
     public void ShowNoSpeech(string reason)
     {
-        if (SpeechMessage(reason) is not { } words) return;
+        if (SpeechWords(reason) is not { } words) return;
         speechReason = reason;
         noSpeech = reason == "silence";
         message = words;

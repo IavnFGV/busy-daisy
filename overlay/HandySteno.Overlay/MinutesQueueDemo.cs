@@ -42,7 +42,7 @@ internal sealed partial class RecordingsDemo
         Click(page.QueueMinutesButton);
         await Until(() => Focused() == page.QueueCancel);
         CheckReading(page.QueueQuestion.IsVisible && Focused() == page.QueueCancel, "Фокус на «Отмена»");
-        CheckReading(page.QueueQuestionText.Text.Contains("3 записей") && page.QueueConsentText.Text.Contains("остаётся на компьютере"), "Местная модель");
+        CheckReading(page.QueueQuestionText.Text.Contains(BulkDelete.Records(3, genitive: true)) && page.QueueConsentText.Text == Speech.Text("calls.model-the-text-of-these", "demo"), "Местная модель");
         await Shots("local");
         page.QueueModel.SelectedIndex = 1;
         CheckReading(page.QueueConsentText.Text.Contains("Gemini") && page.QueueConsentText.Text.Contains("demo.invalid"), "Облачная модель и адрес");
@@ -54,7 +54,7 @@ internal sealed partial class RecordingsDemo
         Click(page.QueueConfirm);
         await Until(() => page.QueueProgress.IsVisible && client.MinutesQueue.Any(item => item.State == "running"));
         CheckReading(page.QueueRows.Children.OfType<DockPanel>().SelectMany(row => row.Children.OfType<Button>())
-            .All(button => AutomationProperties.GetName(button).StartsWith("Убрать из очереди:")), "Кнопки названы для диктора");
+            .All(button => AutomationProperties.GetName(button).StartsWith(Fixed("calls.remove-from-the-queue"))), "Кнопки названы для диктора");
         await Shots("running");
 
         while (!client.MinutesQueue.Any(item => item.State == "failed"))
@@ -64,10 +64,10 @@ internal sealed partial class RecordingsDemo
             await Until(() => client.MinutesQueue.Any(item => item.Call == current && !item.Active));
         }
         await Until(() => client.MinutesQueue.Any(item => item.State == "running"));
-        CheckReading(client.MinutesQueue.Any(item => item.State == "done") && page.QueueStop.Content.ToString() == "Остановить очередь", "Сбой в середине, очередь продолжилась");
+        CheckReading(client.MinutesQueue.Any(item => item.State == "done") && Equals(page.QueueStop.Content, Speech.Text("calls.stop-the-queue")), "Сбой в середине, очередь продолжилась");
         await Shots("failure");
         Click(page.QueueStop);
-        await Until(() => !client.MinutesQueue.Any(item => item.Active) && Equals(page.QueueStop.Content, "Скрыть"));
+        await Until(() => !client.MinutesQueue.Any(item => item.Active) && Equals(page.QueueStop.Content, Speech.Text("common.hide")));
         queueSteps.Release();
         CheckReading(client.MinutesQueue.Any(item => item.State == "stopped"), "Очередь остановлена");
         await Shots("stopped");
@@ -84,7 +84,7 @@ internal sealed partial class RecordingsDemo
         await Until(() => page.QueueProgress.IsVisible && client.MinutesQueue.Any(item => item.State == "running"));
         CheckReading(client.MinutesQueue.Any(item => item.State == "skipped"), "Следующая очередь видна, готовый протокол пропущен");
         queueSteps.Release();
-        await Until(() => !client.MinutesQueue.Any(item => item.Active) && Equals(page.QueueStop.Content, "Скрыть"));
+        await Until(() => !client.MinutesQueue.Any(item => item.Active) && Equals(page.QueueStop.Content, Speech.Text("common.hide")));
         CheckReading(client.MinutesQueue.Any(item => item.State == "done"), "Следующая очередь завершилась");
         await Shots("result");
         Click(page.QueueStop);

@@ -120,15 +120,15 @@ internal sealed partial class RecordingsDemo
             CheckReading(window.Player.Garden.Status == expected, expected == "" ? "Работа продолжилась" : expected);
         }
         await Open("20000000-staroe");
-        CheckReading(window.Player.Garden.Status.StartsWith("В очереди "), "Виден номер в очереди");
-        await Status("Файл в облаке — откройте его, чтобы скачать");
+        CheckReading(Enumerable.Range(1, 9).Any(place => window.Player.Garden.Status == Motion.GardenScene.QueueMessage(place)), "Виден номер в очереди");
+        await Status(Speech.Text("garden.the-file"));
         await Open(GardenDemoStream.Busy);
-        await Status("Ждёт: идёт звонок");
+        await Status(Speech.Text("garden.waiting-a-call-is-going"));
         await Status("");
         await Open(GardenDemoStream.Silence);
-        await Status("Звука нет");
+        await Status(Motion.GardenScene.SpeechMessage("silence")!);
         await Open("20000000-zametka");
-        await Status("Громкость посчитать не удалось");
+        await Status(Speech.Text("garden.could-not-measure-the-loudness"));
         foreach (var id in new[] { "20000000-lekcia", "20000000-planerka" })
         {
             await Open(id);
@@ -431,7 +431,7 @@ internal sealed partial class RecordingsDemo
         }
         await FromRow(Unsplit);
         Shot("minutes-speakers-first");
-        Press("Разобрать, кто говорит");
+        Press(Speech.Text("common.work-out-who-speaks"));
         await Until(() => !RecordMinutes.NeedsSpeakers(client));
         CheckReading(!RecordMinutes.NeedsSpeakers(client) && client.Minutes == null, "Сначала разобраны собеседники, протокол не начат");
         await FromRow(Unsplit);
@@ -440,14 +440,14 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(200);
         CheckReading(client.Minutes == null, "До согласия ничего не отправлено");
         Shot("minutes-consent");
-        Press("Отправить весь разговор");
+        Press(Speech.Text("minutes.send-the-whole-conversation"));
         await Until(() => client.Minutes is { State: "finishing" });
         CheckReading(window.MinutesList.WorkingSign.IsVisible, "Ромашка показывает, что протокол собирается");
         Shot("minutes-working");
         bar.Compose(null);
         await Task.Delay(200);
         Shot("minutes-stop");
-        Press("Остановить");
+        Press(Speech.Text("common.stop"));
         await Until(() => client.Minutes == null);
         CheckReading(client.MinuteItems.Count == 0 && !window.MinutesList.IsVisible, "Протокол остановлен");
         bar.Compose(null);

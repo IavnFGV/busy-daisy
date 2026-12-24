@@ -35,7 +35,7 @@ internal sealed partial class RecordingsDemo
         }
 
         slowVoices = true;
-        CheckReading(player.WhoButton.IsVisible && (string)player.WhoButton.ToolTip == "Разобрать, кто говорит", "Кнопка предлагает разобрать голоса");
+        CheckReading(player.WhoButton.IsVisible && (string)player.WhoButton.ToolTip == Speech.Text("common.work-out-who-speaks"), "Кнопка предлагает разобрать голоса");
         await Task.Delay(900);
         Shot("ready");
         Click(player.WhoButton);
@@ -43,7 +43,7 @@ internal sealed partial class RecordingsDemo
         CheckReading(listened == Unsplit && player.People == null, "Первое нажатие запускает разбор, окошка нет");
         listened = null;
         Work("queued", null);
-        await Until(() => player.WhoText.Text == "Ждёт");
+        await Until(() => player.WhoText.Text == Speech.Text("common.waiting"));
         Work("working", 0);
         var way = System.Diagnostics.Stopwatch.StartNew();
         foreach (var (at, n) in new[] { 150, 400, 600, 800, 1000, 1300 }.Select((at, n) => (at, n)))
@@ -55,7 +55,7 @@ internal sealed partial class RecordingsDemo
         await Until(() => player.WhoText.Text == "42 %");
         await Task.Delay(1500);
         CheckReading(player.WhoText.Text == "42 %", "Ромашка в кнопке показывает долю");
-        CheckReading(player.IsVisible && player.TextText.Text == "Текст", "Плеер готовой записи остаётся");
+        CheckReading(player.IsVisible && player.TextText.Text == Speech.Text("common.text"), "Плеер готовой записи остаётся");
         Click(player.WhoButton);
         await Until(() => player.People != null);
         CheckReading(player.People != null && listened == null, "Второе нажатие открывает окошко и ничего не запускает");
@@ -63,7 +63,7 @@ internal sealed partial class RecordingsDemo
         Click(player.People!.StopButton);
         await Until(() => commands.Any(text => text.Contains("pause_file")));
         Work("skipped", 40, why: "stopped");
-        await Until(() => player.WhoText.Text == "Кто говорит");
+        await Until(() => player.WhoText.Text == Speech.Text("common.who-speaks"));
         CheckReading(commands.Any(text => text.Contains("pause_file")) && player.Garden.Status == "", "«Стоп» останавливает разбор, лишних слов под шкалой нет");
         commands.Clear();
         await Task.Delay(1600);
@@ -80,7 +80,7 @@ internal sealed partial class RecordingsDemo
         core.Say(new { type = "session_started", session = Session(Unsplit) });
         await Until(() => client.Speakers.Count == 3);
         await Task.Delay(900);
-        CheckReading(player.WhoText.Text == "Кто говорит" && player.People != null, "Работа кончилась, окошко с людьми осталось");
+        CheckReading(player.WhoText.Text == Speech.Text("common.who-speaks") && player.People != null, "Работа кончилась, окошко с людьми осталось");
         Shot("people");
         foreach (var width in new[] { (int)window.MinWidth })
         {

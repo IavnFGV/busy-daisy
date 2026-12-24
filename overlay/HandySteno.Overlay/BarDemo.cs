@@ -37,12 +37,12 @@ public partial class OverlayWindow
             // The freeze needs the motion of the window, and a server has it switched off.
             RayMotion.Current.User = RayMotion.Current.System = true;
             (Width, Height) = (452, 632);
-            await Until(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
+            await DemoReady(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
             watch.Start();
             Minutes().PrepareCall!();
-            await Until(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying && StartButton.IsVisible, "Окно звонка не открылось.");
+            await DemoReady(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying && StartButton.IsVisible, "Окно звонка не открылось.");
             StartButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            await Until(() => Recording && FoldButton.IsVisible, "Звонок не начался.");
+            await DemoReady(() => Recording && FoldButton.IsVisible, "Звонок не начался.");
             await Task.Delay(4000);
             // The rows must come while the bar folds and unfolds, and be more than the window shows.
             while (pressed < presses || client.Feed.Count < 10)
@@ -54,9 +54,9 @@ public partial class OverlayWindow
             }
             if (bar) SetBar(false);
             OpenMinutes(calls: true);
-            await Until(() => Minutes().IsVisible && !DesktopFlight.Flying, "Записи не открылись.");
+            await DemoReady(() => Minutes().IsVisible && !DesktopFlight.Flying, "Записи не открылись.");
             OpenSettings(SettingsButton, SettingsSection.Appearance);
-            await Until(() => settings.IsVisible && !DesktopFlight.Flying, "Настройки не открылись.");
+            await DemoReady(() => settings.IsVisible && !DesktopFlight.Flying, "Настройки не открылись.");
             var (first, second) = (Speech.Russian ? "ru" : "en", Speech.Russian ? "en" : "ru");
             foreach (var (from, to) in new[] { (first, second), (second, first) })
             {
@@ -106,16 +106,6 @@ public partial class OverlayWindow
                 foreach (var child in LogicalTreeHelper.GetChildren(part).OfType<DependencyObject>()) waiting.Push(child);
                 if (part is not Visual) continue;
                 for (var i = 0; i < VisualTreeHelper.GetChildrenCount(part); i++) waiting.Push(VisualTreeHelper.GetChild(part, i));
-            }
-        }
-
-        // The first start on a server is slow.
-        static async Task Until(Func<bool> ready, string message)
-        {
-            for (var i = 0; !ready(); i++)
-            {
-                if (i == 600) throw new InvalidOperationException(message);
-                await Task.Delay(50);
             }
         }
     }

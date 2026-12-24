@@ -524,6 +524,15 @@ public partial class OverlayWindow : Window
 
     private bool MicOff => client.Microphone?.Muted == true;
 
+    /// <summary>In a narrow window the rings give way to the words between them.</summary>
+    private void FitRings(object sender, SizeChangedEventArgs e)
+    {
+        const double words = 214;
+        if (!e.WidthChanged) return;
+        var size = Math.Clamp(Math.Floor((e.NewSize.Width - words) / 2), 64, 80);
+        foreach (var ring in new[] { MicRing, SystemRing }) ring.Width = ring.Height = size;
+    }
+
     private bool TrackMissing(string track) => client.Notices.Any(notice => notice.Code == $"device_{track}" || notice.Code == $"source_{track}" || notice.Code == $"gap_live_{track}");
 
     private bool lostSeen;
@@ -953,7 +962,7 @@ public partial class OverlayWindow : Window
     {
         Loading.BeginAnimation(OpacityProperty, null);
         Loading.Ring.Share = 1;
-        Loading.Say(Speech.Text("call.saving-the-call"), "SectionSize"); // Words, not a number: they must fit inside the ring.
+        Loading.Say(Speech.Text("call.saving-the-call"), "TextSize"); // Words, not a number: they must fit inside the ring.
         Loading.Hint = ""; // It is about the start of a call.
         Show(Loading, true);
         Loading.StagesShown = false;
