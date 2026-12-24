@@ -226,10 +226,11 @@ public partial class FeedView : UserControl
         {
             if (GoTo(client.Feed.IndexOf(row)) is not { } place || Bubble(place) is not { } bubble) return;
             var light = new SolidColorBrush(((SolidColorBrush)FindResource("Accent")).Color) { Opacity = 0.25 };
+            var (holding, fading) = (TimeSpan.FromSeconds(MotionTimings.Seconds("words-hold")), TimeSpan.FromSeconds(MotionTimings.Seconds("words-fade")));
             // Animation off: the mark stays as long and goes at once, without fading.
             var fade = RayMotion.Current.Allows(RayRole.Morph)
-                ? new DoubleAnimation(0, TimeSpan.FromSeconds(0.6)) { BeginTime = TimeSpan.FromSeconds(1.6) }
-                : new DoubleAnimation(0, TimeSpan.Zero) { BeginTime = TimeSpan.FromSeconds(2.2) };
+                ? new DoubleAnimation(0, fading) { BeginTime = holding }
+                : new DoubleAnimation(0, TimeSpan.Zero) { BeginTime = holding + fading };
             fade.Completed += (_, _) =>
             {
                 if (ReferenceEquals(bubble.Background, light)) bubble.ClearValue(Border.BackgroundProperty);
@@ -347,8 +348,8 @@ public partial class FeedView : UserControl
         {
             var name = new TextBox
             {
-                Text = current.Name, MaxLength = 100, Height = 38, FontSize = 16,
-            };
+                Text = current.Name, MaxLength = 100, Height = 38 ,
+            }.Sized("TextSize");
             AutomationProperties.SetName(name, Speech.Of("Имя собеседника", "Speaker’s name"));
             name.KeyDown += (_, key) =>
             {
@@ -421,7 +422,7 @@ public partial class FeedView : UserControl
 
     private void AddTitle(string text)
     {
-        var title = new TextBlock { Text = text, FontSize = 13, Margin = new Thickness(10, 8, 10, 2), TextWrapping = TextWrapping.Wrap };
+        var title = new TextBlock { Text = text, Margin = new Thickness(10, 8, 10, 2), TextWrapping = TextWrapping.Wrap }.Sized("NoteSize");
         title.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         MenuItems.Children.Add(title);
     }
@@ -429,7 +430,7 @@ public partial class FeedView : UserControl
     private void AddChoice(string label, int? speaker, Func<Task> command, string key = "")
     {
         var content = new DockPanel();
-        var shortcut = new TextBlock { Text = key, FontSize = 13 };
+        var shortcut = new TextBlock { Text = key }.Sized("NoteSize");
         shortcut.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         DockPanel.SetDock(shortcut, Dock.Right);
         content.Children.Add(shortcut);

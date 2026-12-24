@@ -52,16 +52,6 @@ public partial class App : Application
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) => ((Window)window).Icon = picture));
         privacy.Set(Options.HideFromCapture);
         RayMotion.Current.User = Options.Animation;
-        RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation;
-        SystemParameters.StaticPropertyChanged += (_, change) =>
-        {
-            if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation))
-                Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
-        };
-        // Two engines of rays live side by side until the signs move to Busy Garden (#230): one switch for both.
-        void Follow() => Garden.Animations.User = RayMotion.Current.User && RayMotion.Current.Windows;
-        RayMotion.Current.Changed += Follow;
-        Follow();
         AttachTheme();
         // The page that checks the signs of rays needs neither the core nor a call.
         if (e.Args.Contains("--garden"))

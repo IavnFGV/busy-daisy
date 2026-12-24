@@ -1,7 +1,8 @@
-// What this program takes from Busy Garden by name. Not the whole namespaces: both have a RayMotion and a Colors.
+// What this program takes from Busy Garden by name. Not the whole namespaces: both have a RaySignShape and a Colors.
 global using ContextMenus = BusyGarden.Wpf.ContextMenus;
 global using FlowerSign = BusyGarden.Wpf.FlowerSign;
 global using MenuIconView = BusyGarden.Wpf.MenuIconView;
+global using MotionTimings = HandySteno.Motion.MotionTimings;
 global using Speech = HandySteno.Client.Speech;
 global using TrayIcon = BusyGarden.Wpf.TrayIcon;
 global using TrayMenu = BusyGarden.Wpf.TrayMenu;

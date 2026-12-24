@@ -11,11 +11,11 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed class LoadingPanel : StackPanel
 {
-    private readonly TextBlock label = new()
+    private readonly TextBlock label = new TextBlock
     {
-        FontSize = 26, FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
+        FontWeight = FontWeights.SemiBold, HorizontalAlignment = HorizontalAlignment.Center,
         VerticalAlignment = VerticalAlignment.Center, MaxWidth = 130, TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center,
-    };
+    }.Sized("PageSize");
     private readonly StackPanel rows = new();
     private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
     private IReadOnlyList<Stage>? drawn;
@@ -60,10 +60,10 @@ internal sealed class LoadingPanel : StackPanel
     }
 
     /// <summary>Words inside the ring instead of the percent: they must fit.</summary>
-    public void Say(string text, double size)
+    public void Say(string text, string size)
     {
         label.Text = text;
-        label.FontSize = size;
+        label.Sized(size);
     }
 
     /// <summary>The ring is full and starts to gather into the logo.</summary>
@@ -117,6 +117,6 @@ internal sealed class LoadingPanel : StackPanel
         if (done > 0) share = Math.Max(share, Ring.Share); // A stage may learn its size late. The ring must not go back.
         Ring.Share = share;
         label.Text = $"{Math.Round(share * 100)}%";
-        label.FontSize = 26;
+        label.Sized("PageSize");
     }
 }

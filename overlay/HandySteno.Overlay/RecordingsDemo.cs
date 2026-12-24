@@ -105,7 +105,7 @@ internal sealed partial class RecordingsDemo
     private async Task CheckGardenStream()
     {
         Directory.CreateDirectory(shots!);
-        RayMotion.Current.Windows = false;
+        RayMotion.Current.System = false;
         async Task Open(string id)
         {
             window.Open(calls: true);
@@ -145,9 +145,9 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(1500);
         shot("list");
         // The sign in the header under the mouse: each variant in the middle of its life, and the falling petal.
-        var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.Windows);
+        var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.System);
         RayMotion.Current.User = true;
-        RayMotion.Current.Windows = true;
+        RayMotion.Current.System = true;
         window.SignHoverDemo(true);
         foreach (var name in new[] { "flower", "bud", "wave", "wind" })
         {
@@ -157,7 +157,7 @@ internal sealed partial class RecordingsDemo
         }
         window.SignHoverDemo(false);
         await Task.Delay(700);
-        (RayMotion.Current.User, RayMotion.Current.Windows) = (user, windowsMotion);
+        (RayMotion.Current.User, RayMotion.Current.System) = (user, windowsMotion);
         window.CallsPage.LightRowDemo("20000000-lekcia", true);
         await Task.Delay(100);
         shot("row-hover");
@@ -188,8 +188,8 @@ internal sealed partial class RecordingsDemo
         shot("record-garden-waiting");
         window.Open(calls: true);
         await Task.Delay(350);
-        var animations = RayMotion.Current.Windows;
-        RayMotion.Current.Windows = false;
+        var animations = RayMotion.Current.System;
+        RayMotion.Current.System = false;
         try
         {
             await window.CallsPage.OpenSeparateDemo("20000000-stend");
@@ -199,7 +199,7 @@ internal sealed partial class RecordingsDemo
             await Task.Delay(150);
             CheckReading(Application.Current.Windows.OfType<MinutesWindow>().Count() == 1, "Записи закрылись без анимации");
         }
-        finally { RayMotion.Current.Windows = animations; }
+        finally { RayMotion.Current.System = animations; }
         await window.CallsPage.DeleteDemoRow("20000000-planerka");
         CheckReading(client.Calls!.All(call => call.Id != "20000000-planerka") && window.CallsPage.DeletedNote.IsVisible, "Удалённая запись исчезла из списка");
         await Task.Delay(150);
@@ -364,7 +364,7 @@ internal sealed partial class RecordingsDemo
         shot("record-protocol-returned");
         CheckReading(Window.GetWindow(window.MinutesList) == window && window.MinutesList.IsVisible && !window.ProtocolNotice.IsVisible,
             "Протокол вернулся в запись");
-        RayMotion.Current.Windows = false;
+        RayMotion.Current.System = false;
         try
         {
             window.OpenProtocolButton.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
@@ -382,7 +382,7 @@ internal sealed partial class RecordingsDemo
                 "При выходе из записи окно протокола закрыто");
             window.Open(calls: false);
         }
-        finally { RayMotion.Current.Windows = animations; }
+        finally { RayMotion.Current.System = animations; }
 
         await CheckMinutes(theme);
 

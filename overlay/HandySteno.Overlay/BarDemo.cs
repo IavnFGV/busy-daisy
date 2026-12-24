@@ -32,7 +32,7 @@ public partial class OverlayWindow
         try
         {
             // The freeze needs the motion of the window, and a server has it switched off.
-            RayMotion.Current.User = RayMotion.Current.Windows = true;
+            RayMotion.Current.User = RayMotion.Current.System = true;
             (Width, Height) = (452, 632);
             await Until(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
             watch.Start();

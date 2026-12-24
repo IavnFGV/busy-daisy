@@ -21,7 +21,7 @@
                 <StackPanel x:Name="Copy">
                     <TextBlock x:Name="TitleText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource TextSize}" LineHeight="20"
                                FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock x:Name="BodyText" Style="{StaticResource NoticeText}" FontSize="14" LineHeight="18"
+                    <TextBlock x:Name="BodyText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource TextSize}" LineHeight="20"
                                Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite"/>
                     <TextBlock x:Name="SeenText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource NoteSize}" LineHeight="17"
                                Foreground="{DynamicResource Muted}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>

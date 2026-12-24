@@ -1,11 +1,6 @@
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="design/logo/romashka-readme-dark.png">
-    <img src="design/logo/romashka-readme-light.png" alt="Ромашка, Busy Daisy" width="520">
-  </picture>
-</p>
-
-[Русский](README.md) · **English**
+<p align="center"><img src="docs/images/flower.png" alt="" height="200"></p>
+<h1 align="center">Busy Daisy</h1>
+<p align="center"><a href="README.md">Русский</a> · <b>English</b></p>
 
 Busy Daisy (Ромашка in Russian) turns calls, audio and video into text and shows who speaks. Speech is recognized on your computer, the sound never leaves it. The text goes to the service you choose only if you allowed it to write minutes for that recording. With Ollama the text stays on the computer.
 
@@ -63,7 +58,7 @@ The program asks GitHub once a day whether there is a new version, and you can t
 - GitHub: once a day a question about a new version; the installer when you press the button. Nothing about you or your recordings is sent.
 - Hugging Face, PyPI and PyTorch: the models and the tool that prepares them, when you press “Download” or turn on speakers.
 - The service you chose for minutes: the text of a recording, only if you allowed it for that recording.
-- The developer: your message with what you see in it, when you press “Send”.
+- The developer: your message, when you press “Send”. With the text and the screenshots go the versions of the program and Windows, a random number of this installation and the work log: which actions worked and which did not. The log has no recordings and no text of calls. You can look at all of it before sending.
 
 Sound is never sent.
 

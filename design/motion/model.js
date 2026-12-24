@@ -4202,7 +4202,7 @@ window.MOTION = {
      "cause": {
       "kind": "U",
       "event": "protocol.button",
-      "text": "протокол встречи вырастает из кнопки (CardMorph) — two-windows-plan.md §6 №32, 43"
+      "text": "протокол встречи вырастает из кнопки (CardMorph) — two-windows-plan.md §6 №43"
      },
      "time": "card",
      "off": "сразу",
@@ -4232,6 +4232,32 @@ window.MOTION = {
      },
      "time": "flight",
      "off": "по частям сразу",
+     "status": "есть"
+    },
+    {
+     "id": "WN-18",
+     "from": "кнопка",
+     "to": "окно",
+     "cause": {
+      "kind": "S",
+      "event": "protocol.side.open",
+      "text": "запись началась с протоколом: окно вырастает из бока окна звонка — two-windows-plan.md §6 №32"
+     },
+     "time": "side-open",
+     "off": "сразу",
+     "status": "есть"
+    },
+    {
+     "id": "WN-19",
+     "from": "окно",
+     "to": "кнопка",
+     "cause": {
+      "kind": "U",
+      "event": "protocol.side.close",
+      "text": "кнопки не видно: окно уходит в бок окна звонка"
+     },
+     "time": "side-close",
+     "off": "сразу",
      "status": "есть"
     },
     {
@@ -5118,21 +5144,21 @@ window.MOTION = {
   {
    "id": "load-hold",
    "s": 1.6,
-   "where": "OverlayWindow.xaml.cs:422",
+   "where": "busy-garden: timings.json; OverlayWindow.xaml.cs",
    "question": null,
    "part": "window"
   },
   {
    "id": "load-fade",
    "s": 0.35,
-   "where": "OverlayWindow.xaml.cs:422",
+   "where": "busy-garden: timings.json; OverlayWindow.xaml.cs",
    "question": null,
    "part": "window"
   },
   {
    "id": "grow-ring",
    "s": 0.24,
-   "where": "OverlayWindow.xaml.cs:1028",
+   "where": "OverlayWindow.xaml.cs GrowRing",
    "question": null,
    "part": "window"
   },
@@ -5195,14 +5221,14 @@ window.MOTION = {
   {
    "id": "chevron",
    "s": 0.15,
-   "where": "CallsView.xaml.cs:886",
+   "where": "busy-garden: timings.json; CallsView.xaml.cs",
    "question": null,
    "part": "window"
   },
   {
    "id": "file-fly",
    "s": 0.32,
-   "where": "FilePage.cs:131",
+   "where": "FilePage.cs FlyFrom",
    "question": null,
    "part": "window"
   },
@@ -5216,35 +5242,35 @@ window.MOTION = {
   {
    "id": "protocol-new",
    "s": 1.2,
-   "where": "MinutesView.xaml.cs:90",
+   "where": "MinutesView.xaml.cs Add",
    "question": null,
    "part": "window"
   },
   {
    "id": "words-hold",
    "s": 1.6,
-   "where": "FeedView.xaml.cs:198",
+   "where": "FeedView.xaml.cs ShowRow",
    "question": null,
    "part": "window"
   },
   {
    "id": "words-fade",
    "s": 0.6,
-   "where": "FeedView.xaml.cs:198",
+   "where": "FeedView.xaml.cs ShowRow",
    "question": null,
    "part": "window"
   },
   {
    "id": "appear",
    "s": 0.35,
-   "where": "WindowAppear.cs:13",
+   "where": "busy-garden: timings.json; WindowAppear.cs",
    "question": null,
    "part": "window"
   },
   {
    "id": "bar",
    "s": 0.24,
-   "where": "OverlayWindow.xaml.cs:1199",
+   "where": "busy-garden: timings.json; OverlayWindow.xaml.cs",
    "question": null,
    "part": "window"
   },
@@ -5258,14 +5284,28 @@ window.MOTION = {
   {
    "id": "record-flash",
    "s": 0.45,
-   "where": "RecordFlash.cs:15",
+   "where": "RecordFlash.cs",
    "question": null,
    "part": "window"
   },
   {
    "id": "card",
    "s": 0.24,
-   "where": "CardMorph.cs, MeetingMinutesWindow.xaml.cs:37 (без кнопки 0,22 / 0,18)",
+   "where": "busy-garden: timings.json; MeetingMinutesWindow.xaml.cs Play",
+   "question": null,
+   "part": "window"
+  },
+  {
+   "id": "side-open",
+   "s": 0.22,
+   "where": "MeetingMinutesWindow.xaml.cs Open, кнопки нет",
+   "question": null,
+   "part": "window"
+  },
+  {
+   "id": "side-close",
+   "s": 0.18,
+   "where": "MeetingMinutesWindow.xaml.cs OnClosing, кнопки нет",
    "question": null,
    "part": "window"
   },

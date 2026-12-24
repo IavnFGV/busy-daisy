@@ -43,13 +43,13 @@ public partial class MeetingMinutesWindow : Window
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
         if (Morph(from) is { } start)
         {
-            Play(start, CardMorph.Whole, 240, null);
+            Play(start, CardMorph.Whole, null);
             return;
         }
         var scale = new ScaleTransform();
         Card.RenderTransform = scale;
         scale.BeginAnimation(ScaleTransform.ScaleXProperty,
-            new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(220)));
+            new DoubleAnimation(0, 1, TimeSpan.FromSeconds(MotionTimings.Seconds("side-open"))));
     }
 
     // The screen rect as a card shape; null when there is no such rect or no layout yet.
@@ -64,7 +64,7 @@ public partial class MeetingMinutesWindow : Window
         return shape == CardMorph.Whole ? null : shape;
     }
 
-    private void Play(CardMorph from, CardMorph to, int ms, EventHandler? done)
+    private void Play(CardMorph from, CardMorph to, EventHandler? done)
     {
         Card.RenderTransformOrigin = new Point(0, 0);
         var scale = new ScaleTransform(from.ScaleX, from.ScaleY);
@@ -73,7 +73,7 @@ public partial class MeetingMinutesWindow : Window
         group.Children.Add(scale);
         group.Children.Add(move);
         Card.RenderTransform = group;
-        var length = TimeSpan.FromMilliseconds(ms);
+        var length = TimeSpan.FromSeconds(Timings.Get("card").Seconds);
         var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
         DoubleAnimation Step(double a, double b) => new(a, b, length) { EasingFunction = ease };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, Step(from.ScaleX, to.ScaleX));
@@ -139,13 +139,13 @@ public partial class MeetingMinutesWindow : Window
         // The button shows up in the call window first, so there is a place to fly to.
         if (Morph(buttonBounds()) is { } end)
         {
-            Play(CardMorph.Whole, end, 240, (_, _) => { if (dismissing && !closing) HideAfterMotion(); });
+            Play(CardMorph.Whole, end, (_, _) => { if (dismissing && !closing) HideAfterMotion(); });
             return;
         }
         Card.RenderTransformOrigin = SideOrigin;
         var scale = new ScaleTransform();
         Card.RenderTransform = scale;
-        var animation = new DoubleAnimation(1, 0, TimeSpan.FromMilliseconds(180));
+        var animation = new DoubleAnimation(1, 0, TimeSpan.FromSeconds(MotionTimings.Seconds("side-close")));
         animation.Completed += (_, _) => { if (dismissing && !closing) HideAfterMotion(); };
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, animation);
     }

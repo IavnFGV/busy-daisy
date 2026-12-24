@@ -439,8 +439,8 @@ public partial class OverlayWindow : Window
             // The ring closes and gathers into the logo before the conversation takes its place.
             Loading.Complete();
             var motion = RayMotion.Current.Allows(RayRole.Morph);
-            var leave = new DoubleAnimation(0, TimeSpan.FromMilliseconds(motion ? 350 : 0))
-                { BeginTime = TimeSpan.FromMilliseconds(motion ? 1600 : 0) };
+            var leave = new DoubleAnimation(0, motion ? TimeSpan.FromSeconds(Timings.Get("load-fade").Seconds) : TimeSpan.Zero)
+                { BeginTime = motion ? TimeSpan.FromSeconds(Timings.Get("load-hold").Seconds) : TimeSpan.Zero };
             leave.Completed += (_, _) => { if (client.Phase != Phase.Loading) Show(Loading, false); };
             Loading.BeginAnimation(OpacityProperty, leave);
         }
@@ -921,7 +921,7 @@ public partial class OverlayWindow : Window
     {
         Loading.BeginAnimation(OpacityProperty, null);
         Loading.Ring.Share = 1;
-        Loading.Say(Speech.Of("Сохраняем звонок", "Saving the call"), 18); // Words, not a number: they must fit inside the ring.
+        Loading.Say(Speech.Of("Сохраняем звонок", "Saving the call"), "SectionSize"); // Words, not a number: they must fit inside the ring.
         Loading.Hint = ""; // It is about the start of a call.
         Show(Loading, true);
         Loading.StagesShown = false;
@@ -1037,7 +1037,7 @@ public partial class OverlayWindow : Window
         var move = new TranslateTransform();
         ring.RenderTransformOrigin = new Point(.5, .5);
         ring.RenderTransform = new TransformGroup { Children = { scale, move } };
-        var duration = TimeSpan.FromMilliseconds(240);
+        var duration = TimeSpan.FromSeconds(MotionTimings.Seconds("grow-ring"));
         var size = from.Width / ring.ActualWidth;
         scale.BeginAnimation(ScaleTransform.ScaleXProperty, new DoubleAnimation(size, 1, duration));
         scale.BeginAnimation(ScaleTransform.ScaleYProperty, new DoubleAnimation(size, 1, duration));
@@ -1196,7 +1196,7 @@ public partial class OverlayWindow : Window
         Feed.Resized(still: bar);
         if (sameMonitor && IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))
         {
-            var duration = TimeSpan.FromMilliseconds(240);
+            var duration = TimeSpan.FromSeconds(Timings.Get("bar").Seconds);
             var ease = new CubicEase { EasingMode = EasingMode.EaseInOut };
             var height = new DoubleAnimation(from.Height, Height, duration) { EasingFunction = ease };
             height.Completed += (_, _) =>

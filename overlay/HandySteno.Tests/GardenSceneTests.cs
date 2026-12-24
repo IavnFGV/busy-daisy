@@ -371,6 +371,16 @@ public sealed class GardenSceneTests
             t => t.GetProperty("s").ValueKind == JsonValueKind.Null ? (double?)null : t.GetProperty("s").GetDouble());
         Assert.Equal(timings.OrderBy(t => t.Key), MotionTimings.Values.OrderBy(t => t.Key));
     }
+
+    /// <summary>A name in both tables means one time. "settle" is the exception: here a tile settles, there a lantern.</summary>
+    [Fact]
+    public void SharedNamesHaveTheTimeOfBusyGarden()
+    {
+        var shared = MotionTimings.Values.Where(t => t.Key != "settle" && BusyGarden.Motion.Data.Timings.All.ContainsKey(t.Key)).ToArray();
+        Assert.Contains(shared, t => t.Key == "card");
+        Assert.All(shared, t => Assert.Equal(BusyGarden.Motion.Data.Timings.Get(t.Key).Seconds, t.Value));
+    }
+
     [Fact]
     public void OpenReadyWithMotionDisabled()
     {

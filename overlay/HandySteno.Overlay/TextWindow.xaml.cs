@@ -87,7 +87,7 @@ public partial class TextWindow : Window
         acts.Children.Add(Act(Speech.Of("Показать", "Show"), Speech.Of($"Показать место {time} в разговоре", $"Show the place {time} in the conversation"), () => show(gap.Row)));
         row.Children.Add(acts);
         row.Children.Add(new TextBlock { Text = time, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var length = new TextBlock { Text = gap.Partly ? Speech.Of("часть", "part") : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", FontSize = 13, Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        var length = new TextBlock { Text = gap.Partly ? Speech.Of("часть", "part") : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }.Sized("NoteSize");
         if (gap.Partly) length.ToolTip = Speech.Of("Часть этой фразы не распознана", "Part of this phrase was not recognized");
         length.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         row.Children.Add(length);
@@ -98,7 +98,7 @@ public partial class TextWindow : Window
 
     private Button Act(string text, string name, Action click)
     {
-        var button = new Button { Content = text, FontSize = 13, Padding = new(8, 0, 8, 0), MinHeight = 32, MinWidth = 0, Style = (Style)FindResource("Quiet") };
+        var button = new Button { Content = text, Padding = new(8, 0, 8, 0), MinHeight = 32, MinWidth = 0, Style = (Style)FindResource("Quiet") }.Sized("NoteSize");
         AutomationProperties.SetName(button, name);
         button.Click += (_, _) => click();
         return button;

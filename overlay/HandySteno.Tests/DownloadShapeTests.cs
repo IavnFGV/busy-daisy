@@ -51,10 +51,10 @@ public sealed class DownloadShapeTests
         Assert.True(model.Recheck(.5, DownloadState.Running, true, policy));
         model.Advance(.1, .5, DownloadState.Running);
         policy.User = user;
-        policy.Windows = windows;
+        policy.System = windows;
         Assert.False(model.Recheck(.5, DownloadState.Running, true, policy));
         Assert.False(model.Recheck(1, DownloadState.Done, true, policy));
-        policy.User = policy.Windows = true;
+        policy.User = policy.System = true;
         Assert.False(model.Recheck(1, DownloadState.Done, true, policy));
         Assert.Equal(Summarize(model.Frame(1, DownloadState.Done, true, .02, 0x2b46c4, 0x00808c, 0x635d57)),
             Summarize(model.Frame(1, DownloadState.Done, false, .02, 0x2b46c4, 0x00808c, 0x635d57)));

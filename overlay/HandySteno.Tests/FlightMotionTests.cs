@@ -26,6 +26,24 @@ public sealed class FlightMotionTests
         Assert.True(middle.Sign.Y < (row.Y + header.Y) / 2);
     }
 
+    /// <summary>The flight comes from Busy Garden. Every frame has to stay where it was with our own code.</summary>
+    [Fact]
+    public void EveryFrameOfTheFlightIsAsBefore()
+    {
+        var (row, window, header) = (new FlightBox(20, 200, 60, 60), new FlightBox(400, 100, 800, 600), new FlightBox(416, 110, 32, 32));
+        for (var i = 0; i <= 100; i++)
+        {
+            var t = i / 100d;
+            var eased = t * t * (3 - 2 * t);
+            var frame = FlightMotion.At(row, window, header, t);
+            Assert.Equal(20 + 380 * eased, frame.Window.X, 9);
+            Assert.Equal(60 + 740 * eased, frame.Window.Width, 9);
+            Assert.Equal(20 + 396 * eased, frame.Sign.X, 9);
+            Assert.Equal(200 - 90 * eased - 32 * Math.Sin(Math.PI * eased), frame.Sign.Y, 9);
+            Assert.Equal(Math.Min(1, t * 4), frame.WindowOpacity, 9);
+        }
+    }
+
     [Fact]
     public void MenuIconStartsAtItsOwnBoundsAndMorphsWhileWindowGrows()
     {

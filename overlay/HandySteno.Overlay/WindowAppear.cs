@@ -7,7 +7,7 @@ namespace HandySteno.Overlay;
 /// <summary>Transition 3: a window opened at launch shows up with a light growth, 0.92 → 1 in 0.35 s.</summary>
 internal static class WindowAppear
 {
-    public static readonly TimeSpan Time = TimeSpan.FromSeconds(.35);
+    public static readonly TimeSpan Time = TimeSpan.FromSeconds(Timings.Get("appear").Seconds);
     public const double From = .92;
 
     public static void Play(Window window)

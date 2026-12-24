@@ -169,13 +169,13 @@ public sealed class MicMarkTests
         motion.Set(new(MicMarkKind.Check, 2, true, true), .4);
         Assert.True(motion.Recheck(.5, policy));
         policy.User = user;
-        policy.Windows = windows;
+        policy.System = windows;
         Assert.False(motion.Recheck(.5, policy));
         Assert.False(motion.Moving(.501));
         Assert.Equal<MicMarkRay>(MicMarkShape.Checking(48, 2, 1, MicMarkShape.Wave), motion.Frame(48, .5));
         Assert.Equal<MicMarkRay>(MicMarkShape.Checking(24, 2, 1, MicMarkShape.Wave), motion.Frame(24, 1));
         Assert.False(motion.Set(new(MicMarkKind.Check, 2, true, true), .6));
-        policy.User = policy.Windows = true;
+        policy.User = policy.System = true;
         Assert.False(motion.Recheck(.6, policy));
         Assert.False(motion.Moving(.6));
     }

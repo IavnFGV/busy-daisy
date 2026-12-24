@@ -17,8 +17,8 @@ internal sealed class FilePage : UserControl
 {
     private const double SignSize = 200;
     private readonly RaySign sign = new() { Width = SignSize, Height = SignSize };
-    private readonly TextBlock percent = new() { FontSize = 26, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
-    private readonly TextBlock stage = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 18, 0, 0) };
+    private readonly TextBlock percent = new TextBlock { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center }.Sized("PageSize");
+    private readonly TextBlock stage = new TextBlock { FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 18, 0, 0) }.Sized("SectionSize");
     private readonly TextBlock detail = new() { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StackPanel heard = new() { Margin = new Thickness(0, 22, 0, 8), MaxWidth = 620 };
     private readonly Button read = new() { Content = Speech.Of("Читать готовое", "Read what is ready"), Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(16, 0, 16, 0) };
@@ -217,7 +217,7 @@ internal sealed class FilePage : UserControl
         var start = new Matrix();
         start.ScaleAt(scale, scale, SignSize / 2, SignSize / 2);
         start.Translate(center.X - here.X, center.Y - here.Y);
-        var animation = new MatrixAnimation(start, Matrix.Identity, TimeSpan.FromMilliseconds(320))
+        var animation = new MatrixAnimation(start, Matrix.Identity, TimeSpan.FromSeconds(MotionTimings.Seconds("file-fly")))
             { EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut } };
         ring.RenderTransform.BeginAnimation(MatrixTransform.MatrixProperty, animation);
     }
