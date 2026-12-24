@@ -16,7 +16,7 @@ internal static class FilePicker
     /// <summary>One file or several at once. Empty when nothing has been chosen.</summary>
     public static IReadOnlyList<string> PickMany(Window owner)
     {
-        var dialog = new OpenFileDialog { Title = Speech.Of("Готовые записи", "Existing recordings"), Filter = FileText.Filter, Multiselect = true };
+        var dialog = new OpenFileDialog { Title = Speech.Text("file.existing-recordings"), Filter = FileText.Filter, Multiselect = true };
         return dialog.ShowDialog(owner) == true ? dialog.FileNames : [];
     }
 
@@ -43,7 +43,7 @@ internal static class FilePicker
                 try { choice = await Task.Run(() => FileText.Choose(paths, Directory.Exists, FolderContents.Read)); }
                 catch (Exception error) when (error is IOException or UnauthorizedAccessException or ArgumentException)
                 {
-                    problem(Speech.Of("Не удалось прочитать папку.", "Could not read the folder."));
+                    problem(Speech.Text("file.could-not-read-the-folder"));
                     return;
                 }
                 if (choice.Taken.Count > 0) take(choice);

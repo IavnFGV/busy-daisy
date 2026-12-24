@@ -87,18 +87,18 @@ internal sealed class LoadingPanel : StackPanel
             done += stage.State is "ready" or "failed" ? steps : stage.Done;
             var title = stage.Id switch
             {
-                "speech" => Speech.Of("Поиск речи", "Finding speech"),
-                "text" => Speech.Of("Расшифровка", "Transcribing"),
-                "speakers" => Speech.Of("Различение голосов", "Telling voices apart"),
+                "speech" => Speech.Text("loading.finding-speech"),
+                "text" => Speech.Text("loading.transcribing"),
+                "speakers" => Speech.Text("loading.telling-voices-apart"),
                 _ => stage.Id,
             };
             var state = stage.State switch
             {
-                "loading" when stage.Total > 0 => Speech.Of($"{stage.Done} из {stage.Total}", $"{stage.Done} of {stage.Total}"),
-                "loading" => Speech.Of("загружаем", "loading"),
-                "ready" => Speech.Of("готово", "done"),
-                "failed" => Speech.Of("не загрузилось", "did not load"),
-                _ => Speech.Of("ждёт", "waiting"),
+                "loading" when stage.Total > 0 => Speech.Text("common.of", stage.Done, stage.Total),
+                "loading" => Speech.Text("loading.loading"),
+                "ready" => Speech.Text("common.done-small"),
+                "failed" => Speech.Text("loading.did-not-load"),
+                _ => Speech.Text("common.waiting-small"),
             };
             var row = new DockPanel { Margin = new Thickness(0, 4, 0, 4) };
             var detail = new TextBlock { Text = state };

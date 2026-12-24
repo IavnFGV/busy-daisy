@@ -69,11 +69,11 @@ internal static class Shelf
     public static string Day(DateTime started, DateTime now)
     {
         var days = (now.Date - started.Date).Days;
-        if (days <= 0) return Speech.Of("Сегодня", "Today");
-        if (days == 1) return Speech.Of("Вчера", "Yesterday");
+        if (days <= 0) return Speech.Text("shelf.today");
+        if (days == 1) return Speech.Text("shelf.yesterday");
         var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
-        if (started.Date >= monday) return Speech.Of("На этой неделе", "This week");
-        if (started.Date >= monday.AddDays(-7)) return Speech.Of("На прошлой неделе", "Last week");
+        if (started.Date >= monday) return Speech.Text("shelf.this-week");
+        if (started.Date >= monday.AddDays(-7)) return Speech.Text("shelf.last-week");
         var month = Local.DateTimeFormat.MonthNames[started.Month - 1];
         month = char.ToUpper(month[0], Local) + month[1..];
         return started.Year == now.Year ? month : $"{month} {started.Year}";
@@ -82,21 +82,21 @@ internal static class Shelf
     /// <summary>A file is known by its name, a call of this program by its topic.</summary>
     public static string Title(SavedCall call) =>
         call.Title is { Length: > 0 } title ? title
-        : call.Imported ? Path.GetFileNameWithoutExtension(call.File?.Source?.Name) is { Length: > 0 } name ? name : Speech.Of("Запись из файла", "Recording from a file")
-        : call.Topic is { Length: > 0 } topic ? topic : Speech.Of("Звонок", "Call");
+        : call.Imported ? Path.GetFileNameWithoutExtension(call.File?.Source?.Name) is { Length: > 0 } name ? name : Speech.Text("common.recording-from-a-file")
+        : call.Topic is { Length: > 0 } topic ? topic : Speech.Text("common.call");
 
-    public static string KindWord(SavedCall call) => call.Marked ? Speech.Of("звонок", "call") : call.Sort switch
+    public static string KindWord(SavedCall call) => call.Marked ? Speech.Text("shelf.call") : call.Sort switch
     {
-        Kinds.Video => Speech.Of("видео", "video"),
-        Kinds.Audio => Speech.Of("звук", "audio"),
-        Kinds.Project => Speech.Of("Проект", "Project"),
-        _ => Speech.Of("звонок", "call"),
+        Kinds.Video => Speech.Text("shelf.video"),
+        Kinds.Audio => Speech.Text("shelf.audio"),
+        Kinds.Project => Speech.Text("common.project"),
+        _ => Speech.Text("shelf.call"),
     };
 
     /// <summary>"14:20, видео, 48 минут". The day is said by the heading, older ones also name their date.</summary>
     public static string Meta(SavedCall call, FileWork? work, DateTime now)
     {
-        if (call.Sort == Kinds.Project) return Speech.Of($"Проект, {call.Items?.Count ?? 0} {MinutesText.Plural(call.Items?.Count ?? 0, "запись", "записи", "записей")}, {Length(call.LengthS)}", $"Project, {call.Items?.Count ?? 0} {(call.Items?.Count == 1 ? "recording" : "recordings")}, {Length(call.LengthS)}");
+        if (call.Sort == Kinds.Project) return Speech.Many("shelf.project", call.Items?.Count ?? 0, Length(call.LengthS));
         var monday = now.Date.AddDays(-(((int)now.DayOfWeek + 6) % 7));
         var recent = call.Started.Date >= monday.AddDays(-7);
         var when = call.Started.ToString(recent ? "H:mm" : "d MMMM, H:mm", Local);
@@ -110,19 +110,19 @@ internal static class Shelf
     public static string Length(int seconds)
     {
         if (seconds <= 0) return "";
-        if (seconds < 60) return Speech.Of($"{seconds} {MinutesText.Plural(seconds, "секунда", "секунды", "секунд")}", $"{seconds} {(seconds == 1 ? "second" : "seconds")}");
+        if (seconds < 60) return Speech.Many("shelf.seconds", seconds);
         if (seconds < 120)
         {
             var rest = seconds - 60;
-            return Speech.Of("1 минута", "1 minute") + (rest == 0 ? "" : Speech.Of($" {rest} {MinutesText.Plural(rest, "секунда", "секунды", "секунд")}", $" {rest} {(rest == 1 ? "second" : "seconds")}"));
+            return Speech.Text("shelf.1-minute") + (rest == 0 ? "" : Speech.Many("shelf.and-seconds", rest));
         }
         if (seconds < 3600 - 30)
         {
             var minutes = (int)Math.Round(seconds / 60.0);
-            return Speech.Of($"{minutes} {MinutesText.Plural(minutes, "минута", "минуты", "минут")}", $"{minutes} {(minutes == 1 ? "minute" : "minutes")}");
+            return Speech.Many("shelf.minutes", minutes);
         }
         var all = (int)Math.Round(seconds / 60.0);
-        return all % 60 == 0 ? Speech.Of($"{all / 60} ч", $"{all / 60} h") : Speech.Of($"{all / 60} ч {all % 60} мин", $"{all / 60} h {all % 60} min");
+        return all % 60 == 0 ? Speech.Text("shelf.h", all / 60) : Speech.Text("common.h-min", all / 60, all % 60);
     }
 
     /// <summary>Percent of the work, from 0 to 100, or null when it cannot be measured honestly.</summary>
@@ -141,19 +141,19 @@ internal static class Shelf
     public static string State(FileWork? work, bool call = false, int? place = null) => work switch
     {
         null => "",
-        { State: "waiting" } => call ? Speech.Of("Ждёт конца звонка", "Waits for the call to end") : place is { } n ? Speech.Of($"В очереди: {n}-й", $"In the queue: {n}") : Speech.Of("Ждёт очереди", "Waits in the queue"),
-        { State: "running", Stage: "loading" } => Speech.Of("Загружаем модели", "Loading the models"),
-        { State: "running", Stage: "gaps" } => Speech.Of("Слушаем непонятные места ещё раз", "Listening to the unclear places again"),
-        { State: "running", Stage: "again" } => Speech.Of("Распознаём текст заново", "Transcribing again"),
-        { State: "running", Stage: "speakers" } => Speech.Of("Разбираемся, кто говорит", "Working out who speaks") + (Percent(work) is { } voices ? $", {voices}%" : ""),
-        { State: "running" } => Percent(work) is { } percent ? Speech.Of($"Распознаётся, {percent}%", $"Transcribing, {percent}%")
-            : work.ProcessedS > 0 ? Speech.Of($"Распознано {MinutesText.Time(work.ProcessedS)}", $"Transcribed {MinutesText.Time(work.ProcessedS)}") : Speech.Of("Распознаётся", "Transcribing"),
-        { State: "paused" } => Percent(work) is { } stopped ? Speech.Of($"Остановлено на {stopped}%", $"Stopped at {stopped}%") : Speech.Of("Остановлено", "Stopped"),
-        { State: "failed" } => Speech.Of("Не распозналось", "Not transcribed"),
-        { Error.Code: "speakers" } => Speech.Of("Не удалось понять, кто говорит", "Could not work out who speaks"),
-        { Source.Error.Code: "missing" } => Speech.Of("Исходный файл переехал", "The original file was moved"),
-        { Source.Error.Code: "offline" } => Speech.Of("Исходный файл в облаке", "The original file is in the cloud"),
-        { Source.Error.Code: "different_file" } => Speech.Of("Исходный файл изменился", "The original file has changed"),
+        { State: "waiting" } => call ? Speech.Text("common.waits-for-the-call") : place is { } n ? Speech.Text("shelf.in-the-queue", n) : Speech.Text("common.waits-in-the-queue"),
+        { State: "running", Stage: "loading" } => Speech.Text("common.loading-the-models"),
+        { State: "running", Stage: "gaps" } => Speech.Text("common.listening-to-the-unclear-places"),
+        { State: "running", Stage: "again" } => Speech.Text("common.transcribing-again"),
+        { State: "running", Stage: "speakers" } => Speech.Text("common.working-out-who-speaks") + (Percent(work) is { } voices ? $", {voices}%" : ""),
+        { State: "running" } => Percent(work) is { } percent ? Speech.Text("shelf.transcribing", percent)
+            : work.ProcessedS > 0 ? Speech.Text("common.transcribed", MinutesText.Time(work.ProcessedS)) : Speech.Text("shelf.transcribing-title"),
+        { State: "paused" } => Percent(work) is { } stopped ? Speech.Text("shelf.stopped-at", stopped) : Speech.Text("common.stopped"),
+        { State: "failed" } => Speech.Text("common.not-transcribed"),
+        { Error.Code: "speakers" } => Speech.Text("shelf.could-not-work-out-who"),
+        { Source.Error.Code: "missing" } => Speech.Text("shelf.the-original-file-was-moved"),
+        { Source.Error.Code: "offline" } => Speech.Text("shelf.the-original-file"),
+        { Source.Error.Code: "different_file" } => Speech.Text("shelf.the-original-file-has-changed"),
         _ => "",
     };
 
@@ -173,10 +173,10 @@ internal static class Shelf
     /// <summary>What has been made from the recording.</summary>
     public static string Has(SavedCall call)
     {
-        if (call.Sort != Kinds.Project) return call.Minutes ? Speech.Of("Протокол", "Minutes") : "";
+        if (call.Sort != Kinds.Project) return call.Minutes ? Speech.Text("common.minutes") : "";
         var items = call.Items ?? [];
         var ready = items.Count(item => !item.Missing && item.Error == null && (item.File == null || item.File.State == "done"));
-        return ready == items.Count ? "" : Speech.Of($"Распознано {ready} из {items.Count}", $"Transcribed {ready} of {items.Count}");
+        return ready == items.Count ? "" : Speech.Text("common.transcribed-of", ready, items.Count);
     }
 
     public static RaySignForm Form(SavedCall call) => call.Call ? RaySignForm.Phone

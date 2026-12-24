@@ -42,7 +42,7 @@ internal sealed class FileDesk
         }
     }
 
-    public static string Name(FileWork work) => work.Name ?? work.Source?.Name ?? Speech.Of("Файл", "File");
+    public static string Name(FileWork work) => work.Name ?? work.Source?.Name ?? Speech.Text("file.file");
 
     /// <summary>A file as the list knows it, with the progress that has come since.</summary>
     public FileWork? Of(string call, FileWork? file) =>

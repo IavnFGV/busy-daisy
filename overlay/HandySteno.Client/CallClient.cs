@@ -176,7 +176,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Connected = false;
         CoreLost = true;
         foreach (var request in waiting.Values)
-            request.TrySetException(new CoreException(Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program.")));
+            request.TrySetException(new CoreException(Speech.Text("client.processing-has-stopped-restart")));
         waiting.Clear();
         snapshotRequests.Clear();
         snapshotCalls.Clear();
@@ -371,23 +371,23 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             await readGate.WaitAsync();
             try
             {
-                if (readClosed) throw new CoreException(Speech.Of("Окно записи уже закрыто.", "The recording window is already closed."));
+                if (readClosed) throw new CoreException(Speech.Text("client.the-recording-window-is-already"));
                 JsonElement result;
                 if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file"
                     or "find_text" or "recognize_again" or "restore_text")
                     result = await parent.Request(command, args);
                 else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "mark_file_me" or "edit_minutes")
                     result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
-                else throw new CoreException(Speech.Of("Эта команда доступна в основном окне записи.", "This command works in the main recording window."));
+                else throw new CoreException(Speech.Text("client.this-command-works"));
                 if (!readClosed) await RefreshReader();
                 return result;
             }
             finally { readGate.Release(); }
         }
         if (installing)
-            throw new CoreException(Speech.Of("Ромашка готовится к обновлению.", "Busy Daisy is getting ready to update."));
+            throw new CoreException(Speech.Text("client.busy-daisy-is-getting-ready"));
         if (CoreLost)
-            throw new CoreException(Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program."));
+            throw new CoreException(Speech.Text("client.processing-has-stopped-restart"));
         var id = ++lastRequest;
         var reply = waiting[id] = new(TaskCreationOptions.RunContinuationsAsynchronously);
         if (snapshotCall != null)
@@ -405,7 +405,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             waiting.Remove(id);
             if (snapshotRequests.Remove(id, out var lostCall)) snapshotCalls.Remove(lostCall);
             UpdateWorkChanged?.Invoke();
-            throw new CoreException(Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program."));
+            throw new CoreException(Speech.Text("client.processing-has-stopped-restart"));
         }
         return await reply.Task;
     }
@@ -531,7 +531,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         catch
         {
             // It is no longer among the waiting ones, so nobody else would end it.
-            request.TrySetException(new CoreException(Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program.")));
+            request.TrySetException(new CoreException(Speech.Text("client.processing-has-stopped-restart")));
             throw;
         }
     }
@@ -555,12 +555,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                     foreach (var part in Read<Part[]>(utterance, "parts"))
                     {
                         Feed.Add(new(utterance.GetProperty("utterance").GetInt32(), utterance.GetProperty("track").GetString()!,
-                            item.StartS + part.Start, part, item.Id, item.StartS, first ? item.Title ?? item.Topic ?? Speech.Of("Запись", "Recording") : null));
+                            item.StartS + part.Start, part, item.Id, item.StartS, first ? item.Title ?? item.Topic ?? Speech.Text("client.recording") : null));
                         first = false;
                     }
                 if (first) Feed.Add(new(-1, Tracks.System, item.StartS,
-                    new(0, 0, null, item.Error?.Message ?? (item.Missing ? Speech.Of("Запись недоступна", "The recording is unavailable") : Speech.Of("Текста пока нет", "No text yet")), null, "", null, null, false, false, false, false),
-                    item.Id, item.StartS, item.Title ?? item.Topic ?? Speech.Of("Запись", "Recording")));
+                    new(0, 0, null, item.Error?.Message ?? (item.Missing ? Speech.Text("client.the-recording-is-unavailable") : Speech.Text("client.no-text-yet")), null, "", null, null, false, false, false, false),
+                    item.Id, item.StartS, item.Title ?? item.Topic ?? Speech.Text("client.recording")));
             }
         }
         else foreach (var utterance in Read<Utterance[]>(session, "utterances")) Place(utterance);

@@ -42,7 +42,7 @@ public sealed class ProcessChannel : ICoreChannel
         var python = Path.GetFullPath(settings.RootElement.GetProperty("python").GetString()!, root);
         if (!File.Exists(python))
             throw new FileNotFoundException(File.Exists(Path.Combine(root, "setup.cmd"))
-                ? Speech.Of($"Нет библиотек. Запустите {Path.Combine(root, "setup.cmd")}", $"The libraries are missing. Run {Path.Combine(root, "setup.cmd")}") : Speech.Of("Не хватает файлов программы. Установите её заново.", "Some program files are missing. Install the program again."));
+                ? Speech.Text("channel.the-libraries-are-missing-run", Path.Combine(root, "setup.cmd")) : Speech.Text("channel.some-program-files-are-missing"));
         var utf8 = new UTF8Encoding(false);
         var start = new ProcessStartInfo(python)
         {
@@ -64,7 +64,7 @@ public sealed class ProcessChannel : ICoreChannel
         for (var folder = new DirectoryInfo(AppContext.BaseDirectory); folder != null; folder = folder.Parent)
             if (File.Exists(Path.Combine(folder.FullName, "core", "main.py")))
                 return folder.FullName;
-        throw new FileNotFoundException(Speech.Of("Рядом с программой нет папки core. Переустановите программу.", "There is no core folder next to the program. Reinstall the program."));
+        throw new FileNotFoundException(Speech.Text("channel.there-is-no-core-folder"));
     }
 
     public async IAsyncEnumerable<string> ReadAsync()

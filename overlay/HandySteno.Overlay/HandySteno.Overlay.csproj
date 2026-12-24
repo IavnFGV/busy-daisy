@@ -16,6 +16,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="texts\*.json" LogicalName="texts/%(Filename)%(Extension)" />
     <EmbeddedResource Include="icons.json" LogicalName="icons.json" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
     <ProjectReference Include="..\..\busy-garden\src\BusyGarden.Wpf\BusyGarden.Wpf.csproj" />

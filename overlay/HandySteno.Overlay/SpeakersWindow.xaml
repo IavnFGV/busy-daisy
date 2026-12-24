@@ -3,21 +3,21 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         xmlns:local="clr-namespace:HandySteno.Overlay"
-        Title="{garden:Say 'Кто говорит — Ромашка', 'Who speaks — Busy Daisy'}" Width="352" SizeToContent="Height" MaxHeight="620"
+        Title="{garden:Text speakers.who-speaks-busy-daisy}" Width="352" SizeToContent="Height" MaxHeight="620"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False"
         FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" KeyboardNavigation.TabNavigation="Cycle">
     <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14">
         <DockPanel>
             <DockPanel x:Name="Header" DockPanel.Dock="Top" Margin="14,4,4,0" Background="Transparent" Cursor="SizeAll">
-                <Button DockPanel.Dock="Right" Click="Dismiss" ToolTip="{garden:Say 'Закрыть (Esc)', 'Close (Esc)'}" AutomationProperties.Name="{garden:Say 'Закрыть', 'Close'}" Cursor="Arrow">
+                <Button DockPanel.Dock="Right" Click="Dismiss" ToolTip="{garden:Text common.close-esc}" AutomationProperties.Name="{garden:Text common.close}" Cursor="Arrow">
                     <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                 </Button>
-                <TextBlock Text="{garden:Say 'Кто говорит', 'Who speaks'}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                <TextBlock Text="{garden:Text common.who-speaks}" FontWeight="SemiBold" VerticalAlignment="Center"/>
             </DockPanel>
             <DockPanel x:Name="Work" DockPanel.Dock="Top" Margin="14,4,14,10" Visibility="Collapsed">
-                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="{garden:Say 'Стоп', 'Stop'}" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"
-                        ToolTip="{garden:Say 'Перестать разбирать. Прежние собеседники останутся.', 'Stop working it out. The previous speakers will stay.'}"/>
+                <Button x:Name="StopButton" DockPanel.Dock="Right" Content="{garden:Text common.stop-title}" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"
+                        ToolTip="{garden:Text speakers.stop-working-it-out}"/>
                 <ContentControl x:Name="WorkSign" Width="60" Height="60" Focusable="False" Margin="0,0,12,0"/>
                 <StackPanel VerticalAlignment="Center">
                     <TextBlock x:Name="WorkShare" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
@@ -26,9 +26,9 @@
                 </StackPanel>
             </DockPanel>
             <DockPanel x:Name="Bottom" DockPanel.Dock="Bottom" Margin="4,0,4,6" LastChildFill="False">
-                <Button x:Name="UndoButton" DockPanel.Dock="Left" Content="{garden:Say 'Отменить', 'Undo'}" Click="Undo" Style="{StaticResource Quiet}"/>
-                <Button x:Name="AgainButton" DockPanel.Dock="Right" Content="{garden:Say 'Разобрать заново', 'Work it out again'}" Click="Again" Style="{StaticResource Quiet}"
-                        ToolTip="{garden:Say 'Послушать голоса ещё раз. Отмеченное вручную останется.', 'Listen to the voices once more. What you marked by hand will stay.'}"/>
+                <Button x:Name="UndoButton" DockPanel.Dock="Left" Content="{garden:Text common.undo}" Click="Undo" Style="{StaticResource Quiet}"/>
+                <Button x:Name="AgainButton" DockPanel.Dock="Right" Content="{garden:Text speakers.work-it-out-again}" Click="Again" Style="{StaticResource Quiet}"
+                        ToolTip="{garden:Text speakers.listen-to-the-voices-once}"/>
             </DockPanel>
             <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                 <StackPanel x:Name="People" Margin="14,0,14,4"/>

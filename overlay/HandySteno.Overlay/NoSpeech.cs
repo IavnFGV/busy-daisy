@@ -6,9 +6,9 @@ internal static class NoSpeech
     // One place for the texts: the row says them shortly, the window — in full.
     private static readonly Dictionary<string, (string Row, string Window)> Texts = new()
     {
-        ["silence"] = (Speech.Of("Речи нет: тишина", "No speech: silence"), Speech.Of("Речи не найдено: в записи тишина", "No speech found: the recording is silent")),
-        ["sound"] = (Speech.Of("Звук есть, речи не найдено", "There is sound, no speech found"), Speech.Of("Звук есть, но речи не найдено", "There is sound, but no speech was found")),
-        ["unknown"] = (Speech.Of("Речи не найдено", "No speech found"), Speech.Of("Речи не найдено", "No speech found")),
+        ["silence"] = (Speech.Text("no-speech.no-speech-silence"), Speech.Text("no-speech.no-speech-found-the-recording")),
+        ["sound"] = (Speech.Text("no-speech.there-is-sound-no-speech"), Speech.Text("no-speech.there-is-sound-but-no")),
+        ["unknown"] = (Speech.Text("no-speech.no-speech-found"), Speech.Text("no-speech.no-speech-found")),
     };
 
     /// <summary>The row's words for a reason, or null when the reason is not one.</summary>

@@ -25,12 +25,12 @@ public partial class MinutesWindow
         var header = new DockPanel();
         header.Children.Add(sign);
         // The same header as the other windows: the sign, then the name.
-        var name = new TextBlock { Text = Speech.Of("Протокол · ", "Minutes · ") + RecordTitle(), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        var name = new TextBlock { Text = Speech.Text("record-minutes.minutes") + RecordTitle(), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 8, 8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         DockPanel.SetDock(sign, Dock.Left);
         DockPanel.SetDock(name, Dock.Left);
         header.Children.Add(name);
-        var copy = new Button { Content = Speech.Of("Скопировать протокол", "Copy the minutes"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 8, 0) };
+        var copy = new Button { Content = Speech.Text("common.copy-the-minutes"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 8, 0) };
         copy.SetResourceReference(StyleProperty, "Quiet");
         copy.Click += CopyMinutes;
         header.Children.Add(copy);
@@ -71,7 +71,7 @@ public partial class MinutesWindow
         if (protocolWindow == window && !returningProtocol) window.Activate();
     }
 
-    private string ProtocolWindowTitle() => Speech.Of($"Протокол — {RecordTitle()} — Ромашка", $"Minutes — {RecordTitle()} — Busy Daisy");
+    private string ProtocolWindowTitle() => Speech.Text("record-minutes.minutes-busy-daisy", RecordTitle());
 
     private async void ReturnProtocolWindow(object sender, RoutedEventArgs e)
     {

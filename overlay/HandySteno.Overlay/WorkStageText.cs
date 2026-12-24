@@ -21,17 +21,17 @@ internal static class WorkStageText
 
     public static string Status(string job, WorkJob? work, bool textDone, double? left) => work?.State switch
     {
-        "done" => Speech.Of("готово", "done"),
-        "skipped" when work.Reason == "silence" => Speech.Of("не нужно: речи нет", "not needed: no speech"),
-        "skipped" => Speech.Of("не нужно", "not needed"),
-        "failed" => Speech.Of("не удалось", "failed"),
+        "done" => Speech.Text("common.done-small"),
+        "skipped" when work.Reason == "silence" => Speech.Text("work.not-needed-no-speech"),
+        "skipped" => Speech.Text("work.not-needed"),
+        "failed" => Speech.Text("work.failed"),
         "working" => Position(work) + FileText.Left(left),
-        _ => job == "speakers" && !textDone ? Speech.Of("после текста", "after the text") : Speech.Of("ждёт", "waiting"),
+        _ => job == "speakers" && !textDone ? Speech.Text("work.after-the-text") : Speech.Text("common.waiting-small"),
     };
 
     private static string Position(WorkJob work) => work.AtS is { } at
-        ? (work.DurationS is { } duration ? Speech.Of($"{MinutesText.Time(at)} из {MinutesText.Time(duration)}", $"{MinutesText.Time(at)} of {MinutesText.Time(duration)}") : MinutesText.Time(at)) + " · "
-        : Speech.Of("идёт · ", "going on · ");
+        ? (work.DurationS is { } duration ? Speech.Text("common.of", MinutesText.Time(at), MinutesText.Time(duration)) : MinutesText.Time(at)) + " · "
+        : Speech.Text("work.going-on");
 
     public static double Share(WorkJob? work) => work switch
     {

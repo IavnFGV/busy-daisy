@@ -67,7 +67,7 @@ internal sealed class Soundtrack : ISound
             var source = work.Source;
             var path = Locate(source);
             // Other kinds are played by Windows.
-            if (!IsWave(path)) return new("format", Speech.Of("Звук в этом формате не поддерживается.", "This sound format is not supported."));
+            if (!IsWave(path)) return new("format", Speech.Text("player.this-sound-format-is-not"));
             if (known is { } old && old.Source == source && old.Path == path) return old.Problem;
             FileError? problem = null;
             try { using var sound = new Soundtrack(source, path); }
@@ -82,16 +82,16 @@ internal sealed class Soundtrack : ISound
     internal static FileError Explain(Exception error) => error switch
     {
         SourceException source => source.Problem,
-        FileNotFoundException or DirectoryNotFoundException => new("missing", Speech.Of("Исходный файл не найден.", "The original file was not found.")),
-        InvalidDataException or EndOfStreamException => new("format", Speech.Of("Звук в этом формате не поддерживается.", "This sound format is not supported.")),
-        _ => new("unreadable", Speech.Of("Не удалось открыть исходный файл.", "Could not open the original file.")),
+        FileNotFoundException or DirectoryNotFoundException => new("missing", Speech.Text("player.the-original-file-was-not")),
+        InvalidDataException or EndOfStreamException => new("format", Speech.Text("player.this-sound-format-is-not")),
+        _ => new("unreadable", Speech.Text("player.could-not-open-the-original")),
     };
 
     private static void Verify(FileSource source, long size, DateTime written)
     {
         // Windows FILETIME ticks are 100 ns.
         if (source.Size != size || source.MtimeNs != (written.Ticks - DateTime.UnixEpoch.Ticks) * 100)
-            throw new SourceException(new("different_file", Speech.Of("Размер или время изменения отличаются. Укажите исходный файл.", "The size or the time of change differs. Locate the original file.")));
+            throw new SourceException(new("different_file", Speech.Text("player.the-size-or-the-time")));
     }
 
     private static string LocalSource(FileSource? source)
@@ -116,7 +116,7 @@ internal sealed class Soundtrack : ISound
     {
         if (source?.Error is { } error) throw new SourceException(error);
         if (source?.Path is not { } path || source.Size == null || source.MtimeNs == null)
-            throw new SourceException(new("unreadable", Speech.Of("Сведения об исходном файле недоступны.", "Details of the original file are unavailable.")));
+            throw new SourceException(new("unreadable", Speech.Text("player.details-of-the-original-file")));
         return LocalPath(path, File.GetAttributes, LinkTarget);
     }
 
@@ -139,7 +139,7 @@ internal sealed class Soundtrack : ISound
                 current = Path.Combine(current, parts[i]);
                 var flags = attributes(current);
                 if ((flags & away) != 0)
-                    throw new SourceException(new("offline", Speech.Of("Исходный файл хранится только в облаке.", "The original file is only in the cloud.")));
+                    throw new SourceException(new("offline", Speech.Text("player.the-original-file-is-only")));
                 if ((flags & FileAttributes.ReparsePoint) == 0) continue;
                 if (linkTarget(current, flags) is not { } target) continue;
                 if (OperatingSystem.IsWindows() && target.StartsWith(@"\\?\", StringComparison.Ordinal))

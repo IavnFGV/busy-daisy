@@ -5,8 +5,8 @@ namespace HandySteno.Overlay;
 /// <summary>When «Составить протокол» is offered for a ready recording, and when it can be pressed.</summary>
 internal static class RecordMinutes
 {
-    public static string Name => Speech.Of("Составить протокол", "Write minutes");
-    public static string OnlyMain => Speech.Of("Доступно, когда запись открыта в главном окне", "Available when the recording is open in the main window");
+    public static string Name => Speech.Text("record-minutes.write-minutes");
+    public static string OnlyMain => Speech.Text("record-minutes.available-when-the-recording");
 
     /// <summary>A row: there is text and no minutes yet.</summary>
     public static bool Offered(SavedCall call) =>

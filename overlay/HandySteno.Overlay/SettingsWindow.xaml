@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         xmlns:pages="clr-namespace:BusyGarden.Wpf.Pages;assembly=BusyGarden.Wpf"
-        Title="{garden:Say 'Настройки', 'Settings'}" Width="792" Height="592" MinWidth="672" MinHeight="492" HideOnClose="True" ShowInTaskbar="False" Topmost="True">
+        Title="{garden:Text common.settings}" Width="792" Height="592" MinWidth="672" MinHeight="492" HideOnClose="True" ShowInTaskbar="False" Topmost="True">
     <garden:BusyGardenWindow.Sign>
         <garden:MenuIconView Icon="settings"/>
     </garden:BusyGardenWindow.Sign>
@@ -12,19 +12,19 @@
         <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
             <DockPanel Margin="8,10">
                 <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Style="{DynamicResource NoteText}" Margin="10,4,10,8"/>
-                <ListBox x:Name="Navigation" Style="{DynamicResource SectionList}" AutomationProperties.Name="{garden:Say 'Разделы настроек', 'Sections of the settings'}" SelectionChanged="SelectSection">
-                    <ListBoxItem garden:Sign.Icon="mic" AutomationProperties.Name="{garden:Say 'Запись', 'Recording'}"><TextBlock Text="{garden:Say 'Запись', 'Recording'}" TextWrapping="Wrap"/></ListBoxItem>
-                    <ListBoxItem garden:Sign.Icon="people" AutomationProperties.Name="{garden:Say 'Собеседники', 'Speakers'}"><TextBlock Text="{garden:Say 'Собеседники', 'Speakers'}" TextWrapping="Wrap"/></ListBoxItem>
-                    <ListBoxItem garden:Sign.Icon="minutes" AutomationProperties.Name="{garden:Say 'Протокол', 'Minutes'}"><TextBlock Text="{garden:Say 'Протокол', 'Minutes'}" TextWrapping="Wrap"/></ListBoxItem>
-                    <ListBoxItem garden:Sign.Icon="view" AutomationProperties.Name="{garden:Say 'Вид', 'Look'}"><TextBlock Text="{garden:Say 'Вид', 'Look'}" TextWrapping="Wrap"/></ListBoxItem>
-                    <ListBoxItem x:Name="UpdateItem" garden:Sign.Icon="update" AutomationProperties.Name="{garden:Say 'Обновление', 'Update'}">
+                <ListBox x:Name="Navigation" Style="{DynamicResource SectionList}" AutomationProperties.Name="{garden:Text settings.sections-of-the-settings}" SelectionChanged="SelectSection">
+                    <ListBoxItem garden:Sign.Icon="mic" AutomationProperties.Name="{garden:Text common.recording}"><TextBlock Text="{garden:Text common.recording}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="people" AutomationProperties.Name="{garden:Text common.speakers}"><TextBlock Text="{garden:Text common.speakers}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="minutes" AutomationProperties.Name="{garden:Text common.minutes}"><TextBlock Text="{garden:Text common.minutes}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="view" AutomationProperties.Name="{garden:Text settings.look}"><TextBlock Text="{garden:Text settings.look}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem x:Name="UpdateItem" garden:Sign.Icon="update" AutomationProperties.Name="{garden:Text settings.update}">
                         <DockPanel>
                             <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
-                            <TextBlock Text="{garden:Say 'Обновление', 'Update'}"/>
+                            <TextBlock Text="{garden:Text settings.update}"/>
                         </DockPanel>
                     </ListBoxItem>
-                    <ListBoxItem garden:Sign.Icon="write" AutomationProperties.Name="{garden:Say 'Написать разработчику', 'Write to the developer'}"><TextBlock Text="{garden:Say 'Написать разработчику', 'Write to the developer'}" TextWrapping="Wrap"/></ListBoxItem>
-                    <ListBoxItem garden:Sign.Icon="about" AutomationProperties.Name="{garden:Say 'О программе', 'About'}"><TextBlock Text="{garden:Say 'О программе', 'About'}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="write" AutomationProperties.Name="{garden:Text common.write-to-the-developer}"><TextBlock Text="{garden:Text common.write-to-the-developer}" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="about" AutomationProperties.Name="{garden:Text settings.about}"><TextBlock Text="{garden:Text settings.about}" TextWrapping="Wrap"/></ListBoxItem>
                 </ListBox>
             </DockPanel>
         </Border>
@@ -33,22 +33,22 @@
             <local:MinutesPage x:Name="MinutesScreen" Visibility="Collapsed"/>
             <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
                 <StackPanel>
-                    <TextBlock Text="{garden:Say 'Тема и цвета', 'Theme and colors'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <TextBlock Text="{garden:Text settings.theme-and-colors}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,0,0,10"/>
                     <StackPanel x:Name="ThemeChoices" HorizontalAlignment="Left" MinWidth="218">
                         <RadioButton x:Name="ThemeSystem" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                     Content="{garden:Say 'Как в Windows', 'As in Windows'}" Checked="ChooseTheme"/>
+                                     Content="{garden:Text settings.as-in-windows}" Checked="ChooseTheme"/>
                         <RadioButton x:Name="ThemeLight" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                     Content="{garden:Say 'Светлая', 'Light'}" Checked="ChooseTheme"/>
+                                     Content="{garden:Text settings.light}" Checked="ChooseTheme"/>
                         <RadioButton x:Name="ThemeDark" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                     Content="{garden:Say 'Тёмная', 'Dark'}" Checked="ChooseTheme"/>
+                                     Content="{garden:Text settings.dark}" Checked="ChooseTheme"/>
                     </StackPanel>
                     <TextBlock x:Name="ThemeText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                               Visibility="Collapsed" Text="{garden:Say 'В Windows включена высокая контрастность: пока она включена, программа берёт её цвета.', 'High contrast is on in Windows: while it is on, the program uses its colors.'}"/>
+                               Visibility="Collapsed" Text="{garden:Text settings.high-contrast}"/>
                     <garden:PairPicker x:Name="PaletteChoices" Margin="0,14,0,0"/>
-                    <TextBlock Text="{garden:Say 'Язык', 'Language'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <TextBlock Text="{garden:Text settings.language}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
                     <StackPanel x:Name="LanguageChoices" HorizontalAlignment="Left" MinWidth="218">
                         <RadioButton x:Name="LanguageSystem" Style="{StaticResource PaletteChoice}" GroupName="Languages"
-                                     Content="{garden:Say 'Как в Windows', 'As in Windows'}" Checked="ChooseLanguage"/>
+                                     Content="{garden:Text settings.as-in-windows}" Checked="ChooseLanguage"/>
                         <RadioButton x:Name="LanguageRussian" Style="{StaticResource PaletteChoice}" GroupName="Languages"
                                      Content="Русский" Checked="ChooseLanguage"/>
                         <RadioButton x:Name="LanguageEnglish" Style="{StaticResource PaletteChoice}" GroupName="Languages"
@@ -56,31 +56,31 @@
                     </StackPanel>
                     <TextBlock x:Name="LanguageText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
                                Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
-                               Text="{garden:Say 'Язык сменится, когда вы снова откроете программу.', 'The language changes when you open the program again.'}"/>
-                    <TextBlock Text="{garden:Say 'Движение', 'Motion'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                    <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="{garden:Say 'Анимация', 'Animation'}">
-                        <TextBlock Text="{garden:Say 'Анимация', 'Animation'}" TextWrapping="Wrap"/>
+                               Text="{garden:Text settings.the-language-changes-when-you}"/>
+                    <TextBlock Text="{garden:Text settings.motion}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="{garden:Text settings.animation}">
+                        <TextBlock Text="{garden:Text settings.animation}" TextWrapping="Wrap"/>
                     </CheckBox>
                     <TextBlock x:Name="AnimationText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
                                AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock Text="{garden:Say 'Увеличение шкалы', 'Scale zoom'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                    <RadioButton x:Name="ZoomLoupe" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="{garden:Say 'Лупа над шкалой', 'A magnifier above the scale'}" Checked="ChooseZoom"/>
-                    <RadioButton x:Name="ZoomFish" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="{garden:Say 'Шкала раздвигается', 'The scale spreads apart'}" Checked="ChooseZoom"/>
-                    <TextBlock Text="{garden:Say 'Демонстрация экрана', 'Screen sharing'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                    <CheckBox x:Name="CaptureBox" Click="SwitchCapture" AutomationProperties.Name="{garden:Say 'Не показывать при демонстрации экрана', 'Hide when the screen is shared'}">
-                        <TextBlock Text="{garden:Say 'Не показывать при демонстрации экрана', 'Hide when the screen is shared'}" TextWrapping="Wrap"/>
+                    <TextBlock Text="{garden:Text common.scale-zoom}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <RadioButton x:Name="ZoomLoupe" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="{garden:Text common.a-magnifier-above-the-scale}" Checked="ChooseZoom"/>
+                    <RadioButton x:Name="ZoomFish" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="{garden:Text common.the-scale-spreads-apart}" Checked="ChooseZoom"/>
+                    <TextBlock Text="{garden:Text settings.screen-sharing}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <CheckBox x:Name="CaptureBox" Click="SwitchCapture" AutomationProperties.Name="{garden:Text settings.hide-when-the-screen}">
+                        <TextBlock Text="{garden:Text settings.hide-when-the-screen}" TextWrapping="Wrap"/>
                     </CheckBox>
                     <TextBlock x:Name="CaptureProblem" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0"
                                Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
                     <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                               Text="{garden:Say 'Вы видите окна как обычно, а на демонстрации, снимках и видео экрана их нет. Значок у часов и кнопка на панели задач остаются видны. Сначала проверьте на пробном звонке: от фотографии экрана и некоторых программ это не защищает.', 'You see the windows as usual, but they are absent from screen sharing, screenshots and screen video. The icon near the clock and the taskbar button stay visible. Try it on a test call first: it does not protect from a photo of the screen and from some programs.'}"/>
-                    <Button x:Name="ResetButton" Click="AskReset" Content="{garden:Say 'Вернуть как было', 'Reset settings'}" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,20,0,0"/>
+                               Text="{garden:Text settings.you-see-the-windows-as}"/>
+                    <Button x:Name="ResetButton" Click="AskReset" Content="{garden:Text settings.reset-settings}" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,20,0,0"/>
                     <StackPanel x:Name="ResetQuestion" Margin="0,20,0,0" Visibility="Collapsed">
                         <TextBlock TextWrapping="Wrap" AutomationProperties.LiveSetting="Assertive"
-                                   Text="{garden:Say 'Все настройки станут такими, как при первом запуске. Окна снова будут видны при демонстрации экрана, а звук записей перестанет удаляться по сроку. Записи, их папка, ключи и модели останутся.', 'All settings become as at the first start. The windows will be seen again when the screen is shared, and the sound of recordings will no longer be deleted by age. Recordings, their folder, keys and models stay.'}"/>
+                                   Text="{garden:Text settings.all-settings-become-as}"/>
                         <WrapPanel Margin="0,8,0,0">
-                            <Button x:Name="ResetYes" Click="ConfirmReset" Content="{garden:Say 'Вернуть настройки', 'Reset'}" Style="{StaticResource Primary}"/>
-                            <Button x:Name="ResetNo" Click="ForgetReset" Content="{garden:Say 'Отмена', 'Cancel'}" Margin="6,0,0,0"/>
+                            <Button x:Name="ResetYes" Click="ConfirmReset" Content="{garden:Text settings.reset}" Style="{StaticResource Primary}"/>
+                            <Button x:Name="ResetNo" Click="ForgetReset" Content="{garden:Text common.cancel}" Margin="6,0,0,0"/>
                         </WrapPanel>
                     </StackPanel>
                     <TextBlock x:Name="ResetText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"

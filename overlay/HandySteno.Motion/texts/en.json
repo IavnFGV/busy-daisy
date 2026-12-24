@@ -1,0 +1,16 @@
+{
+  "scene.could-not-measure-the-loudness": "Could not measure the loudness",
+  "scene.could-not-tell-the-voices": "Could not tell the voices apart",
+  "scene.fifth-in-the-queue": "Fifth in the queue",
+  "scene.first-in-the-queue": "First in the queue",
+  "scene.fourth-in-the-queue": "Fourth in the queue",
+  "scene.no-words-can-be-made": "No words can be made out",
+  "scene.place-in-the-queue": "Place in the queue: {0}",
+  "scene.quiet-nothing-can-be-heard": "Quiet, nothing can be heard",
+  "scene.second-in-the-queue": "Second in the queue",
+  "scene.the-file": "The file is in the cloud: open it to download",
+  "scene.the-original-file-is-gone": "The original file is gone",
+  "scene.there-is-sound-but-no": "There is sound, but no words can be made out",
+  "scene.third-in-the-queue": "Third in the queue",
+  "scene.waiting-a-call-is-going": "Waiting: a call is going on"
+}

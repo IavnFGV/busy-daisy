@@ -90,8 +90,8 @@ public sealed class GardenScene
             {
                 speakerRequest = false;
                 gardener.Apply(update, animate);
-                if (work.State == "failed") Message = Speech.Of("Голоса разобрать не удалось", "Could not tell the voices apart");
-                else if (work.State == "skipped" && work.Reason == "busy") Message = Speech.Of("Ждёт: идёт звонок", "Waiting: a call is going on");
+                if (work.State == "failed") Message = Speech.Text("scene.could-not-tell-the-voices");
+                else if (work.State == "skipped" && work.Reason == "busy") Message = Speech.Text("scene.waiting-a-call-is-going");
                 else if (work.State == "working" && speechReason == null) Message = null;
             }
             if (animate) Resolve();
@@ -174,7 +174,7 @@ public sealed class GardenScene
                 break;
             case "skipped" when work.Reason == "busy":
                 busy = true;
-                Message = Speech.Of("Ждёт: идёт звонок", "Waiting: a call is going on");
+                Message = Speech.Text("scene.waiting-a-call-is-going");
                 if (Working) tractor.Take(11, now);
                 else tractor.Reconcile("ждёт.звонка", now, "lift");
                 if (home.State == "работает") home.Return(12, now);
@@ -270,25 +270,25 @@ public sealed class GardenScene
         Message = work.State switch
         {
             "queued" when queue > 0 => QueueMessage(queue),
-            "failed" => Speech.Of("Громкость посчитать не удалось", "Could not measure the loudness"),
-            "skipped" when work.Reason == "busy" => Speech.Of("Ждёт: идёт звонок", "Waiting: a call is going on"),
-            "skipped" when work.Reason == "offline" => Speech.Of("Файл в облаке — откройте его, чтобы скачать", "The file is in the cloud: open it to download"),
-            "skipped" when work.Reason == "missing" => Speech.Of("Исходного файла нет", "The original file is gone"),
+            "failed" => Speech.Text("scene.could-not-measure-the-loudness"),
+            "skipped" when work.Reason == "busy" => Speech.Text("scene.waiting-a-call-is-going"),
+            "skipped" when work.Reason == "offline" => Speech.Text("scene.the-file"),
+            "skipped" when work.Reason == "missing" => Speech.Text("scene.the-original-file-is-gone"),
             _ => SpeechMessage(speechReason)
         };
     }
 
     private static string QueueMessage(int place) => place switch
     {
-        1 => Speech.Of("В очереди первая", "First in the queue"), 2 => Speech.Of("В очереди вторая", "Second in the queue"), 3 => Speech.Of("В очереди третья", "Third in the queue"),
-        4 => Speech.Of("В очереди четвёртая", "Fourth in the queue"), 5 => Speech.Of("В очереди пятая", "Fifth in the queue"), _ => Speech.Of($"Место в очереди — {place}", $"Place in the queue: {place}")
+        1 => Speech.Text("scene.first-in-the-queue"), 2 => Speech.Text("scene.second-in-the-queue"), 3 => Speech.Text("scene.third-in-the-queue"),
+        4 => Speech.Text("scene.fourth-in-the-queue"), 5 => Speech.Text("scene.fifth-in-the-queue"), _ => Speech.Text("scene.place-in-the-queue", place)
     };
 
     private static string? SpeechMessage(string? reason) => reason switch
     {
-        "silence" => Speech.Of("Тихо — ничего не слышно", "Quiet, nothing can be heard"),
-        "sound" => Speech.Of("Звук есть, а слов не разобрать", "There is sound, but no words can be made out"),
-        "unknown" => Speech.Of("Слов не разобрать", "No words can be made out"),
+        "silence" => Speech.Text("scene.quiet-nothing-can-be-heard"),
+        "sound" => Speech.Text("scene.there-is-sound-but-no"),
+        "unknown" => Speech.Text("scene.no-words-can-be-made"),
         _ => null
     };
 

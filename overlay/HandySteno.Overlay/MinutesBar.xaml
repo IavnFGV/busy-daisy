@@ -4,8 +4,8 @@
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf">
     <Border x:Name="Frame" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="4,3">
         <DockPanel>
-            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenWindow" Content="{garden:Say 'Открыть', 'Open'}" Visibility="Collapsed"
-                    ToolTip="{garden:Say 'Протокол в большом окне', 'Minutes in a large window'}"/>
+            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenWindow" Content="{garden:Text common.open}" Visibility="Collapsed"
+                    ToolTip="{garden:Text minutes.minutes-in-a-large-window}"/>
             <Grid>
             <Button x:Name="Toggle" Click="OpenMenu" HorizontalContentAlignment="Stretch" Padding="10,4">
                 <DockPanel>

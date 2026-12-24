@@ -40,6 +40,9 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        // The windows read the phrases through Busy Garden, the code through the client.
+        Garden.Speech.Load(typeof(App).Assembly);
+        foreach (var project in new[] { typeof(App), typeof(Motion.GardenScene) }) Speech.Load(project.Assembly);
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
         if (loss == SettingsLoss.Broken) Preferences.SetAside(Preferences.File);
@@ -143,11 +146,11 @@ public partial class App : Application
                 afterShow = () =>
             {
                 if (result.Error is { } message)
-                    Native.Notice(Options.HideFromCapture, message + Speech.Of("\n\nСкачать установщик в браузере?", "\n\nDownload the installer in the browser?"), Speech.Of("Ромашка", "Busy Daisy"),
+                    Native.Notice(Options.HideFromCapture, message + Speech.Text("app.download-the-installer"), Speech.Text("common.busy-daisy"),
                         warning: true, yes: () => Dispatcher.BeginInvoke(() => Guard(() =>
                             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.DownloadAddress(support.App, result.Version).ToString()) { UseShellExecute = true })?.Dispose())));
                 else
-                    Native.Notice(Options.HideFromCapture, Speech.Of($"Обновились до версии {Garden.Pages.UpdatePage.Title(result.Version)}.", $"Updated to version {Garden.Pages.UpdatePage.Title(result.Version)}."), Speech.Of("Ромашка", "Busy Daisy"));
+                    Native.Notice(Options.HideFromCapture, Speech.Text("app.updated-to-version", Garden.Pages.UpdatePage.Title(result.Version)), Speech.Text("common.busy-daisy"));
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
             else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check" or WindowsStart.Quiet) && arg != barCheck &&
@@ -156,7 +159,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            MessageBox.Show(Speech.Of($"Не удалось запустить обработку звонка.\n{error.Message}", $"Could not start processing the call.\n{error.Message}"), Speech.Of("Ромашка", "Busy Daisy"));
+            MessageBox.Show(Speech.Text("app.could-not-start-processing", error.Message), Speech.Text("common.busy-daisy"));
             Shutdown(1);
             return;
         }
@@ -182,9 +185,9 @@ public partial class App : Application
         var records = TaskbarIcon(icons, "records");
         foreach (var (title, command, icon) in new[]
         {
-            (Speech.Of("Начать стенограмму", "Start a transcript"), "prepare", record),
-            (Speech.Of("Все записи", "All recordings"), "records", records),
-            (Speech.Of("Последняя запись", "Last recording"), "recent", records),
+            (Speech.Text("common.start-a-transcript"), "prepare", record),
+            (Speech.Text("common.all-recordings"), "records", records),
+            (Speech.Text("app.last-recording"), "recent", records),
         })
             list.JumpItems.Add(new JumpTask
             {
@@ -248,9 +251,9 @@ public partial class App : Application
                     return;
                 }
                 catch (Exception second) when (!FaultGuard.Fatal(second)) { } // The window cannot say it itself.
-            Native.Warn(Options.HideFromCapture, Speech.Of("Окно программы работает с ошибками. Если шла запись, она продолжается.\n\n", "The program window has errors. If a call was being recorded, the recording goes on.\n\n") +
-                            Speech.Of("Закройте «Ромашку», чтобы сохранить звонок, и откройте снова. Если окно не слушается, ", "Close Busy Daisy to save the call, then open it again. If the window does not respond, ") +
-                            Speech.Of("нажмите правой кнопкой на значок у часов и выберите выход.", "right-click the icon near the clock and choose Exit."), Speech.Of("Ромашка", "Busy Daisy"));
+            Native.Warn(Options.HideFromCapture, Speech.Text("app.the-program-window-has-errors") +
+                            Speech.Text("app.close-busy-daisy-to-save") +
+                            Speech.Text("app.right-click-the-icon-near"), Speech.Text("common.busy-daisy"));
         });
     }
 

@@ -83,17 +83,17 @@ public partial class MinutesPage : UserControl
         KeyState.Text = MinutesText.Key(model);
         Show(KeyForm, asks && (replacing || model.Key == "none"));
         Show(KeyActions, asks && !replacing && model.Key != "none");
-        ReplaceButton.Content = has ? Speech.Of("Заменить ключ", "Replace the key") : Speech.Of("Добавить ключ", "Add a key");
+        ReplaceButton.Content = has ? Speech.Text("minutes.replace-the-key") : Speech.Text("minutes.add-a-key");
         Show(ForgetButton, has);
         Show(KeysButton, KeyPage(provider) != null);
-        KeysButton.Content = Speech.Of($"Создать ключ {model.Name}", $"Create a {model.Name} key");
+        KeysButton.Content = Speech.Text("minutes.create-a-key", model.Name);
         Show(PaidBox, provider == "gemini");
         KeyWaitsText.Text = MinutesText.KeyWaits(model, AddressBox.Text);
         Show(KeyWaitsText, KeyWaitsText.Text != "");
         SaveButton.IsEnabled = !saving && KeyWaitsText.Text == "" && client.Connected && KeyBox.Password.Trim() != "" && (provider != "gemini" || PaidBox.IsChecked == true);
 
         // Unsaved fields are not what would be checked.
-        CheckButton.ToolTip = model.Codex ? Speech.Of("Короткий запрос без текста звонка. Займёт немного лимита Codex.", "A short request without the text of a call. Uses a little of the Codex limit.") : Speech.Of("Короткий запрос без текста звонка", "A short request without the text of a call");
+        CheckButton.ToolTip = model.Codex ? Speech.Text("minutes.a-short-request-without-the-text") : Speech.Text("minutes.a-short-request-without");
         CheckButton.IsEnabled = model.Ready && !saving && client.Connected && model.Check?.State != "checking" && !(model.Own && OwnChanged(model));
         CheckText.Text = MinutesText.Check(model.Check);
         Show(CheckText, CheckText.Text != "");

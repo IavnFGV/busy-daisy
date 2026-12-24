@@ -24,8 +24,8 @@ public sealed class SpeakerBrush : IValueConverter
 public sealed class RowName : IValueConverter
 {
     public object Convert(object? value, Type type, object? parameter, CultureInfo culture) => value is FeedRow { Part: var part }
-        ? Speech.Of($"{part.Label}, {CallTime.Format(part.Start)}. {(part.Text == "" ? "Не распознано" : part.Text)}", $"{part.Label}, {CallTime.Format(part.Start)}. {(part.Text == "" ? "Not recognized" : part.Text)}") +
-          (part.Incomplete && part.Text != "" ? Speech.Of(". Часть реплики не распознана", ". Part of the phrase was not recognized") : "") + (part.Overlap ? Speech.Of(". Наложение", ". Overlap") : "")
+        ? (part.Text == "" ? Speech.Text("feed.phrase-not-recognized", part.Label, CallTime.Format(part.Start)) : $"{part.Label}, {CallTime.Format(part.Start)}. {part.Text}") +
+          (part.Incomplete && part.Text != "" ? Speech.Text("feed.part-of-the-phrase") : "") + (part.Overlap ? Speech.Text("feed.overlap") : "")
         : "";
 
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();

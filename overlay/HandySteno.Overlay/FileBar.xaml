@@ -4,8 +4,8 @@
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf">
     <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0" Padding="14,6,8,6">
         <DockPanel>
-            <Button x:Name="CloseButton" DockPanel.Dock="Right" Click="Dismiss" VerticalAlignment="Top" ToolTip="{garden:Say 'Убрать строку', 'Remove this line'}"
-                    AutomationProperties.Name="{garden:Say 'Убрать строку о файле', 'Remove the line about the file'}">
+            <Button x:Name="CloseButton" DockPanel.Dock="Right" Click="Dismiss" VerticalAlignment="Top" ToolTip="{garden:Text common.remove-this-line}"
+                    AutomationProperties.Name="{garden:Text file.remove-the-line-about}">
                 <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
             </Button>
             <ContentControl x:Name="Sign" DockPanel.Dock="Left" Width="40" Height="40" Margin="0,4,10,0" VerticalAlignment="Top" Focusable="False"/>
@@ -16,7 +16,7 @@
                 <WrapPanel Margin="-10,0,0,0">
                     <Button x:Name="OpenButton" Click="Open" FontSize="{DynamicResource NoteSize}"/>
                     <Button x:Name="ActionButton" Click="Act" FontSize="{DynamicResource NoteSize}"/>
-                    <Button x:Name="FindButton" Click="Find" FontSize="{DynamicResource NoteSize}" Content="{garden:Say 'Указать файл', 'Locate the file'}"/>
+                    <Button x:Name="FindButton" Click="Find" FontSize="{DynamicResource NoteSize}" Content="{garden:Text common.locate-the-file}"/>
                 </WrapPanel>
             </StackPanel>
         </DockPanel>
