@@ -75,13 +75,13 @@ internal sealed class RaysGallery : Window
 
         var menu = Row("Значки меню: 48 лучей, хвост цвета знака");
         foreach (var size in new[] { 20, 48 })
-        foreach (var icon in Enum.GetValues<MenuIcon>())
-            menu.Children.Add(new MenuIconView { Icon = icon, Width = size, Height = size, Margin = new Thickness(10), ToolTip = icon.ToString() });
+        foreach (var icon in BusyGarden.Motion.Data.Icons.All)
+            menu.Children.Add(new MenuIconView { Icon = icon.Id, Width = size, Height = size, Margin = new Thickness(10), ToolTip = icon.Name });
         page.Children.Add(menu);
         var morph = Row("Значок меню становится знаком: хвост ведёт");
-        foreach (var icon in new[] { MenuIcon.Settings, MenuIcon.Record })
+        foreach (var icon in new[] { "settings", "record" })
         foreach (var p in new[] { 0, .25, .5, .75, 1 })
-            morph.Children.Add(new MenuIconView { Icon = icon, Morph = p, Width = 48, Height = 48, Margin = new Thickness(10) });
+            morph.Children.Add(new FlightSign { Icon = icon, Morph = p, Width = 48, Height = 48, Margin = new Thickness(10) });
         page.Children.Add(morph);
 
         var icons = Row("Значок программы на тёмной и светлой панели задач: все цвета, 16, 24 и 32 px");

@@ -26,7 +26,7 @@ internal sealed class GardenDemo : Window
     {
         this.shots = shots;
         Title = "Стенограф — грядка";
-        Native.ThemeFrame(this);
+        WindowFrame.Follow(this);
         Width = 420;
         SizeToContent = SizeToContent.Height;
         SetResourceReference(BackgroundProperty, "Surface");

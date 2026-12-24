@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
+        xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         Title="Звонок — Стенограф" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
         FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
@@ -29,7 +30,7 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
-                    <local:RaySign x:Name="HeaderSign" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
+                    <garden:FlowerSign x:Name="HeaderSign" BloomOnHover="True" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center" AutomationProperties.Name="Идёт запись"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
@@ -39,14 +40,14 @@
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
                         <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
                             <Grid Width="18" Height="22">
-                                <local:MenuIconView Icon="Settings" Width="18" Height="22"/>
+                                <garden:MenuIconView Icon="settings" Width="18" Height="22"/>
                                 <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
                                          VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
                         <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="Написать разработчику"
                                 AutomationProperties.Name="Написать разработчику">
-                            <local:MenuIconView Icon="Write" Width="18" Height="22"/>
+                            <garden:MenuIconView Icon="write" Width="18" Height="22"/>
                         </Button>
                         <Button x:Name="FoldButton" Click="ToggleBar" ToolTip="Свернуть в полосу"
                                 AutomationProperties.Name="Свернуть в полосу">

@@ -48,14 +48,4 @@ public sealed class UpdateBusyTests
         Assert.True(UpdateWork.Busy(false, false, true, false, Phase.Idle, false, null));
         Assert.True(UpdateWork.Busy(false, false, false, true, Phase.Idle, false, null));
     }
-
-    [Fact]
-    public void BrowserIsNotOfferedWhileInstalling()
-    {
-        Assert.True(UpdateWork.OffersBrowser(true, true, false));
-        Assert.False(UpdateWork.OffersBrowser(true, true, true));
-        Assert.False(UpdateWork.OffersBrowser(true, false, false));
-        // Then the main button itself opens the browser.
-        Assert.False(UpdateWork.OffersBrowser(false, true, false));
-    }
 }

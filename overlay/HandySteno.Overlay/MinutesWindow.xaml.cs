@@ -53,7 +53,7 @@ public partial class MinutesWindow : Window
         (this.client, this.listening, this.files) = (client, listening, files);
         this.starting = starting;
         InitializeComponent();
-        Native.ThemeFrame(this);
+        WindowFrame.Follow(this);
         // Back to the list: Alt+Left and the back button of a mouse, as in Explorer.
         PreviewKeyDown += (_, e) =>
         {
@@ -361,7 +361,7 @@ public partial class MinutesWindow : Window
         if (FilePicker.PickMany(this) is { Count: > 0 } paths) Import(new(paths, []));
     }
     internal void FocusFileButton() => OpenFileButton.Focus();
-    internal void SetUpdateDot(bool newer) => MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+    internal void SetUpdateDot(bool newer) => SettingsWindow.UpdateDot(SettingsButton, NewDot, newer);
 
     private void OpenSettings(object sender, RoutedEventArgs e) => SettingsOpening?.Invoke((Button)sender);
 
@@ -623,7 +623,7 @@ public partial class MinutesWindow : Window
         Title = $"{heading} — Стенограф";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
         NewCallText.Text = client.Busy ? "Показать звонок" : "Начать стенограмму";
-        NewCallIcon.Icon = client.Busy ? MenuIcon.ShowCall : MenuIcon.Record;
+        NewCallIcon.Icon = client.Busy ? "show-call" : "record";
         System.Windows.Automation.AutomationProperties.SetName(NewCallButton, NewCallText.Text);
         Show(OpenFileButton, calls && PrepareCall != null);
         Show(SettingsButton, calls && SettingsOpening != null);
@@ -980,12 +980,11 @@ public partial class MinutesWindow : Window
         Dispatcher.BeginInvoke(() => app.Guard(() => _ = LeaveToTray(done)));
     }
 
-    internal void SignBloomDemo(double seconds) => LibrarySign.BloomDemo(seconds);
-    internal void SignRestDemo() => LibrarySign.ResetHeaderBloom();
+    /// <summary>Demo: the mouse comes to the flower of the header or goes away.</summary>
+    internal void SignHoverDemo(bool on) => LibrarySign.RaiseEvent(new MouseEventArgs(Mouse.PrimaryDevice, Environment.TickCount) { RoutedEvent = on ? Mouse.MouseEnterEvent : Mouse.MouseLeaveEvent });
 
     private async Task LeaveToTray(Action done)
     {
-        LibrarySign.ResetHeaderBloom();
         try { await DesktopFlight.Depart(this, LibrarySign, TrayTarget?.Invoke()); }
         finally
         {

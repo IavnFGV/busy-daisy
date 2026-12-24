@@ -2,7 +2,7 @@
 
 namespace HandySteno.Overlay;
 
-internal enum TrayAction { None, Start, Prepare, Stop, Exit, Menu, Records, Settings }
+internal enum TrayAction { None, Start, Prepare, Stop, Exit, Records, Settings }
 
 /// <summary>What the icon near the clock says and offers. None is shown as a gray line.</summary>
 internal sealed record TrayState(bool Recording, string Tip, string Record, TrayAction Action, string Exit)

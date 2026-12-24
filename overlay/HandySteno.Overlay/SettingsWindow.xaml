@@ -1,126 +1,73 @@
-<Window x:Class="HandySteno.Overlay.SettingsWindow"
+<garden:BusyGardenWindow x:Class="HandySteno.Overlay.SettingsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
-        Title="Настройки" Width="792" Height="592" MinWidth="672" MinHeight="492"
-        WindowStyle="None" AllowsTransparency="True" Background="Transparent" ShowActivated="False" ShowInTaskbar="False" Topmost="True"
-        ResizeMode="CanResize" FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
-        UseLayoutRounding="True" PreviewKeyDown="Shortcut">
-    <WindowChrome.WindowChrome>
-        <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
-    </WindowChrome.WindowChrome>
-    <Grid>
-        <Border Margin="16" CornerRadius="14" Background="{DynamicResource Surface}">
-            <Border.Effect>
-                <DropShadowEffect BlurRadius="20" ShadowDepth="4" Direction="270" Opacity="0.35"/>
-            </Border.Effect>
-        </Border>
-        <Border Margin="16" CornerRadius="14" Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}"
-                BorderThickness="1" WindowChrome.IsHitTestVisibleInChrome="True">
-            <DockPanel>
-                <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
-                    <DockPanel Height="51" Background="Transparent" MouseLeftButtonDown="DragWindow">
-                        <Button DockPanel.Dock="Right" Click="CloseWindow" Margin="4,0,8,0" VerticalAlignment="Center"
-                                ToolTip="Закрыть, Esc" AutomationProperties.Name="Закрыть настройки">
-                            <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
-                        </Button>
-                        <Border DockPanel.Dock="Left" Width="38" Height="38" Margin="8,0,0,0" Background="Transparent"
-                                MouseEnter="HeaderSignEntered" MouseLeave="HeaderSignLeft">
-                            <local:MenuIconView x:Name="HeaderSignView" Icon="Settings" Width="34" Height="34"/>
-                        </Border>
-                        <TextBlock Text="Настройки" FontWeight="SemiBold" Margin="8,0,0,0" VerticalAlignment="Center"/>
-                    </DockPanel>
-                </Border>
-                <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
-                    <DockPanel Margin="8,10">
-                        <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" FontSize="13" Foreground="{DynamicResource Muted}"
-                                   TextWrapping="Wrap" Margin="10,4,10,8"/>
-                        <ListBox x:Name="Navigation" Background="Transparent" BorderThickness="0" Padding="0"
-                                 ItemContainerStyle="{StaticResource SectionItem}" AutomationProperties.Name="Разделы настроек"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" SelectionChanged="SelectSection">
-                            <ListBoxItem AutomationProperties.Name="Запись">
-                                <DockPanel>
-                                    <local:MenuIconView Icon="Mic" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Запись"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                            <ListBoxItem AutomationProperties.Name="Собеседники">
-                                <DockPanel>
-                                    <local:MenuIconView Icon="People" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Собеседники"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                            <ListBoxItem AutomationProperties.Name="Протокол">
-                                <DockPanel>
-                                    <local:MenuIconView Icon="Minutes" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Протокол"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                            <ListBoxItem AutomationProperties.Name="Вид">
-                                <DockPanel>
-                                    <local:MenuIconView Icon="Look" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Вид"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                            <ListBoxItem x:Name="UpdateItem" AutomationProperties.Name="Обновление">
-                                <DockPanel>
-                                    <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0"
-                                             Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
-                                    <local:MenuIconView Icon="Update" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Обновление"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                            <ListBoxItem AutomationProperties.Name="Написать разработчику">
-                                <DockPanel>
-                                    <local:MenuIconView Icon="Write" Width="22" Height="22" DockPanel.Dock="Left" Margin="0,0,8,0"/>
-                                    <TextBlock Text="Написать разработчику" TextWrapping="Wrap"/>
-                                </DockPanel>
-                            </ListBoxItem>
-                        </ListBox>
-                    </DockPanel>
-                </Border>
-                <Grid Margin="22,18">
-                    <local:SettingsPage x:Name="SettingsScreen" Visibility="Collapsed"/>
-                    <local:MinutesPage x:Name="MinutesScreen" Visibility="Collapsed"/>
-                    <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
-                        <StackPanel>
-                            <TextBlock Text="Тема" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
-                            <StackPanel x:Name="ThemeChoices" HorizontalAlignment="Left" MinWidth="218">
-                                <RadioButton x:Name="ThemeSystem" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                             Content="Как в Windows" Checked="ChooseTheme"/>
-                                <RadioButton x:Name="ThemeLight" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                             Content="Светлая" Checked="ChooseTheme"/>
-                                <RadioButton x:Name="ThemeDark" Style="{StaticResource PaletteChoice}" GroupName="Themes"
-                                             Content="Тёмная" Checked="ChooseTheme"/>
-                            </StackPanel>
-                            <TextBlock x:Name="ThemeText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                                       Visibility="Collapsed" Text="В Windows включена высокая контрастность: пока она включена, программа берёт её цвета."/>
-                            <TextBlock Text="Увеличение шкалы" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                            <RadioButton x:Name="ZoomLoupe" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Лупа над шкалой" Checked="ChooseZoom"/>
-                            <RadioButton x:Name="ZoomFish" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Шкала раздвигается" Checked="ChooseZoom"/>
-                            <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                            <garden:PairPicker x:Name="PaletteChoices"/>
-                            <TextBlock Text="Движение" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                            <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="Анимация">
-                                <TextBlock Text="Анимация" TextWrapping="Wrap"/>
-                            </CheckBox>
-                            <TextBlock x:Name="AnimationText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                                       AutomationProperties.LiveSetting="Polite"/>
-                            <TextBlock Text="Демонстрация экрана" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
-                            <CheckBox x:Name="CaptureBox" Click="SwitchCapture" AutomationProperties.Name="Не показывать при демонстрации экрана">
-                                <TextBlock Text="Не показывать при демонстрации экрана" TextWrapping="Wrap"/>
-                            </CheckBox>
-                            <TextBlock x:Name="CaptureProblem" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0"
-                                       Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
-                            <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                                       Text="Вы видите окна как обычно, а на демонстрации, снимках и видео экрана их нет. Значок у часов и кнопка на панели задач остаются видны. Сначала проверьте на пробном звонке: от фотографии экрана и некоторых программ это не защищает."/>
-                        </StackPanel>
-                    </ScrollViewer>
-                    <local:UpdatePage x:Name="UpdateScreen" Visibility="Collapsed"/>
-                    <local:FeedbackPage x:Name="FeedbackScreen" Visibility="Collapsed"/>
-                </Grid>
+        xmlns:pages="clr-namespace:BusyGarden.Wpf.Pages;assembly=BusyGarden.Wpf"
+        Title="Настройки" Width="792" Height="592" MinWidth="672" MinHeight="492" HideOnClose="True" ShowInTaskbar="False" Topmost="True">
+    <garden:BusyGardenWindow.Sign>
+        <garden:MenuIconView Icon="settings"/>
+    </garden:BusyGardenWindow.Sign>
+    <DockPanel>
+        <Border DockPanel.Dock="Left" Width="200" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,1,0">
+            <DockPanel Margin="8,10">
+                <TextBlock x:Name="VersionText" DockPanel.Dock="Bottom" Style="{DynamicResource NoteText}" Margin="10,4,10,8"/>
+                <ListBox x:Name="Navigation" Style="{DynamicResource SectionList}" AutomationProperties.Name="Разделы настроек" SelectionChanged="SelectSection">
+                    <ListBoxItem garden:Sign.Icon="mic" AutomationProperties.Name="Запись"><TextBlock Text="Запись" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="people" AutomationProperties.Name="Собеседники"><TextBlock Text="Собеседники" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="minutes" AutomationProperties.Name="Протокол"><TextBlock Text="Протокол" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="view" AutomationProperties.Name="Вид"><TextBlock Text="Вид" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem x:Name="UpdateItem" garden:Sign.Icon="update" AutomationProperties.Name="Обновление">
+                        <DockPanel>
+                            <Ellipse x:Name="NewDot" DockPanel.Dock="Right" Width="8" Height="8" Margin="8,0,0,0" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
+                            <TextBlock Text="Обновление"/>
+                        </DockPanel>
+                    </ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="write" AutomationProperties.Name="Написать разработчику"><TextBlock Text="Написать разработчику" TextWrapping="Wrap"/></ListBoxItem>
+                    <ListBoxItem garden:Sign.Icon="about" AutomationProperties.Name="О программе"><TextBlock Text="О программе" TextWrapping="Wrap"/></ListBoxItem>
+                </ListBox>
             </DockPanel>
         </Border>
-    </Grid>
-</Window>
+        <Grid garden:Moves.Pages="True" Margin="22,18">
+            <local:SettingsPage x:Name="SettingsScreen" Visibility="Collapsed"/>
+            <local:MinutesPage x:Name="MinutesScreen" Visibility="Collapsed"/>
+            <ScrollViewer x:Name="AppearanceScreen" VerticalScrollBarVisibility="Auto" Focusable="False" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock Text="Тема" FontSize="20" FontWeight="SemiBold" Margin="0,0,0,10"/>
+                    <StackPanel x:Name="ThemeChoices" HorizontalAlignment="Left" MinWidth="218">
+                        <RadioButton x:Name="ThemeSystem" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                     Content="Как в Windows" Checked="ChooseTheme"/>
+                        <RadioButton x:Name="ThemeLight" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                     Content="Светлая" Checked="ChooseTheme"/>
+                        <RadioButton x:Name="ThemeDark" Style="{StaticResource PaletteChoice}" GroupName="Themes"
+                                     Content="Тёмная" Checked="ChooseTheme"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ThemeText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                               Visibility="Collapsed" Text="В Windows включена высокая контрастность: пока она включена, программа берёт её цвета."/>
+                    <TextBlock Text="Увеличение шкалы" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <RadioButton x:Name="ZoomLoupe" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Лупа над шкалой" Checked="ChooseZoom"/>
+                    <RadioButton x:Name="ZoomFish" Style="{StaticResource PaletteChoice}" GroupName="ScaleZoom" Content="Шкала раздвигается" Checked="ChooseZoom"/>
+                    <TextBlock Text="Палитра" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <garden:PairPicker x:Name="PaletteChoices"/>
+                    <TextBlock Text="Движение" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="Анимация">
+                        <TextBlock Text="Анимация" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock x:Name="AnimationText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock Text="Демонстрация экрана" FontSize="20" FontWeight="SemiBold" Margin="0,24,0,10"/>
+                    <CheckBox x:Name="CaptureBox" Click="SwitchCapture" AutomationProperties.Name="Не показывать при демонстрации экрана">
+                        <TextBlock Text="Не показывать при демонстрации экрана" TextWrapping="Wrap"/>
+                    </CheckBox>
+                    <TextBlock x:Name="CaptureProblem" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" Margin="0,8,0,0"
+                               Visibility="Collapsed" AutomationProperties.LiveSetting="Assertive"/>
+                    <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
+                               Text="Вы видите окна как обычно, а на демонстрации, снимках и видео экрана их нет. Значок у часов и кнопка на панели задач остаются видны. Сначала проверьте на пробном звонке: от фотографии экрана и некоторых программ это не защищает."/>
+                </StackPanel>
+            </ScrollViewer>
+            <pages:UpdatePage x:Name="UpdateScreen" Visibility="Collapsed"/>
+            <pages:FeedbackPage x:Name="FeedbackScreen" Visibility="Collapsed"/>
+            <pages:AboutPage x:Name="AboutScreen" Visibility="Collapsed"/>
+        </Grid>
+    </DockPanel>
+</garden:BusyGardenWindow>

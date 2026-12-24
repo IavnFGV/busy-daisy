@@ -149,9 +149,9 @@ public partial class App : Application
                 if (result.Error is { } message)
                     Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Стенограф",
                         warning: true, yes: () => Dispatcher.BeginInvoke(() => Guard(() =>
-                            UpdatePage.Open(UpdateChecker.DownloadAddress(support.App, result.Version)))));
+                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.DownloadAddress(support.App, result.Version).ToString()) { UseShellExecute = true })?.Dispose())));
                 else
-                    Native.Notice(Options.HideFromCapture, $"Обновились до версии {UpdatePage.Title(result.Version)}.", "Стенограф");
+                    Native.Notice(Options.HideFromCapture, $"Обновились до версии {Garden.Pages.UpdatePage.Title(result.Version)}.", "Стенограф");
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
             else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check") && arg != barCheck &&
@@ -182,8 +182,8 @@ public partial class App : Application
         var list = new JumpList();
         var icons = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "taskbar-demo-icons" : "taskbar-icons");
         Directory.CreateDirectory(icons);
-        var record = TaskbarIcon(icons, MenuIcon.Record);
-        var records = TaskbarIcon(icons, MenuIcon.Records);
+        var record = TaskbarIcon(icons, "record");
+        var records = TaskbarIcon(icons, "records");
         foreach (var (title, command, icon) in new[]
         {
             ("Начать стенограмму", "prepare", record),
@@ -198,7 +198,7 @@ public partial class App : Application
         JumpList.SetJumpList(this, list);
     }
 
-    private static string TaskbarIcon(string directory, MenuIcon icon)
+    private static string TaskbarIcon(string directory, string icon)
     {
         const int size = 32;
         var view = new MenuIconView { Icon = icon, Width = size, Height = size };
@@ -337,6 +337,7 @@ public partial class App : Application
 
     private void AttachTheme()
     {
+        using (var icons = new StreamReader(typeof(App).Assembly.GetManifestResourceStream("icons.json")!)) BusyGarden.Motion.Data.Icons.Register(icons.ReadToEnd());
         theme = Garden.Theme.Attach(this, "daisy", Palette.Id, WantedTheme);
         ShowColors();
         PaintIcon();

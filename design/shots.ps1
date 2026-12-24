@@ -224,7 +224,7 @@ try {
                 Select-Page $pages $page[0]
                 Save-Window $pages "$($page[1])-$theme"
             }
-            Push-Button $pages 'Закрыть настройки'
+            Push-Button $pages 'Закрыть окно'
             Push-Button $call 'StartButton'
             Start-Sleep -Seconds 28
             Save-Window $call "call-$theme"

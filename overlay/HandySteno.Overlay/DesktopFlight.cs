@@ -27,9 +27,9 @@ internal sealed class DesktopFlight : Window
     internal static bool Flying => active != null;
     /// <summary>Layers not closed yet, for the demo: each one is a hidden window.</summary>
     internal static int Layers { get; private set; }
-    private readonly MenuIconView menuIcon = new();
-    private MenuIcon takeoff;
-    private MenuIcon? landing; // The window shows an icon in its title instead of the daisy.
+    private readonly FlightSign menuIcon = new();
+    private string? takeoff;
+    private string? landing; // The window shows an icon in its title instead of the daisy.
     private readonly Border panel = new() { CornerRadius = new(14), BorderThickness = new(1) };
     private readonly RaySign daisy = new() { Width = 48, Height = 48, State = new() { Count = 24 } };
 
@@ -189,12 +189,12 @@ internal sealed class DesktopFlight : Window
     }
 
     internal static Task Play(Rect? row, Rect? window, Rect? targetSign = null, ImageSource? preview = null,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, MenuIcon? landing = null) =>
+        bool reverse = false, RaySignState? state = null, string? icon = null, Rect? sourceSign = null, bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, string? landing = null) =>
         PlayCore(row, window, targetSign, preview, reverse, state, icon, sourceSign, savedRing, panelOnly, reveal, shown, landing);
 
     private static async Task PlayCore(Rect? row, Rect? window, Rect? targetSign, ImageSource? preview,
-        bool reverse = false, RaySignState? state = null, MenuIcon? icon = null, Rect? sourceSign = null,
-        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, MenuIcon? landing = null)
+        bool reverse = false, RaySignState? state = null, string? icon = null, Rect? sourceSign = null,
+        bool savedRing = false, bool panelOnly = false, Action? reveal = null, Action? shown = null, string? landing = null)
     {
         if (row == null || window == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
         var bounds = LayerBounds([row.Value, window.Value, targetSign ?? window.Value, sourceSign ?? row.Value], !panelOnly);
@@ -205,9 +205,9 @@ internal sealed class DesktopFlight : Window
         if (panelOnly) layer.daisy.Visibility = Visibility.Collapsed;
         if (savedRing) layer.daisy.State = new() { Progress = 1 };
         else if (state != null) layer.daisy.State = state;
-        if (icon is { } menu)
+        else if (!panelOnly)
         {
-            layer.menuIcon.Icon = layer.takeoff = menu;
+            layer.menuIcon.Icon = layer.takeoff = icon;
             layer.landing = landing;
             layer.menuIcon.Visibility = Visibility.Visible;
             layer.daisy.Visibility = Visibility.Collapsed;
@@ -263,14 +263,6 @@ internal sealed class DesktopFlight : Window
                 layer.Close();
             }
         }
-    }
-
-    internal static MenuIconView? MenuSign(DependencyObject element)
-    {
-        if (element is MenuIconView icon) return icon;
-        for (var i = 0; i < VisualTreeHelper.GetChildrenCount(element); i++)
-            if (MenuSign(VisualTreeHelper.GetChild(element, i)) is { } child) return child;
-        return null;
     }
 
     internal static Rect? TrayBounds(System.Drawing.Rectangle? rect) => rect is { Width: > 0, Height: > 0 } r
@@ -329,7 +321,7 @@ internal sealed class DesktopFlight : Window
         }
     }
 
-    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, MenuIcon? icon = null,
+    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, string? icon = null,
         Rect? sourceSign = null, Action? open = null, bool refreshPreview = true)
     {
         var ready = TakePrepared(window);
@@ -371,11 +363,11 @@ internal sealed class DesktopFlight : Window
         await Play(to, bounds, target, preview, reverse: true, icon: TitleIcon(sign), landing: TitleIcon(sign));
     }
 
-    private static MenuIcon? TitleIcon(FrameworkElement sign) => (sign as MenuIconView)?.Icon;
+    private static string? TitleIcon(FrameworkElement sign) => (sign as MenuIconView)?.Icon;
 
     private void Draw(Rect from, Rect to, Rect target, Rect origin, double progress)
     {
-        var source = menuIcon.Visibility == Visibility.Visible ? FlightMotion.IconIn(Box(origin)) : Box(origin);
+        var source = takeoff != null ? FlightMotion.IconIn(Box(origin)) : Box(origin);
         var frame = FlightMotion.At(Box(from), Box(to), Box(target), progress, source);
         Place(panel, frame.Window);
         panel.Opacity = frame.WindowOpacity;

@@ -22,7 +22,8 @@ marks = {
     "/*FONT*/": picture(data / "fonts/Onest.ttf", "font/ttf"),
     "/*DATA*/": read(data / "data.js"),
     "/*RAYS*/": read(data / "rays.js"),
-    "/*OWN*/": read(here / "daisy-icons.json"),
+    "/*OWN*/": json.dumps([{**{k: v for k, v in icon.items() if k != "color"}, "class": "own", **({"ink": icon["color"]} if "color" in icon else {})}
+                           for icon in json.loads(read(here.parent / "overlay/HandySteno.Overlay/icons.json"))], ensure_ascii=False),
     "/*SHOTS*/": json.dumps(shots),
 }
 page = read(here / "daisy.src.html")
