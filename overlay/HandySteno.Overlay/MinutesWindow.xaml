@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         Title="{garden:Say 'Протокол — Ромашка', 'Minutes — Busy Daisy'}" Width="1080" Height="720" MinWidth="660" MinHeight="460"
-        Background="{DynamicResource Raised}" FontFamily="{DynamicResource TextFont}" FontSize="15"
+        Background="{DynamicResource Raised}" FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}"
         Foreground="{DynamicResource Ink}" UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <!-- Windows itself moves, snaps and maximizes this window. Only the frame is ours. -->
@@ -150,7 +150,7 @@
                     <DockPanel x:Name="ProtocolHost" Grid.Row="1">
                         <Button x:Name="OpenProtocolButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
                                 Content="{garden:Say 'В отдельное окно', 'Own window'}" ToolTip="{garden:Say 'Открыть протокол в отдельном окне', 'Open the minutes in their own window'}"
-                                Click="OpenProtocolWindow" Style="{StaticResource Quiet}" FontSize="13" Margin="8,4,8,0"/>
+                                Click="OpenProtocolWindow" Style="{StaticResource Quiet}" FontSize="{DynamicResource NoteSize}" Margin="8,4,8,0"/>
                         <Grid x:Name="ProtocolContent">
                             <local:MinutesView x:Name="MinutesList"/>
                         </Grid>
@@ -172,21 +172,21 @@
                                                     <StackPanel>
                                                         <TextBlock Text="{garden:Say 'Для Claude или ChatGPT', 'For Claude or ChatGPT'}"/>
                                                         <TextBlock Text="{garden:Say 'Разговор, протокол и пояснения к ним. Программа ничего не отправляет, вставите сами', 'The conversation, the minutes and notes on them. The program sends nothing, you paste it yourself'}"
-                                                                   FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
+                                                                   FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                                                     </StackPanel>
                                                 </Button>
                                                 <Button Click="CopyTalk" HorizontalContentAlignment="Left" Padding="10,8"
                                                         AutomationProperties.Name="{garden:Say 'Скопировать только разговор', 'Copy the conversation only'}">
                                                     <StackPanel>
                                                         <TextBlock Text="{garden:Say 'Только разговор', 'Conversation only'}"/>
-                                                        <TextBlock Text="{garden:Say 'Время, имя и слова', 'Time, name and words'}" FontSize="13" Foreground="{DynamicResource Muted}"/>
+                                                        <TextBlock Text="{garden:Say 'Время, имя и слова', 'Time, name and words'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"/>
                                                     </StackPanel>
                                                 </Button>
                                             </StackPanel>
                                         </Border>
                                     </Popup>
                                 </StackPanel>
-                                <TextBlock Text="{garden:Say 'Разговор', 'Conversation'}" FontSize="17" FontWeight="SemiBold" VerticalAlignment="Center"
+                                <TextBlock Text="{garden:Say 'Разговор', 'Conversation'}" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
                             <local:FeedView x:Name="Feed"/>
@@ -214,7 +214,7 @@
             <DockPanel Margin="18">
                 <DockPanel DockPanel.Dock="Top">
                     <Button DockPanel.Dock="Right" Content="{garden:Say 'Готово', 'Done'}" Click="CloseProjectSheet"/>
-                    <TextBlock Text="{garden:Say 'Порядок и состав', 'Order and contents'}" FontSize="20" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <TextBlock Text="{garden:Say 'Порядок и состав', 'Order and contents'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
                     <Button Content="{garden:Say 'Добавить запись', 'Add a recording'}" Click="AddProjectRecording"/>

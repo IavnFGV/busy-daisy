@@ -41,6 +41,8 @@ public partial class SettingsWindow : BusyGardenWindow
             Speech.Of("Программа открывается навстречу разговору и превращает голос в текст. Её герой – хвостик ромашки: в каждом значке он становится главной частью.", "The program opens up to a conversation and turns voice into text. Its hero is the little tail of the daisy: in every icon it becomes the main part."))
         {
             Links = [(Speech.Of("Исходный код", "Source code"), new Uri($"https://github.com/{support.App.Repo}")), (Speech.Of("Известные задачи", "Known issues"), new Uri($"https://github.com/{support.App.Repo}/issues"))],
+            Network = Speech.Of("Программа обращается к GitHub раз в сутки, чтобы узнать о новой версии, и скачивает её по вашему нажатию. Модели берёт с Hugging Face, инструмент для их подготовки – с PyPI и PyTorch. ", "The program asks GitHub once a day about a new version and downloads it when you click. Models come from Hugging Face, the tool that prepares them from PyPI and PyTorch. ") +
+                Speech.Of("Текст звонка уходит выбранному сервису, только если вы разрешили протокол для этой записи. Письмо разработчику отправляется по нажатию. Звук не отправляется никогда.", "The text of a call goes to the service you chose only if you allowed minutes for that recording. A message to the developer is sent when you click. Sound is never sent."),
             Licenses = Speech.Of("Аудио и видео читает FFmpeg, лицензия LGPL. Все библиотеки и лицензии перечислены в файле THIRD-PARTY.md в папке программы.", "Audio and video are read by FFmpeg, LGPL licence. All libraries and licences are listed in THIRD-PARTY.md in the program folder."),
         }, new FlowerSign { BloomOnHover = true });
         var version = support.App.Version;
@@ -49,11 +51,10 @@ public partial class SettingsWindow : BusyGardenWindow
         DrawUpdate();
 
         PaletteChoices.Chosen += app.KeepPalette;
-        (app.Options.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
+        DrawChoices();
         DrawZoomChoice();
         app.ScaleZoomChanged += DrawZoomChoice;
         themesReady = true;
-        (app.Options.Language switch { "ru" => LanguageRussian, "en" => LanguageEnglish, _ => LanguageSystem }).IsChecked = true;
         DrawThemeText();
         app.ThemeChanged += DrawThemeText;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
@@ -72,7 +73,8 @@ public partial class SettingsWindow : BusyGardenWindow
 
     internal event Action? UpdateChanged, MicCheckStarted;
 
-    internal Task CheckUpdatesAsync() => UpdateScreen.CheckAsync();
+    /// <summary>The program looked by itself and may have found a new version.</summary>
+    internal void UpdateLooked() => DrawUpdate();
     internal void UpdateWorkChanged() => UpdateScreen.WorkChanged();
 
     internal void ConnectUpdate(UpdateInstall installer, Func<bool> busy, Func<bool> freeze, Action unfreeze, Func<Task> close)
@@ -80,7 +82,8 @@ public partial class SettingsWindow : BusyGardenWindow
         (this.freeze, restart) = (freeze, close);
         UpdateScreen.Connect(new UpdateSource(support.App, support.Updates)
         {
-            Download = support.Download, Install = installer, Busy = busy, Freeze = freeze, Unfreeze = unfreeze, Close = close, LaterText = Speech.Of("Поставить после звонка", "Install after the call"),
+            Download = support.Download, Install = installer, Busy = busy, Freeze = freeze, Unfreeze = unfreeze, Close = close,
+            Daily = () => app.Options.CheckUpdates, DailyChosen = app.KeepUpdates, LaterText = Speech.Of("Поставить после звонка", "Install after the call"),
         });
         // Our flower fills with the download instead of a bar.
         var ring = new DownloadRing { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center };
@@ -212,6 +215,51 @@ public partial class SettingsWindow : BusyGardenWindow
     }
 
     private bool themesReady;
+
+    private void DrawChoices()
+    {
+        (app.Options.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
+        (app.Options.Language switch { "ru" => LanguageRussian, "en" => LanguageEnglish, _ => LanguageSystem }).IsChecked = true;
+    }
+
+    private void AskReset(object sender, RoutedEventArgs e)
+    {
+        AskReset(true);
+        ResetText.Visibility = Visibility.Collapsed;
+        ResetNo.Focus();
+        ResetQuestion.UpdateLayout();
+        ResetQuestion.BringIntoView();
+    }
+
+    private void ForgetReset(object sender, RoutedEventArgs e)
+    {
+        AskReset(false);
+        ResetButton.Focus();
+    }
+
+    private void AskReset(bool ask)
+    {
+        ResetQuestion.Visibility = ask ? Visibility.Visible : Visibility.Collapsed;
+        ResetButton.Visibility = ask ? Visibility.Collapsed : Visibility.Visible;
+    }
+
+    private async void ConfirmReset(object sender, RoutedEventArgs e)
+    {
+        var language = app.Options.Language;
+        app.ResetOptions();
+        DrawChoices(); // The options are already the usual ones, so the choices have nothing to keep.
+        if (language != null) LanguageText.Visibility = Visibility.Visible;
+        CaptureBox.IsChecked = app.Options.HideFromCapture;
+        captureUnsaved = app.OptionsUnsaved;
+        DrawCapture();
+        AskReset(false);
+        ResetButton.Focus();
+        var kept = await SettingsScreen.ResetAsync();
+        ResetText.Text = app.OptionsUnsaved ? Speech.Of("Настройки действуют, но сохранить их не удалось.", "The settings work now, but could not be saved.")
+            : !kept ? Speech.Of("Готово, но срок хранения звука остался прежним: обработка не отвечает.", "Done, but how long the sound is kept has not changed: processing does not answer.")
+            : Speech.Of("Готово. Настройки как при первом запуске.", "Done. The settings are as at the first start.");
+        ResetText.Visibility = Visibility.Visible;
+    }
 
     private void ChooseLanguage(object sender, RoutedEventArgs e)
     {

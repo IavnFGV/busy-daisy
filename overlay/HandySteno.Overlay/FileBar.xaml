@@ -12,11 +12,11 @@
             <StackPanel>
                 <TextBlock x:Name="NameText" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" Margin="0,4,0,0"
                            ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                <TextBlock x:Name="StateText" FontSize="13" TextWrapping="Wrap" Margin="0,1,6,0" AutomationProperties.LiveSetting="Polite"/>
+                <TextBlock x:Name="StateText" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" Margin="0,1,6,0" AutomationProperties.LiveSetting="Polite"/>
                 <WrapPanel Margin="-10,0,0,0">
-                    <Button x:Name="OpenButton" Click="Open" FontSize="13"/>
-                    <Button x:Name="ActionButton" Click="Act" FontSize="13"/>
-                    <Button x:Name="FindButton" Click="Find" FontSize="13" Content="{garden:Say 'Указать файл', 'Locate the file'}"/>
+                    <Button x:Name="OpenButton" Click="Open" FontSize="{DynamicResource NoteSize}"/>
+                    <Button x:Name="ActionButton" Click="Act" FontSize="{DynamicResource NoteSize}"/>
+                    <Button x:Name="FindButton" Click="Find" FontSize="{DynamicResource NoteSize}" Content="{garden:Say 'Указать файл', 'Locate the file'}"/>
                 </WrapPanel>
             </StackPanel>
         </DockPanel>

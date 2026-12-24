@@ -42,6 +42,7 @@ public partial class App : Application
         base.OnStartup(e);
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
+        if (loss == SettingsLoss.Broken) Preferences.SetAside(Preferences.File);
         // Before the first text. HANDY_STENO_LANG=ru or en is for checks; ProcessChannel tells the core.
         Garden.Speech.Choose((Environment.GetEnvironmentVariable("HANDY_STENO_LANG") is { Length: > 0 } named ? named : Options.Language) switch
         {
@@ -93,6 +94,7 @@ public partial class App : Application
         }
         // An invented call must not get into the journal of real ones.
         var demo = Demo = e.Args.Contains("--demo");
+        if (demo) WindowsStart.RunKey = @"Software\HandySteno-demo";
         // Before the first window: later Windows does not take it.
         if (demo) Native.UseTaskbarId(TaskbarIdentity.Demo);
         else if (!TaskbarIdentity.PinnedByPath(TaskbarIdentity.Pins())) Native.UseTaskbarId(TaskbarIdentity.Id);
@@ -100,6 +102,7 @@ public partial class App : Application
         var menuShots = demo && menuShotsAt >= 0 && menuShotsAt + 1 < e.Args.Length ? e.Args[menuShotsAt + 1] : null;
         var barCheckAt = Array.IndexOf(e.Args, "--bar-check");
         var barCheck = demo && barCheckAt >= 0 && barCheckAt + 1 < e.Args.Length ? e.Args[barCheckAt + 1] : null;
+        var quiet = e.Args.Contains(WindowsStart.Quiet);
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
             : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
@@ -157,7 +160,7 @@ public partial class App : Application
                     Native.Notice(Options.HideFromCapture, Speech.Of($"Обновились до версии {Garden.Pages.UpdatePage.Title(result.Version)}.", $"Updated to version {Garden.Pages.UpdatePage.Title(result.Version)}."), Speech.Of("Ромашка", "Busy Daisy"));
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
-            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check") && arg != barCheck &&
+            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check" or WindowsStart.Quiet) && arg != barCheck &&
                 !arg.StartsWith("--taskbar-", StringComparison.Ordinal)).ToArray());
             if (!demo) preparation = new Preparation(root);
         }
@@ -167,7 +170,7 @@ public partial class App : Application
             Shutdown(1);
             return;
         }
-        var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show);
+        var first = new OverlayWindow(demoClient ?? new CallClient(channel), channel, support, preparation, update, launch == LaunchAction.Show && !quiet);
         if (demo && menuShots == null) GardenDemoPlayback.Start(GardenDemoStream.Dense);
         first.Show();
         window = first;
@@ -307,10 +310,24 @@ public partial class App : Application
         if (on != Options.Animation) SaveOptions(Options with { Animation = on });
     }
 
-    /// <summary>The picker has already changed the theme, here the choice is only kept.</summary>
     /// <summary>For the next start: this one has made its texts already.</summary>
     internal void KeepLanguage(string? language) => SaveOptions(Options with { Language = language });
 
+    internal void KeepUpdates(bool on) => SaveOptions(Options with { CheckUpdates = on });
+
+    /// <summary>All choices as at the first start. Recordings, their folder and keys are not touched.</summary>
+    internal void ResetOptions()
+    {
+        SaveOptions(Options.Fresh());
+        privacy.Set(Options.HideFromCapture);
+        RayMotion.Current.User = Options.Animation;
+        theme!.ChoosePair(Palette.Id);
+        theme.Choose(WantedTheme);
+        ScaleZoomChanged?.Invoke();
+        WindowsStart.Set(false);
+    }
+
+    /// <summary>The picker has already changed the theme, here the choice is only kept.</summary>
     internal void KeepPalette(string id)
     {
         if (id != Palette.Id) SaveOptions(Options with { Palette = id });

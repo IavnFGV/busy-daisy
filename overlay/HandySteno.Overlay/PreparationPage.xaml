@@ -4,7 +4,7 @@
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
              xmlns:local="clr-namespace:HandySteno.Overlay">
     <DockPanel Margin="14">
-        <TextBlock x:Name="TitleText" DockPanel.Dock="Top" FontSize="20" FontWeight="SemiBold" TextWrapping="Wrap"
+        <TextBlock x:Name="TitleText" DockPanel.Dock="Top" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" TextWrapping="Wrap"
                    AutomationProperties.LiveSetting="Polite"/>
         <TextBlock x:Name="DetailText" DockPanel.Dock="Top" Foreground="{DynamicResource Muted}" TextWrapping="Wrap" Margin="0,6,0,0"/>
         <TextBlock x:Name="ProblemText" DockPanel.Dock="Top" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,8,0,0"

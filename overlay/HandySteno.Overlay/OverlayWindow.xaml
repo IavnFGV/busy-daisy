@@ -5,7 +5,7 @@
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         Title="{garden:Say 'Звонок — Ромашка', 'Call — Busy Daisy'}" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
-        FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
+        FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
@@ -77,9 +77,9 @@
                 <StackPanel Grid.Row="1">
                     <Border x:Name="Problems" Background="{DynamicResource WarningTint}" Padding="14,8">
                         <DockPanel>
-                            <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="{garden:Say 'Сообщить', 'Report'}" FontSize="13"
+                            <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="{garden:Say 'Сообщить', 'Report'}" FontSize="{DynamicResource NoteSize}"
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                            <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="{garden:Say 'Включить', 'Turn on'}" FontSize="13"
+                            <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="{garden:Say 'Включить', 'Turn on'}" FontSize="{DynamicResource NoteSize}"
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
                             <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
                                        AutomationProperties.LiveSetting="Assertive"/>
@@ -92,34 +92,34 @@
                     <Button x:Name="StartButton" DockPanel.Dock="Bottom" Click="Start" Content="{garden:Say 'Начать запись', 'Start recording'}" MinHeight="44"
                             Style="{StaticResource Primary}" Margin="0,12,0,0" KeyboardNavigation.TabIndex="1"/>
                     <TextBlock DockPanel.Dock="Bottom" Text="{garden:Say 'Перед записью предупредите всех участников звонка.', 'Warn everyone on the call before you record.'}"
-                               FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                               FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                     <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-10,0" Padding="0,0,10,0"
                                   KeyboardNavigation.TabIndex="0">
                         <StackPanel>
-                            <TextBlock Text="{garden:Say 'Новая запись', 'New recording'}" FontSize="20" FontWeight="SemiBold"/>
+                            <TextBlock Text="{garden:Say 'Новая запись', 'New recording'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold"/>
                             <WrapPanel x:Name="CallsPanel" Margin="-10,2,0,8">
                                 <Button Click="OpenCalls" Content="{garden:Say 'Все записи', 'All recordings'}" Style="{StaticResource Quiet}"/>
                             </WrapPanel>
                             <DockPanel Margin="0,0,0,4">
                                 <local:SoundRing x:Name="SetupMicRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource Others}"/>
-                                <TextBlock Text="{garden:Say 'Я, микрофон', 'Me, microphone'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{garden:Say 'Я, микрофон', 'Me, microphone'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                             </DockPanel>
                             <ComboBox x:Name="MicBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="{garden:Say 'Я, микрофон', 'Me, microphone'}"/>
                             <DockPanel Margin="0,14,0,4">
                                 <local:SoundRing x:Name="SetupSystemRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
-                                <TextBlock Text="{garden:Say 'Собеседники, звук компьютера', 'Others, computer sound'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock Text="{garden:Say 'Собеседники, звук компьютера', 'Others, computer sound'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                             <ComboBox x:Name="SystemBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="{garden:Say 'Собеседники, звук компьютера', 'Others, computer sound'}"/>
                             <Button Click="RefreshDevices" Content="{garden:Say 'Обновить устройства', 'Refresh devices'}" Style="{StaticResource Quiet}"
                                     HorizontalAlignment="Left" Margin="-10,6,0,0"/>
                             <TextBlock x:Name="DeviceWarning" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <StackPanel x:Name="MinutesSetup">
-                                <TextBlock Text="{garden:Say 'Протокол', 'Minutes'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,4"/>
+                                <TextBlock Text="{garden:Say 'Протокол', 'Minutes'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,4"/>
                                 <ComboBox x:Name="MinutesBox" SelectionChanged="MinutesChosen" AutomationProperties.Name="{garden:Say 'Протокол', 'Minutes'}"/>
                                 <CheckBox x:Name="ConsentBox" Margin="0,10,0,0" Click="ConsentChanged">
                                     <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
                                 </CheckBox>
-                                <TextBlock x:Name="MinutesNote" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
+                                <TextBlock x:Name="MinutesNote" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
                                            Margin="0,6,0,0"/>
                                 <Button x:Name="ConnectButton" Click="OpenMinutesSettings" Content="{garden:Say 'Подключить модель', 'Connect a model'}"
                                         Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,0"/>
@@ -152,19 +152,19 @@
                                     </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
                                         <TextBlock Text="{garden:Say 'Я', 'Me'}" FontWeight="SemiBold"/>
-                                        <TextBlock x:Name="MicState" FontSize="13" TextWrapping="Wrap"
+                                        <TextBlock x:Name="MicState" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
                                         <TextBlock Text="{garden:Say 'Собеседники', 'Others'}" FontWeight="SemiBold" TextAlignment="Right"/>
-                                        <TextBlock x:Name="SystemState" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"
+                                        <TextBlock x:Name="SystemState" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                     <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
                                 </Grid>
                                 <DockPanel>
                                     <StackPanel x:Name="MemoryPanel" DockPanel.Dock="Right" Orientation="Horizontal">
-                                        <TextBlock x:Name="MemoryText" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
+                                        <TextBlock x:Name="MemoryText" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,0,8,0"/>
                                         <Border Width="72" Height="8" CornerRadius="4" Background="{DynamicResource Line}" VerticalAlignment="Center">
                                             <Grid HorizontalAlignment="Left">
                                                 <Border x:Name="MemoryUsed" Height="8" CornerRadius="4" HorizontalAlignment="Left"
@@ -174,7 +174,7 @@
                                             </Grid>
                                         </Border>
                                     </StackPanel>
-                                    <TextBlock x:Name="SavedText" FontSize="13" Foreground="{DynamicResource Muted}"
+                                    <TextBlock x:Name="SavedText" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"
                                                TextTrimming="CharacterEllipsis"/>
                                 </DockPanel>
                             </StackPanel>
@@ -202,7 +202,7 @@
                             <Button x:Name="FolderButton" Click="OpenFolder" Content="{garden:Say 'Папка', 'Folder'}" Style="{StaticResource Quiet}"/>
                             <Button x:Name="CopyButton" Click="CopyAll" Content="{garden:Say 'Скопировать', 'Copy'}" Style="{StaticResource Quiet}"/>
                         </StackPanel>
-                        <TextBlock x:Name="StatusText" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                        <TextBlock x:Name="StatusText" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"
                                    ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
                     </DockPanel>

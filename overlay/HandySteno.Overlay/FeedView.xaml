@@ -13,7 +13,7 @@
         <DataTemplate x:Key="FeedRow">
             <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
                 <StackPanel>
-                    <TextBlock Text="{Binding Heading}" FontSize="17" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource Ink}">
+                    <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource Ink}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
                             <DataTrigger Binding="{Binding Heading}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                         </Style.Triggers></Style></TextBlock.Style>
@@ -26,12 +26,12 @@
                                     Content="{Binding Part.Label}" ToolTip="{Binding Part.Reason}"
                                     Foreground="{Binding Part.Speaker, Converter={StaticResource SpeakerBrush}}"/>
                         </Grid>
-                        <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" FontSize="13"
+                        <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" FontSize="{DynamicResource NoteSize}"
                                    Foreground="{DynamicResource Muted}" VerticalAlignment="Center" Margin="0,0,8,0"
                                    Typography.NumeralAlignment="Tabular"
                                    Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
                                        Converter={StaticResource Hidden}}"/>
-                        <Button Click="JumpToRow" MinHeight="28" Padding="4,0" Margin="-4,0,4,0" FontSize="13"
+                        <Button Click="JumpToRow" MinHeight="28" Padding="4,0" Margin="-4,0,4,0" FontSize="{DynamicResource NoteSize}"
                                 Foreground="{DynamicResource Muted}" ToolTip="{garden:Say 'Слушать отсюда', 'Listen from here'}"
                                 AutomationProperties.Name="{garden:Say 'Слушать отсюда', 'Listen from here'}"
                                 Visibility="{Binding Playable, RelativeSource={RelativeSource AncestorType=local:FeedView},
@@ -42,11 +42,11 @@
                                 <TextBlock Text="{Binding Part.Start, Converter={StaticResource CallTime}}" Typography.NumeralAlignment="Tabular" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <TextBlock Text="{garden:Say 'наложение', 'overlap'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
+                        <TextBlock Text="{garden:Say 'наложение', 'overlap'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
                     </StackPanel>
                     <TextBlock x:Name="Words" Loaded="SearchWordsLoaded" DataContextChanged="SearchWordsChanged" TextWrapping="Wrap" LineHeight="22"/>
-                    <TextBlock x:Name="Gap" Text="{garden:Say 'часть реплики не распознана', 'part of the phrase was not recognized'}" FontSize="13" FontStyle="Italic"
+                    <TextBlock x:Name="Gap" Text="{garden:Say 'часть реплики не распознана', 'part of the phrase was not recognized'}" FontSize="{DynamicResource NoteSize}" FontStyle="Italic"
                                Foreground="{DynamicResource Muted}"
                                Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>
                 </StackPanel>
@@ -109,12 +109,12 @@
         <TextBlock x:Name="EmptyText" Margin="14" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
         <Button x:Name="LatestButton" Click="GoToLatest" Content="{garden:Say 'К последней реплике', 'To the latest phrase'}" VerticalAlignment="Bottom"
                 HorizontalAlignment="Center" Margin="0,0,0,10" Background="{DynamicResource Ink}"
-                Foreground="{DynamicResource Raised}" FontSize="13"
+                Foreground="{DynamicResource Raised}" FontSize="{DynamicResource NoteSize}"
                 Visibility="Collapsed"/>
         <Button x:Name="StopButton" Click="StopSound" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" MinHeight="36" Visibility="Collapsed"/>
+                Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="{DynamicResource NoteSize}" MinHeight="36" Visibility="Collapsed"/>
         <Button x:Name="BackButton" Click="BackToSound" Content="{garden:Say 'К текущему месту', 'To the current place'}" VerticalAlignment="Bottom"
-                HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" MinHeight="36"
+                HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="{DynamicResource NoteSize}" MinHeight="36"
                 Visibility="Collapsed"/>
         <StackPanel Grid.Row="1" Margin="14,4,14,10">
             <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"

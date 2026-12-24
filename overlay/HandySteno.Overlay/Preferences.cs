@@ -44,6 +44,9 @@ public sealed record Preferences
 
     /// <summary>ru or en; null follows Windows. Works from the next start: texts are made once.</summary>
     public string? Language { get; init; }
+
+    /// <summary>Look for a new version once a day. It is never downloaded without a click.</summary>
+    public bool CheckUpdates { get; init; } = true;
     public string ScaleZoomMode { get; init; } = "loupe";
 
     /// <summary>The windows are not seen in screen sharing and screenshots.</summary>
@@ -78,6 +81,20 @@ public sealed record Preferences
                 if (attempt == 4) return (new(), SettingsLoss.Locked);
                 Thread.Sleep(50); // Another copy may be writing it right now.
             }
+    }
+
+    /// <summary>Everything as at the first start. Only the places of the windows stay: they are not a choice.</summary>
+    public Preferences Fresh() => new()
+    {
+        Left = Left, Top = Top, Width = Width, Height = Height, Bar = Bar,
+        MinutesWindow = MinutesWindow, VideoWindow = VideoWindow, RecordProtocolWindow = RecordProtocolWindow,
+    };
+
+    /// <summary>A file that cannot be understood stays beside the new one.</summary>
+    internal static void SetAside(string path)
+    {
+        try { System.IO.File.Copy(path, path + ".broken", overwrite: true); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
     }
 
     /// <summary>These choices over the ones that could not be read before. What was not touched is taken from there.</summary>

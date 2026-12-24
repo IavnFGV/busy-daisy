@@ -11,6 +11,7 @@
 | OpenVINO, NNCF, Transformers, SentencePiece, safetensors | | Apache-2.0 |
 | ONNX Runtime, PyAudioWPatch, OmegaConf и SoundFile | | MIT, BSD |
 | [Onest](https://github.com/googlefonts/onest) | Шрифт программы. Текст лицензии — `app/licenses/Onest-OFL.txt` | OFL-1.1 |
+| Busy Garden Petal | Шрифт названия: Onest со срезанными углами, из Делового сада. Та же лицензия, что у Onest | OFL-1.1 |
 | [FFmpeg 9.1](https://ffmpeg.org) | Читает аудио и видео | LGPL-3.0 или новее |
 | [PyAV](https://github.com/PyAV-Org/PyAV) | Подключает FFmpeg к программе | BSD |
 | x264, x265 | Входят в сборку FFmpeg, программа ими не пользуется | GPL-2.0 или новее |

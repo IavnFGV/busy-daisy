@@ -32,6 +32,7 @@ public partial class OverlayWindow : Window
     private readonly CallSupport support;
     private readonly Preparation? preparation;
     private readonly SettingsWindow settings;
+    private readonly UpdateSchedule looking;
     private Task listening = Task.CompletedTask;
     private Size panel;
     private Point panelPosition;
@@ -130,6 +131,9 @@ public partial class OverlayWindow : Window
         (Width, Height) = (preferences.Width ?? Width, preferences.Height ?? Height);
         PlaceInCorner();
         if (preferences is { Left: { } left, Top: { } top }) (Left, Top) = (left, top);
+        looking = new UpdateSchedule(support.Updates, () => app.Options.CheckUpdates);
+        looking.Checked += () => app.Guard(settings.UpdateLooked);
+        Closed += (_, _) => looking.Dispose();
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         client.Metered += (mic, system) => app.Guard(() => Meter(mic, system));
         failureTimer.Tick += (_, _) => Fail("");
@@ -164,7 +168,7 @@ public partial class OverlayWindow : Window
             else
                 Fail(Speech.Of($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.", $"{preferences.Hotkey} is taken by another program, so it cannot hide the window."));
             // A build made by hand asks only when the update screen is opened.
-            if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
+            if (support.App.Version.Released) looking.Start();
             // Nothing is shown until it is known whether the models are there (#121).
             Opacity = 0;
             listening = Listen();

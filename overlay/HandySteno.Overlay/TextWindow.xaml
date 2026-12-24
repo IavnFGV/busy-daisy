@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="{garden:Say 'Текст — Ромашка', 'Text — Busy Daisy'}" Width="352" SizeToContent="Height" MaxHeight="620"
         WindowStyle="None" ResizeMode="NoResize" AllowsTransparency="True" Background="Transparent" ShowInTaskbar="False"
-        FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
+        FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True" KeyboardNavigation.TabNavigation="Cycle">
     <Border Background="{DynamicResource Surface}" BorderBrush="{DynamicResource Line}" BorderThickness="1" CornerRadius="14">
         <DockPanel>
@@ -19,8 +19,8 @@
                 <Button x:Name="StopButton" DockPanel.Dock="Right" Content="{garden:Say 'Стоп', 'Stop'}" Click="Stop" Style="{StaticResource Quiet}" VerticalAlignment="Center"/>
                 <local:TextGlyph x:Name="Sign" Width="60" Height="60" Margin="0,0,12,0"/>
                 <StackPanel VerticalAlignment="Center">
-                    <TextBlock x:Name="ShareText" FontSize="20" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
-                    <TextBlock x:Name="StateText" FontSize="13" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                    <TextBlock x:Name="ShareText" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Typography.NumeralAlignment="Tabular"/>
+                    <TextBlock x:Name="StateText" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
                                AutomationProperties.LiveSetting="Polite"/>
                 </StackPanel>
             </DockPanel>
@@ -33,7 +33,7 @@
                         ToolTip="{garden:Say 'Оба текста сохранятся. Имена собеседников и протокол останутся.', 'Both texts are kept. The names of the speakers and the minutes will stay.'}"/>
                 <Button x:Name="WholeButton" Content="{garden:Say 'Распознать всё заново', 'Transcribe everything again'}" Click="AgainWhole" Style="{StaticResource Quiet}" HorizontalAlignment="Left"
                         AutomationProperties.HelpText="{garden:Say 'Имена, протокол и прежний текст сохранятся.', 'The names, the minutes and the previous text are kept.'}"/>
-                <TextBlock x:Name="WholeHint" Text="{garden:Say 'Имена, протокол и прежний текст сохранятся.', 'The names, the minutes and the previous text are kept.'}" FontSize="13" Margin="10,0,10,4"
+                <TextBlock x:Name="WholeHint" Text="{garden:Say 'Имена, протокол и прежний текст сохранятся.', 'The names, the minutes and the previous text are kept.'}" FontSize="{DynamicResource NoteSize}" Margin="10,0,10,4"
                            Foreground="{DynamicResource Muted}" TextWrapping="Wrap"/>
             </StackPanel>
             <Button x:Name="AgainButton" DockPanel.Dock="Bottom" Content="{garden:Say 'Распознать только эти места', 'Transcribe only these places'}" Click="Again" Style="{StaticResource Quiet}"

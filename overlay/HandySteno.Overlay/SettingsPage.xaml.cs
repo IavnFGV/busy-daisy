@@ -27,7 +27,27 @@ public partial class SettingsPage : UserControl
         (client, preparation) = (value, models);
         if (preparation != null) preparation.Changed += Draw;
         client.PropertyChanged += (_, _) => ((App)Application.Current).Guard(Draw);
+        IsVisibleChanged += (_, _) => { if (IsVisible) DrawStartup(); }; // Windows has a switch of its own.
+        DrawStartup();
         Draw();
+    }
+
+    private void SwitchStartup(object sender, RoutedEventArgs e) => DrawStartup(refused: !WindowsStart.Set(StartupBox.IsChecked == true));
+
+    private void DrawStartup(bool refused = false)
+    {
+        StartupBox.IsChecked = WindowsStart.On;
+        StartupText.Text = refused ? Speech.Of("Windows не дала это поменять.", "Windows did not let this be changed.")
+            : Speech.Of("Программа встанет к часам и не откроет окон. Запись сама не начнётся.", "The program goes to the clock and opens no windows. It does not start recording by itself.");
+    }
+
+    /// <summary>The choices the core keeps. False when it did not answer.</summary>
+    internal async Task<bool> ResetAsync()
+    {
+        DrawStartup();
+        if (client!.Recordings is { SoundDays: null }) return true;
+        await SaveDays(null);
+        return failure == "" && !client.CoreLost;
     }
 
     internal void ShowSpeakers(bool speakers)
