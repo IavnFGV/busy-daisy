@@ -98,6 +98,18 @@ public partial class OverlayWindow
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
             await FeedbackShots(folder, theme);
+            settings.Navigation.SelectedIndex = (int)SettingsSection.Recording;
+            await Task.Delay(400);
+            settings.SettingsScreen.StartupBox.BringIntoView();
+            settings.UpdateLayout();
+            DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-start-{theme}.png"));
+            settings.Navigation.SelectedIndex = (int)SettingsSection.Appearance;
+            await Task.Delay(400);
+            DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-view-{theme}.png"));
+            Press(settings.ResetButton);
+            settings.UpdateLayout();
+            DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-reset-{theme}.png"));
+            Press(settings.ResetNo);
             settings.Navigation.SelectedIndex = (int)SettingsSection.About;
             await Task.Delay(1000);
             DemoSnapshot.Save(settings, Path.Combine(folder, $"about-{theme}.png"));

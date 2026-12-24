@@ -160,8 +160,13 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
-  Models: String;
+  Models, Line: String;
 begin
+  { The line that starts this very copy with Windows. }
+  if (CurUninstallStep = usPostUninstall) and
+    RegQueryStringValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'HandySteno', Line) and
+    (Pos(Lowercase(ExpandConstant('"{app}\')), Lowercase(Line)) = 1) then
+    RegDeleteValue(HKCU, 'Software\Microsoft\Windows\CurrentVersion\Run', 'HandySteno');
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
   { Another copy of the program may use the same models, so the person decides. }
   Models := ExpandConstant('{localappdata}\HandySteno\models');

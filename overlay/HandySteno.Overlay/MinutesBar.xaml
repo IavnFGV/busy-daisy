@@ -15,7 +15,7 @@
                             <TextBlock x:Name="NameText" FontWeight="SemiBold" Margin="0,0,10,0"/>
                             <TextBlock x:Name="StateText" TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                         </DockPanel>
-                        <TextBlock x:Name="RouteText" FontSize="13" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
+                        <TextBlock x:Name="RouteText" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"
                                    AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
                 </DockPanel>

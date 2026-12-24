@@ -5,7 +5,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="{garden:Say 'Видео — Ромашка', 'Video — Busy Daisy'}" Width="720" Height="500" MinWidth="420" MinHeight="300"
         Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
-        FontFamily="{DynamicResource TextFont}" FontSize="15" UseLayoutRounding="True"
+        FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}" UseLayoutRounding="True"
         PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>

@@ -19,13 +19,13 @@
             <DockPanel>
                 <local:MicMark x:Name="Mark" Width="48" Height="48" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,0,8,0"/>
                 <StackPanel x:Name="Copy">
-                    <TextBlock x:Name="TitleText" Style="{StaticResource NoticeText}" FontSize="15" LineHeight="20"
+                    <TextBlock x:Name="TitleText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource TextSize}" LineHeight="20"
                                FontWeight="SemiBold" AutomationProperties.LiveSetting="Polite"/>
                     <TextBlock x:Name="BodyText" Style="{StaticResource NoticeText}" FontSize="14" LineHeight="18"
                                Margin="0,2,0,0" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock x:Name="SeenText" Style="{StaticResource NoticeText}" FontSize="13" LineHeight="17"
+                    <TextBlock x:Name="SeenText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource NoteSize}" LineHeight="17"
                                Foreground="{DynamicResource Muted}" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
-                    <TextBlock x:Name="CareText" Style="{StaticResource NoticeText}" FontSize="13" LineHeight="17"
+                    <TextBlock x:Name="CareText" Style="{StaticResource NoticeText}" FontSize="{DynamicResource NoteSize}" LineHeight="17"
                                Foreground="{DynamicResource Warning}" Margin="0,4,0,0" Text="{garden:Say 'Во время проверки вас могут слышать.', 'During the check others may hear you.'}"/>
                 </StackPanel>
             </DockPanel>
@@ -35,17 +35,17 @@
                     <ColumnDefinition Width="Auto"/>
                     <ColumnDefinition Width="Auto"/>
                 </Grid.ColumnDefinitions>
-                <Button x:Name="OnButton" MinHeight="36" Click="MicIsOn" Content="{garden:Say 'Микрофон включён', 'The microphone is on'}" FontSize="13" Padding="8,0" Margin="0,0,4,0"/>
-                <Button x:Name="CheckButton" MinHeight="36" Click="Check" Content="{garden:Say 'Настроить', 'Set up'}" FontSize="13" Padding="8,0" Margin="0,0,4,0"/>
+                <Button x:Name="OnButton" MinHeight="36" Click="MicIsOn" Content="{garden:Say 'Микрофон включён', 'The microphone is on'}" FontSize="{DynamicResource NoteSize}" Padding="8,0" Margin="0,0,4,0"/>
+                <Button x:Name="CheckButton" MinHeight="36" Click="Check" Content="{garden:Say 'Настроить', 'Set up'}" FontSize="{DynamicResource NoteSize}" Padding="8,0" Margin="0,0,4,0"/>
                 <Button Grid.Column="2" TabIndex="2" Click="Skip" Content="{garden:Say 'Не сейчас', 'Not now'}" Style="{StaticResource Quiet}" Padding="8,0"/>
             </Grid>
             <StackPanel x:Name="LampButtons" Orientation="Horizontal" Margin="0,5,0,0">
-                <Button Click="Lit" Content="{garden:Say 'Горит', 'Lit'}" FontSize="13" Style="{StaticResource LampChoice}" Margin="0,0,4,0"/>
-                <Button Click="Dark" Content="{garden:Say 'Не горит', 'Not lit'}" FontSize="13" Style="{StaticResource LampChoice}" Margin="0,0,4,0"/>
+                <Button Click="Lit" Content="{garden:Say 'Горит', 'Lit'}" FontSize="{DynamicResource NoteSize}" Style="{StaticResource LampChoice}" Margin="0,0,4,0"/>
+                <Button Click="Dark" Content="{garden:Say 'Не горит', 'Not lit'}" FontSize="{DynamicResource NoteSize}" Style="{StaticResource LampChoice}" Margin="0,0,4,0"/>
                 <Button Click="Cancel" Content="{garden:Say 'Отменить проверку', 'Cancel the check'}" Style="{StaticResource Quiet}" Padding="8,0"/>
             </StackPanel>
             <StackPanel x:Name="OutcomeButtons" Orientation="Horizontal" Margin="0,5,0,0">
-                <Button x:Name="ReportButton" Click="Tell" Content="{garden:Say 'Отправить разработчику', 'Send to the developer'}" FontSize="13"
+                <Button x:Name="ReportButton" Click="Tell" Content="{garden:Say 'Отправить разработчику', 'Send to the developer'}" FontSize="{DynamicResource NoteSize}"
                         Style="{StaticResource Primary}" Padding="8,0" Margin="0,0,4,0"/>
                 <Button Click="Cancel" Content="{garden:Say 'Закрыть', 'Close'}" Style="{StaticResource Quiet}" Padding="8,0"
                         AutomationProperties.Name="{garden:Say 'Закрыть итог проверки', 'Close the result of the check'}"/>

@@ -114,7 +114,7 @@
                 <TextBlock x:Name="Note" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="8,6,8,0" Visibility="Collapsed"
                            AutomationProperties.LiveSetting="Polite"/>
                 <StackPanel x:Name="Empty" Visibility="Collapsed" Margin="0,80,0,0" HorizontalAlignment="Center" MaxWidth="440">
-                    <TextBlock x:Name="EmptyTitle" FontSize="17" FontWeight="SemiBold" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="EmptyTitle" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" TextAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                     <TextBlock x:Name="EmptyText" Foreground="{DynamicResource Muted}" TextAlignment="Center" TextWrapping="Wrap" Margin="0,6,0,0"
                                AutomationProperties.LiveSetting="Polite"/>
                     <Button x:Name="EmptyButton" HorizontalAlignment="Center" Margin="0,12,0,0" Click="EmptyAction"/>
