@@ -812,7 +812,6 @@
   "settings.the-english-word-daisy-grew": "The English word daisy grew out of the Old English for “day’s eye”: the flower opens at dawn and closes for the night. ",
   "settings.the-folder-does-not-exist": "The folder does not exist yet, it appears with the first recording.",
   "settings.the-journal-may-contain": "The journal may contain the headset model and facts about its button. It has no sound, no text of calls and no names of speakers.",
-  "settings.the-language-changes-when-you": "The language changes when you open the program again.",
   "settings.the-next-calls-go-here": "The next calls go here. Earlier recordings stay where they are. All copies of Busy Daisy on this computer share the folder, and an update does not reset it.",
   "settings.the-program-asks-github-once": "The program asks GitHub once a day about a new version and downloads it when you click. Models come from Hugging Face, the tool that prepares them from PyPI and PyTorch. ",
   "settings.the-program-goes": "The program goes to the clock and opens no windows. It does not start recording by itself.",

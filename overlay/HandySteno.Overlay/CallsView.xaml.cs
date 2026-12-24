@@ -19,11 +19,11 @@ namespace HandySteno.Overlay;
 /// </summary>
 public partial class CallsView : UserControl
 {
-    private static readonly (ShelfFilter Filter, string Name, RaySignForm? Form)[] Choices =
+    private static readonly (ShelfFilter Filter, string Key, RaySignForm? Form)[] Choices =
     [
-        (ShelfFilter.All, Speech.Text("calls.all"), null), (ShelfFilter.Calls, Speech.Text("calls.calls"), RaySignForm.Phone),
-        (ShelfFilter.Video, Speech.Text("common.video"), RaySignForm.Camera), (ShelfFilter.Sound, Speech.Text("common.audio"), RaySignForm.Speaker),
-        (ShelfFilter.Projects, Speech.Text("calls.projects"), RaySignForm.Project),
+        (ShelfFilter.All, "calls.all", null), (ShelfFilter.Calls, "calls.calls", RaySignForm.Phone),
+        (ShelfFilter.Video, "common.video", RaySignForm.Camera), (ShelfFilter.Sound, "common.audio", RaySignForm.Speaker),
+        (ShelfFilter.Projects, "calls.projects", RaySignForm.Project),
     ];
     private readonly Dictionary<string, RecordRow> rows = [];
     private readonly Dictionary<string, TextBlock> days = [];
@@ -74,15 +74,14 @@ public partial class CallsView : UserControl
         InitializeComponent();
         WatchKeys();
         FileBar.SuppressRepeats(this);
-        foreach (var (choice, name, form) in Choices)
+        foreach (var (choice, _, form) in Choices)
         {
             var words = new StackPanel { Orientation = Orientation.Horizontal };
             if (form is { } kind)
                 // Like every sign of rays: under the mouse it gathers into the daisy, its tail runs around (RayHover).
                 words.Children.Add(new MenuIconView { Icon = KindIcon(kind), Width = 20, Height = 20, Margin = new Thickness(0, 0, 6, 0) });
-            words.Children.Add(new TextBlock { Text = name, VerticalAlignment = VerticalAlignment.Center });
+            words.Children.Add(new TextBlock { VerticalAlignment = VerticalAlignment.Center });
             var button = new Button { Content = words, Margin = new Thickness(0, 0, 2, 0), Padding = new Thickness(10, 0, 10, 0) };
-            AutomationProperties.SetName(button, name);
             button.Click += (_, _) => Choose(choice);
             filters[choice] = button;
             Filters.Children.Add(button);
@@ -99,7 +98,27 @@ public partial class CallsView : UserControl
             e.Handled = true;
             WorkingMenu(true);
         };
+        NameFilters();
         DrawFilters();
+        this.FollowLanguage(() =>
+        {
+            NameFilters();
+            // The buttons of a row get their words once, so the rows are made again.
+            asked = null;
+            rows.Clear();
+            days.Clear();
+            drawnQueue = null;
+            Draw();
+        });
+    }
+
+    private void NameFilters()
+    {
+        foreach (var (choice, key, _) in Choices)
+        {
+            ((StackPanel)filters[choice].Content).Children.OfType<TextBlock>().Single().Text = Speech.Text(key);
+            AutomationProperties.SetName(filters[choice], Speech.Text(key));
+        }
     }
 
     private void ChooseWorking(object sender, RoutedEventArgs e) => Choose(ShelfFilter.Working);

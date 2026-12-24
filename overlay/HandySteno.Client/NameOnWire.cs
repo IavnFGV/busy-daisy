@@ -1,5 +1,3 @@
-using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
 
 namespace HandySteno.Client;
@@ -7,12 +5,10 @@ namespace HandySteno.Client;
 /// <summary>
 /// The files of a call keep the names nobody has given in Russian, whatever the language of the window: «Собеседник 2» is the
 /// same person in every copy of the program. Here such a name gets the words of the window, a name given by hand stays.
+/// The words are chosen when the name is read, so they follow a change of the language.
 /// </summary>
-public sealed partial class NameOnWire : JsonConverter<string>
+public static partial class NameOnWire
 {
-    public override string? Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) => Shown(reader.GetString());
-    public override void Write(Utf8JsonWriter writer, string value, JsonSerializerOptions options) => writer.WriteStringValue(value);
-
     public static string? Shown(string? name)
     {
         if (Speech.Russian || name is null) return name;

@@ -25,12 +25,12 @@ public partial class MinutesWindow
         var header = new DockPanel();
         header.Children.Add(sign);
         // The same header as the other windows: the sign, then the name.
-        var name = new TextBlock { Text = Speech.Text("record-minutes.minutes") + RecordTitle(), FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
+        var name = new TextBlock { FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center,
             Margin = new Thickness(0, 8, 8, 0), TextTrimming = TextTrimming.CharacterEllipsis };
         DockPanel.SetDock(sign, Dock.Left);
         DockPanel.SetDock(name, Dock.Left);
         header.Children.Add(name);
-        var copy = new Button { Content = Speech.Text("common.copy-the-minutes"), HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 8, 0) };
+        var copy = new Button { HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 4, 8, 0) };
         copy.SetResourceReference(StyleProperty, "Quiet");
         copy.Click += CopyMinutes;
         header.Children.Add(copy);
@@ -42,9 +42,16 @@ public partial class MinutesWindow
         {
             Owner = this, Content = root, MinWidth = ProtocolWindowPlan.MinWidth,
             MinHeight = ProtocolWindowPlan.MinHeight, FontFamily = FontFamily, FontSize = FontSize,
-            UseLayoutRounding = true, WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            Title = ProtocolWindowTitle()
+            UseLayoutRounding = true, WindowStartupLocation = WindowStartupLocation.CenterOwner
         };
+        void Name()
+        {
+            window.Title = ProtocolWindowTitle();
+            name.Text = Speech.Text("record-minutes.minutes") + RecordTitle();
+            copy.Content = Speech.Text("common.copy-the-minutes");
+        }
+        Name();
+        window.FollowLanguage(Name);
         window.SetResourceReference(BackgroundProperty, "Surface");
         window.SetResourceReference(ForegroundProperty, "Ink");
         var area = SystemParameters.WorkArea;

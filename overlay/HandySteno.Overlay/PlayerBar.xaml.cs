@@ -102,6 +102,7 @@ public partial class PlayerBar : UserControl
         listening.Changed += Draw;
         listening.Moved += Place;
         if (IsLoaded) SubscribeWork(true);
+        this.FollowLanguage(Draw);
     }
 
     private void SubscribeWork(bool on)

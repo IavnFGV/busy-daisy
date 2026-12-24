@@ -39,7 +39,9 @@ public sealed class GardenScene
     public IReadOnlyList<SignFrame> Signs => gardener.Signs;
     public bool GardenerMoving => gardener.Moving;
     public double ReadySeconds => Math.Min(at, duration * received / peaks.Length);
-    public string? Message { get; private set; }
+    // A key, not a phrase: the scene lives longer than the language.
+    private (string Key, int? Place)? message;
+    public string? Message => message is not { } told ? null : told.Place is { } place ? Speech.Text(told.Key, place) : Speech.Text(told.Key);
     public bool Animate
     {
         get => animate;
@@ -90,9 +92,9 @@ public sealed class GardenScene
             {
                 speakerRequest = false;
                 gardener.Apply(update, animate);
-                if (work.State == "failed") Message = Speech.Text("scene.could-not-tell-the-voices");
-                else if (work.State == "skipped" && work.Reason == "busy") Message = Speech.Text("scene.waiting-a-call-is-going");
-                else if (work.State == "working" && speechReason == null) Message = null;
+                if (work.State == "failed") message = ("scene.could-not-tell-the-voices", null);
+                else if (work.State == "skipped" && work.Reason == "busy") message = ("scene.waiting-a-call-is-going", null);
+                else if (work.State == "working" && speechReason == null) message = null;
             }
             if (animate) Resolve();
             return;
@@ -174,7 +176,7 @@ public sealed class GardenScene
                 break;
             case "skipped" when work.Reason == "busy":
                 busy = true;
-                Message = Speech.Text("scene.waiting-a-call-is-going");
+                message = ("scene.waiting-a-call-is-going", null);
                 if (Working) tractor.Take(11, now);
                 else tractor.Reconcile("ждёт.звонка", now, "lift");
                 if (home.State == "работает") home.Return(12, now);
@@ -267,37 +269,37 @@ public sealed class GardenScene
 
     private void UpdateMessage(WorkJob work)
     {
-        Message = work.State switch
+        message = work.State switch
         {
             "queued" when queue > 0 => QueueMessage(queue),
-            "failed" => Speech.Text("scene.could-not-measure-the-loudness"),
-            "skipped" when work.Reason == "busy" => Speech.Text("scene.waiting-a-call-is-going"),
-            "skipped" when work.Reason == "offline" => Speech.Text("scene.the-file"),
-            "skipped" when work.Reason == "missing" => Speech.Text("scene.the-original-file-is-gone"),
+            "failed" => ("scene.could-not-measure-the-loudness", null),
+            "skipped" when work.Reason == "busy" => ("scene.waiting-a-call-is-going", null),
+            "skipped" when work.Reason == "offline" => ("scene.the-file", null),
+            "skipped" when work.Reason == "missing" => ("scene.the-original-file-is-gone", null),
             _ => SpeechMessage(speechReason)
         };
     }
 
-    private static string QueueMessage(int place) => place switch
+    private static (string, int?) QueueMessage(int place) => place switch
     {
-        1 => Speech.Text("scene.first-in-the-queue"), 2 => Speech.Text("scene.second-in-the-queue"), 3 => Speech.Text("scene.third-in-the-queue"),
-        4 => Speech.Text("scene.fourth-in-the-queue"), 5 => Speech.Text("scene.fifth-in-the-queue"), _ => Speech.Text("scene.place-in-the-queue", place)
+        1 => ("scene.first-in-the-queue", null), 2 => ("scene.second-in-the-queue", null), 3 => ("scene.third-in-the-queue", null),
+        4 => ("scene.fourth-in-the-queue", null), 5 => ("scene.fifth-in-the-queue", null), _ => ("scene.place-in-the-queue", place)
     };
 
-    private static string? SpeechMessage(string? reason) => reason switch
+    private static (string, int?)? SpeechMessage(string? reason) => reason switch
     {
-        "silence" => Speech.Text("scene.quiet-nothing-can-be-heard"),
-        "sound" => Speech.Text("scene.there-is-sound-but-no"),
-        "unknown" => Speech.Text("scene.no-words-can-be-made"),
+        "silence" => ("scene.quiet-nothing-can-be-heard", null),
+        "sound" => ("scene.there-is-sound-but-no", null),
+        "unknown" => ("scene.no-words-can-be-made", null),
         _ => null
     };
 
     public void ShowNoSpeech(string reason)
     {
-        if (SpeechMessage(reason) is not { } message) return;
+        if (SpeechMessage(reason) is not { } words) return;
         speechReason = reason;
         noSpeech = reason == "silence";
-        Message = message;
+        message = words;
     }
 
     public void Advance(double nowSeconds)

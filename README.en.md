@@ -21,7 +21,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Shows a muted microphone with a bright red line and warns if the microphone icon does not match the sound.
 - Hides and brings back all its windows with Ctrl+Shift+F9.
 - Lives near the clock. The menu there starts and stops a recording and opens recordings and settings. Closing a window does not end the program, “Exit” in the menu does.
-- Speaks Russian and English. The language comes from Windows; change it in Settings → “Look”, it works from the next start.
+- Speaks Russian and English. The language comes from Windows; change it in Settings → “Look”, open windows change at once.
 - Can start with Windows, if you turn it on: it goes to the clock, opens no windows and records nothing by itself.
 
 ## Recordings and projects

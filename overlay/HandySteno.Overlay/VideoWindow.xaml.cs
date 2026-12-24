@@ -22,6 +22,7 @@ public partial class VideoWindow : Window
         Player.Use(listening, client, showVideo: false);
         listening.Changed += Draw;
         client.PropertyChanged += ClientChanged;
+        this.FollowLanguage(Draw);
         StateChanged += (_, _) => Frame.Margin = WindowState == WindowState.Maximized ? Native.HiddenEdge(this) : default;
         WindowStartupLocation = WindowStartupLocation.CenterScreen;
         if (app.Options.VideoWindow is { } place)

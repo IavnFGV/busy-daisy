@@ -55,6 +55,33 @@ public sealed class RecoveredTests
     }
 
     [Fact]
+    public async Task ANewLanguageRedrawsAndIsToldToTheCore()
+    {
+        var channel = new Mute();
+        var client = new CallClient(channel);
+        var reading = client.RunAsync();
+        try
+        {
+            channel.Lines.Writer.TryWrite(Snapshot);
+            Assert.True(await Wait(() => client.Connected));
+            var drawn = 0;
+            client.PropertyChanged += (_, _) => drawn++;
+            var change = client.ChangeLanguageAsync();
+            Assert.Equal(1, drawn);
+            var sent = await channel.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Contains("\"command\":\"language\"", sent);
+            Assert.Contains("\"language\":\"ru\"", sent);
+            channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":false}""");
+            await change.WaitAsync(TimeSpan.FromSeconds(10));
+        }
+        finally
+        {
+            channel.Lines.Writer.Complete();
+            await reading;
+        }
+    }
+
+    [Fact]
     public async Task DismissSendsCommandAndClearsList()
     {
         var channel = new Mute();

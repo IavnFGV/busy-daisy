@@ -23,7 +23,7 @@ public partial class MinutesView : UserControl
     private CallClient client = null!;
     private Listening listening = null!;
     private Action<Func<Task>> run = null!;
-    private (IReadOnlyList<MinuteItem> Items, bool Live, bool Roomy, string? State, bool ByKind)? drawn;
+    private (IReadOnlyList<MinuteItem> Items, bool Live, bool Roomy, string? State, bool ByKind, bool Russian)? drawn;
     private bool drawing;
     private string? deleted, chosen;
 
@@ -61,7 +61,7 @@ public partial class MinutesView : UserControl
     internal void Draw()
     {
         var live = client.Busy;
-        var state = (client.MinuteItems, live, ActualWidth >= Columns, client.Minutes?.State, App.Options.MinutesByKind);
+        var state = (client.MinuteItems, live, ActualWidth >= Columns, client.Minutes?.State, App.Options.MinutesByKind, Speech.Russian);
         if (drawn == state) return;
         var previous = drawn?.Items.Select(item => item.Id).ToHashSet();
         drawn = state;

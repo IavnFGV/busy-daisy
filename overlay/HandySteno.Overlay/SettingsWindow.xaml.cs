@@ -34,19 +34,14 @@ public partial class SettingsWindow : BusyGardenWindow
             Close(); // The check goes on in the window of the call.
         };
         MinutesScreen.Use(client);
-        FeedbackScreen.Connect(support.Feedback, Speech.Text("settings.the-journal-may-contain"));
-        AboutScreen.Connect(new AboutInfo(Speech.Text("settings.daisy"), Speech.Text("settings.transcribes-calls-the-sound-never"), support.App.Version,
-            Speech.Text("settings.the-english-word-daisy-grew") +
-            Speech.Text("settings.and-in-1961-at-bell") +
-            Speech.Text("settings.the-program-opens-up"))
+        ConnectPages();
+        this.FollowLanguage(() =>
         {
-            Links = [(Speech.Text("settings.source-code"), new Uri($"https://github.com/{support.App.Repo}")), (Speech.Text("settings.known-issues"), new Uri($"https://github.com/{support.App.Repo}/issues"))],
-            Network = Speech.Text("settings.the-program-asks-github-once") +
-                Speech.Text("settings.the-text-of-a-call"),
-            Licenses = Speech.Text("settings.audio-and-video-are-read"),
-        }, new FlowerSign { BloomOnHover = true });
-        var version = support.App.Version;
-        VersionText.Text = Speech.Text("common.version", UpdatePage.Title(version));
+            ConnectPages();
+            DrawUpdate();
+            DrawCapture();
+            DrawAnimation();
+        });
         UpdateScreen.Checked += DrawUpdate;
         DrawUpdate();
 
@@ -69,6 +64,23 @@ public partial class SettingsWindow : BusyGardenWindow
             app.Privacy.Changed -= DrawCapture;
             RayMotion.Current.Changed -= DrawAnimation;
         };
+    }
+
+    private void ConnectPages()
+    {
+        FeedbackScreen.Connect(support.Feedback, Speech.Text("settings.the-journal-may-contain"));
+        AboutScreen.Connect(new AboutInfo(Speech.Text("settings.daisy"), Speech.Text("settings.transcribes-calls-the-sound-never"), support.App.Version,
+            Speech.Text("settings.the-english-word-daisy-grew") +
+            Speech.Text("settings.and-in-1961-at-bell") +
+            Speech.Text("settings.the-program-opens-up"))
+        {
+            Links = [(Speech.Text("settings.source-code"), new Uri($"https://github.com/{support.App.Repo}")), (Speech.Text("settings.known-issues"), new Uri($"https://github.com/{support.App.Repo}/issues"))],
+            Network = Speech.Text("settings.the-program-asks-github-once") +
+                Speech.Text("settings.the-text-of-a-call"),
+            Licenses = Speech.Text("settings.audio-and-video-are-read"),
+        }, new FlowerSign { BloomOnHover = true });
+        var version = support.App.Version;
+        VersionText.Text = Speech.Text("common.version", UpdatePage.Title(version));
     }
 
     internal event Action? UpdateChanged, MicCheckStarted;
@@ -245,10 +257,8 @@ public partial class SettingsWindow : BusyGardenWindow
 
     private async void ConfirmReset(object sender, RoutedEventArgs e)
     {
-        var language = app.Options.Language;
         app.ResetOptions();
         DrawChoices(); // The options are already the usual ones, so the choices have nothing to keep.
-        if (language != null) LanguageText.Visibility = Visibility.Visible;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
         captureUnsaved = app.OptionsUnsaved;
         DrawCapture();
@@ -266,8 +276,7 @@ public partial class SettingsWindow : BusyGardenWindow
         if (!themesReady) return;
         var chosen = sender == LanguageRussian ? "ru" : sender == LanguageEnglish ? "en" : null;
         if (chosen == app.Options.Language) return;
-        app.KeepLanguage(chosen);
-        LanguageText.Visibility = Visibility.Visible;
+        app.ChooseLanguage(chosen);
     }
 
     private void ChooseTheme(object sender, RoutedEventArgs e)
