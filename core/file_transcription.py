@@ -15,7 +15,7 @@ import time
 import numpy as np
 
 from audio import EMPTY_PCM
-from diarization import REASONS, OnlineDiarization, SpeakerTimeline, default_speaker
+from diarization import OnlineDiarization, SpeakerTimeline, default_speaker, reason_text
 from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
@@ -121,7 +121,7 @@ class Pieces:
             try:
                 current = self.model.decode(piece.samples, piece.origin)
             except Exception as error:
-                raise MediaError('processing', say('Модель не смогла распознать фрагмент. Обработку можно продолжить.', 'The model could not transcribe a part. You can resume processing.')) from error
+                raise MediaError('processing', say('core.file.part-failed')) from error
         empty = int(not current and (piece.seam is None or piece.speech_end > piece.seam))
         combined = stitch(self.committed + self.pending, current, piece.seam, edge_slack=SHIFT)
         if self.committed:
@@ -300,9 +300,9 @@ def recognize(db, state, blocks, vad, model, emit=lambda piece: None, committed=
                 if pieces.rows or position - state['position'] >= CHECKPOINT:
                     save()
     if position < saved:
-        raise MediaError('different_file', say('Звук заканчивается раньше сохранённого места. Укажите исходный файл.', 'The sound ends before the saved place. Locate the original file.'))
+        raise MediaError('different_file', say('core.file.sound-shorter'))
     if not position:
-        raise MediaError('no_audio', say('В файле нет звука для распознавания.', 'There is no sound to transcribe in the file.'))
+        raise MediaError('no_audio', say('core.file.nothing-to-transcribe'))
     segment.push(EMPTY_PCM, final=True)
     save(final=True)
 
@@ -445,7 +445,7 @@ def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=la
                         speaker = span.speaker
                         part = dict(part, speaker_id=speaker, speaker_level='unknown' if speaker is None else
                                     'weak' if span.weak or span.reason in ('tentative', 'threshold', 'neighbor') else 'certain',
-                                    speaker_reason=REASONS.get(span.reason, span.reason),
+                                    speaker_reason=reason_text(span.reason),
                                     speaker_confidence=span.confidence, overlap=span.overlap)
                 result = {**row, **{key: value for key, value in part.items()
                                     if key.startswith('speaker') or key == 'overlap'}}
@@ -474,7 +474,7 @@ def find_speakers(folder, settings, *, reader=open_sound, diarizer=None, emit=la
             write_transcript(folder, result)
         except Exception as error:
             state['error'] = dict(code=error.code, message=str(error)) if isinstance(error, MediaError) else dict(
-                code='speakers', message=say('Не удалось различить собеседников. Текст сохранён.', 'Could not tell the speakers apart. The text is saved.'))
+                code='speakers', message=say('core.file.speakers-failed'))
             checkpoint(db, state)
             return 1
         emit(dict(job='speakers', revise={'speakers': [speaker_piece(row) for row in result]}))
@@ -683,7 +683,7 @@ class FollowingVoices:
             if not self.wait(lambda: self.final or position <= self.edge):
                 return
             if position > self.edge:
-                raise MediaError('different_file', say('Размер звука изменился.', 'The size of the sound has changed.'))
+                raise MediaError('different_file', say('core.file.sound-size-changed'))
             yield block
 
     def run(self, source, settings, reader, diarizer, emit, gate):
@@ -820,7 +820,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                         except MediaError:
                             raise
                         except Exception:
-                            state['error'] = dict(code='speakers', message=say('Не удалось различить собеседников. Текст сохранён.', 'Could not tell the speakers apart. The text is saved.'))
+                            state['error'] = dict(code='speakers', message=say('core.file.speakers-failed'))
                     if voice and not rows:
                         voice.finish(db, state)
                     write_transcript(folder, rows)
@@ -842,7 +842,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
                 # Only durable checkpoints may advance the cursor after a failed write.
                 state = state_of(db)
                 state['error'] = dict(code=error.code, message=str(error)) if isinstance(error, MediaError) else dict(
-                    code='processing', message=say(f'Не удалось обработать файл ({type(error).__name__}).', f'Could not process the file ({type(error).__name__}).'))
+                    code='processing', message=say('core.file.failed', error=type(error).__name__))
                 checkpoint(db, state)
                 return 1
 
