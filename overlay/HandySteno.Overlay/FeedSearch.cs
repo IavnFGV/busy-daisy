@@ -94,7 +94,7 @@ public partial class FeedView
             var active = searchIndex >= 0 && searchHits[searchIndex] == hit;
             link.SetResourceReference(TextElement.BackgroundProperty, active ? "SearchCurrent" : "SearchMatch");
             link.SetResourceReference(TextElement.ForegroundProperty, "Ink");
-            link.ToolTip = "Перейти к этому месту";
+            link.ToolTip = Speech.Of("Перейти к этому месту", "Go to this place");
             link.Click += (_, _) =>
             {
                 SelectSearch(searchHits.ToList().IndexOf(hit));

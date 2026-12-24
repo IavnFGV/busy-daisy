@@ -10,6 +10,7 @@ import stat
 import numpy as np
 
 from segment import RATE
+from words import say
 
 
 AUDIO = {'.wav', '.mp3', '.m4a', '.aac', '.flac', '.ogg', '.opus', '.wma', '.aiff', '.amr'}
@@ -23,7 +24,7 @@ LONGEST_GAP = 600 * RATE  # With an unknown duration.
 AWAY = 0x1000 | 0x40000 | 0x400000
 BLOCK = RATE // 2
 REPARSE = 0x400
-PATH_MESSAGE = 'Укажите полный путь к файлу на этом компьютере.'
+PATH_MESSAGE = say('Укажите полный путь к файлу на этом компьютере.', 'Give the full path to a file on this computer.')
 
 
 class MediaError(OSError):
@@ -42,7 +43,7 @@ def local_attributes(path, *, strict=False):
                 raise ctypes.WinError()
         else:
             if attrs & AWAY:
-                raise MediaError('offline', 'Файл хранится только в облаке. Сначала скачайте его на этот компьютер.')
+                raise MediaError('offline', say('Файл хранится только в облаке. Сначала скачайте его на этот компьютер.', 'The file is only in the cloud. Download it to this computer first.'))
             return attrs
 
 
@@ -101,7 +102,7 @@ def identify(value):
     if not path.is_absolute() or (os.name == 'nt' and (not path.drive.endswith(':') or ':' in value[2:])):
         raise MediaError('bad_arguments', PATH_MESSAGE)
     if path.suffix.lower() not in EXTENSIONS:
-        raise MediaError('format', 'Этот формат файла не поддерживается.')
+        raise MediaError('format', say('Этот формат файла не поддерживается.', 'This file format is not supported.'))
     try:
         path = Path(os.path.abspath(path))
         path = windows_path(path) if os.name == 'nt' else path.resolve(strict=True)
@@ -109,15 +110,15 @@ def identify(value):
     except MediaError:
         raise
     except FileNotFoundError as error:
-        raise MediaError('missing', 'Файл не найден. Укажите, где он находится.') from error
+        raise MediaError('missing', say('Файл не найден. Укажите, где он находится.', 'The file was not found. Show where it is.')) from error
     except (OSError, RuntimeError) as error:
-        raise MediaError('unreadable', 'Не удалось прочитать файл. Проверьте доступ к нему.') from error
+        raise MediaError('unreadable', say('Не удалось прочитать файл. Проверьте доступ к нему.', 'Could not read the file. Check that you have access to it.')) from error
     if getattr(info, 'st_file_attributes', 0) & AWAY:
-        raise MediaError('offline', 'Файл хранится только в облаке. Сначала скачайте его на этот компьютер.')
+        raise MediaError('offline', say('Файл хранится только в облаке. Сначала скачайте его на этот компьютер.', 'The file is only in the cloud. Download it to this computer first.'))
     if not stat.S_ISREG(info.st_mode):
-        raise MediaError('unreadable', 'Нужен обычный файл.')
+        raise MediaError('unreadable', say('Нужен обычный файл.', 'An ordinary file is needed.'))
     if path.suffix.lower() not in EXTENSIONS:
-        raise MediaError('format', 'Этот формат файла не поддерживается.')
+        raise MediaError('format', say('Этот формат файла не поддерживается.', 'This file format is not supported.'))
     return dict(path=str(path), size=info.st_size, mtime_ns=info.st_mtime_ns)
 
 
@@ -125,7 +126,7 @@ def match(saved, found):
     if saved.get('size') is None and saved.get('mtime_ns') is None:
         return found  # Moved from Video Descriptor while the file was away: nothing to compare with.
     if any(saved[key] != found[key] for key in ('size', 'mtime_ns')):
-        raise MediaError('different_file', 'Размер или время изменения отличаются. Укажите исходный файл.')
+        raise MediaError('different_file', say('Размер или время изменения отличаются. Укажите исходный файл.', 'The size or the time of change differs. Locate the original file.'))
     return found
 
 
@@ -143,7 +144,7 @@ def hold_source(source):
     open_file.restype = ctypes.c_void_p
     handle = open_file('\\\\?\\' + path, 0x80000000, 1, None, 3, 0x00100000, None)
     if handle == ctypes.c_void_p(-1).value:
-        raise MediaError('unreadable', 'Не удалось открыть файл для чтения. Возможно, его меняет другая программа.')
+        raise MediaError('unreadable', say('Не удалось открыть файл для чтения. Возможно, его меняет другая программа.', 'Could not open the file for reading. Another program may be changing it.'))
     try:
         match(source, identify(path))
         yield
@@ -168,7 +169,7 @@ def frames_of(container, stream):
             bad, any_frame = 0, True
             yield from frames
     if bad and not any_frame:
-        raise MediaError('codec', 'Не удалось прочитать звук. Возможно, файл повреждён.')
+        raise MediaError('codec', say('Не удалось прочитать звук. Возможно, файл повреждён.', 'Could not read the sound. The file may be damaged.'))
 
 
 def samples_of(container, stream, duration):
@@ -216,7 +217,7 @@ def normalized(parts):
                 yield pending[:BLOCK]
                 pending = pending[BLOCK:]
     except av.FFmpegError as error:
-        raise MediaError('codec', 'Не удалось дочитать звук. Возможно, файл повреждён.') from error
+        raise MediaError('codec', say('Не удалось дочитать звук. Возможно, файл повреждён.', 'Could not read the sound to the end. The file may be damaged.')) from error
     if len(pending):
         yield pending
 
@@ -229,13 +230,13 @@ def open_sound(path):
         container = av.open(str(path),
                             options={'protocol_whitelist': 'file', 'format_whitelist': CONTAINERS})
     except (av.FFmpegError, OSError, ValueError) as error:
-        raise MediaError('codec', 'Не удалось прочитать файл. Возможно, он повреждён или внутри другой формат.') from error
+        raise MediaError('codec', say('Не удалось прочитать файл. Возможно, он повреждён или внутри другой формат.', 'Could not read the file. It may be damaged or have another format inside.')) from error
     with container:
         if not container.streams.audio:
-            raise MediaError('no_audio', 'В файле нет звуковой дорожки.')
+            raise MediaError('no_audio', say('В файле нет звуковой дорожки.', 'The file has no sound track.'))
         stream = container.streams.audio[0]
         if stream.codec_context is None:
-            raise MediaError('codec', 'Звук в файле записан незнакомым способом.')
+            raise MediaError('codec', say('Звук в файле записан незнакомым способом.', 'The sound in the file is recorded in an unknown way.'))
         if container.format.name == 'aac':
             duration = None  # Bare AAC does not store it, and the guess is far off.
         elif container.duration:
@@ -253,4 +254,4 @@ def media_kind(source):
             with av.open(source['path'], options={'protocol_whitelist': 'file', 'format_whitelist': CONTAINERS}) as container:
                 return 'video' if container.streams.video else 'audio'
         except (av.FFmpegError, OSError, ValueError) as error:
-            raise MediaError('codec', 'Не удалось прочитать файл. Возможно, он повреждён.') from error
+            raise MediaError('codec', say('Не удалось прочитать файл. Возможно, он повреждён.', 'Could not read the file. It may be damaged.')) from error

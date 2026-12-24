@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
-        Title="Звонок — Ромашка" Width="452" Height="632" MinWidth="404" MinHeight="380"
+        Title="{garden:Say 'Звонок — Ромашка', 'Call — Busy Daisy'}" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
         FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True">
@@ -32,31 +32,31 @@
                 <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
                     <garden:FlowerSign x:Name="HeaderSign" BloomOnHover="True" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
-                             VerticalAlignment="Center" AutomationProperties.Name="Идёт запись"/>
+                             VerticalAlignment="Center" AutomationProperties.Name="{garden:Say 'Идёт запись', 'Recording in progress'}"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
                                Margin="14,0,10,0" Typography.NumeralAlignment="Tabular"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
                         <Button x:Name="StopButton" MinHeight="36" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
-                        <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
-                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
+                        <Button x:Name="AgainButton" Click="PrepareAgain" Content="{garden:Say 'Новая запись', 'New recording'}" Margin="0,0,4,0"/>
+                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="{garden:Say 'Настройки', 'Settings'}" AutomationProperties.Name="{garden:Say 'Настройки', 'Settings'}">
                             <Grid Width="18" Height="22">
                                 <garden:MenuIconView Icon="settings" Width="18" Height="22"/>
                                 <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
                                          VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
-                        <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="Написать разработчику"
-                                AutomationProperties.Name="Написать разработчику">
+                        <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="{garden:Say 'Написать разработчику', 'Write to the developer'}"
+                                AutomationProperties.Name="{garden:Say 'Написать разработчику', 'Write to the developer'}">
                             <garden:MenuIconView Icon="write" Width="18" Height="22"/>
                         </Button>
-                        <Button x:Name="FoldButton" Click="ToggleBar" ToolTip="Свернуть в полосу"
-                                AutomationProperties.Name="Свернуть в полосу">
+                        <Button x:Name="FoldButton" Click="ToggleBar" ToolTip="{garden:Say 'Свернуть в полосу', 'Fold into a bar'}"
+                                AutomationProperties.Name="{garden:Say 'Свернуть в полосу', 'Fold into a bar'}">
                             <Path x:Name="FoldIcon" Style="{StaticResource Icon}" Data="M0,6 L6,0 12,6" RenderTransformOrigin="0.5,0.5"/>
                         </Button>
-                        <Button x:Name="HideButton" Click="MinimizeWindow" ToolTip="Свернуть окно" AutomationProperties.Name="Свернуть окно">
+                        <Button x:Name="HideButton" Click="MinimizeWindow" ToolTip="{garden:Say 'Свернуть окно', 'Minimize the window'}" AutomationProperties.Name="{garden:Say 'Свернуть окно', 'Minimize the window'}">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
-                        <Button Click="CloseWindow" ToolTip="Закрыть" AutomationProperties.Name="Закрыть">
+                        <Button Click="CloseWindow" ToolTip="{garden:Say 'Закрыть', 'Close'}" AutomationProperties.Name="{garden:Say 'Закрыть', 'Close'}">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
@@ -77,9 +77,9 @@
                 <StackPanel Grid.Row="1">
                     <Border x:Name="Problems" Background="{DynamicResource WarningTint}" Padding="14,8">
                         <DockPanel>
-                            <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="Сообщить" FontSize="13"
+                            <Button x:Name="TellButton" DockPanel.Dock="Right" Click="OpenFeedback" Content="{garden:Say 'Сообщить', 'Report'}" FontSize="13"
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                            <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="Включить" FontSize="13"
+                            <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="{garden:Say 'Включить', 'Turn on'}" FontSize="13"
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
                             <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
                                        AutomationProperties.LiveSetting="Assertive"/>
@@ -89,39 +89,39 @@
                 </StackPanel>
 
                 <DockPanel x:Name="Setup" Grid.Row="2" Margin="14">
-                    <Button x:Name="StartButton" DockPanel.Dock="Bottom" Click="Start" Content="Начать запись" MinHeight="44"
+                    <Button x:Name="StartButton" DockPanel.Dock="Bottom" Click="Start" Content="{garden:Say 'Начать запись', 'Start recording'}" MinHeight="44"
                             Style="{StaticResource Primary}" Margin="0,12,0,0" KeyboardNavigation.TabIndex="1"/>
-                    <TextBlock DockPanel.Dock="Bottom" Text="Перед записью предупредите всех участников звонка."
+                    <TextBlock DockPanel.Dock="Bottom" Text="{garden:Say 'Перед записью предупредите всех участников звонка.', 'Warn everyone on the call before you record.'}"
                                FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                     <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-10,0" Padding="0,0,10,0"
                                   KeyboardNavigation.TabIndex="0">
                         <StackPanel>
-                            <TextBlock Text="Новая запись" FontSize="20" FontWeight="SemiBold"/>
+                            <TextBlock Text="{garden:Say 'Новая запись', 'New recording'}" FontSize="20" FontWeight="SemiBold"/>
                             <WrapPanel x:Name="CallsPanel" Margin="-10,2,0,8">
-                                <Button Click="OpenCalls" Content="Все записи" Style="{StaticResource Quiet}"/>
+                                <Button Click="OpenCalls" Content="{garden:Say 'Все записи', 'All recordings'}" Style="{StaticResource Quiet}"/>
                             </WrapPanel>
                             <DockPanel Margin="0,0,0,4">
                                 <local:SoundRing x:Name="SetupMicRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource Others}"/>
-                                <TextBlock Text="Я, микрофон" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{garden:Say 'Я, микрофон', 'Me, microphone'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                             </DockPanel>
-                            <ComboBox x:Name="MicBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Я, микрофон"/>
+                            <ComboBox x:Name="MicBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="{garden:Say 'Я, микрофон', 'Me, microphone'}"/>
                             <DockPanel Margin="0,14,0,4">
                                 <local:SoundRing x:Name="SetupSystemRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
-                                <TextBlock Text="Собеседники, звук компьютера" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                                <TextBlock Text="{garden:Say 'Собеседники, звук компьютера', 'Others, computer sound'}" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
-                            <ComboBox x:Name="SystemBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Собеседники, звук компьютера"/>
-                            <Button Click="RefreshDevices" Content="Обновить устройства" Style="{StaticResource Quiet}"
+                            <ComboBox x:Name="SystemBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="{garden:Say 'Собеседники, звук компьютера', 'Others, computer sound'}"/>
+                            <Button Click="RefreshDevices" Content="{garden:Say 'Обновить устройства', 'Refresh devices'}" Style="{StaticResource Quiet}"
                                     HorizontalAlignment="Left" Margin="-10,6,0,0"/>
                             <TextBlock x:Name="DeviceWarning" Foreground="{DynamicResource Warning}" TextWrapping="Wrap" Margin="0,6,0,0"/>
                             <StackPanel x:Name="MinutesSetup">
-                                <TextBlock Text="Протокол" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,4"/>
-                                <ComboBox x:Name="MinutesBox" SelectionChanged="MinutesChosen" AutomationProperties.Name="Протокол"/>
+                                <TextBlock Text="{garden:Say 'Протокол', 'Minutes'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,8,0,4"/>
+                                <ComboBox x:Name="MinutesBox" SelectionChanged="MinutesChosen" AutomationProperties.Name="{garden:Say 'Протокол', 'Minutes'}"/>
                                 <CheckBox x:Name="ConsentBox" Margin="0,10,0,0" Click="ConsentChanged">
                                     <TextBlock x:Name="ConsentText" TextWrapping="Wrap"/>
                                 </CheckBox>
                                 <TextBlock x:Name="MinutesNote" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"
                                            Margin="0,6,0,0"/>
-                                <Button x:Name="ConnectButton" Click="OpenMinutesSettings" Content="Подключить модель"
+                                <Button x:Name="ConnectButton" Click="OpenMinutesSettings" Content="{garden:Say 'Подключить модель', 'Connect a model'}"
                                         Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,0,0,0"/>
                             </StackPanel>
                         </StackPanel>
@@ -151,12 +151,12 @@
                                                          Cut="{DynamicResource MicCut}"/>
                                     </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
-                                        <TextBlock Text="Я" FontWeight="SemiBold"/>
+                                        <TextBlock Text="{garden:Say 'Я', 'Me'}" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="MicState" FontSize="13" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
                                     <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
-                                        <TextBlock Text="Собеседники" FontWeight="SemiBold" TextAlignment="Right"/>
+                                        <TextBlock Text="{garden:Say 'Собеседники', 'Others'}" FontWeight="SemiBold" TextAlignment="Right"/>
                                         <TextBlock x:Name="SystemState" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
@@ -197,10 +197,10 @@
                     <DockPanel MinHeight="36">
                         <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                             <Button x:Name="VersionButton" Click="OpenUpdates" Style="{StaticResource Quiet}"/>
-                            <Button x:Name="AllRecordsButton" Click="OpenCalls" Content="Все записи" Style="{StaticResource Quiet}"/>
-                            <Button x:Name="UndoButton" Click="Undo" Content="Отменить" ToolTip="Ctrl+Z" Style="{StaticResource Quiet}"/>
-                            <Button x:Name="FolderButton" Click="OpenFolder" Content="Папка" Style="{StaticResource Quiet}"/>
-                            <Button x:Name="CopyButton" Click="CopyAll" Content="Скопировать" Style="{StaticResource Quiet}"/>
+                            <Button x:Name="AllRecordsButton" Click="OpenCalls" Content="{garden:Say 'Все записи', 'All recordings'}" Style="{StaticResource Quiet}"/>
+                            <Button x:Name="UndoButton" Click="Undo" Content="{garden:Say 'Отменить', 'Undo'}" ToolTip="Ctrl+Z" Style="{StaticResource Quiet}"/>
+                            <Button x:Name="FolderButton" Click="OpenFolder" Content="{garden:Say 'Папка', 'Folder'}" Style="{StaticResource Quiet}"/>
+                            <Button x:Name="CopyButton" Click="CopyAll" Content="{garden:Say 'Скопировать', 'Copy'}" Style="{StaticResource Quiet}"/>
                         </StackPanel>
                         <TextBlock x:Name="StatusText" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"

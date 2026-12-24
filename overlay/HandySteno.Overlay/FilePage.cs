@@ -21,14 +21,14 @@ internal sealed class FilePage : UserControl
     private readonly TextBlock stage = new() { FontSize = 17, FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 18, 0, 0) };
     private readonly TextBlock detail = new() { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StackPanel heard = new() { Margin = new Thickness(0, 22, 0, 8), MaxWidth = 620 };
-    private readonly Button read = new() { Content = "Читать готовое", Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(16, 0, 16, 0) };
+    private readonly Button read = new() { Content = Speech.Of("Читать готовое", "Read what is ready"), Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(16, 0, 16, 0) };
     private readonly Button action = new() { Margin = new Thickness(4, 0, 4, 0) };
-    private readonly Button find = new() { Content = "Указать файл", Margin = new Thickness(4, 0, 4, 0) };
+    private readonly Button find = new() { Content = Speech.Of("Указать файл", "Locate the file"), Margin = new Thickness(4, 0, 4, 0) };
     private readonly Grid ring = new() { Width = SignSize, Height = SignSize, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly LoadingPanel loading = new()
     {
         Visibility = Visibility.Collapsed, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Center,
-        Hint = "Модели загружаются один раз, следующие файлы пойдут сразу.",
+        Hint = Speech.Of("Модели загружаются один раз, следующие файлы пойдут сразу.", "The models load once, the next files will start at once."),
     };
     // The author wants the ring at once, without a pause before it.
     private const double LoadingDelayS = 0;
@@ -196,7 +196,7 @@ internal sealed class FilePage : UserControl
         finishing = true;
         HideRing();
         percent.Text = "";
-        stage.Text = "Готово";
+        stage.Text = Speech.Of("Готово", "Done");
         detail.Text = "";
         foreach (var button in new[] { read, action, find }) button.Visibility = Visibility.Collapsed;
         sign.State = new RaySignState { Count = 72, Speakers = speakers, Gather = true };

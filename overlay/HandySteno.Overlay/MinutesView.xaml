@@ -1,27 +1,28 @@
 <UserControl x:Class="HandySteno.Overlay.MinutesView"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
              xmlns:local="clr-namespace:HandySteno.Overlay">
     <Grid>
         <DockPanel>
             <Border x:Name="Deleted" DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" CornerRadius="9" Padding="10,0,0,0"
                     Margin="20,4,20,10" Visibility="Collapsed">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Click="Restore" Content="Вернуть" FontSize="13"/>
-                    <TextBlock Text="Пункт удалён" FontSize="13" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
+                    <Button DockPanel.Dock="Right" Click="Restore" Content="{garden:Say 'Вернуть', 'Bring back'}" FontSize="13"/>
+                    <TextBlock Text="{garden:Say 'Пункт удалён', 'The item was deleted'}" FontSize="13" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
             </Border>
             <Border x:Name="Order" DockPanel.Dock="Top" Width="200" HorizontalAlignment="Left" Margin="28,10,14,0" Padding="3" CornerRadius="9"
                     Background="{DynamicResource Line}" Visibility="Collapsed">
                 <UniformGrid Rows="1">
-                    <RadioButton x:Name="FlowChoice" Content="По ходу" ToolTip="Темы и пункты в том порядке, в каком шёл разговор"
+                    <RadioButton x:Name="FlowChoice" Content="{garden:Say 'По ходу', 'In order'}" ToolTip="{garden:Say 'Темы и пункты в том порядке, в каком шёл разговор', 'Topics and items in the order of the conversation'}"
                                  Style="{StaticResource Choice}" FontSize="13" Checked="OrderChosen"/>
-                    <RadioButton x:Name="KindChoice" Content="По видам" ToolTip="Отдельно вопросы, поручения и решения"
+                    <RadioButton x:Name="KindChoice" Content="{garden:Say 'По видам', 'By kind'}" ToolTip="{garden:Say 'Отдельно вопросы, поручения и решения', 'Questions, tasks and decisions separately'}"
                                  Style="{StaticResource Choice}" FontSize="13" Checked="OrderChosen"/>
                 </UniformGrid>
             </Border>
             <ScrollViewer x:Name="Scroll" VerticalScrollBarVisibility="Auto" Focusable="True" Padding="18,20,14,24"
-                          FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="Протокол">
+                          FocusVisualStyle="{StaticResource Focus}" AutomationProperties.Name="{garden:Say 'Протокол', 'Minutes'}">
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <!-- Who and when must not be far from what. -->

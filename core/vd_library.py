@@ -7,6 +7,7 @@ import os
 from pathlib import Path
 
 from file_audio import MediaError, local_attributes
+from words import say
 
 
 VIDEO_EXTENSIONS = {
@@ -26,7 +27,7 @@ class _Cloud(_Bad):
     """The file is only in the cloud: reading it would download it."""
 
 
-CLOUD = 'Файл только в облаке'
+CLOUD = say('Файл только в облаке', 'The file is only in the cloud')
 
 
 def _local(path):
@@ -230,13 +231,13 @@ def _manifest_record(workspace, folder, folder_name, titles, jobs):
         raise
     except _Bad as error:
         if not manifest_path.exists():
-            raise _Bad('Нет файла manifest.json') from error
-        raise _Bad('Не удалось прочитать manifest.json') from error
+            raise _Bad(say('Нет файла manifest.json', 'The file manifest.json is missing')) from error
+        raise _Bad(say('Не удалось прочитать manifest.json', 'Could not read manifest.json')) from error
     if not isinstance(manifest, dict):
-        raise _Bad('Файл manifest.json записан неверно')
+        raise _Bad(say('Файл manifest.json записан неверно', 'The file manifest.json is written wrongly'))
     raw_video = manifest.get('video')
     if not isinstance(raw_video, str) or not raw_video.strip():
-        raise _Bad('В manifest.json не указан исходный файл')
+        raise _Bad(say('В manifest.json не указан исходный файл', 'manifest.json does not name the original file'))
     source = str(_resolve_path(workspace, raw_video))
     job = _find_job(folder_name, manifest, source, jobs)
     duration = manifest.get('processed_duration')
@@ -290,7 +291,7 @@ def list_records(workspace):
         try:
             record, source_key, derived = _manifest_record(ws, folder, entry.name, titles, jobs)
         except _Bad as bad:
-            message = str(bad) or 'Не удалось прочитать запись'
+            message = str(bad) or say('Не удалось прочитать запись', 'Could not read the recording')
             errors.append({
                 'id': entry.name,
                 'title': None,
@@ -358,7 +359,7 @@ def _first_text(folder, names):
         except _Cloud as cloud:
             return None, str(cloud)
         except _Bad:
-            return None, f'Не удалось прочитать {name}'
+            return None, say(f'Не удалось прочитать {name}', f'Could not read {name}')
     return None, None
 
 
@@ -373,15 +374,15 @@ def read_record(workspace, record_id):
         'article': None,
     }
     if not workspace or not _safe_id(record_id):
-        result['error'] = 'Запись не найдена'
+        result['error'] = say('Запись не найдена', 'The recording was not found')
         return result
     folder = Path(workspace) / 'output' / record_id
     try:
         if not folder.is_dir():
-            result['error'] = 'Запись не найдена'
+            result['error'] = say('Запись не найдена', 'The recording was not found')
             return result
     except OSError:
-        result['error'] = 'Запись не найдена'
+        result['error'] = say('Запись не найдена', 'The recording was not found')
         return result
     errors = []
     speech_path = folder / 'speech.json'
@@ -407,7 +408,7 @@ def read_record(workspace, record_id):
             errors.append(str(cloud))
             segments, speaker_names, hidden = [], {}, []
         except _Bad:
-            errors.append('Не удалось прочитать speech.json')
+            errors.append(say('Не удалось прочитать speech.json', 'Could not read speech.json'))
             segments, speaker_names, hidden = [], {}, []
     elif transcript_path.is_file():
         default_speaker = 'unknown'
@@ -420,7 +421,7 @@ def read_record(workspace, record_id):
             errors.append(str(cloud))
             segments = []
         except _Bad:
-            errors.append('Не удалось прочитать transcript.json')
+            errors.append(say('Не удалось прочитать transcript.json', 'Could not read transcript.json'))
             segments = []
     edits_path = folder / 'transcript-edits.json'
     if edits_path.is_file():
@@ -440,7 +441,7 @@ def read_record(workspace, record_id):
         except _Cloud as cloud:
             errors.append(str(cloud))
         except _Bad:
-            errors.append('Не удалось прочитать transcript-edits.json')
+            errors.append(say('Не удалось прочитать transcript-edits.json', 'Could not read transcript-edits.json'))
     notes, note_error = _first_text(folder, NOTES_NAMES)
     if note_error:
         errors.append(note_error)
@@ -465,9 +466,9 @@ def list_projects(workspace):
             return []
         data = _read_json(path)
     except (_Bad, OSError):
-        return [{'id': None, 'title': None, 'parts': [], 'error': 'Не удалось прочитать projects.json'}]
+        return [{'id': None, 'title': None, 'parts': [], 'error': say('Не удалось прочитать projects.json', 'Could not read projects.json')}]
     if not isinstance(data, dict) or not isinstance(data.get('projects'), list):
-        return [{'id': None, 'title': None, 'parts': [], 'error': 'Файл projects.json записан неверно'}]
+        return [{'id': None, 'title': None, 'parts': [], 'error': say('Файл projects.json записан неверно', 'The file projects.json is written wrongly')}]
     source_to_id = {}
     for record in list_records(ws):
         if not record.get('error') and record.get('source'):
@@ -475,13 +476,13 @@ def list_projects(workspace):
     projects = []
     for item in data['projects']:
         if not isinstance(item, dict):
-            projects.append({'id': None, 'title': None, 'parts': [], 'error': 'Проект записан неверно'})
+            projects.append({'id': None, 'title': None, 'parts': [], 'error': say('Проект записан неверно', 'The project is written wrongly')})
             continue
         parts = []
         raw_parts = item.get('parts')
         if not isinstance(raw_parts, list):
             projects.append({'id': item.get('id'), 'title': item.get('title'), 'parts': [],
-                             'error': 'В проекте не указаны части'})
+                             'error': say('В проекте не указаны части', 'The project names no parts')})
             continue
         for part in raw_parts:
             video = part.get('video') if isinstance(part, dict) else part if isinstance(part, str) else None

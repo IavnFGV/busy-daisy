@@ -2,6 +2,7 @@
 # powershell -File design/shots-records.ps1 [-Python путь\python.exe] [-Themes dark]
 param([string]$Python, [string[]]$Themes = @('light', 'dark'))
 $ErrorActionPreference = 'Stop'
+$env:HANDY_STENO_LANG = 'ru' # Снимки README русские, какой бы ни была Windows.
 $root = Split-Path $PSScriptRoot
 $out = Join-Path $PSScriptRoot 'screens'
 # Путь виден на снимке настроек, поэтому в нём не должно быть имени пользователя.

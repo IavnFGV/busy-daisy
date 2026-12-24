@@ -54,9 +54,9 @@ public partial class FileBar : UserControl
         ActionButton.Content = FileText.Name(action);
         Show(ActionButton, action != FileAction.None);
         Show(FindButton, action != FileAction.Find && FileText.CanFind(work));
-        OpenButton.Content = work.State == "done" ? "Открыть" : "Открыть готовое";
+        OpenButton.Content = work.State == "done" ? Speech.Of("Открыть", "Open") : Speech.Of("Открыть готовое", "Open what is ready");
         OpenButton.IsEnabled = !client.Busy;
-        OpenButton.ToolTip = client.Busy ? "Можно будет после звонка" : null;
+        OpenButton.ToolTip = client.Busy ? Speech.Of("Можно будет после звонка", "You can do this after the call") : null;
         ToolTipService.SetShowOnDisabled(OpenButton, true);
         Show(OpenButton, !shown);
         Show(CloseButton, !work.Active);
@@ -125,7 +125,7 @@ public partial class FileBar : UserControl
             case FileAction.Stop: run(() => desk.StopAsync(call, Environment.TickCount64)); break;
             case FileAction.Continue: run(() => desk.ContinueAsync(call, Environment.TickCount64, Native.GetDoubleClickTime())); break;
             case FileAction.Find:
-                if (FilePicker.Pick(Window.GetWindow(place)!, "Где теперь исходный файл") is { } path) run(() => desk.FindAsync(call, path));
+                if (FilePicker.Pick(Window.GetWindow(place)!, Speech.Of("Где теперь исходный файл", "Where is the original file now")) is { } path) run(() => desk.FindAsync(call, path));
                 break;
         }
     }

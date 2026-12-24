@@ -1,3 +1,4 @@
+global using Speech = HandySteno.Client.Speech;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 

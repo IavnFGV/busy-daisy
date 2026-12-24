@@ -21,17 +21,17 @@ internal static class WorkStageText
 
     public static string Status(string job, WorkJob? work, bool textDone, double? left) => work?.State switch
     {
-        "done" => "готово",
-        "skipped" when work.Reason == "silence" => "не нужно: речи нет",
-        "skipped" => "не нужно",
-        "failed" => "не удалось",
+        "done" => Speech.Of("готово", "done"),
+        "skipped" when work.Reason == "silence" => Speech.Of("не нужно: речи нет", "not needed: no speech"),
+        "skipped" => Speech.Of("не нужно", "not needed"),
+        "failed" => Speech.Of("не удалось", "failed"),
         "working" => Position(work) + FileText.Left(left),
-        _ => job == "speakers" && !textDone ? "после текста" : "ждёт",
+        _ => job == "speakers" && !textDone ? Speech.Of("после текста", "after the text") : Speech.Of("ждёт", "waiting"),
     };
 
     private static string Position(WorkJob work) => work.AtS is { } at
-        ? (work.DurationS is { } duration ? $"{MinutesText.Time(at)} из {MinutesText.Time(duration)}" : MinutesText.Time(at)) + " · "
-        : "идёт · ";
+        ? (work.DurationS is { } duration ? Speech.Of($"{MinutesText.Time(at)} из {MinutesText.Time(duration)}", $"{MinutesText.Time(at)} of {MinutesText.Time(duration)}") : MinutesText.Time(at)) + " · "
+        : Speech.Of("идёт · ", "going on · ");
 
     public static double Share(WorkJob? work) => work switch
     {

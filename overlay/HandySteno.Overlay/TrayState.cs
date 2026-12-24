@@ -12,23 +12,23 @@ internal sealed record TrayState(bool Recording, string Tip, string Record, Tray
     /// <param name="phase">Idle while the window offers a new recording, whatever was recorded before.</param>
     /// <param name="lost">The core cannot be told anything.</param>
     /// <param name="recording">Sound is being written, also when the core is lost but still alive.</param>
-    public const string Idle = "Ромашка: запись не идёт";
+    public static string Idle => Speech.Of("Ромашка: запись не идёт", "Busy Daisy: not recording");
 
     public static TrayState Describe(Phase phase, bool lost, bool recording, bool canStart, bool closing)
     {
         var saving = phase == Phase.Saving && !lost || closing && recording;
         var (record, action) = phase switch
         {
-            _ when saving => ("Сохраняем запись…", TrayAction.None),
-            Phase.SaveFailed => ("Ошибка сохранения", TrayAction.None),
-            _ when recording => ("Остановить запись", lost ? TrayAction.None : TrayAction.Stop),
-            Phase.Done when !lost => ("Новая запись", closing ? TrayAction.None : TrayAction.Prepare),
-            _ => ("Начать запись", canStart && !lost && !closing ? TrayAction.Start : TrayAction.None),
+            _ when saving => (Speech.Of("Сохраняем запись…", "Saving the recording…"), TrayAction.None),
+            Phase.SaveFailed => (Speech.Of("Ошибка сохранения", "Could not save"), TrayAction.None),
+            _ when recording => (Speech.Of("Остановить запись", "Stop recording"), lost ? TrayAction.None : TrayAction.Stop),
+            Phase.Done when !lost => (Speech.Of("Новая запись", "New recording"), closing ? TrayAction.None : TrayAction.Prepare),
+            _ => (Speech.Of("Начать запись", "Start recording"), canStart && !lost && !closing ? TrayAction.Start : TrayAction.None),
         };
-        var tip = saving ? "Ромашка: сохраняем запись" : recording ? "Ромашка: идёт запись"
-            : lost && !closing ? "Ромашка: обработка остановилась" : Idle;
+        var tip = saving ? Speech.Of("Ромашка: сохраняем запись", "Busy Daisy: saving the recording") : recording ? Speech.Of("Ромашка: идёт запись", "Busy Daisy: recording")
+            : lost && !closing ? Speech.Of("Ромашка: обработка остановилась", "Busy Daisy: processing has stopped") : Idle;
         return new(recording, tip, record, action,
-            recording && !closing ? "Остановить запись и выйти" : "Выйти")
+            recording && !closing ? Speech.Of("Остановить запись и выйти", "Stop recording and exit") : Speech.Of("Выйти", "Exit"))
         { MenuRecord = phase == Phase.Idle && !recording && !lost && !closing ? TrayAction.Prepare : action };
     }
 }

@@ -13,7 +13,7 @@ public sealed record Device(string Id, string Name)
 public sealed record Notice(string Code, string Level, string Message);
 /// <summary>A call the core finished from its journal after a crash. Title is null when the user never named it.</summary>
 public sealed record RecoveredCall(string Id, string? Title);
-public sealed record Speaker(int Id, string Name, int Count);
+public sealed record Speaker(int Id, [property: JsonConverter(typeof(NameOnWire))] string Name, int Count);
 /// <summary>One model being loaded: waiting, loading, ready or failed. Total is 0 when steps are unknown.</summary>
 public sealed record Stage(string Id, string State, int Done, int Total);
 
@@ -87,13 +87,13 @@ public sealed record MinutesRequest(string Provider, bool Consent, string? Addre
 
 /// <summary>A topic, question, decision or action. It points to the word of the turn where it was said.</summary>
 public sealed record MinuteItem(
-    string Id, string Kind, string Text, int? Utterance, int? Offset, int? Speaker, string? Label,
+    string Id, string Kind, string Text, int? Utterance, int? Offset, int? Speaker, [property: JsonConverter(typeof(NameOnWire))] string? Label,
     MinuteOwner? Owner, string? Due, MinuteAnswer? Answer, MinutePlace? Cancelled, string? Summary = null)
 {
     public bool Open => Kind == "question" && Answer == null;
 }
 
-public sealed record MinuteOwner(int? Speaker, string Label);
+public sealed record MinuteOwner(int? Speaker, [property: JsonConverter(typeof(NameOnWire))] string Label);
 public sealed record MinuteAnswer(string Text);
 public sealed record MinutePlace(int? Utterance);
 
@@ -232,7 +232,7 @@ public sealed record FileError(string Code, string Message);
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
 public sealed record Part(
-    int Offset, double Start, double? End, string Text, int? Speaker, string Label, string? Certainty,
+    int Offset, double Start, double? End, string Text, int? Speaker, [property: JsonConverter(typeof(NameOnWire))] string Label, string? Certainty,
     string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete);
 
 /// <summary>One bubble of the conversation: a phrase, or a piece of it said by one person.</summary>

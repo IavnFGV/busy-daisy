@@ -2,14 +2,14 @@
 ; Python and the libraries are inside. The models are not: the program downloads them itself.
 [Setup]
 AppId={{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}
-AppName=Ромашка
+AppName={cm:Program}
 AppVersion={#Version}
-AppVerName=Ромашка {#Version}
+AppVerName={cm:Program} {#Version}
 AppPublisher=IavnFGV
 VersionInfoDescription=HandySteno {#Version}
 DefaultDirName={localappdata}\Programs\HandySteno
 DisableProgramGroupPage=yes
-DefaultGroupName=Ромашка
+DefaultGroupName={cm:Program}
 ; The old group had the old name.
 UsePreviousGroup=no
 PrivilegesRequired=lowest
@@ -25,9 +25,11 @@ Compression=lzma2/max
 LZMAUseSeparateProcess=yes
 SolidCompression=yes
 WizardStyle=modern
+; The language of Windows; an update keeps the one chosen before.
+ShowLanguageDialog=no
 SetupIconFile={#Payload}\app\app.ico
 UninstallDisplayIcon={app}\app\HandySteno.exe
-UninstallDisplayName=Ромашка
+UninstallDisplayName={cm:Program}
 SetupLogging=yes
 ; Windows' own "close the applications" would also offer to close an editor or a browser.
 CloseApplications=no
@@ -35,9 +37,30 @@ RestartApplications=no
 
 [Languages]
 Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
+Name: "en"; MessagesFile: "compiler:Default.isl"
+
+[CustomMessages]
+ru.Program=Ромашка
+en.Program=Busy Daisy
+ru.Desktop=Ярлык на рабочем столе
+en.Desktop=Desktop shortcut
+ru.Demo=Ромашка, показ на выдуманном звонке
+en.Demo=Busy Daisy, demo with an invented call
+ru.Launch=Запустить Ромашку
+en.Launch=Start Busy Daisy
+ru.Unknown=Не удалось проверить, запущена ли Ромашка. Закройте её и повторите.
+en.Unknown=Could not check whether Busy Daisy is running. Close it and try again.
+ru.Running=Ромашка ещё работает. Закройте её и повторите. Файлы не изменены.
+en.Running=Busy Daisy is still running. Close it and try again. No files were changed.
+ru.Close=Сейчас работает:%n%n%1%nЗакрыть и продолжить?%n%nЕсли идёт звонок, запись остановится и сохранится. На это даётся минута.
+en.Close=Running now:%n%n%1%nClose and continue?%n%nIf a call is going on, the recording stops and is saved. This takes up to a minute.
+ru.Source=В этой папке лежит исходный код. Выберите другую.
+en.Source=This folder holds the source code. Choose another one.
+ru.Models=Удалить и скачанные модели? Это около гигабайта.%n%nЗаписи звонков останутся в любом случае.
+en.Models=Delete the downloaded models too? They take about a gigabyte.%n%nRecordings of calls stay in any case.
 
 [Tasks]
-Name: "desktopicon"; Description: "Ярлык на рабочем столе"; Flags: unchecked
+Name: "desktopicon"; Description: "{cm:Desktop}"; Flags: unchecked
 
 [InstallDelete]
 ; Files that the new version no longer has, such as the key for feedback, must not stay.
@@ -59,12 +82,12 @@ Source: "processes.ps1"; Flags: dontcopy
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Ромашка"; Filename: "{app}\app\HandySteno.exe"
-Name: "{group}\Ромашка, показ на выдуманном звонке"; Filename: "{app}\app\HandySteno.exe"; Parameters: "--demo"
-Name: "{autodesktop}\Ромашка"; Filename: "{app}\app\HandySteno.exe"; Tasks: desktopicon
+Name: "{group}\{cm:Program}"; Filename: "{app}\app\HandySteno.exe"
+Name: "{group}\{cm:Demo}"; Filename: "{app}\app\HandySteno.exe"; Parameters: "--demo"
+Name: "{autodesktop}\{cm:Program}"; Filename: "{app}\app\HandySteno.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app\HandySteno.exe"; Description: "Запустить Ромашку"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\app\HandySteno.exe"; Description: "{cm:Launch}"; Flags: postinstall nowait skipifsilent
 Filename: "{app}\app\HandySteno.exe"; Parameters: "{code:RelaunchArguments}"; Flags: nowait runascurrentuser; Check: Relaunch
 
 [UninstallDelete]
@@ -99,20 +122,18 @@ var
 begin
   Result := '';
   if not DirExists(ExpandConstant('{app}')) then exit;
-  Result := 'Не удалось проверить, запущена ли Ромашка. Закройте её и повторите.';
+  Result := CustomMessage('Unknown');
   if not Processes(Script, '', Code) then exit;
   if Code = 0 then begin
     Result := '';
     exit;
   end;
   if Code <> 64 then exit;
-  Result := 'Ромашка ещё работает. Закройте её и повторите. Файлы не изменены.';
+  Result := CustomMessage('Running');
   LoadStringFromFile(ExpandConstant('{tmp}\running.txt.names'), Names);
   Log('Running: ' + String(Names));
   if Silent then exit; { Nobody was asked, so nothing may be stopped. }
-  if MsgBox('Сейчас работает:' + #13#10#13#10 + String(Names) + #13#10 +
-    'Закрыть и продолжить?' + #13#10#13#10 +
-    'Если идёт звонок, запись остановится и сохранится. На это даётся минута.',
+  if MsgBox(FmtMessage(CustomMessage('Close'), [String(Names)]),
     mbConfirmation, MB_YESNO or MB_DEFBUTTON2) <> IDYES then exit;
   if Processes(Script, ' -Stop', Code) and (Code = 0) then Result := '';
 end;
@@ -120,7 +141,7 @@ end;
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
   if DirExists(ExpandConstant('{app}\.git')) then begin
-    Result := 'В этой папке лежит исходный код. Выберите другую.';
+    Result := CustomMessage('Source');
     exit;
   end;
   { The new script, also when an older version is being replaced. }
@@ -144,7 +165,6 @@ begin
   if (CurUninstallStep <> usPostUninstall) or UninstallSilent then exit;
   { Another copy of the program may use the same models, so the person decides. }
   Models := ExpandConstant('{localappdata}\HandySteno\models');
-  if DirExists(Models) and (MsgBox('Удалить и скачанные модели? Это около гигабайта.' + #13#10#13#10 +
-    'Записи звонков останутся в любом случае.', mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
+  if DirExists(Models) and (MsgBox(CustomMessage('Models'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
     DelTree(Models, True, True, True);
 end;

@@ -6,10 +6,10 @@ internal static class SoundState
     public static bool Audible(double peak) => Loudness(peak) > 0.1;
 
     public static string Describe(bool? recording, bool muted, bool quietMic, TimeSpan sinceHeard, string? doubt = null) =>
-        recording == false ? "не записывается" :
-        doubt == "heard" ? "похоже, включён" :
-        doubt != null ? "состояние неизвестно" :
-        muted ? "микрофон выключен" :
-        quietMic ? "проверьте микрофон" :
-        sinceHeard >= TimeSpan.FromSeconds(3) ? "тихо" : "слышно";
+        recording == false ? Speech.Of("не записывается", "not recorded") :
+        doubt == "heard" ? Speech.Of("похоже, включён", "seems to be on") :
+        doubt != null ? Speech.Of("состояние неизвестно", "state unknown") :
+        muted ? Speech.Of("микрофон выключен", "microphone off") :
+        quietMic ? Speech.Of("проверьте микрофон", "check the microphone") :
+        sinceHeard >= TimeSpan.FromSeconds(3) ? Speech.Of("тихо", "quiet") : Speech.Of("слышно", "sound");
 }

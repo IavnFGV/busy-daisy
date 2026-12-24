@@ -20,6 +20,7 @@ import urllib.error
 import urllib.request
 
 from settings import load_settings, personal_settings
+from words import say
 
 ROOT = Path(__file__).resolve().parent.parent
 REQUIREMENTS = ROOT / 'requirements.txt'
@@ -69,9 +70,9 @@ class NoForeignAuthorization(urllib.request.HTTPRedirectHandler):
 class Report:
     """Steps for a person in a console, or JSON lines for the window."""
 
-    TEXT = {'libraries': 'Ставим библиотеки', 'compress': 'Сжимаем модель, это займёт несколько минут',
-            'check': 'Проверяем. Первый раз на новом компьютере это бывает долго',
-            'tool': 'Ставим временный инструмент для модели собеседников', 'convert': 'Готовим модель собеседников'}
+    TEXT = {'libraries': say('Ставим библиотеки', 'Installing the libraries'), 'compress': say('Сжимаем модель, это займёт несколько минут', 'Compressing the model, this takes a few minutes'),
+            'check': say('Проверяем. Первый раз на новом компьютере это бывает долго', 'Checking. The first time on a new computer may take long'),
+            'tool': say('Ставим временный инструмент для модели собеседников', 'Installing a temporary tool for the speaker model'), 'convert': say('Готовим модель собеседников', 'Preparing the speaker model')}
 
     def __init__(self, as_json):
         self.as_json = as_json
@@ -85,7 +86,7 @@ class Report:
         if self.as_json:
             print(json.dumps(dict(step=step, done=done, total=total)), flush=True)
         elif step == 'download':
-            print(f'\rСкачиваем: {done >> 20} из {total >> 20} МБ ', end='\n' if done == total else '', flush=True)
+            print(say(f'\rСкачиваем: {done >> 20} из {total >> 20} МБ ', f'\rDownloading: {done >> 20} of {total >> 20} MB '), end='\n' if done == total else '', flush=True)
         else:
             print(self.TEXT[step], flush=True)
 
@@ -93,7 +94,7 @@ class Report:
         if self.as_json:
             print(json.dumps(dict(ok=error is None, error=error)), flush=True)
         else:
-            print(f'\n{error or "Готово."}')
+            print(say(f'\n{error or "Готово."}', f'\n{error or "Done."}'))
 
 
 def digest(path):
@@ -130,19 +131,19 @@ def download(source, name, target, size, expected, progress, token=None):
                         progress(min(done, size))
         except urllib.error.HTTPError as error:
             if error.code in (401, 403):
-                raise SetupError('Hugging Face не дал доступ: нужен ключ и согласие с условиями модели.') from None
+                raise SetupError(say('Hugging Face не дал доступ: нужен ключ и согласие с условиями модели.', 'Hugging Face gave no access: a key and accepting the terms of the model are needed.')) from None
             if error.code in (404, 410):
                 revisions.pop(0)
                 if not revisions:
-                    raise SetupError('Файла модели больше нет на Hugging Face. Нужна новая версия Ромашки: '
-                                     'проверьте обновления или напишите нам.') from None
+                    raise SetupError(say('Файла модели больше нет на Hugging Face. Нужна новая версия Ромашки: '
+                                     'проверьте обновления или напишите нам.', 'The model file is no longer on Hugging Face. A new version of Busy Daisy is needed: check for updates or write to us.')) from None
                 continue
-            reason = f'Hugging Face ответил ошибкой {error.code}.'
+            reason = say(f'Hugging Face ответил ошибкой {error.code}.', f'Hugging Face answered with error {error.code}.')
         except (OSError, http.client.HTTPException) as error:
             if part.exists() and shutil.disk_usage(part.parent).free < 1 << 20:
-                raise SetupError('На диске кончилось место.') from error
+                raise SetupError(say('На диске кончилось место.', 'The disk is full.')) from error
             cause = getattr(error, 'reason', error)
-            reason = ('Не удалось проверить сертификат Hugging Face: мешает антивирус, прокси или неверная дата.'
+            reason = (say('Не удалось проверить сертификат Hugging Face: мешает антивирус, прокси или неверная дата.', 'Could not check the certificate of Hugging Face: an antivirus, a proxy or a wrong date is in the way.')
                       if isinstance(cause, ssl.SSLCertVerificationError) else '')
         if part.exists() and part.stat().st_size > before:
             failures = 0
@@ -150,10 +151,10 @@ def download(source, name, target, size, expected, progress, token=None):
             time.sleep(failures)
             failures += 1
     if not part.exists() or part.stat().st_size < size:
-        raise SetupError(f'{reason or "Связь прервалась."} Попробуйте ещё раз, загрузка продолжится с того же места.')
+        raise SetupError(say(f'{reason or "Связь прервалась."} Попробуйте ещё раз, загрузка продолжится с того же места.', f'{reason or "The connection broke."} Try again, the download goes on from the same place.'))
     if digest(part) != expected:
         part.unlink()
-        raise SetupError('Файл скачался с ошибкой. Попробуйте ещё раз.')
+        raise SetupError(say('Файл скачался с ошибкой. Попробуйте ещё раз.', 'The file was downloaded with an error. Try again.'))
     part.replace(target)
 
 
@@ -175,7 +176,7 @@ def run(command, problem):
     code = subprocess.run([str(part) for part in command], cwd=ROOT, stdin=subprocess.DEVNULL, stdout=sys.stderr).returncode
     if code:
         # A crash in a library says nothing by itself.
-        print(f'{problem} Код {code & 0xFFFFFFFF:#x}', file=sys.stderr, flush=True)
+        print(say(f'{problem} Код {code & 0xFFFFFFFF:#x}', f'{problem} Code {code & 0xFFFFFFFF:#x}'), file=sys.stderr, flush=True)
         raise SetupError(problem)
 
 
@@ -188,7 +189,7 @@ def libraries(report):
     if LIBRARIES.exists() and LIBRARIES.read_text() == state:
         return
     report('libraries')
-    problem = 'Библиотеки не поставились, причина написана выше.'
+    problem = say('Библиотеки не поставились, причина написана выше.', 'The libraries were not installed, the reason is written above.')
     run(own('-m', 'ensurepip', '--upgrade'), problem)
     run(own('-m', 'pip', 'install', '--disable-pip-version-check', '--no-warn-script-location', '-r', REQUIREMENTS), problem)
     LIBRARIES.write_text(state)
@@ -220,15 +221,15 @@ def models(folder, report):
         here = sum(path.stat().st_size for path in folder.glob('parakeet/encoder-model*'))
         need = sum(size for size, _ in ENCODER.values()) + SPARE - here
         if shutil.disk_usage(folder).free < need:
-            raise SetupError(f'На диске {folder.drive} нужно ещё {need / (1 << 30):.1f} ГБ. Потом останется занято меньше 1.')
+            raise SetupError(say(f'На диске {folder.drive} нужно ещё {need / (1 << 30):.1f} ГБ. Потом останется занято меньше 1.', f'Disk {folder.drive} needs {need / (1 << 30):.1f} GB more. In the end less than 1 stays in use.'))
     download_all(wanted, report)
     if not encoder.exists():
         report('compress')
-        run(own(Path(__file__), '--compress'), 'Модель не удалось сжать. Попробуйте ещё раз.')
+        run(own(Path(__file__), '--compress'), say('Модель не удалось сжать. Попробуйте ещё раз.', 'Could not compress the model. Try again.'))
     for name in ENCODER:
         (folder / 'parakeet' / name).unlink(missing_ok=True)
     report('check')
-    run(own(Path(__file__), '--self-test'), 'Модели скачаны, но не запустились на этом компьютере.')
+    run(own(Path(__file__), '--self-test'), say('Модели скачаны, но не запустились на этом компьютере.', 'The models are downloaded but did not start on this computer.'))
     (folder / 'ready').write_text(models_state())
 
 
@@ -254,7 +255,7 @@ def self_test(settings):
     GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']).probabilities(silence)
     model = Parakeet(settings)
     model.decode(silence, 0)
-    print('Распознавание считает', model.device)
+    print(say('Распознавание считает', 'Transcribing runs on'), model.device)
 
 
 def speakers(folder, report):
@@ -262,25 +263,25 @@ def speakers(folder, report):
         return
     token = os.environ.pop('HF_TOKEN', '').strip()
     if not token:
-        print('Модель, которая различает собеседников, бесплатная, но её авторы просят войти на Hugging Face.\n'
+        print(say('Модель, которая различает собеседников, бесплатная, но её авторы просят войти на Hugging Face.\n'
               '1. Примите условия: https://huggingface.co/pyannote/speaker-diarization-community-1\n'
               '2. Создайте ключ с правом чтения: https://huggingface.co/settings/tokens\n'
-              'Ключ нужен один раз и никуда не сохраняется.', file=sys.stderr)
-        token = getpass.getpass('Ключ (при вставке не виден): ').strip()
+              'Ключ нужен один раз и никуда не сохраняется.', 'The model that tells speakers apart is free, but its authors ask you to sign in to Hugging Face.\n1. Accept the terms: https://huggingface.co/pyannote/speaker-diarization-community-1\n2. Create a key with the right to read: https://huggingface.co/settings/tokens\nThe key is needed once and is not saved anywhere.'), file=sys.stderr)
+        token = getpass.getpass(say('Ключ (при вставке не виден): ', 'Key (not shown when pasted): ')).strip()
     source, tool, made = folder / 'speakers-source', folder / 'speakers-tool', folder / 'speakers-new'
     download_all([(COMMUNITY, name, source / name, *file) for name, file in SPEAKERS.items()], report, token)
     # The converter needs other versions of the same libraries, so it lives apart and is removed afterwards.
     report('tool')
-    run(own('-m', 'venv', '--clear', tool), 'Не удалось подготовить инструмент для модели собеседников.')
+    run(own('-m', 'venv', '--clear', tool), say('Не удалось подготовить инструмент для модели собеседников.', 'Could not prepare the tool for the speaker model.'))
     python = tool / 'Scripts' / 'python.exe'
     run([python, '-X', 'utf8', '-m', 'pip', 'install', '--disable-pip-version-check', '--extra-index-url',
          'https://download.pytorch.org/whl/cpu', 'torch==2.14.1+cpu', 'torchaudio==2.11.0', 'pyannote.audio==4.0.7'],
-        'Инструмент для модели собеседников не скачался. Попробуйте ещё раз.')
+        say('Инструмент для модели собеседников не скачался. Попробуйте ещё раз.', 'The tool for the speaker model was not downloaded. Try again.'))
     report('convert')
     shutil.rmtree(made, ignore_errors=True)
     run([python, '-X', 'utf8', '-B', ROOT / 'core' / 'prepare_diarization.py', source, made, '--export',
          '--openvino-packages', Path(sys.executable).parent / 'Lib' / 'site-packages'],
-        'Модель собеседников не подготовилась. Остальное работает.')
+        say('Модель собеседников не подготовилась. Остальное работает.', 'The speaker model was not prepared. Everything else works.'))
     made.replace(folder / 'speakers')
     shutil.rmtree(tool, ignore_errors=True)
     shutil.rmtree(source, ignore_errors=True)
@@ -299,7 +300,7 @@ def prepare(args, folder, report):
         try:
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
-            raise SetupError('Модели уже готовит другая копия программы.') from None
+            raise SetupError(say('Модели уже готовит другая копия программы.', 'Another copy of the program is already preparing the models.')) from None
         models(folder, report)
         if args.speakers:
             speakers(folder, report)
@@ -332,7 +333,7 @@ def main():
         report.end(str(error))
         return 1
     except OSError as error:
-        report.end(f'Не удалось записать на диск ({type(error).__name__}).')
+        report.end(say(f'Не удалось записать на диск ({type(error).__name__}).', f'Could not write to the disk ({type(error).__name__}).'))
         return 1
     report.end()
     return 0

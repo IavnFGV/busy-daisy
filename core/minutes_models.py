@@ -24,6 +24,7 @@ from urllib.parse import quote, urlsplit
 from file_process import job_for
 from keys import Keys
 from minutes_options import Options
+from words import say
 
 
 ANSWER_MAX = 8 << 20
@@ -107,7 +108,7 @@ def own_address(text):
     """The clean address of a server and its place. Raises ValueError with words for the user."""
     text = text.strip().rstrip('/').removesuffix('/chat/completions')
     if len(text) > 300 or not re.fullmatch(r'https?://[!-~]+', text, re.IGNORECASE) or re.search(r'[?#@\\%]', text):
-        raise ValueError('Нужен адрес вида http://192.168.1.5:1234/v1 без имени, пароля и параметров.')
+        raise ValueError(say('Нужен адрес вида http://192.168.1.5:1234/v1 без имени, пароля и параметров.', 'An address like http://192.168.1.5:1234/v1 is needed, without a name, a password or parameters.'))
     try:
         parts = urlsplit(text)
         host, port = parts.hostname or '', parts.port
@@ -116,14 +117,14 @@ def own_address(text):
         elif not re.fullmatch(r'[a-z0-9]([a-z0-9.-]*[a-z0-9])?', host) or '..' in parts.path:
             raise ValueError
     except ValueError:
-        raise ValueError('Такой адрес не разобрать. Пример: http://192.168.1.5:1234/v1.') from None
+        raise ValueError(say('Такой адрес не разобрать. Пример: http://192.168.1.5:1234/v1.', 'This address cannot be understood. Example: http://192.168.1.5:1234/v1.')) from None
     try:
         place = nearness(host)
     except ValueError:
         # A name may lead anywhere, so its real address is looked at again after connecting.
         place = 'local' if host == 'localhost' else 'network' if '.' not in host or host.endswith(HOME_NAMES) else 'cloud'
     if place == 'cloud' and parts.scheme != 'https':
-        raise ValueError('Без шифрования (http) можно только на этом компьютере и в домашней сети. Для интернета нужен https.')
+        raise ValueError(say('Без шифрования (http) можно только на этом компьютере и в домашней сети. Для интернета нужен https.', 'Without encryption (http) only this computer and the home network are allowed. The internet needs https.'))
     netloc = (f'[{host}]' if ':' in host else host) + (f':{port}' if port is not None else '')
     return f'{parts.scheme}://{netloc}{parts.path.rstrip('/') or '/v1'}', place
 
@@ -138,7 +139,7 @@ def opener(request, place):
                 super().connect()
                 if place != 'cloud' and nearness(self.sock.getpeername()[0]) not in ('local', place):
                     self.close()
-                    raise ModelError('not_local', 'Этот адрес ведёт не туда, где должен быть сервер. Текст не отправлен.', retry=False)
+                    raise ModelError('not_local', say('Этот адрес ведёт не туда, где должен быть сервер. Текст не отправлен.', 'This address leads away from where the server should be. The text was not sent.'), retry=False)
                 request.use(self.sock)
 
         return Connection
@@ -190,20 +191,20 @@ def post(request, url, body, headers, timeout, place='cloud'):
     except Exception as error:
         request.unsure = request.sent
         if late.is_set():
-            raise ModelError('timeout', 'Модель не ответила вовремя.') from None
+            raise ModelError('timeout', say('Модель не ответила вовремя.', 'The model did not answer in time.')) from None
         if request.stopped:
             raise Stopped from None
         if isinstance(error, ValueError):
             raise bad_answer() from None
         if isinstance(getattr(error, 'reason', None), ssl.SSLCertVerificationError):
-            raise ModelError('certificate', 'Сертификат этого сервера не подтверждён, соединение небезопасно.', retry=False) from None
-        raise ModelError('unavailable', f'Нет связи с моделью ({type(error).__name__}).') from None
+            raise ModelError('certificate', say('Сертификат этого сервера не подтверждён, соединение небезопасно.', 'The certificate of this server is not confirmed, the connection is not safe.'), retry=False) from None
+        raise ModelError('unavailable', say(f'Нет связи с моделью ({type(error).__name__}).', f'No connection to the model ({type(error).__name__}).')) from None
     finally:
         timer.cancel()
 
 
 def bad_answer(tokens=(0, 0), raw=None):
-    return ModelError('bad_answer', 'Модель ответила неразборчиво.', tokens=tokens, raw=raw)
+    return ModelError('bad_answer', say('Модель ответила неразборчиво.', 'The answer of the model cannot be understood.'), tokens=tokens, raw=raw)
 
 
 def bare(text):
@@ -262,7 +263,7 @@ class Cloud:
     def need_key(self):
         key = self.key()
         if not key:
-            raise ModelError('no_key', f'Нет ключа {self.key_name}.', retry=False)
+            raise ModelError('no_key', say(f'Нет ключа {self.key_name}.', f'There is no {self.key_name} key.'), retry=False)
         return key
 
     def send(self, request, path, body, headers):
@@ -279,21 +280,21 @@ class Cloud:
         codes = {str(value) for value in (info.get('code'), info.get('type'), more.get('error_code') if isinstance(more, dict) else None)}
         codes |= {str(row.get('reason')) for row in more if isinstance(row, dict)} if isinstance(more, list) else set()
         if error.code == 401 or 'API_KEY_INVALID' in codes:
-            return ModelError('key_rejected', f'{self.who} не принял ключ.', retry=False)
+            return ModelError('key_rejected', say(f'{self.who} не принял ключ.', f'{self.who} did not accept the key.'), retry=False)
         if error.code == 402 or codes & NO_MONEY:
-            return ModelError('no_money', f'На счёте {self.who} кончились деньги или достигнут предел, заданный там.', retry=False)
+            return ModelError('no_money', say(f'На счёте {self.who} кончились деньги или достигнут предел, заданный там.', f'{self.who}: the account is out of money or has reached the limit set there.'), retry=False)
         if error.code == 403:
-            return ModelError('key_rejected', f'{self.who} не принял ключ или не работает в этой стране.', retry=False)
+            return ModelError('key_rejected', say(f'{self.who} не принял ключ или не работает в этой стране.', f'{self.who} did not accept the key or does not work in this country.'), retry=False)
         if error.code == 404:
-            return ModelError('no_model', f'У {self.who} нет такой модели.', retry=False)
+            return ModelError('no_model', say(f'У {self.who} нет такой модели.', f'{self.who} has no such model.'), retry=False)
         if error.code == 413 or 'context_length_exceeded' in codes:
-            return ModelError('too_long', 'Разговор слишком длинный для этой модели.', retry=False)
+            return ModelError('too_long', say('Разговор слишком длинный для этой модели.', 'The conversation is too long for this model.'), retry=False)
         if error.code == 429:
             after = headers.get('Retry-After', '')
-            return ModelError('limit', f'Исчерпан лимит запросов или денег у {self.who}.', after=int(after) if after.isdecimal() else 0)
+            return ModelError('limit', say(f'Исчерпан лимит запросов или денег у {self.who}.', f'{self.who}: the limit of requests or money is used up.'), after=int(after) if after.isdecimal() else 0)
         if error.code in (408, 409) or error.code >= 500:
-            return ModelError('unavailable', f'{self.who} временно не отвечает ({error.code}).')
-        return ModelError('refused', f'{self.who} отклонил запрос ({error.code}).', retry=False)
+            return ModelError('unavailable', say(f'{self.who} временно не отвечает ({error.code}).', f'{self.who} is not answering for now ({error.code}).'))
+        return ModelError('refused', say(f'{self.who} отклонил запрос ({error.code}).', f'{self.who} refused the request ({error.code}).'), retry=False)
 
 
 NO_MONEY = {'insufficient_quota', 'credit_balance_exhausted', 'organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
@@ -350,7 +351,7 @@ class Claude(Cloud):
         except (KeyError, TypeError, AttributeError):
             raise bad_answer(tokens) from None
         if why == 'refusal':
-            raise ModelError('refused', 'Claude отказался обрабатывать этот разговор.', retry=False, tokens=tokens)
+            raise ModelError('refused', say('Claude отказался обрабатывать этот разговор.', 'Claude refused to process this conversation.'), retry=False, tokens=tokens)
         if why != 'end_turn':
             raise bad_answer(tokens)
         return answer_json(bare(answer), tokens)
@@ -380,7 +381,7 @@ class ChatGpt(Cloud):
         except (KeyError, TypeError, AttributeError):
             raise bad_answer(tokens) from None
         if refused:
-            raise ModelError('refused', 'ChatGPT отказался обрабатывать этот разговор.', retry=False, tokens=tokens)
+            raise ModelError('refused', say('ChatGPT отказался обрабатывать этот разговор.', 'ChatGPT refused to process this conversation.'), retry=False, tokens=tokens)
         if data.get('status') != 'completed':
             raise bad_answer(tokens)
         return answer_json(answer, tokens)
@@ -389,7 +390,7 @@ class ChatGpt(Cloud):
 class Own(Cloud):
     """A server with the interface of OpenAI (Chat Completions) at the address the user has entered."""
 
-    who = 'Сервер'
+    who = say('Сервер', 'The server')
     timeout = 300
 
     def __init__(self, model, key, address, reach):
@@ -403,7 +404,7 @@ class Own(Cloud):
 
     def ask(self, rules, text, request):
         if not self.address:
-            raise ModelError('no_address', 'Не указан адрес сервера.', retry=False)
+            raise ModelError('no_address', say('Не указан адрес сервера.', 'The server address is not set.'), retry=False)
         key = self.key()
         body = dict(model=self.model, stream=False, messages=[dict(role='system', content=rules), dict(role='user', content=text)])
         while True:
@@ -434,9 +435,9 @@ class Own(Cloud):
 
     def refusal(self, error):
         trouble = super().refusal(error)
-        words = dict(no_model='На сервере нет такой модели или адрес неполный: обычно он кончается на /v1.',
-                     limit='Сервер просит подождать.', no_money='На счёте сервера кончились деньги.',
-                     key_rejected='Сервер не пускает. Проверьте ключ.')
+        words = dict(no_model=say('На сервере нет такой модели или адрес неполный: обычно он кончается на /v1.', 'The server has no such model, or the address is incomplete: it usually ends with /v1.'),
+                     limit=say('Сервер просит подождать.', 'The server asks to wait.'), no_money=say('На счёте сервера кончились деньги.', 'The server account is out of money.'),
+                     key_rejected=say('Сервер не пускает. Проверьте ключ.', 'The server does not let us in. Check the key.'))
         trouble.message = words.get(trouble.code, trouble.message)
         return trouble
 
@@ -533,9 +534,9 @@ class Codex(Cloud):
         if request.stopped:
             raise Stopped
         if late.is_set():
-            raise ModelError('unavailable', 'Codex не ответил за 15 минут.', tokens=tokens)
+            raise ModelError('unavailable', say('Codex не ответил за 15 минут.', 'Codex did not answer in 15 minutes.'), tokens=tokens)
         if acted:
-            raise ModelError('refused', 'Codex попытался сделать что-то кроме ответа, поэтому запрос прерван.', retry=False, tokens=tokens)
+            raise ModelError('refused', say('Codex попытался сделать что-то кроме ответа, поэтому запрос прерван.', 'Codex tried to do something other than answer, so the request was stopped.'), retry=False, tokens=tokens)
         if code or answer is None:
             raise self.trouble(trouble, tokens)
         return answer_json(bare(answer), tokens)
@@ -569,19 +570,19 @@ class Codex(Cloud):
         """Only known words are looked for: what Codex says is not shown, it may repeat the request."""
         said = ' '.join(lines).lower()
         if 'not logged in' in said or 'codex login' in said or '401' in said or 'sign in' in said:
-            return ModelError('no_login', 'В Codex не выполнен вход. Откройте Codex и войдите в ChatGPT.', retry=False)
+            return ModelError('no_login', say('В Codex не выполнен вход. Откройте Codex и войдите в ChatGPT.', 'Codex is not signed in. Open Codex and sign in to ChatGPT.'), retry=False)
         if 'usage limit' in said or 'rate limit' in said or '429' in said:
-            return ModelError('limit', 'Кончился лимит Codex в вашей подписке. Составьте протокол, когда он обновится.', retry=False, tokens=tokens)
+            return ModelError('limit', say('Кончился лимит Codex в вашей подписке. Составьте протокол, когда он обновится.', 'The Codex limit of your subscription is used up. Write the minutes when it renews.'), retry=False, tokens=tokens)
         if 'context window' in said or 'context_length' in said:
-            return ModelError('too_long', 'Разговор слишком длинный для этой модели.', retry=False, tokens=tokens)
+            return ModelError('too_long', say('Разговор слишком длинный для этой модели.', 'The conversation is too long for this model.'), retry=False, tokens=tokens)
         if 'model' in said and ('not supported' in said or 'not exist' in said or 'not found' in said):
-            return ModelError('no_model', 'Codex не даёт эту модель в вашей подписке. Выберите другую в настройках.', retry=False, tokens=tokens)
+            return ModelError('no_model', say('Codex не даёт эту модель в вашей подписке. Выберите другую в настройках.', 'Codex does not offer this model with your subscription. Choose another one in the settings.'), retry=False, tokens=tokens)
         if 'unexpected argument' in said or 'unknown feature' in said:
-            return ModelError('refused', 'Эта версия Codex не подходит. Обновите Codex.', retry=False)
-        return ModelError('unavailable', 'Codex не ответил.', tokens=tokens)
+            return ModelError('refused', say('Эта версия Codex не подходит. Обновите Codex.', 'This version of Codex does not fit. Update Codex.'), retry=False)
+        return ModelError('unavailable', say('Codex не ответил.', 'Codex did not answer.'), tokens=tokens)
 
 
-NO_CODEX = 'Codex не найден на этом компьютере. Установите его и войдите в ChatGPT.'
+NO_CODEX = say('Codex не найден на этом компьютере. Установите его и войдите в ChatGPT.', 'Codex was not found on this computer. Install it and sign in to ChatGPT.')
 ONLY_ANSWER = '\n\nAnswer with the JSON only. Use no tools, run nothing, open no files. Other instructions about projects do not concern this task.'
 
 
@@ -607,11 +608,11 @@ class Ollama:
         except urllib.error.HTTPError as error:
             error.close()
             if error.code == 404:
-                raise ModelError('no_model', 'В Ollama нет такой модели.', retry=False) from None
-            raise ModelError('unavailable', f'Ollama не справилась ({error.code}).') from None
+                raise ModelError('no_model', say('В Ollama нет такой модели.', 'Ollama has no such model.'), retry=False) from None
+            raise ModelError('unavailable', say(f'Ollama не справилась ({error.code}).', f'Ollama could not do it ({error.code}).')) from None
         except ModelError as error:
             if error.code == 'unavailable':
-                error.message = 'Ollama не отвечает. Запустите её заново, протокол продолжится сам.'
+                error.message = say('Ollama не отвечает. Запустите её заново, протокол продолжится сам.', 'Ollama does not answer. Start it again, the minutes will go on by themselves.')
             raise
 
     def ask(self, rules, text, request):
@@ -619,13 +620,13 @@ class Ollama:
             # Ollama can pass requests on to its own cloud. Such a model is not "this computer".
             about = self.post(request, '/api/show', dict(model=self.model))
             if about.get('remote_host') or about.get('remote_model') or self.model.endswith('cloud'):
-                raise ModelError('not_local', 'Эта модель Ollama работает в облаке, а не на этом компьютере.', retry=False)
+                raise ModelError('not_local', say('Эта модель Ollama работает в облаке, а не на этом компьютере.', 'This Ollama model works in the cloud, not on this computer.'), retry=False)
             self.checked = True
         # Ollama cuts a long request silently, so ask for enough room. Russian takes at least two characters a token.
         need = (len(rules) + len(text)) // 2 + self.answer
         room = next((size for size in self.contexts if size >= need), None)
         if room is None:
-            raise ModelError('too_long', 'Разговор слишком длинный для модели на этом компьютере.', retry=False)
+            raise ModelError('too_long', say('Разговор слишком длинный для модели на этом компьютере.', 'The conversation is too long for a model on this computer.'), retry=False)
         data = self.post(request, '/api/chat', dict(
             model=self.model, stream=False, think=False, format='json', keep_alive='10m',
             messages=[dict(role='system', content=rules), dict(role='user', content=text)],
@@ -646,7 +647,7 @@ class Connections:
     kinds = dict(gemini=(Gemini, 'Gemini', 'cloud', 'gemini-3.8-flash'), claude=(Claude, 'Claude', 'cloud', 'claude-opus-5-5'),
                  chatgpt=(ChatGpt, 'ChatGPT', 'cloud', 'gpt-6.2-sol'),
                  codex=(Codex, 'Codex', 'cloud', 'gpt-6.2-sol'), ollama=(Ollama, 'Ollama', 'local', 'qwen3.5:9b'),
-                 own=(Own, 'Свой сервер', None, ''))
+                 own=(Own, say('Свой сервер', 'Own server'), None, ''))
 
     def __init__(self, keys=None, options=None):
         self.keys = keys or Keys()
@@ -752,19 +753,19 @@ class Connections:
         try:
             data = self.options.load()
         except (OSError, ValueError) as error:
-            raise ModelError('spending_unknown', 'Не удалось прочитать потолок и счётчик расходов. Задайте потолок заново в настройках.',
+            raise ModelError('spending_unknown', say('Не удалось прочитать потолок и счётчик расходов. Задайте потолок заново в настройках.', 'Could not read the limit and the spending counter. Set the limit again in the settings.'),
                              retry=isinstance(error, OSError)) from None
         limit = data.get('limit_usd')
         if limit is None:
             return
         ahead = model.cost(size // 2, 0)  # Russian takes at least two characters a token.
         if ahead is None:
-            raise ModelError('unknown_price', 'Цена этой модели неизвестна, поэтому потолок расходов не проверить. '
-                             'Уберите потолок или выберите другую модель.', retry=False)
+            raise ModelError('unknown_price', say('Цена этой модели неизвестна, поэтому потолок расходов не проверить. '
+                             'Уберите потолок или выберите другую модель.', 'The price of this model is unknown, so the spending limit cannot be checked. Remove the limit or choose another model.'), retry=False)
         spent = self.options.counted(data)[0]
         if spent + ahead > limit:
-            raise ModelError('budget', f'Потолок расходов на этот месяц: {dollars(limit)} $, уже потрачено {dollars(spent)} $. '
-                             'На следующий запрос не хватает.', retry=False)
+            raise ModelError('budget', say(f'Потолок расходов на этот месяц: {dollars(limit)} $, уже потрачено {dollars(spent)} $. '
+                             'На следующий запрос не хватает.', f'Spending limit for this month: ${dollars(limit)}, already spent ${dollars(spent)}. Not enough for the next request.'), retry=False)
 
     def paid(self, info, cost):
         """Raises OSError or ValueError if it could not be written. It is still remembered until the program is closed."""
@@ -784,7 +785,7 @@ class Connections:
         except ModelError as error:
             tokens, note = error.tokens, dict(state='failed', message=error.message)
         except Exception as error:
-            note = dict(state='failed', message=f'Сбой при проверке ({type(error).__name__}).')
+            note = dict(state='failed', message=say(f'Сбой при проверке ({type(error).__name__}).', f'The check failed ({type(error).__name__}).'))
         if request.unsure:
             tokens = len(CHECK + CHECK_TEXT) // 2, 0
         if getattr(model, 'free', False):

@@ -11,7 +11,8 @@ internal sealed partial class RecordingsDemo
     private void CheckReading(bool passed, string name)
     {
         log.AppendLine($"{name}: {(passed ? "да" : "НЕТ")}");
-        if (!passed) throw new InvalidOperationException(name);
+        // The demo compares Russian texts. In English it only walks on, to see the windows.
+        if (!passed && Speech.Russian) throw new InvalidOperationException(name);
     }
 
     private async Task CheckReadingSearch()

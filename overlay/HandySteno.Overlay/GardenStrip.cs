@@ -335,8 +335,8 @@ public sealed partial class GardenStrip : FrameworkElement
 
     private sealed class GardenPeer(GardenStrip owner) : FrameworkElementAutomationPeer(owner)
     {
-        protected override string GetNameCore() => "Грядка записи";
-        protected override string GetHelpTextCore() => owner.status.Length > 0 ? owner.status : owner.ready ? "Готово" : "Фоновая работа над записью";
+        protected override string GetNameCore() => Speech.Of("Грядка записи", "The garden bed of the recording");
+        protected override string GetHelpTextCore() => owner.status.Length > 0 ? owner.status : owner.ready ? Speech.Of("Готово", "Done") : Speech.Of("Фоновая работа над записью", "Background work on the recording");
     }
 
     private void OpenMenu(Point point, GardenMark? chosen = null)
@@ -390,7 +390,7 @@ public sealed partial class GardenStrip : FrameworkElement
             if (target != null) menu.Items.Add(target);
             foreach (int? speaker in Speakers.Select(s => (int?)s).Append(null))
             {
-                var item = new MenuItem { Header = speaker is int s ? $"Собеседник {s}" : "Новый собеседник",
+                var item = new MenuItem { Header = speaker is int s ? Speech.Of($"Собеседник {s}", $"Speaker {s}") : Speech.Of("Новый собеседник", "New speaker"),
                     Icon = new RaySign { Width = 18, Height = 18, State = new() { Count = 12, Speakers = [new(speaker ?? (Speakers.DefaultIfEmpty(0).Max() + 1), 1)] } } };
                 item.Click += (_, _) =>
                 {

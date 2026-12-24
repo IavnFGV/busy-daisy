@@ -19,11 +19,12 @@ import wave
 import numpy as np
 import psutil
 
-from audio import BLOCK, Clock, EMPTY_PCM, LABEL, TRACKS, WaveOutput, capture
+from audio import BLOCK, Clock, EMPTY_PCM, TRACKS, WaveOutput, capture, shown
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Parakeet
 from segment import OVERLAP, RATE, Piece, Segmenter, stitch
+from words import say
 
 
 MODEL_IDLE_S = 30
@@ -780,7 +781,7 @@ class Session:
         except Exception as error:
             if not self.diar_abort.is_set():
                 self.stage('speakers', 'failed')
-                self.events.put(('speaker_error', f'Диаризация остановилась ({type(error).__name__})'))
+                self.events.put(('speaker_error', say(f'Диаризация остановилась ({type(error).__name__})', f'Telling speakers apart stopped ({type(error).__name__})')))
                 self.fail_diarization()
         finally:
             self.clear_diar_audio()
@@ -1001,7 +1002,7 @@ class Session:
                         self.jobs.offer(track, None)
                     except ModelStalled:
                         if not unavailable:
-                            self.events.put(('error', 'Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.'))
+                            self.events.put(('error', say('Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.', 'The speech detector stopped answering. The rest of the recording is marked as not recognized.')))
                         start = segment.speech_start if segment.speech_start is not None else segment.edge
                         unavailable[track] = (start, segment.seam)
                         self.vad_stalled = True
@@ -1012,7 +1013,7 @@ class Session:
                         unavailable[track] = (start, segment.seam)
                         self.jobs.offer(track, None)
                         del segments[track]
-                        self.failure(f'{LABEL[track]}: VAD остановлен', error)
+                        self.failure(say(f'{shown(track)}: VAD остановлен', f'{shown(track)}: the speech detector stopped'), error)
                 elif track not in unavailable:
                     self.jobs.put(track, Piece('gap', gap.start, EMPTY_PCM, gap.start, gap.end, None))
                 continue
@@ -1029,7 +1030,7 @@ class Session:
                         self.jobs.offer(track, segment.candidate() if samples is not None else None)
                 except ModelStalled:
                     if not unavailable:
-                        self.events.put(('error', 'Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.'))
+                        self.events.put(('error', say('Детектор речи перестал отвечать. Остаток записи отмечен как нераспознанный.', 'The speech detector stopped answering. The rest of the recording is marked as not recognized.')))
                     start = segment.speech_start if segment.speech_start is not None else segment.edge
                     unavailable[track] = (start, segment.seam)
                     self.vad_stalled = True
@@ -1038,7 +1039,7 @@ class Session:
                 except Exception as error:
                     self.jobs.offer(track, None)
                     del segments[track]
-                    self.failure(f'{LABEL[track]}: VAD остановлен', error)
+                    self.failure(say(f'{shown(track)}: VAD остановлен', f'{shown(track)}: the speech detector stopped'), error)
             if samples is None and track in unavailable:
                 start, seam = unavailable[track]
                 if start < tails[track]:
@@ -1118,7 +1119,7 @@ class Session:
             else:
                 try:
                     if model is None or piece.kind == 'unavailable':
-                        raise RuntimeError('модель не загружена')
+                        raise RuntimeError(say('модель не загружена', 'the model is not loaded'))
                     kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
                     current = (candidate.words if candidate is not None and candidate.words is not None else
                                calls.call(model.decode, piece.samples, piece.origin, **kwargs))
@@ -1127,7 +1128,7 @@ class Session:
                         if not current and (piece.seam is None or piece.speech_end > piece.seam):
                             empty[track] += 1
                 except ModelStalled:
-                    self.events.put(('error', 'Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.'))
+                    self.events.put(('error', say('Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.', 'The speech model stopped answering. The rest of the recording is marked as not recognized.')))
                     model = None
                     failed[track] += piece.kind != 'draft'
                     current = []
@@ -1135,7 +1136,7 @@ class Session:
                     if piece.kind != 'draft':
                         failed[track] += 1
                         if model is not None and piece.kind != 'unavailable':
-                            self.failure(f'{LABEL[track]}: сбой распознавания', error)
+                            self.failure(say(f'{shown(track)}: сбой распознавания', f'{shown(track)}: transcribing failed'), error)
                     current = []
             recognition_end = time.perf_counter()
             recognized = bool(current)
@@ -1220,7 +1221,7 @@ class Session:
         try:
             append_transcript(self.folder, [parts])
         except OSError as error:
-            self.failure('Не удалось дописать журнал расшифровки', error, 'journal_error')
+            self.failure(say('Не удалось дописать журнал расшифровки', 'Could not write to the transcript journal'), error, 'journal_error')
         if parts[0]['track'] == 'system':
             self.remember_part_ends(key, parts)
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
@@ -1245,7 +1246,7 @@ class Session:
         except Exception as error:
             self.vad_stalled = isinstance(error, ModelStalled)
             self.stage('speech', 'failed')
-            self.failure('Модель VAD не загрузилась', error)
+            self.failure(say('Модель VAD не загрузилась', 'The speech detector did not load'), error)
         self.stage('text', 'loading')
         try:
             def progress(done, total):
@@ -1256,7 +1257,7 @@ class Session:
             self.stage('text', 'ready')
         except Exception as error:
             self.stage('text', 'failed')
-            self.failure('Parakeet не загрузился', error)
+            self.failure(say('Parakeet не загрузился', 'Parakeet did not load'), error)
         return vad, model
 
     def run_recording(self):
@@ -1266,7 +1267,7 @@ class Session:
                 raise BlockingIOError()
             self.run()
         except Exception as error:
-            self.failure('Сессия остановилась', error)
+            self.failure(say('Сессия остановилась', 'The session stopped'), error)
         finally:
             with self.lock:
                 locks.close()
@@ -1309,9 +1310,9 @@ class Session:
             self.device = getattr(model, 'device', None)
             self.events.put(('models', vad is not None and model is not None))
             analysis = threading.Thread(target=self.process_audio, name='vad', args=(
-                self.analyze, vad, 'Поток VAD остановился', self.jobs.finish))
+                self.analyze, vad, say('Поток VAD остановился', 'The speech detector thread stopped'), self.jobs.finish))
             decoder = threading.Thread(target=self.process_audio, name='asr', args=(
-                self.decode, model, 'Поток распознавания остановился', self.jobs.done))
+                self.decode, model, say('Поток распознавания остановился', 'The transcribing thread stopped'), self.jobs.done))
             for worker in (analysis, decoder):
                 worker.start()
                 started.append(worker)
@@ -1326,7 +1327,7 @@ class Session:
                     poll_at = time.perf_counter() + 1
                 decoder.join(0.10)
         except Exception as error:
-            self.failure('Потоки сессии остановились', error)
+            self.failure(say('Потоки сессии остановились', 'The threads of the session stopped'), error)
         finally:
             self.stop()
             for worker in started:
@@ -1341,7 +1342,7 @@ class Session:
                     quiet = quiet + MODEL_POLL_S if beats == self.diar_progress else 0
                     beats = self.diar_progress
                     if diar.is_alive() and quiet >= (MODEL_IDLE_S if self.diar_loaded else MODEL_LOAD_S):
-                        self.events.put(('speaker_error', 'Модель собеседников перестала отвечать.'))
+                        self.events.put(('speaker_error', say('Модель собеседников перестала отвечать.', 'The speaker model stopped answering.')))
                         self.fail_diarization()
                         self.stage('speakers', 'failed')
                         self.clear_diar_audio()
@@ -1356,7 +1357,7 @@ class Session:
         try:
             self.save_metrics(vad, rows)
         except Exception as error:
-            self.failure('Не удалось сохранить метрики сессии', error, 'metrics_error')
+            self.failure(say('Не удалось сохранить метрики сессии', 'Could not save the metrics of the session'), error, 'metrics_error')
 
     def transcript_rows(self):
         rows = [part for row in sorted(self.results, key=lambda r: (r['start'], r['track']))
@@ -1408,13 +1409,13 @@ class Session:
         except Exception as error:
             if final:
                 self.saved = False
-            reason = {errno.ENOSPC: 'нет места на диске', errno.EACCES: 'нет доступа к папке записи',
-                      errno.EPERM: 'нет доступа к папке записи'}.get(getattr(error, 'errno', None))
+            reason = {errno.ENOSPC: say('нет места на диске', 'no space on the disk'), errno.EACCES: say('нет доступа к папке записи', 'no access to the recording folder'),
+                      errno.EPERM: say('нет доступа к папке записи', 'no access to the recording folder')}.get(getattr(error, 'errno', None))
             if reason:
                 self.errors += 1
-                self.events.put(('save_error', f'Не удалось сохранить расшифровку: {reason}.'))
+                self.events.put(('save_error', say(f'Не удалось сохранить расшифровку: {reason}.', f'Could not save the transcript: {reason}.')))
             else:
-                self.failure('Не удалось сохранить расшифровку', error, 'save_error')
+                self.failure(say('Не удалось сохранить расшифровку', 'Could not save the transcript'), error, 'save_error')
         return rows
 
     def save_metrics(self, vad, rows):

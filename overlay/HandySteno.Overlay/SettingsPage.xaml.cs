@@ -42,9 +42,9 @@ public partial class SettingsPage : UserControl
     private void Draw()
     {
         var folder = client!.Recordings;
-        FolderText.Text = folder?.Folder ?? "Неизвестна: обработка не отвечает.";
+        FolderText.Text = folder?.Folder ?? Speech.Of("Неизвестна: обработка не отвечает.", "Unknown: processing does not answer.");
         ProblemText.Text = failure != "" ? failure
-            : folder is { Cloud: true } ? "Эту папку копирует OneDrive: записи звонков уйдут в облако. Лучше выбрать другую." : "";
+            : folder is { Cloud: true } ? Speech.Of("Эту папку копирует OneDrive: записи звонков уйдут в облако. Лучше выбрать другую.", "OneDrive copies this folder, so recordings of calls would go to the cloud. Better choose another one.") : "";
         ProblemText.Visibility = ProblemText.Text != "" ? Visibility.Visible : Visibility.Collapsed;
         ChooseButton.IsEnabled = OpenButton.IsEnabled = folder != null && !client.CoreLost;
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
@@ -127,8 +127,8 @@ public partial class SettingsPage : UserControl
             if (old.Count > 0)
             {
                 asked = days;
-                DaysText.Text = $"Сразу уйдёт в корзину звук {old.Count} {MinutesText.Plural(old.Count, "звонка", "звонков", "звонков")}, " +
-                                $"{CallsText.Size(old.Sum(call => call.Sound))}. Послушать его потом не получится.";
+                DaysText.Text = Speech.Of($"Сразу уйдёт в корзину звук {old.Count} {MinutesText.Plural(old.Count, "звонка", "звонков", "звонков")}, ", $"The sound of {old.Count} {(old.Count == 1 ? "call" : "calls")} will go to the Recycle Bin at once, ") +
+                                Speech.Of($"{CallsText.Size(old.Sum(call => call.Sound))}. Послушать его потом не получится.", $"{CallsText.Size(old.Sum(call => call.Sound))}. You will not be able to listen to it later.");
                 Draw();
                 DaysNo.Focus();
                 return;
@@ -157,20 +157,20 @@ public partial class SettingsPage : UserControl
     {
         if (preparation is not { Ready: true })
         {
-            SpeakersText.Text = preparation == null ? "Различение собеседников здесь недоступно." : "Сначала скачайте основные модели.";
+            SpeakersText.Text = preparation == null ? Speech.Of("Различение собеседников здесь недоступно.", "Telling speakers apart is not available here.") : Speech.Of("Сначала скачайте основные модели.", "Download the main models first.");
             KeyPanel.Visibility = StopButton.Visibility = Visibility.Collapsed;
             return;
         }
         var (ready, busy) = (preparation.Speakers, preparation.Busy);
-        SpeakersText.Text = ready ? "Включено. Собеседники получают номера, а имена можно вписать во время звонка."
+        SpeakersText.Text = ready ? Speech.Of("Включено. Собеседники получают номера, а имена можно вписать во время звонка.", "On. Speakers get numbers, and you can enter their names during a call.")
             : busy ? preparation.Step switch
             {
-                "download" => $"Скачиваем модель: {PreparationPage.Size(preparation.Done)} из {PreparationPage.Size(preparation.Total)}.",
-                "tool" => "Ставим временный инструмент, около 400 МБ. Несколько минут.",
-                "convert" => "Готовим модель. Осталось немного.",
-                _ => "Начинаем…",
+                "download" => Speech.Of($"Скачиваем модель: {PreparationPage.Size(preparation.Done)} из {PreparationPage.Size(preparation.Total)}.", $"Downloading the model: {PreparationPage.Size(preparation.Done)} of {PreparationPage.Size(preparation.Total)}."),
+                "tool" => Speech.Of("Ставим временный инструмент, около 400 МБ. Несколько минут.", "Installing a temporary tool, about 400 MB. A few minutes."),
+                "convert" => Speech.Of("Готовим модель. Осталось немного.", "Preparing the model. Almost there."),
+                _ => Speech.Of("Начинаем…", "Starting…"),
             }
-            : preparation.Error ?? "Сейчас все, кроме вас, подписаны «Собеседники». Модель бесплатная, но авторы просят войти на Hugging Face.";
+            : preparation.Error ?? Speech.Of("Сейчас все, кроме вас, подписаны «Собеседники». Модель бесплатная, но авторы просят войти на Hugging Face.", "Now everyone but you is labelled “Others”. The model is free, but its authors ask you to sign in to Hugging Face.");
         SpeakersText.SetResourceReference(TextBlock.ForegroundProperty, !ready && !busy && preparation.Error != null ? "Warning" : "Ink");
         KeyPanel.Visibility = ready || busy ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = !ready && busy ? Visibility.Visible : Visibility.Collapsed;
@@ -197,7 +197,7 @@ public partial class SettingsPage : UserControl
 
     private async void Choose(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = "Папка записей" };
+        var dialog = new OpenFolderDialog { Title = Speech.Of("Папка записей", "Recordings folder") };
         if (Directory.Exists(client!.Recordings?.Folder)) dialog.InitialDirectory = client.Recordings.Folder;
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await Save(dialog.FolderName);
     }
@@ -215,7 +215,7 @@ public partial class SettingsPage : UserControl
     private void Open(object sender, RoutedEventArgs e)
     {
         var folder = client!.Recordings?.Folder;
-        failure = Directory.Exists(folder) ? "" : "Папки ещё нет, она появится с первой записью.";
+        failure = Directory.Exists(folder) ? "" : Speech.Of("Папки ещё нет, она появится с первой записью.", "The folder does not exist yet, it appears with the first recording.");
         if (failure == "") Process.Start(new ProcessStartInfo(folder!) { UseShellExecute = true })?.Dispose();
         Draw();
     }

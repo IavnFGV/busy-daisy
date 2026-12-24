@@ -52,11 +52,11 @@ internal static class PlayerPlan
 
     public static readonly double[] Speeds = [1, 1.25, 1.5, 2];
 
-    public const string Recording = "Во время записи звук не играет, чтобы он не попал в запись.";
-    public const string Elsewhere = "Звук этой записи хранится на другом компьютере.";
-    public const string Removed = "Звук удалён по сроку хранения. Текст и время остались.";
-    public const string NoSound = "Звука у этой записи нет. Текст и время остались.";
-    public const string WindowsCannot = "Windows не может проиграть этот файл. Текст и время остаются.";
+    public static string Recording => Speech.Of("Во время записи звук не играет, чтобы он не попал в запись.", "The sound does not play while recording, so that it does not get into the recording.");
+    public static string Elsewhere => Speech.Of("Звук этой записи хранится на другом компьютере.", "The sound of this recording is on another computer.");
+    public static string Removed => Speech.Of("Звук удалён по сроку хранения. Текст и время остались.", "The sound was deleted when its time ran out. The text and the times stay.");
+    public static string NoSound => Speech.Of("Звука у этой записи нет. Текст и время остались.", "This recording has no sound. The text and the times stay.");
+    public static string WindowsCannot => Speech.Of("Windows не может проиграть этот файл. Текст и время остаются.", "Windows cannot play this file. The text and the times stay.");
 
     public static PlayerChoice Choose(PlayerFacts facts)
     {
@@ -76,7 +76,7 @@ internal static class PlayerPlan
     public static double NextSpeed(double speed) => Speeds[(Array.IndexOf(Speeds, speed) + 1) % Speeds.Length];
 
     /// <summary>1×, 1,25×: the way it is said in Russian.</summary>
-    public static string SpeedText(double speed) => speed.ToString("0.##", CultureInfo.GetCultureInfo("ru-RU")) + "×";
+    public static string SpeedText(double speed) => speed.ToString("0.##", CallsText.Local) + "×";
 
     public static double Clamp(double seconds, double length) =>
         Math.Clamp(double.IsFinite(seconds) ? seconds : 0, 0, Math.Max(0, length));
@@ -112,14 +112,14 @@ internal static class PlayerPlan
 
     internal static string SpeakerMenuTitle(int count)
     {
-        if (count == 1) return "Только эта реплика";
-        var noun = count % 100 is >= 11 and <= 14 ? "реплик" : (count % 10) switch
+        if (count == 1) return Speech.Of("Только эта реплика", "Only this phrase");
+        var noun = count % 100 is >= 11 and <= 14 ? Speech.Of("реплик", "phrases") : (count % 10) switch
         {
-            1 => "реплика",
-            2 or 3 or 4 => "реплики",
-            _ => "реплик",
+            1 => Speech.Of("реплика", "phrase"),
+            2 or 3 or 4 => Speech.Of("реплики", "phrases"),
+            _ => Speech.Of("реплик", "phrases"),
         };
-        return $"Эти {count} {noun}";
+        return Speech.Of($"Эти {count} {noun}", $"These {count} {noun}");
     }
 
     public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed

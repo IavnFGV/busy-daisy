@@ -1,8 +1,9 @@
 <Window x:Class="HandySteno.Overlay.VideoWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
         xmlns:local="clr-namespace:HandySteno.Overlay"
-        Title="Видео — Ромашка" Width="720" Height="500" MinWidth="420" MinHeight="300"
+        Title="{garden:Say 'Видео — Ромашка', 'Video — Busy Daisy'}" Width="720" Height="500" MinWidth="420" MinHeight="300"
         Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
         FontFamily="{DynamicResource TextFont}" FontSize="15" UseLayoutRounding="True"
         PreviewKeyDown="Shortcut">
@@ -15,13 +16,13 @@
                 <DockPanel Height="51">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="4,0,8,0" VerticalAlignment="Center"
                                 WindowChrome.IsHitTestVisibleInChrome="True">
-                        <Button Click="MinimizeWindow" ToolTip="Свернуть" AutomationProperties.Name="Свернуть">
+                        <Button Click="MinimizeWindow" ToolTip="{garden:Say 'Свернуть', 'Minimize'}" AutomationProperties.Name="{garden:Say 'Свернуть', 'Minimize'}">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
-                        <Button Click="SwitchSize" ToolTip="Развернуть или вернуть размер" AutomationProperties.Name="Развернуть или вернуть размер">
+                        <Button Click="SwitchSize" ToolTip="{garden:Say 'Развернуть или вернуть размер', 'Maximize or restore'}" AutomationProperties.Name="{garden:Say 'Развернуть или вернуть размер', 'Maximize or restore'}">
                             <Path Style="{StaticResource Icon}" Data="M0,0 H10 V10 H0 Z"/>
                         </Button>
-                        <Button Click="CloseWindow" ToolTip="Закрыть видео" AutomationProperties.Name="Закрыть видео">
+                        <Button Click="CloseWindow" ToolTip="{garden:Say 'Закрыть видео', 'Close the video'}" AutomationProperties.Name="{garden:Say 'Закрыть видео', 'Close the video'}">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
@@ -30,7 +31,7 @@
             </Border>
             <local:PlayerBar x:Name="Player" DockPanel.Dock="Bottom"/>
             <Grid>
-                <Image x:Name="Picture" Stretch="Uniform" AutomationProperties.Name="Картинка записи"/>
+                <Image x:Name="Picture" Stretch="Uniform" AutomationProperties.Name="{garden:Say 'Картинка записи', 'Picture of the recording'}"/>
                 <TextBlock x:Name="Message" HorizontalAlignment="Center" VerticalAlignment="Center" Margin="24"
                            TextWrapping="Wrap" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
             </Grid>

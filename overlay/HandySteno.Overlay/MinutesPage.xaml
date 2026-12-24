@@ -1,31 +1,32 @@
 <UserControl x:Class="HandySteno.Overlay.MinutesPage"
              xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf">
     <ScrollViewer VerticalScrollBarVisibility="Auto" Focusable="False">
         <StackPanel Margin="0,0,12,0">
-            <TextBlock Text="Протокол" FontSize="20" FontWeight="SemiBold"/>
+            <TextBlock Text="{garden:Say 'Протокол', 'Minutes'}" FontSize="20" FontWeight="SemiBold"/>
             <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"
-                       Text="Модель выписывает из разговора темы, вопросы, решения и поручения. Включается для каждого звонка отдельно. Звук с компьютера не уходит."/>
+                       Text="{garden:Say 'Модель выписывает из разговора темы, вопросы, решения и поручения. Включается для каждого звонка отдельно. Звук с компьютера не уходит.', 'A model picks topics, questions, decisions and tasks out of the conversation. You turn it on for each call separately. The sound never leaves the computer.'}"/>
 
-            <TextBlock Text="Подключение" FontWeight="SemiBold" Margin="0,18,0,4"/>
-            <ComboBox x:Name="ProviderBox" SelectionChanged="ProviderChosen" AutomationProperties.Name="Подключение"/>
+            <TextBlock Text="{garden:Say 'Подключение', 'Connection'}" FontWeight="SemiBold" Margin="0,18,0,4"/>
+            <ComboBox x:Name="ProviderBox" SelectionChanged="ProviderChosen" AutomationProperties.Name="{garden:Say 'Подключение', 'Connection'}"/>
             <TextBlock x:Name="AboutText" TextWrapping="Wrap" Margin="0,8,0,0"/>
 
             <StackPanel x:Name="OwnForm">
-                <TextBlock Text="Адрес" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
-                <TextBox x:Name="AddressBox" Style="{StaticResource Field}" TextChanged="OwnEdited" AutomationProperties.Name="Адрес сервера"/>
-                <TextBlock Text="Например, http://192.168.1.5:1234/v1. Без шифрования (http) можно только на этом компьютере и в домашней сети."
+                <TextBlock Text="{garden:Say 'Адрес', 'Address'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <TextBox x:Name="AddressBox" Style="{StaticResource Field}" TextChanged="OwnEdited" AutomationProperties.Name="{garden:Say 'Адрес сервера', 'Server address'}"/>
+                <TextBlock Text="{garden:Say 'Например, http://192.168.1.5:1234/v1. Без шифрования (http) можно только на этом компьютере и в домашней сети.', 'For example, http://192.168.1.5:1234/v1. Without encryption (http) only this computer and the home network are allowed.'}"
                            FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
-                <TextBlock Text="Название модели на сервере" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
-                <TextBox x:Name="ModelBox" Style="{StaticResource Field}" TextChanged="OwnEdited" AutomationProperties.Name="Название модели"/>
+                <TextBlock Text="{garden:Say 'Название модели на сервере', 'Name of the model on the server'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <TextBox x:Name="ModelBox" Style="{StaticResource Field}" TextChanged="OwnEdited" AutomationProperties.Name="{garden:Say 'Название модели', 'Model name'}"/>
                 <WrapPanel Margin="0,10,0,0">
-                    <Button x:Name="OwnSave" Click="SaveOwn" Content="Сохранить сервер" Style="{StaticResource Primary}" MinHeight="44" Padding="14,0"/>
-                    <Button x:Name="OwnForget" Click="ForgetOwn" Content="Убрать сервер" Style="{StaticResource Quiet}" Margin="6,0,0,0"/>
+                    <Button x:Name="OwnSave" Click="SaveOwn" Content="{garden:Say 'Сохранить сервер', 'Save the server'}" Style="{StaticResource Primary}" MinHeight="44" Padding="14,0"/>
+                    <Button x:Name="OwnForget" Click="ForgetOwn" Content="{garden:Say 'Убрать сервер', 'Remove the server'}" Style="{StaticResource Quiet}" Margin="6,0,0,0"/>
                 </WrapPanel>
             </StackPanel>
             <StackPanel x:Name="ModelForm">
-                <TextBlock Text="Модель" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
-                <ComboBox x:Name="ModelsBox" SelectionChanged="ModelChosen" AutomationProperties.Name="Модель"/>
+                <TextBlock Text="{garden:Say 'Модель', 'Model'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <ComboBox x:Name="ModelsBox" SelectionChanged="ModelChosen" AutomationProperties.Name="{garden:Say 'Модель', 'Model'}"/>
             </StackPanel>
 
             <TextBlock x:Name="KeyState" TextWrapping="Wrap" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
@@ -33,46 +34,46 @@
                 <Button x:Name="KeysButton" Click="OpenKeys" Style="{StaticResource Quiet}" HorizontalAlignment="Left" Margin="-10,4,0,0"/>
                 <PasswordBox x:Name="KeyBox" MinHeight="40" Padding="8,0" Margin="0,4,0,0" VerticalContentAlignment="Center"
                              PasswordChanged="Edited" Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
-                             CaretBrush="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="Ключ"/>
+                             CaretBrush="{DynamicResource Ink}" BorderBrush="{DynamicResource Line}" AutomationProperties.Name="{garden:Say 'Ключ', 'Key'}"/>
                 <CheckBox x:Name="PaidBox" Click="Edited" Margin="0,10,0,0">
-                    <TextBlock TextWrapping="Wrap" Text="У проекта с этим ключом включена оплата. С бесплатным ключом Google может использовать текст звонков."/>
+                    <TextBlock TextWrapping="Wrap" Text="{garden:Say 'У проекта с этим ключом включена оплата. С бесплатным ключом Google может использовать текст звонков.', 'Billing is on for the project of this key. With a free key Google may use the text of your calls.'}"/>
                 </CheckBox>
                 <CheckBox x:Name="RememberBox" IsChecked="True" Margin="0,8,0,0">
-                    <TextBlock TextWrapping="Wrap" Text="Запомнить на этом компьютере. Ключ хранится зашифрованным."/>
+                    <TextBlock TextWrapping="Wrap" Text="{garden:Say 'Запомнить на этом компьютере. Ключ хранится зашифрованным.', 'Remember on this computer. The key is stored encrypted.'}"/>
                 </CheckBox>
                 <TextBlock x:Name="KeyWaitsText" FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,10,0,0"/>
-                <Button x:Name="SaveButton" Click="Save" Content="Сохранить ключ" MinHeight="44" HorizontalAlignment="Left" Margin="0,12,0,0"
+                <Button x:Name="SaveButton" Click="Save" Content="{garden:Say 'Сохранить ключ', 'Save the key'}" MinHeight="44" HorizontalAlignment="Left" Margin="0,12,0,0"
                         Style="{StaticResource Primary}" Padding="14,0"/>
             </StackPanel>
             <WrapPanel x:Name="KeyActions" Margin="-10,4,0,0">
                 <Button x:Name="ReplaceButton" Click="Replace" Style="{StaticResource Quiet}"/>
-                <Button x:Name="ForgetButton" Click="Forget" Content="Удалить ключ" Style="{StaticResource Quiet}"/>
+                <Button x:Name="ForgetButton" Click="Forget" Content="{garden:Say 'Удалить ключ', 'Delete the key'}" Style="{StaticResource Quiet}"/>
             </WrapPanel>
             <TextBlock x:Name="ProblemText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}"
                        AutomationProperties.LiveSetting="Assertive"/>
 
-            <Button x:Name="CheckButton" Click="Check" Content="Проверить" HorizontalAlignment="Left" Margin="-10,6,0,0"
-                    ToolTip="Короткий запрос без текста звонка"/>
+            <Button x:Name="CheckButton" Click="Check" Content="{garden:Say 'Проверить', 'Check'}" HorizontalAlignment="Left" Margin="-10,6,0,0"
+                    ToolTip="{garden:Say 'Короткий запрос без текста звонка', 'A short request without the text of a call'}"/>
             <TextBlock x:Name="CheckText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
 
             <StackPanel x:Name="OptionsPanel">
-                <TextBlock Text="Как вести" FontWeight="SemiBold" Margin="0,22,0,4"/>
-                <TextBlock Text="Как часто обновлять" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4"/>
-                <ComboBox x:Name="PaceBox" SelectionChanged="PaceChosen" AutomationProperties.Name="Как часто обновлять"/>
-                <TextBlock Text="Подробность" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
-                <ComboBox x:Name="DetailBox" SelectionChanged="DetailChosen" AutomationProperties.Name="Подробность"/>
+                <TextBlock Text="{garden:Say 'Как вести', 'How to write'}" FontWeight="SemiBold" Margin="0,22,0,4"/>
+                <TextBlock Text="{garden:Say 'Как часто обновлять', 'How often to update'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,4"/>
+                <ComboBox x:Name="PaceBox" SelectionChanged="PaceChosen" AutomationProperties.Name="{garden:Say 'Как часто обновлять', 'How often to update'}"/>
+                <TextBlock Text="{garden:Say 'Подробность', 'Detail'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <ComboBox x:Name="DetailBox" SelectionChanged="DetailChosen" AutomationProperties.Name="{garden:Say 'Подробность', 'Detail'}"/>
 
-                <TextBlock Text="Расходы на облако" FontWeight="SemiBold" Margin="0,22,0,0"/>
+                <TextBlock Text="{garden:Say 'Расходы на облако', 'Cloud spending'}" FontWeight="SemiBold" Margin="0,22,0,0"/>
                 <TextBlock x:Name="MonthText" TextWrapping="Wrap" Margin="0,4,0,0" AutomationProperties.LiveSetting="Polite"/>
-                <TextBlock Text="Потолок в месяц, $" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
+                <TextBlock Text="{garden:Say 'Потолок в месяц, $', 'Monthly limit, $'}" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,10,0,4"/>
                 <DockPanel>
-                    <Button x:Name="LimitForget" DockPanel.Dock="Right" Click="ForgetLimit" Content="Убрать" Style="{StaticResource Quiet}"/>
-                    <Button x:Name="LimitSave" DockPanel.Dock="Right" Click="SaveLimit" Content="Сохранить" Margin="6,0,0,0"/>
-                    <TextBox x:Name="LimitBox" Style="{StaticResource Field}" TextChanged="LimitEdited" AutomationProperties.Name="Потолок в месяц, долларов"/>
+                    <Button x:Name="LimitForget" DockPanel.Dock="Right" Click="ForgetLimit" Content="{garden:Say 'Убрать', 'Remove'}" Style="{StaticResource Quiet}"/>
+                    <Button x:Name="LimitSave" DockPanel.Dock="Right" Click="SaveLimit" Content="{garden:Say 'Сохранить', 'Save'}" Margin="6,0,0,0"/>
+                    <TextBox x:Name="LimitBox" Style="{StaticResource Field}" TextChanged="LimitEdited" AutomationProperties.Name="{garden:Say 'Потолок в месяц, долларов', 'Monthly limit in dollars'}"/>
                 </DockPanel>
                 <TextBlock x:Name="LimitProblem" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Assertive"/>
                 <TextBlock FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                           Text="Когда денег не хватает на следующий запрос, протокол останавливается. Запись и расшифровка идут дальше. Сумма примерная, по ценам из программы: последний ответ может немного выйти за потолок. Точный счёт — в кабинете сервиса. Свой сервер в домашней сети не считается."/>
+                           Text="{garden:Say 'Когда денег не хватает на следующий запрос, протокол останавливается. Запись и расшифровка идут дальше. Сумма примерная, по ценам из программы: последний ответ может немного выйти за потолок. Точный счёт — в кабинете сервиса. Свой сервер в домашней сети не считается.', 'When there is not enough money for the next request, the minutes stop. Recording and transcribing go on. The amount is approximate, by the prices known to the program: the last answer may go slightly over the limit. The exact bill is in your account of the service. Your own server in the home network is not counted.'}"/>
             </StackPanel>
         </StackPanel>
     </ScrollViewer>

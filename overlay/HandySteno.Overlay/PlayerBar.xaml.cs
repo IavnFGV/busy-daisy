@@ -158,20 +158,20 @@ public partial class PlayerBar : UserControl
         Controls.Visibility = Visibility.Visible;
         PlayButton.IsEnabled = choice.Playable;
         SpeedButton.IsEnabled = choice.Playable;
-        PlayButton.ToolTip = choice.Message ?? "Пробел";
+        PlayButton.ToolTip = choice.Message ?? Speech.Of("Пробел", "Space");
         ToolTipService.SetShowOnDisabled(PlayButton, true);
         DrawWho();
         DrawSeams();
         DrawGarden();
         Garden.UseFrames(listening.HasVideo && !client.Project ? client.Frames : null, client.Folder);
         var playing = listening.Playing;
-        PlayText.Text = playing ? "Пауза" : "Слушать";
+        PlayText.Text = playing ? Speech.Of("Пауза", "Pause") : Speech.Of("Слушать", "Listen");
         Glyph.Playing = playing;
         Glyph.SetResourceReference(PlayGlyph.FillProperty, choice.Playable ? "Accent" : "Muted");
         AutomationProperties.SetName(PlayButton, PlayText.Text);
         var speed = PlayerPlan.SpeedText(listening.Speed);
         SpeedButton.Content = speed;
-        AutomationProperties.SetName(SpeedButton, "Скорость " + speed);
+        AutomationProperties.SetName(SpeedButton, Speech.Of("Скорость ", "Speed ") + speed);
         TotalText.Text = CallTime.Format(listening.Length);
         Place();
     }
@@ -205,9 +205,9 @@ public partial class PlayerBar : UserControl
         Glyph.Share = fresh && loud is { State: "working" or "done" } ? WorkStageText.Share(loud) : null;
         var text = Work("text");
         TextSign.Share = text is { State: "working" } ? WorkStageText.Share(text) : null;
-        TextText.Text = text is { State: "working" } ? $"{Math.Round(WorkStageText.Share(text) * 100)} %" : WorkStageText.Pending(text) ? "Ждёт" : "Текст";
+        TextText.Text = text is { State: "working" } ? $"{Math.Round(WorkStageText.Share(text) * 100)} %" : WorkStageText.Pending(text) ? Speech.Of("Ждёт", "Waiting") : Speech.Of("Текст", "Text");
         TextText.Visibility = WhoText.Visibility;
-        TextButton.ToolTip = fresh && text != null ? "Текст: " + WorkStageText.Status("text", text, false, eta.Left("text")) : "Текст: непонятные места, скопировать, сохранить";
+        TextButton.ToolTip = fresh && text != null ? Speech.Of("Текст: ", "Text: ") + WorkStageText.Status("text", text, false, eta.Left("text")) : Speech.Of("Текст: непонятные места, скопировать, сохранить", "Text: unclear places, copy, save");
         AutomationProperties.SetName(TextButton, (string)TextButton.ToolTip);
         textWindow?.Draw();
     }
@@ -238,9 +238,9 @@ public partial class PlayerBar : UserControl
         var progress = SpeakersPlan.Progress(client);
         // In the queue nobody works yet: the two still stand there.
         WhoSign.Progress = SpeakersPlan.Waits(client) ? null : progress;
-        WhoText.Text = SpeakersPlan.Waits(client) ? "Ждёт" : progress is { } share ? $"{Math.Round(share * 100)} %" : "Кто говорит";
-        var name = progress != null ? "Разбираемся, кто говорит. Показать собеседников"
-            : SpeakersPlan.Starts(client) ? "Разобрать, кто говорит" : "Кто говорит: собеседники";
+        WhoText.Text = SpeakersPlan.Waits(client) ? Speech.Of("Ждёт", "Waiting") : progress is { } share ? $"{Math.Round(share * 100)} %" : Speech.Of("Кто говорит", "Who speaks");
+        var name = progress != null ? Speech.Of("Разбираемся, кто говорит. Показать собеседников", "Working out who speaks. Show the speakers")
+            : SpeakersPlan.Starts(client) ? Speech.Of("Разобрать, кто говорит", "Work out who speaks") : Speech.Of("Кто говорит: собеседники", "Who speaks: the speakers");
         WhoButton.ToolTip = name;
         AutomationProperties.SetName(WhoButton, name);
         people?.Draw();
@@ -344,7 +344,7 @@ public partial class PlayerBar : UserControl
     {
         var left = client?.File is { State: not "done" } && etaCall == client.Id ? eta.Total() : null;
         Silence.Text = Garden.Status.Length > 0 ? Garden.Status : listening?.Choice.Message
-            ?? (left > 0 ? "Осталось " + FileText.Left(left) : "");
+            ?? (left > 0 ? Speech.Of("Осталось ", "Left ") + FileText.Left(left) : "");
         UpdateKnob();
     }
 

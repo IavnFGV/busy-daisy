@@ -146,7 +146,7 @@ internal sealed class Listening
 
     /// <summary>What can be heard now, or why not.</summary>
     public PlayerChoice Choice => client.Project && CurrentItem is { } item && (item.Missing || item.Away || item.Error != null)
-        ? new(SoundFrom.None, item.Error?.Message ?? (item.Away ? "Запись в облаке. Выберите другую запись на полосе или в меню." : "Запись недоступна. Выберите другую запись на полосе или в меню."))
+        ? new(SoundFrom.None, item.Error?.Message ?? (item.Away ? Speech.Of("Запись в облаке. Выберите другую запись на полосе или в меню.", "The recording is in the cloud. Choose another one on the strip or in the menu.") : Speech.Of("Запись недоступна. Выберите другую запись на полосе или в меню.", "The recording is unavailable. Choose another one on the strip or in the menu.")))
         : PlayerPlan.Choose(Facts());
 
     private PlayerFacts Facts()
@@ -298,7 +298,7 @@ internal sealed class Listening
         catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException or ArgumentException)
         {
             Failed?.Invoke(client.File is { } file ? FileText.Silent(file, Soundtrack.Explain(error)) ?? PlayerPlan.WindowsCannot
-                : "Не удалось открыть звук этой записи.");
+                : Speech.Of("Не удалось открыть звук этой записи.", "Could not open the sound of this recording."));
             Changed?.Invoke();
             return;
         }
