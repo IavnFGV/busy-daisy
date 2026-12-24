@@ -9,7 +9,7 @@ namespace HandySteno.Overlay;
 /// <summary>Transitions 13 and 49: when the call window is raised, its record dot flashes brighter for a moment.</summary>
 internal static class RecordFlash
 {
-    public static readonly TimeSpan Time = TimeSpan.FromMilliseconds(450);
+    public static readonly TimeSpan Time = TimeSpan.FromSeconds(MotionTimings.Seconds("record-flash"));
     public const double Swell = 1.35, Glow = 12;
 
     public static void Play(Ellipse dot)

@@ -35,7 +35,7 @@
     <Compile Include="..\HandySteno.Overlay\MicMarkShape.cs" Link="MicMarkShape.cs" />
     <Compile Include="..\HandySteno.Overlay\RaySignShape.cs" Link="RaySignShape.cs" />
     <Compile Include="..\HandySteno.Overlay\RaySignMotion.cs" Link="RaySignMotion.cs" />
-    <Compile Include="..\HandySteno.Overlay\RayMotion.cs" Link="RayMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\GardenMotion.cs" Link="GardenMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MicMarkMotion.cs" Link="MicMarkMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\MinutesText.cs" Link="MinutesText.cs" />
     <Compile Include="..\HandySteno.Overlay\CallsText.cs" Link="CallsText.cs" />
@@ -69,7 +69,7 @@
     <Compile Include="..\HandySteno.Overlay\BulkDelete.cs" Link="BulkDelete.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectTimeline.cs" Link="ProjectTimeline.cs" />
     <Compile Include="..\HandySteno.Overlay\ConversationSearch.cs" Link="ConversationSearch.cs" />
-    <Compile Include="..\HandySteno.Overlay\FlightMotion.cs" Link="FlightMotion.cs" />
+    <Compile Include="..\HandySteno.Overlay\FlightLayerBounds.cs" Link="FlightLayerBounds.cs" />
     <Compile Include="..\HandySteno.Overlay\CallFinaleMotion.cs" Link="CallFinaleMotion.cs" />
     <Compile Include="..\HandySteno.Overlay\FlightTarget.cs" Link="FlightTarget.cs" />
     <Compile Include="..\HandySteno.Overlay\BarMotionSize.cs" Link="BarMotionSize.cs" />

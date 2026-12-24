@@ -142,7 +142,7 @@ public partial class SpeakersWindow : Window
 
     private Button Act(string text, string name, Action<Button> click)
     {
-        var button = new Button { Content = text, FontSize = 13, Padding = new(8, 0, 8, 0), MinHeight = 32, MinWidth = 0, Style = (Style)FindResource("Quiet") };
+        var button = new Button { Content = text, Padding = new(8, 0, 8, 0), MinHeight = 32, MinWidth = 0, Style = (Style)FindResource("Quiet") }.Sized("NoteSize");
         AutomationProperties.SetName(button, name);
         button.Click += (_, _) => click(button);
         return button;
@@ -150,7 +150,7 @@ public partial class SpeakersWindow : Window
 
     private static TextBlock Small(string text, Thickness margin)
     {
-        var block = new TextBlock { Text = text, FontSize = 13, Margin = margin };
+        var block = new TextBlock { Text = text, Margin = margin }.Sized("NoteSize");
         block.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         return block;
     }

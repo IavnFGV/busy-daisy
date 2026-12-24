@@ -329,7 +329,7 @@ public partial class CallsView : UserControl
         {
             if (!days.TryGetValue(day.Name, out var heading))
             {
-                days[day.Name] = heading = new TextBlock { Text = day.Name, FontSize = 13, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 14, 8, 4) };
+                days[day.Name] = heading = new TextBlock { Text = day.Name, FontWeight = FontWeights.SemiBold, Margin = new Thickness(8, 14, 8, 4) }.Sized("NoteSize");
                 heading.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
                 AutomationProperties.SetHeadingLevel(heading, AutomationHeadingLevel.Level2);
             }
@@ -585,7 +585,7 @@ public partial class CallsView : UserControl
     private FrameworkElement Renaming(SavedCall call)
     {
         var title = Shelf.Title(call);
-        var box = new TextBox { Text = title, MaxLength = 500, Height = 38, FontSize = 16, Margin = new Thickness(0, 0, 0, 6) };
+        var box = new TextBox { Text = title, MaxLength = 500, Height = 38, Margin = new Thickness(0, 0, 0, 6) }.Sized("TextSize");
         AutomationProperties.SetName(box, Speech.Of("Название записи", "Recording name"));
         void Save()
         {
@@ -786,15 +786,15 @@ public partial class CallsView : UserControl
             cover.Children.Add(sign);
             this.sign = sign;
 
-            title = new TextBlock { FontWeight = FontWeights.SemiBold, FontSize = 15, TextTrimming = TextTrimming.CharacterEllipsis };
-            meta = new TextBlock { FontSize = 13, TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) };
+            title = new TextBlock { FontWeight = FontWeights.SemiBold, TextTrimming = TextTrimming.CharacterEllipsis }.Sized("TextSize");
+            meta = new TextBlock { TextTrimming = TextTrimming.CharacterEllipsis, Margin = new Thickness(0, 2, 0, 0) }.Sized("NoteSize");
             meta.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             var words = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(14, 0, 14, 0) };
             words.Children.Add(title);
             words.Children.Add(meta);
-            has = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right };
+            has = new TextBlock { TextAlignment = TextAlignment.Right }.Sized("NoteSize");
             has.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-            state = new TextBlock { FontSize = 13, TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 };
+            state = new TextBlock { TextAlignment = TextAlignment.Right, TextWrapping = TextWrapping.Wrap, MaxWidth = 220 }.Sized("NoteSize");
             var right = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
             right.Children.Add(has);
             right.Children.Add(state);
@@ -917,7 +917,7 @@ public partial class CallsView : UserControl
                 turn.Angle = angle;
                 return;
             }
-            var spin = new DoubleAnimation(angle, TimeSpan.FromMilliseconds(150)) { FillBehavior = FillBehavior.Stop };
+            var spin = new DoubleAnimation(angle, TimeSpan.FromSeconds(Timings.Get("chevron").Seconds)) { FillBehavior = FillBehavior.Stop };
             spin.Completed += (_, _) => turn.Angle = angle;
             turn.BeginAnimation(RotateTransform.AngleProperty, spin);
         }

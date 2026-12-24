@@ -58,8 +58,8 @@ public partial class OverlayWindow
             void Hover(bool on) => Minutes().SettingsButton.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount)
                 { RoutedEvent = on ? System.Windows.Input.Mouse.MouseEnterEvent : System.Windows.Input.Mouse.MouseLeaveEvent });
             var hoverUser = RayMotion.Current.User;
-            var hoverWindows = RayMotion.Current.Windows;
-            RayMotion.Current.User = RayMotion.Current.Windows = true;
+            var hoverWindows = RayMotion.Current.System;
+            RayMotion.Current.User = RayMotion.Current.System = true;
             try
             {
                 Hover(true);
@@ -73,19 +73,19 @@ public partial class OverlayWindow
             {
                 Hover(false);
                 RayMotion.Current.User = hoverUser;
-                RayMotion.Current.Windows = hoverWindows;
+                RayMotion.Current.System = hoverWindows;
             }
             Minutes().Hide();
             await Task.Delay(350);
-            var animations = RayMotion.Current.Windows;
-            RayMotion.Current.Windows = false;
+            var animations = RayMotion.Current.System;
+            RayMotion.Current.System = false;
             try
             {
                 ShowTrayMenu();
                 Press(Item(menu, 1));
                 if (!Minutes().IsVisible || Minutes().Opacity != 1) throw new InvalidOperationException("Список не открылся сразу.");
             }
-            finally { RayMotion.Current.Windows = animations; }
+            finally { RayMotion.Current.System = animations; }
             await Task.Delay(400);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню настроек не открылось.");

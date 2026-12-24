@@ -64,7 +64,7 @@
 | Имя | Время, с | Где сейчас | Вопрос |
 | --- | --- | --- | --- |
 | `fold` | 0,3 | `GardenHomeMotion.cs:13` | — |
-| `flight` | 0,42 / 0,45 | окна `FlightMotion.cs:16` / дом грядки `GardenHomeMotion.cs:13` | одно число? |
+| `flight` | 0,42 / 0,45 | окна `DesktopFlight.cs:16` / дом грядки `GardenHomeMotion.cs:13` | одно число? |
 | `shake` | 0,4 / 0,45 | значки `SignMorph` / травка и plough `GRASS_SHAKE` | одно число? |
 | `morph` | 0,9 | правило лучей, `guide.md` | — |
 | `hover` | 0,6 | значки при наведении, `guide.md` | — |

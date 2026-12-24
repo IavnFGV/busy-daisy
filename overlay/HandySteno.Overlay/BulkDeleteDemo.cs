@@ -121,10 +121,10 @@ internal sealed partial class RecordingsDemo
         CheckReading(!page.SelectionBar.IsVisible, "Второй Esc снимает выбор");
 
         // Everything goes and comes back, with the animation and without it.
-        var animations = RayMotion.Current.Windows;
+        var animations = RayMotion.Current.System;
         foreach (var moving in new[] { true, false })
         {
-            RayMotion.Current.Windows = moving;
+            RayMotion.Current.System = moving;
             var (before, parts) = (Library(), Inside(Lecture));
             foreach (var id in new[] { Stand, Meeting, Lecture }) page.SelectDemo(id);
             page.AskSelected();
@@ -141,7 +141,7 @@ internal sealed partial class RecordingsDemo
             CheckReading(Library().SequenceEqual(before) && Inside(Lecture).SequenceEqual(parts) && !page.DeletedNote.IsVisible,
                 "«Отменить» вернуло записи, проект и порядок в нём");
         }
-        RayMotion.Current.Windows = animations;
+        RayMotion.Current.System = animations;
 
         page.SelectDemo(Lecture);
         page.AskSelected();

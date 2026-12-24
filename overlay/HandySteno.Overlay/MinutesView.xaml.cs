@@ -118,7 +118,7 @@ public partial class MinutesView : UserControl
         var line = new Border { Height = 1, Margin = new Thickness(10, 24, 10, 18) };
         line.SetResourceReference(BackgroundProperty, "Line");
         Items.Children.Add(line);
-        Items.Children.Add(new TextBlock { Text = Speech.Of("Кто что делает", "Who does what"), FontSize = 17, FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 4) });
+        Items.Children.Add(new TextBlock { Text = Speech.Of("Кто что делает", "Who does what"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 4) }.Sized("SectionSize"));
         foreach (var item in tasks) Items.Children.Add(Row(item, alone: false));
     }
 
@@ -130,7 +130,7 @@ public partial class MinutesView : UserControl
         var brush = new SolidColorBrush(color);
         row.Background = brush;
         brush.BeginAnimation(SolidColorBrush.ColorProperty,
-            new ColorAnimation(color, Color.FromArgb(0, color.R, color.G, color.B), TimeSpan.FromSeconds(1.2)));
+            new ColorAnimation(color, Color.FromArgb(0, color.R, color.G, color.B), TimeSpan.FromSeconds(MotionTimings.Seconds("protocol-new"))));
     }
 
     private void DrawKinds(bool live, HashSet<string>? previous)
@@ -138,11 +138,11 @@ public partial class MinutesView : UserControl
         foreach (var (title, items) in MinutesText.Sections(client.MinuteItems, live))
         {
             var head = new TextBlock { Text = title, Margin = new Thickness(10, Items.Children.Count == 0 ? 0 : 22, 0, 4) };
-            if (items[0].Kind != "topic") (head.FontSize, head.FontWeight) = (17, FontWeights.SemiBold);
+            if (items[0].Kind != "topic") head.Sized("SectionSize").FontWeight = FontWeights.SemiBold;
             else
             {
                 // Here the topic itself is the heading.
-                (head.FontSize, head.Margin) = (13, new Thickness(10, 0, 0, 0));
+                head.Sized("NoteSize").Margin = new Thickness(10, 0, 0, 0);
                 head.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             }
             Items.Children.Add(head);
@@ -160,8 +160,8 @@ public partial class MinutesView : UserControl
 
         var text = new TextBlock { Text = item.Text, TextWrapping = TextWrapping.Wrap, LineHeight = 21 };
         if (item.Open || item.Kind == "topic") text.FontWeight = FontWeights.SemiBold;
-        if (item.Kind == "topic" && alone) (text.FontSize, text.LineHeight) = (20, 27);
-        if (flow && item.Kind == "topic") (text.FontSize, text.LineHeight) = (17, 24);
+        if (item.Kind == "topic" && alone) text.Sized("PageSize").LineHeight = 27;
+        if (flow && item.Kind == "topic") text.Sized("SectionSize").LineHeight = 24;
         if (item.Cancelled != null)
         {
             text.TextDecorations = TextDecorations.Strikethrough;
@@ -214,7 +214,7 @@ public partial class MinutesView : UserControl
         line.Children.Add(text);
         foreach (var (cell, column) in new[] { (who, 1), (due, 2) })
         {
-            (cell.FontSize, cell.TextWrapping, cell.Margin) = (13, TextWrapping.Wrap, new Thickness(14, 2, 0, 0));
+            (cell.Sized("NoteSize").TextWrapping, cell.Margin) = (TextWrapping.Wrap, new Thickness(14, 2, 0, 0));
             Grid.SetColumn(cell, column);
             line.Children.Add(cell);
         }
@@ -266,7 +266,7 @@ public partial class MinutesView : UserControl
         content.Children.Add(mark);
         if (client.FindRow(item.Utterance, item.Offset) is { } said)
         {
-            var time = new TextBlock { Text = CallTime.Format(said.Part.Start), FontSize = 13, Margin = new Thickness(12, 2, 0, 0) };
+            var time = new TextBlock { Text = CallTime.Format(said.Part.Start), Margin = new Thickness(12, 2, 0, 0) }.Sized("NoteSize");
             time.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
             DockPanel.SetDock(time, Dock.Right);
             content.Children.Add(time);
@@ -280,7 +280,7 @@ public partial class MinutesView : UserControl
         }
         var words = new StackPanel();
         words.Children.Add(text);
-        var under = new TextBlock { FontSize = 13, LineHeight = 18, TextWrapping = TextWrapping.Wrap };
+        var under = new TextBlock { LineHeight = 18, TextWrapping = TextWrapping.Wrap }.Sized("NoteSize");
         under.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         if (item.Kind == "question") under.Inlines.Add(new Run(item.Answer?.Text ?? Speech.Of("Ответа пока нет", "No answer yet")));
         if (item.Kind == "action")
@@ -303,7 +303,7 @@ public partial class MinutesView : UserControl
     /// <summary>Who and when, in small letters.</summary>
     private TextBlock Note(MinuteItem item)
     {
-        var note = new TextBlock { FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) };
+        var note = new TextBlock { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 1, 0, 0) }.Sized("NoteSize");
         note.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         // Who does it matters more than who has said it.
         var action = item.Kind == "action";
@@ -422,7 +422,7 @@ public partial class MinutesView : UserControl
 
     private void Label(string name, Control control)
     {
-        var label = new TextBlock { Text = name, FontSize = 13, Margin = new Thickness(0, Fields.Children.Count == 0 ? 0 : 10, 0, 4) };
+        var label = new TextBlock { Text = name, Margin = new Thickness(0, Fields.Children.Count == 0 ? 0 : 10, 0, 4) }.Sized("NoteSize");
         label.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         AutomationProperties.SetName(control, name);
         Fields.Children.Add(label);

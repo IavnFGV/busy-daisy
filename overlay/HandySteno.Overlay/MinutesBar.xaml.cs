@@ -117,8 +117,8 @@ public partial class MinutesBar : UserControl
         (MenuItems.Parent as ScrollViewer)?.ScrollToTop(); // It stays where the page before was left.
         MenuItems.Children.Add(new TextBlock
         {
-            Text = title, FontSize = 16, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 6, 10, 6),
-        });
+            Text = title, FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 6, 10, 6),
+        }.Sized("SectionSize"));
         Dispatcher.BeginInvoke(() => MenuItems.Children.OfType<Button>().FirstOrDefault(button => button.IsEnabled)?.Focus(),
             DispatcherPriority.Input);
     }
@@ -236,7 +236,7 @@ public partial class MinutesBar : UserControl
     {
         var words = new StackPanel { Margin = new Thickness(0, 5, 0, 5) };
         words.Children.Add(new TextBlock { Text = name, FontWeight = current ? FontWeights.SemiBold : FontWeights.Normal });
-        var small = new TextBlock { Text = hint, FontSize = 13, TextWrapping = TextWrapping.Wrap };
+        var small = new TextBlock { Text = hint, TextWrapping = TextWrapping.Wrap }.Sized("NoteSize");
         small.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         words.Children.Add(small);
         var check = new Path
@@ -265,7 +265,7 @@ public partial class MinutesBar : UserControl
 
     private void AddNote(string text, string color = "Muted")
     {
-        var note = new TextBlock { Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 5, 10, 5) };
+        var note = new TextBlock { Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(10, 5, 10, 5) }.Sized("NoteSize");
         note.SetResourceReference(TextBlock.ForegroundProperty, color);
         MenuItems.Children.Add(note);
     }

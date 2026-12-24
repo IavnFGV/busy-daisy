@@ -6,6 +6,8 @@
             <ResourceDictionary.MergedDictionaries>
                 <ResourceDictionary Source="Themes/Light.xaml"/>
             </ResourceDictionary.MergedDictionaries>
+            <!-- Dims what lies under a sheet, the same in every theme. -->
+            <SolidColorBrush x:Key="Veil" Color="#66000000"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>

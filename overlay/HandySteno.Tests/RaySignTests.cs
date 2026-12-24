@@ -197,11 +197,11 @@ public sealed class RaySignTests
     [InlineData(false, false)]
     public void EitherAnimationSwitchStopsWavesAndMorphs(bool user, bool windows)
     {
-        var policy = new RayMotion { User = user, Windows = windows };
+        var policy = new RayMotion { User = user, System = windows };
         Assert.False(policy.Allows(RayRole.Wave));
         Assert.False(policy.Allows(RayRole.Morph));
         Assert.False(policy.Allows(RayRole.Flower));
-        policy.User = policy.Windows = true;
+        policy.User = policy.System = true;
         Assert.True(policy.Allows(RayRole.Wave));
         Assert.True(policy.Allows(RayRole.Morph));
     }
@@ -216,7 +216,7 @@ public sealed class RaySignTests
         policy.Load = RayLoad.NoFlowers;
         Assert.False(policy.Allows(RayRole.Flower));
         Assert.True(policy.Allows(RayRole.Wave));
-        Assert.Contains("цветочки", policy.Reason);
+        Assert.Contains("цветки", policy.Reason);
         var flower = new RaySignMotion(new RaySignState { Form = RaySignForm.Flower, Count = 18, Progress = 0 }, policy);
         flower.Set(flower.State with { Progress = .5 }, 0, Colors);
         Assert.False(flower.Moving(0));
@@ -232,8 +232,8 @@ public sealed class RaySignTests
         policy.User = false;
         Assert.Equal("Анимация выключена в настройках.", policy.Reason);
         policy.User = true;
-        policy.Windows = false;
-        Assert.Equal("Анимация выключена в Windows.", policy.Reason);
+        policy.System = false;
+        Assert.Equal("Анимация выключена в системе.", policy.Reason);
         Assert.Equal(5, changes);
     }
 

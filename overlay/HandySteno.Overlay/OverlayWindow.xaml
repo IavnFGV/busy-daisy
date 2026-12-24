@@ -81,7 +81,7 @@
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
                             <Button x:Name="UnmuteButton" DockPanel.Dock="Right" Click="Unmute" Content="{garden:Say 'Включить', 'Turn on'}" FontSize="{DynamicResource NoteSize}"
                                     VerticalAlignment="Top" Margin="8,-8,-8,-8"/>
-                            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="14" Foreground="{DynamicResource Warning}"
+                            <TextBlock x:Name="ProblemText" TextWrapping="Wrap" FontSize="{DynamicResource TextSize}" Foreground="{DynamicResource Warning}"
                                        AutomationProperties.LiveSetting="Assertive"/>
                         </DockPanel>
                     </Border>

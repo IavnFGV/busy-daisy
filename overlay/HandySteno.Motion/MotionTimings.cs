@@ -91,6 +91,8 @@ public static class MotionTimings
             ["saved-fade"] = 0.25,
             ["record-flash"] = 0.45,
             ["card"] = 0.24,
+            ["side-open"] = 0.22,
+            ["side-close"] = 0.18,
             ["tray-open"] = 0.2,
             ["tray-close"] = 0.12,
             ["none"] = 0,
