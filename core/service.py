@@ -24,7 +24,7 @@ from file_transcription import has_import
 from mic_check import MicCheck
 from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
-from minutes_models import NO_CODEX, Connections, Request, own_address
+from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from segment import RATE
 from recording_info import read_info, write_info
@@ -54,7 +54,7 @@ class CommandError(Exception):
 def wire_part(row):
     return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=row['text'],
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
-                reason=row['speaker_reason'] or (say('Говорят двое одновременно', 'Two people speak at once') if row['overlap'] else None),
+                reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),
                 overlap=row['overlap'], manual=row['speaker_manual'], pending=row['speaker_pending'],
                 incomplete=bool(row.get('incomplete') or row['failed_chunks'] or row['empty_chunks']))
 
@@ -63,8 +63,7 @@ def whole(value):
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-HINT = dict(mic=say('Я: речи пока не слышно. Если вы уже говорили, наденьте гарнитуру и проверьте, тот ли микрофон выбран и не выключен ли он.', 'Me: no speech yet. If you have already spoken, put on the headset and check that the right microphone is chosen and it is not muted.'),
-            system=say('Собеседники: на выбранном устройстве ничего не играет. Если вы слышите звук, выберите то, где он слышен.', 'Others: nothing plays on the chosen device. If you hear sound, choose the device where it plays.'))
+HINT = dict(mic='core.hint.mic', system='core.hint.system')
 HINT_AFTER = dict(mic=60, system=30)
 HINT_FOR = 60
 
@@ -140,7 +139,7 @@ class CallService:
                     recovered.append(dict(id=event[1], title=event[2]))
                 else:
                     recovery_errors.add(event[1])
-        notices = [dict(code=f'recovery_{error}', level='error', message=say(f'Не удалось восстановить расшифровку ({error})', f'Could not restore the transcript ({error})'))
+        notices = [dict(code=f'recovery_{error}', level='error', message=say('core.record.not-restored', error=error))
                    for error in sorted(recovery_errors)]
         recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
@@ -300,13 +299,13 @@ class CallService:
     def command(self, name, arguments):
         action = self.commands.get(name)
         if action is None:
-            raise CommandError('unknown_command', say('Неизвестная команда.', 'Unknown command.'))
+            raise CommandError('unknown_command', say('core.command.unknown'))
         try:
             if 'session' in arguments:
                 raise TypeError
             signature(action).bind(**arguments)
         except TypeError as error:
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.')) from error
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments')) from error
         return action(**arguments)
 
     @property
@@ -322,7 +321,7 @@ class CallService:
         try:
             found = self.list_devices()
         except Exception as error:
-            self.notice('devices', say(f'Устройства звука недоступны ({type(error).__name__}).', f'Sound devices are unavailable ({type(error).__name__}).'))
+            self.notice('devices', say('core.devices.unavailable', error=type(error).__name__))
             return False
         self.notice('devices', None)
         with self.lock:
@@ -335,9 +334,9 @@ class CallService:
     def mute_mic(self, muted):
         """Switch the microphone of the call for every program, not only for this one."""
         if not isinstance(muted, bool):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         if self.microphone is None:
-            raise CommandError('unavailable', say('Здесь микрофон выключить нельзя.', 'The microphone cannot be turned off here.'))
+            raise CommandError('unavailable', say('core.mic.no-mute-here'))
         before = self.state['microphone']
         try:
             with self.switching:
@@ -348,8 +347,7 @@ class CallService:
                 with self.lock:
                     self.mic_check.switched(muted)
         except OSError as error:
-            raise CommandError('microphone', say(f"Не удалось {'выключить' if muted else 'включить'} микрофон "
-                               f'({type(error).__name__}).', f'Could not turn the microphone {"off" if muted else "on"} ({type(error).__name__}).')) from error
+            raise CommandError('microphone', say('core.mic.not-muted' if muted else 'core.mic.not-unmuted', error=type(error).__name__)) from error
         finally:
             self.look_at_microphone()
         return before != self.state['microphone']
@@ -358,10 +356,10 @@ class CallService:
 
     def about_mic(self, action):
         if self.microphone is None:
-            raise CommandError('unavailable', say('Здесь проверить микрофон нельзя.', 'The microphone cannot be checked here.'))
+            raise CommandError('unavailable', say('core.mic.no-check-here'))
         with self.lock:
             if self.state['session'] is None or self.state['session']['phase'] not in ('loading', 'live'):
-                raise CommandError('no_session', say('Проверка работает только во время записи.', 'The check works only during a recording.'))
+                raise CommandError('no_session', say('core.mic.check-while-recording'))
             changed = action(self.mic_check)
             self.publish_microphone()
         return changed
@@ -375,17 +373,17 @@ class CallService:
     def start_mic_check(self):
         def start(check):
             if check.raw is None:
-                raise CommandError('microphone', say('Микрофон не найден, проверить его нельзя.', 'The microphone was not found, so it cannot be checked.'))
+                raise CommandError('microphone', say('core.mic.not-found'))
             return check.start(time.perf_counter())
         return self.about_mic(start)
 
     def answer_mic_check(self, lamp):
         if not isinstance(lamp, bool):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
 
         def answer(check):
             if not check.checking:
-                raise CommandError('no_check', say('Проверка уже закончилась.', 'The check is already over.'))
+                raise CommandError('no_check', say('core.mic.check-over'))
             return check.answer(lamp, time.perf_counter())
         return self.about_mic(answer)
 
@@ -395,14 +393,14 @@ class CallService:
     def set_recordings(self, folder=None):
         """Where the next calls go. None means next to the program."""
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь папку записей сменить нельзя.', 'The recordings folder cannot be changed here.'))
+            raise CommandError('unavailable', say('core.folder.not-changed-here'))
         if folder is not None and (not isinstance(folder, str) or not Path(folder).is_absolute()):
-            raise CommandError('bad_arguments', say('Нужен полный путь к папке.', 'A full path to the folder is needed.'))
+            raise CommandError('bad_arguments', say('core.folder.need-full-path'))
         try:
             self.recordings.choose(Path(folder).resolve() if folder is not None else None)
             state = self.recordings.state()
         except (OSError, ValueError) as error:
-            raise CommandError('storage', say(f'Эта папка не подходит: записать в неё не удалось ({type(error).__name__}).', f'This folder does not fit: could not write to it ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.folder.not-writable', error=type(error).__name__)) from error
         with self.lock:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
@@ -414,14 +412,14 @@ class CallService:
     def keep_sound(self, days=None):
         """How long the sound of a call is kept. None is forever. The text and the minutes always stay."""
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь срок хранения сменить нельзя.', 'The storage time cannot be changed here.'))
+            raise CommandError('unavailable', say('core.storage.not-changed-here'))
         if days is not None and (type(days) is not int or not 1 <= days <= 3650):
-            raise CommandError('bad_arguments', say('Срок — число дней от 1 до 3650.', 'The time is a number of days from 1 to 3650.'))
+            raise CommandError('bad_arguments', say('core.storage.need-days'))
         try:
             self.recordings.keep_sound(days)
             state = self.recordings.state()
         except (OSError, ValueError) as error:
-            raise CommandError('storage', say(f'Не удалось сохранить срок ({type(error).__name__}).', f'Could not save the storage time ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.storage.not-saved', error=type(error).__name__)) from error
         with self.lock:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
@@ -459,25 +457,25 @@ class CallService:
                         failed = error
         except (OSError, ValueError) as error:
             failed = error
-        self.notice('old_sound', failed and say(f'Не удалось убрать старый звук ({type(failed).__name__}). Попробуем завтра.', f'Could not remove old sound ({type(failed).__name__}). Will try tomorrow.'))
+        self.notice('old_sound', failed and say('core.storage.not-cleaned', error=type(failed).__name__))
         return True
 
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
-            raise CommandError('busy', say('Запись уже идёт.', 'A recording is already going on.'))
+            raise CommandError('busy', say('core.record.already-going'))
         previously_chosen = {track: self.devices[track].get(key) for track, key in zip(TRACKS, (mic, system))}
         if not self.refresh_devices():
-            raise CommandError('device_missing', say('Не удалось проверить устройства звука. Обновите список.', 'Could not check the sound devices. Refresh the list.'))
+            raise CommandError('device_missing', say('core.devices.not-checked'))
         chosen = {}
         for track, key in zip(TRACKS, (mic, system)):
             if key is not None and (key not in self.devices[track] or previously_chosen[track] is None
                                     or previously_chosen[track]['name'] != self.devices[track][key]['name']):
-                raise CommandError('device_missing', say('Устройство пропало. Обновите список.', 'The device is gone. Refresh the list.'))
+                raise CommandError('device_missing', say('core.devices.gone'))
             chosen[track] = self.devices[track].get(key)
         if not any(chosen.values()):
-            raise CommandError('no_device', say('Выберите хотя бы одно устройство.', 'Choose at least one device.'))
+            raise CommandError('no_device', say('core.devices.choose-one'))
         if minutes is not None and (not isinstance(minutes, dict) or not set(minutes) <= {'provider', 'model', 'consent', 'address', 'place'}):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
         with self.lock:
@@ -492,7 +490,7 @@ class CallService:
             with self.lock:
                 self.queue_starting = False
             if isinstance(error, OSError):
-                raise CommandError('storage', say(f'Не удалось создать папку записи ({type(error).__name__}).', f'Could not create the recording folder ({type(error).__name__}).')) from error
+                raise CommandError('storage', say('core.record.folder-not-created', error=type(error).__name__)) from error
             raise
         with self.lock:
             self.queue_starting = False
@@ -638,13 +636,13 @@ class CallService:
 
     def file_action(self, action, callback):
         if self.file_jobs is None:
-            raise CommandError('unavailable', say('Здесь нельзя обрабатывать файлы.', 'Files cannot be processed here.'))
+            raise CommandError('unavailable', say('core.file.not-here'))
         try:
             return callback(getattr(self.file_jobs, action))
         except MediaError as error:
             raise CommandError(error.code, str(error)) from error
         except FILE_STORAGE as error:
-            raise CommandError('storage', say('Не удалось прочитать или сохранить данные файла.', 'Could not read or save the data of the file.')) from error
+            raise CommandError('storage', say('core.file.data-failed')) from error
 
     def import_file(self, path):
         return self.file_action('add', lambda add: add(self.recordings.folder, path))
@@ -654,12 +652,12 @@ class CallService:
 
     def rename_call(self, call, title):
         if not isinstance(title, str) or not title.strip() or len(title) > 500:
-            raise CommandError('bad_arguments', say('Укажите название от 1 до 500 знаков.', 'Enter a name of 1 to 500 characters.'))
+            raise CommandError('bad_arguments', say('core.record.need-title'))
         return self.change_info(call, title=title.strip())
 
     def mark_call(self, call, marked):
         if not isinstance(marked, bool):
-            raise CommandError('bad_arguments', say('Укажите, является ли запись звонком.', 'Say whether the recording is a call.'))
+            raise CommandError('bad_arguments', say('core.record.need-is-call'))
         return self.change_info(call, marked=marked)
 
     def change_info(self, call, **fields):
@@ -668,7 +666,7 @@ class CallService:
             try:
                 data = read_info(folder)
                 if 'marked' in fields and data['kind'] == 'call':
-                    raise CommandError('not_file', say('Эта запись уже является звонком Ромашки.', 'This recording is already a call of Busy Daisy.'))
+                    raise CommandError('not_file', say('core.record.already-call'))
                 changed = any(data[key] != value for key, value in fields.items())
                 if changed:
                     data.update(fields)
@@ -678,7 +676,7 @@ class CallService:
                 self.send(type='call_updated', call_updated=dict(call=call, **data))
                 return changed
             except (*FILE_STORAGE, ValueError, TypeError) as error:
-                raise CommandError('storage', say('Не удалось сохранить данные записи.', 'Could not save the data of the recording.')) from error
+                raise CommandError('storage', say('core.record.data-not-saved')) from error
 
     def find_text(self, call):
         return self.repeat_file('find_text', call)
@@ -693,7 +691,7 @@ class CallService:
         """Minutes point to utterances of the present text, so nobody may be writing them while it is replaced."""
         keepers = [*self.keepers, *([self.queue_keeper] if self.queue_keeper else [])]
         if any(k.folder == folder and (k.wanted() or k.job) for k in keepers):
-            raise CommandError('busy', say('Протокол этой записи ещё составляется. Дождитесь его или остановите.', 'The minutes of this recording are still being written. Wait for them or stop them.'))
+            raise CommandError('busy', say('core.minutes.wait-or-stop'))
 
     def text_ready(self, folder):
         self.replace_text(folder, read_json(folder / FRESH), later=False)
@@ -703,17 +701,17 @@ class CallService:
         folder = self.call_folder(call)
         with self.lock:
             if self.active and self.session.folder == folder:
-                raise CommandError('busy', say('Этот звонок ещё идёт.', 'This call is still going on.'))
+                raise CommandError('busy', say('core.record.still-going'))
             if self.file_jobs is not None and self.file_jobs.busy(folder):
-                raise CommandError('busy', say('Эта запись уже обрабатывается.', 'This recording is already being processed.'))
+                raise CommandError('busy', say('core.record.processing'))
             self.check_minutes_rest(folder)
         try:
             kept = read_json(folder / PREVIOUS)
             return self.replace_text(folder, kept['utterances'], later=not kept['later'])
         except FileNotFoundError as error:
-            raise CommandError('unavailable', say('Прежнего текста у этой записи нет.', 'This recording has no previous text.')) from error
+            raise CommandError('unavailable', say('core.record.no-previous-text')) from error
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
-            raise CommandError('storage', say('Не удалось вернуть прежний текст. Нынешний остался на месте.', 'Could not bring back the previous text. The current one stayed in place.')) from error
+            raise CommandError('storage', say('core.record.previous-text-failed')) from error
 
     def replace_text(self, folder, rows, *, later):
         """Call without the lock: it waits for the thread that writes the minutes."""
@@ -723,7 +721,7 @@ class CallService:
             with self.lock:
                 with recording_lock(folder) as free:
                     if not free:
-                        raise CommandError('busy', say('Эту запись обрабатывает другая копия программы.', 'Another copy of the program is processing this recording.'))
+                        raise CommandError('busy', say('core.record.busy-elsewhere'))
                     if self.session is not None and self.session.folder == folder and not self.active:
                         shown = True
                         self.leave()  # Nothing may save the old rows over the new ones.
@@ -777,7 +775,7 @@ class CallService:
             folder = self.call_folder(call)
             with self.lock:
                 if self.active and self.session.folder == folder:
-                    raise CommandError('busy', say('Этот звонок ещё идёт.', 'This call is still going on.'))
+                    raise CommandError('busy', say('core.record.still-going'))
                 if self.media_jobs and self.media_jobs.folder == folder:
                     self.media_jobs.defer()
                 return action(folder)
@@ -833,25 +831,25 @@ class CallService:
     def mark_file_me(self, speaker, session=None):
         session = self.session if session is None else session
         if getattr(session, 'file', None) is None:
-            raise CommandError('not_file', say('Назначить «Я» вручную можно для записи из файла.', '“Me” can be set by hand only for a recording from a file.'))
+            raise CommandError('not_file', say('core.speaker.me-only-in-file'))
         return self.edit(session, speaker=self.known(speaker, session), into=0)
 
     def call_folder(self, call):
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь прошлых звонков нет.', 'There are no past calls here.'))
+            raise CommandError('unavailable', say('core.record.no-past-calls'))
         folder = find_call(self.recordings.folder, call)
         if folder is None:
-            raise CommandError('unknown_call', say('Этой записи уже нет в папке.', 'This recording is no longer in the folder.'))
+            raise CommandError('unknown_call', say('core.record.gone'))
         return folder
 
     def list_calls(self):
         """The list is sent on request only and is not a part of the state."""
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь прошлых звонков нет.', 'There are no past calls here.'))
+            raise CommandError('unavailable', say('core.record.no-past-calls'))
         try:
             calls = list_calls(self.recordings.folder)
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось прочитать папку записей ({type(error).__name__}).', f'Could not read the recordings folder ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.folder.unreadable', error=type(error).__name__)) from error
         with self.lock:
             running = self.state['session']['id'] if self.active else None
             for job in self.state['file_jobs']:
@@ -884,18 +882,18 @@ class CallService:
     def import_vd(self):
         """Moves what has not been moved yet and tells how it went."""
         if self.recordings is None or not self.vd_workspace:
-            raise CommandError('unavailable', say('Папка Video Descriptor не найдена.', 'The Video Descriptor folder was not found.'))
+            raise CommandError('unavailable', say('core.vd.not-found'))
         if not self.importing.acquire(blocking=False):
-            raise CommandError('busy', say('Записи Video Descriptor уже переносятся.', 'The Video Descriptor recordings are already being moved.'))
+            raise CommandError('busy', say('core.vd.moving'))
         moved = []
         try:
             report = vd_import.run(self.vd_workspace, self.recordings.folder, on_moved=moved.append)
         except Busy:
-            raise CommandError('busy', say('Записи Video Descriptor уже переносит другая копия программы.', 'Another copy of the program is already moving the Video Descriptor recordings.')) from None
+            raise CommandError('busy', say('core.vd.moving-elsewhere')) from None
         except ValueError as error:
             raise CommandError('storage', str(error)) from error
         except (*FILE_STORAGE, KeyError, TypeError) as error:
-            raise CommandError('storage', say(f'Не удалось перенести записи ({type(error).__name__}).', f'Could not move the recordings ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.vd.failed', error=type(error).__name__)) from error
         finally:
             for folder in moved:
                 self.media_jobs.enqueue(folder)
@@ -905,26 +903,26 @@ class CallService:
 
     def decline_vd(self):
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь записей нет.', 'There are no recordings here.'))
+            raise CommandError('unavailable', say('core.record.none-here'))
         try:
             vd_import.decline(self.recordings.folder)
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось сохранить ответ ({type(error).__name__}).', f'Could not save the answer ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.vd.answer-not-saved', error=type(error).__name__)) from error
         self.publish_vd()
         return True
 
     @contextmanager
     def project_storage(self):
         if self.recordings is None:
-            raise CommandError('unavailable', say('Здесь прошлых звонков нет.', 'There are no past calls here.'))
+            raise CommandError('unavailable', say('core.record.no-past-calls'))
         try:
             yield Projects(self.recordings.folder)
         except ProjectError as error:
             raise CommandError(error.code, str(error)) from error
         except Busy:
-            raise CommandError('busy', say('Проекты изменяет другая копия программы. Попробуйте ещё раз.', 'Another copy of the program is changing the projects. Try again.')) from None
+            raise CommandError('busy', say('core.project.busy-elsewhere')) from None
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
-            raise CommandError('storage', say(f'Не удалось прочитать или сохранить проекты ({type(error).__name__}).', f'Could not read or save the projects ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.project.data-failed', error=type(error).__name__)) from error
 
     def project_changed(self, project):
         shown = self.session
@@ -937,7 +935,7 @@ class CallService:
         with self.project_storage() as projects, projects.change() as data:
             project = projects.create(data, calls, title)
             if self.active and self.state['session']['id'] in project['calls']:
-                raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+                raise CommandError('busy', say('core.record.stop-first'))
         self.project_changed(project['id'])
         return dict(changed=True, project=project['id'])
 
@@ -957,7 +955,7 @@ class CallService:
             found = projects.get(data, project)
             items = projects.selection(data, calls)
             if self.active and self.state['session']['id'] in calls:
-                raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+                raise CommandError('busy', say('core.record.stop-first'))
             found['calls'].extend(c['id'] for c in items)
             found['saved'].update({c['id']: c for c in items})
         return self.project_changed(project)
@@ -966,7 +964,7 @@ class CallService:
         with self.project_storage() as projects, projects.change() as data:
             found = projects.get(data, project)
             if not isinstance(call, str) or call not in found['calls']:
-                raise CommandError('unknown_call', say('В проекте нет этой записи.', 'This recording is not in the project.'))
+                raise CommandError('unknown_call', say('core.project.no-record'))
             projects.detach(data, call)
         return self.project_changed(project)
 
@@ -974,9 +972,9 @@ class CallService:
         with self.project_storage() as projects, projects.change() as data:
             found = projects.get(data, project)
             if not isinstance(call, str) or call not in found['calls']:
-                raise CommandError('unknown_call', say('В проекте нет этой записи.', 'This recording is not in the project.'))
+                raise CommandError('unknown_call', say('core.project.no-record'))
             if not whole(index) or not 0 <= index < len(found['calls']):
-                raise CommandError('bad_arguments', say('Номер места выходит за состав проекта.', 'The place is outside the project.'))
+                raise CommandError('bad_arguments', say('core.project.wrong-place'))
             if found['calls'].index(call) == index:
                 return False
             found['calls'].remove(call)
@@ -1008,13 +1006,13 @@ class CallService:
                     if folder is None:
                         continue
                     if folder in self.reading_calls:
-                        raise CommandError('busy', say('Сначала закройте окно записи проекта.', 'Close the window of the project recording first.'))
+                        raise CommandError('busy', say('core.project.close-window-first'))
                     if ((self.file_jobs and self.file_jobs.busy(folder))
                             or (self.active and self.session.folder == folder)):
-                        raise CommandError('busy', say('Сначала остановите запись и обработку файлов проекта.', 'Stop recording and processing the files of the project first.'))
+                        raise CommandError('busy', say('core.project.stop-first'))
                     with recording_lock(folder) as free:
                         if not free:
-                            raise CommandError('busy', say('Запись проекта обрабатывает другая копия программы.', 'Another copy of the program is processing a recording of the project.'))
+                            raise CommandError('busy', say('core.project.record-busy-elsewhere'))
                 for call in calls:
                     if find_call(projects.root, call) is not None:
                         self.delete_saved_call(call, projects=projects, data=data)
@@ -1031,7 +1029,7 @@ class CallService:
 
     def open_project(self, project, *, expected=None):
         if self.active:
-            raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+            raise CommandError('busy', say('core.record.stop-first'))
         with self.project_storage() as projects:
             grouped = projects.grouped(list_calls(projects.root), people=False)
             view = next((p for p in grouped if p['id'] == project and p['kind'] == 'project'), None)
@@ -1054,7 +1052,7 @@ class CallService:
             if expected is not None and (self.session is not expected or self.active):
                 return False
             if self.active:
-                raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+                raise CommandError('busy', say('core.record.stop-first'))
             self.leave()
             self.session = session
             calls = {item['id'] for item in view['items']}
@@ -1087,13 +1085,13 @@ class CallService:
                 if stop:
                     keeper.close()
                 elif keeper.wanted() or keeper.job:
-                    raise CommandError('busy', say('Протокол этого звонка ещё собирается. Откройте его чуть позже.', 'The minutes of this call are still being written. Open it a little later.'))
+                    raise CommandError('busy', say('core.minutes.open-later'))
                 else:
                     keeper.retire()
         for keeper in keepers:
             keeper.thread.join(5)
             if keeper.thread.is_alive():
-                raise CommandError('busy', say('Протокол этого звонка ещё собирается. Попробуйте чуть позже.', 'The minutes of this call are still being written. Try a little later.'))
+                raise CommandError('busy', say('core.minutes.try-later'))
             if not stop:
                 keeper.save()
         with self.lock:
@@ -1105,7 +1103,7 @@ class CallService:
         with self.lock:
             if self.state['session'] is not None and self.state['session']['id'] == call:
                 if self.active:
-                    raise CommandError('busy', say('Этот звонок ещё идёт.', 'This call is still going on.'))
+                    raise CommandError('busy', say('core.record.still-going'))
                 self.reading_calls.add(folder)
                 self.read_sessions.pop(folder, None)
                 return dict(changed=False, session=deepcopy({**self.state['session'], 'utterances': list(self.utterances.values())}),
@@ -1115,7 +1113,7 @@ class CallService:
         try:
             with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
                 if not free:
-                    raise CommandError('busy', say('Этот файл обрабатывает другая копия программы.', 'Another copy of the program is processing this file.'))
+                    raise CommandError('busy', say('core.file.busy-elsewhere'))
                 cached = self.read_sessions.get(folder)
                 session = cached or PastSession(folder)
                 utterances = [dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
@@ -1147,14 +1145,14 @@ class CallService:
                         protocol.restore(minutes)
                         data['minutes_items'] = protocol.view()
                     except (Rejected, ValueError, OSError):
-                        notices.append(dict(code='minutes_read', level='error', message=say('Не удалось прочитать протокол этой записи.', 'Could not read the minutes of this recording.')))
+                        notices.append(dict(code='minutes_read', level='error', message=say('core.minutes.unreadable')))
                 with self.lock:
                     self.reading_calls.add(folder)
                     if not session.file or session.file['stage'] == 'done':
                         self.read_sessions[folder] = session
                 return dict(changed=False, session=data, notices=notices)
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
-            raise CommandError('storage', say('Не удалось прочитать эту запись.', 'Could not read this recording.')) from error
+            raise CommandError('storage', say('core.record.unreadable-this')) from error
 
     def close_read_call(self, call):
         with self.lock:
@@ -1168,22 +1166,22 @@ class CallService:
         """Edit only the named recording, even when another call is active."""
         folder = self.call_folder(call)
         if folder not in self.reading_calls:
-            raise CommandError('unknown_call', say('Окно записи уже закрыто.', 'The recording window is already closed.'))
+            raise CommandError('unknown_call', say('core.record.window-closed'))
         allowed = dict(rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                        assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
                        mark_file_me=self.mark_file_me, edit_minutes=self.edit_minutes)
         command = allowed.get(action) if isinstance(action, str) else None
         if command is None or not isinstance(arguments, dict) or 'session' in arguments:
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         if action == 'edit_minutes':
             target = self.state['session'] and self.state['session']['id'] == call
             if target and self.active:
-                raise CommandError('busy', say('Этот звонок ещё идёт.', 'This call is still going on.'))
+                raise CommandError('busy', say('core.record.still-going'))
             if target:
                 try:
                     signature(command).bind(**arguments)
                 except TypeError as error:
-                    raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.')) from error
+                    raise CommandError('bad_arguments', say('core.command.wrong-arguments')) from error
                 return command(**arguments)
             self.settle(folder)
             session = self.read_sessions.get(folder) or PastSession(folder)
@@ -1194,13 +1192,13 @@ class CallService:
             self.check_file_edit(session)
             self.read_sessions[folder] = session
         if self.active_for(session):
-            raise CommandError('busy', say('Сначала завершите распознавание записи.', 'Finish transcribing the recording first.'))
+            raise CommandError('busy', say('core.record.finish-first'))
         if session is not self.session:
             self.settle(folder)
         try:
             signature(command).bind(**arguments, session=session)
         except TypeError as error:
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.')) from error
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments')) from error
         changed = command(**arguments, session=session)
         if changed and session is not self.session and (folder / 'minutes.json').is_file():
             self.edit_saved_minutes(session, None)
@@ -1209,7 +1207,7 @@ class CallService:
     def edit_saved_minutes(self, session, arguments):
         path = session.folder / 'minutes.json'
         if not path.is_file():
-            raise CommandError('minutes_off', say('Протокола ещё нет.', 'There are no minutes yet.'))
+            raise CommandError('minutes_off', say('core.minutes.none-yet'))
         try:
             data = json.loads(path.read_text(encoding='utf-8'))
             utterances = {key: dict(id=key, track=rows[0]['track'], parts=[wire_part(row) for row in rows])
@@ -1232,7 +1230,7 @@ class CallService:
                 keeper.save()
             return changed
         except (Rejected, KeyError, TypeError, ValueError, OSError) as error:
-            raise CommandError('storage', say('Не удалось изменить протокол записи.', 'Could not change the minutes of the recording.')) from error
+            raise CommandError('storage', say('core.minutes.not-changed')) from error
 
     def open_call(self, call):
         return self.show_call(call)
@@ -1240,7 +1238,7 @@ class CallService:
     def show_call(self, call, *, expected=None):
         """Show a saved call in place of the finished one."""
         if self.active:
-            raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+            raise CommandError('busy', say('core.record.stop-first'))
         folder = self.call_folder(call)
         with self.lock:
             own_job = (self.file_jobs is not None and self.file_jobs.owns(folder))
@@ -1248,7 +1246,7 @@ class CallService:
         try:
             with recording_lock(folder) if has_import(folder) and not own_job else nullcontext(True) as free:
                 if not free:
-                    raise CommandError('busy', say('Этот файл обрабатывает другая копия программы.', 'Another copy of the program is processing this file.'))
+                    raise CommandError('busy', say('core.file.busy-elsewhere'))
                 shown = self.session
                 if shown is not None and shown.folder == folder:
                     prior = getattr(shown, 'file', None)
@@ -1273,7 +1271,7 @@ class CallService:
         except MediaError as error:
             raise CommandError(error.code, str(error)) from error
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
-            raise CommandError('storage', say(f'Не удалось прочитать эту запись ({type(error).__name__}).', f'Could not read this recording ({type(error).__name__}).')) from error
+            raise CommandError('storage', say('core.record.unreadable-this-error', error=type(error).__name__)) from error
         self.publish_options()
         with self.lock:
             if expected is not None and (self.session is not expected or self.active):
@@ -1310,7 +1308,7 @@ class CallService:
                 except Rejected:
                     self.keeper.close()
                     self.keeper = None
-                    self.notice('minutes_read', say('Не удалось прочитать протокол этого звонка. Файл minutes.json остался в папке.', 'Could not read the minutes of this call. The file minutes.json is still in the folder.'))
+                    self.notice('minutes_read', say('core.minutes.unreadable-file-kept'))
         if self.media_jobs is not None and not self.state['session']['read_only']:
             self.media_jobs.enqueue(folder)
         return True
@@ -1336,12 +1334,12 @@ class CallService:
     def restore_call(self, call):
         deleted = self.deleted_call
         if deleted is None or deleted[0].name != call or deleted[0].parent != self.recordings.folder:
-            raise CommandError('unknown_call', say('Эту запись уже нельзя вернуть из списка.', 'This recording can no longer be brought back from the list.'))
+            raise CommandError('unknown_call', say('core.record.not-returnable'))
         folder, deleted_at = deleted
         try:
             self.restore(folder, deleted_at)
         except OSError as error:
-            raise CommandError('storage', say('Не удалось вернуть запись из корзины.', 'Could not bring the recording back from the bin.')) from error
+            raise CommandError('storage', say('core.record.not-returned')) from error
         self.deleted_call = None
         return True
 
@@ -1349,9 +1347,9 @@ class CallService:
         """Several recordings and projects at once. What is busy stays and says why, the rest goes."""
         for ids in (calls, projects):
             if not isinstance(ids, list) or any(not isinstance(item, str) for item in ids):
-                raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+                raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         if not isinstance(keep_calls, bool) or not calls and not projects:
-            raise CommandError('bad_arguments', say('Выберите, что удалить.', 'Choose what to delete.'))
+            raise CommandError('bad_arguments', say('core.delete.choose'))
         deleted, skipped, touched, gone = [], [], [], []
         failure = None
 
@@ -1364,7 +1362,7 @@ class CallService:
                 known = {p['id'] for p in chosen}
                 for project in dict.fromkeys(projects):
                     if project not in known:
-                        skip(project, CommandError('unknown_project', say('Этого проекта уже нет.', 'This project no longer exists.')))
+                        skip(project, CommandError('unknown_project', say('core.project.gone')))
                 inside = {call for p in chosen for call in p['calls']}
                 targets = [call for call in dict.fromkeys(calls) if call not in inside]
                 if not keep_calls:
@@ -1387,7 +1385,7 @@ class CallService:
                 stayed = {item['id'] for item in skipped}
                 for project in chosen:
                     if not keep_calls and stayed.intersection(project['calls']):
-                        skip(project['id'], CommandError('project_kept', say('В проекте остались неудалённые записи.', 'Some recordings of the project were not deleted.')))
+                        skip(project['id'], CommandError('project_kept', say('core.project.some-not-deleted')))
                     else:
                         data.remove(project)
                         gone.append(project['id'])
@@ -1417,7 +1415,7 @@ class CallService:
         """Everything of the last delete_items. What did not come back can be asked for again with the same mark."""
         batch = self.deleted_items
         if batch is None or undo != batch['undo'] or batch['root'] != self.recordings.folder:
-            raise CommandError('unknown_call', say('Это удаление уже нельзя отменить.', 'This deletion can no longer be undone.'))
+            raise CommandError('unknown_call', say('core.delete.too-late'))
         root = batch['root']
         wanted = [root / call for call in batch['calls'] if not (root / call).exists()]
         if wanted and self.restore is restore_recycled:
@@ -1459,7 +1457,7 @@ class CallService:
             with suppress(CommandError):
                 self.open_project(shown.project, expected=shown)
         return dict(changed=bool(restored or returned), restored=restored, projects=returned,
-                    failed=[dict(id=call, code='storage', message=say('Не удалось вернуть запись из корзины.', 'Could not bring the recording back from the bin.')) for call in lost])
+                    failed=[dict(id=call, code='storage', message=say('core.record.not-returned')) for call in lost])
 
     def delete_saved_call(self, call, *, projects=None, data=None):
         """The whole folder: sound, text and minutes."""
@@ -1467,14 +1465,14 @@ class CallService:
         with self.lock:
             if (self.queue_keeper is not None and self.queue_keeper.folder == folder
                     or any(item['call'] == call and item['state'] == 'running' for item in self.state['minutes_queue'])):
-                raise CommandError('busy', say('Сначала остановите составление протокола.', 'Stop writing the minutes first.'))
+                raise CommandError('busy', say('core.minutes.stop-first'))
             if folder in self.reading_calls:
-                raise CommandError('busy', say('Сначала закройте окно записи.', 'Close the recording window first.'))
+                raise CommandError('busy', say('core.record.close-window-first'))
             if self.file_jobs is not None and self.file_jobs.busy(folder):
-                raise CommandError('busy', say('Сначала остановите обработку файла.', 'Stop processing the file first.'))
+                raise CommandError('busy', say('core.file.stop-first'))
             shown = self.session is not None and self.session.folder == folder
             if shown and self.active:
-                raise CommandError('busy', say('Сначала остановите запись.', 'Stop the recording first.'))
+                raise CommandError('busy', say('core.record.stop-first'))
             if shown:
                 self.leave()
                 self.send(type='notices', notices=[])
@@ -1494,9 +1492,9 @@ class CallService:
                     else:
                         discard(folder, self.remove)
         except Busy:
-            raise CommandError('busy', say('Эту запись сейчас пишет другая копия программы.', 'Another copy of the program is writing this recording now.')) from None
+            raise CommandError('busy', say('core.record.written-elsewhere')) from None
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось удалить запись ({type(error).__name__}). Возможно, её файлы открыты.', f'Could not delete the recording ({type(error).__name__}). Its files may be open.')) from error
+            raise CommandError('storage', say('core.delete.failed', error=type(error).__name__)) from error
         with self.lock:
             self.forget_file(folder)
         shown = self.session
@@ -1513,25 +1511,25 @@ class CallService:
         """
         about = self.connections.describe(provider)
         if about is None:
-            raise CommandError('bad_arguments', say('Неизвестное подключение.', 'Unknown connection.'))
+            raise CommandError('bad_arguments', say('core.connection.unknown'))
         if place not in (None, *PLACES):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         if not about['address'] and provider == 'codex':
-            raise CommandError('no_program', NO_CODEX)
+            raise CommandError('no_program', say('core.codex.not-found'))
         if not about['address']:
-            raise CommandError('no_address', say('Сначала укажите адрес своего сервера в настройках.', 'Set the address of your server in the settings first.'))
+            raise CommandError('no_address', say('core.server.set-address-in-settings'))
         if address is not None and address != about['address']:
-            raise self.outdated('address_changed', say('Адрес сервера изменился. Нужно новое согласие.', 'The server address has changed. A new permission is needed.'))
+            raise self.outdated('address_changed', say('core.consent.address-changed'))
         if model not in (None, about['model']) or place is not None and PLACES.index(about['place']) > PLACES.index(place):
-            raise self.outdated('model_changed', say('Модель подключения изменилась. Нужно новое согласие.', 'The model of the connection has changed. A new permission is needed.'))
+            raise self.outdated('model_changed', say('core.consent.model-changed'))
         model, place = about['model'], about['place']
         if place != 'local' and consent is not True:
-            raise CommandError('no_consent', say('Текст этого звонка уйдёт с компьютера. Нужно согласие на этот звонок.', 'The text of this call will leave the computer. Permission for this call is needed.'))
+            raise CommandError('no_consent', say('core.consent.needed'))
         if about['key'] == 'none':
-            raise CommandError('no_key', say(f"Нет ключа {about['name']}.", f'There is no {about["name"]} key.'))
+            raise CommandError('no_key', say('core.model.no-key', name=about['name']))
         connection = self.connections.open(provider, model)
         if getattr(connection, 'address', about['address']) != about['address']:  # Changed just now by another copy.
-            raise self.outdated('address_changed', say('Адрес сервера изменился. Нужно новое согласие.', 'The server address has changed. A new permission is needed.'))
+            raise self.outdated('address_changed', say('core.consent.address-changed'))
         return connection, dict(provider=provider, model=model, place=place, address=about['address'])
 
     def outdated(self, code, message):
@@ -1593,16 +1591,16 @@ class CallService:
         try:
             change(**fields)
         except ValueError:
-            raise CommandError('storage', say('Файл настроек протокола повреждён. Задайте потолок расходов заново: файл создастся с нуля.', 'The settings file of the minutes is damaged. Set the spending limit again: the file will be made anew.')) from None
+            raise CommandError('storage', say('core.minutes.settings-damaged')) from None
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось сохранить настройки протокола ({type(error).__name__}).', f'Could not save the settings of the minutes ({type(error).__name__}).')) from None
+            raise CommandError('storage', say('core.minutes.settings-not-saved', error=type(error).__name__)) from None
         return self.publish_options() != before
 
     def tune_minutes(self, every_s=None, detail=None):
         """For this call and the next ones."""
         fields = {name: value for name, value in dict(every_s=every_s, detail=detail).items() if value is not None}
         if not fields or every_s is not None and (not whole(every_s) or every_s not in EVERY) or detail is not None and detail not in DETAILS:
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         changed = self.save_options(self.connections.options.change, **fields)
         with self.lock:
             if self.keeper is not None:
@@ -1613,7 +1611,7 @@ class CallService:
     def limit_spending(self, usd=None):
         """Dollars a month for all clouds together. None removes the limit."""
         if usd is not None and not (amount(usd) and 0.01 <= usd <= LIMIT_MAX):
-            raise CommandError('bad_arguments', say(f'Потолок — число от 0,01 до {LIMIT_MAX} $.', f'The limit is a number from 0.01 to {LIMIT_MAX} dollars.'))
+            raise CommandError('bad_arguments', say('core.spending.need-number', most=LIMIT_MAX))
         changed = self.save_options(self.connections.options.change, fresh=True, limit_usd=usd)
         self.publish_models()  # An unreadable file has been replaced.
         with self.lock:
@@ -1627,7 +1625,7 @@ class CallService:
         about = self.connections.describe(provider)
         own = provider == 'own'
         if about is None or address is not None and (not own or not isinstance(address, str)):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         place = about['place']
         if own and address is not None:
             try:
@@ -1635,7 +1633,7 @@ class CallService:
             except ValueError as reason:
                 raise CommandError('bad_address', str(reason)) from None
         if not (self.connections.valid_model(model) or own and address is None and model is None):
-            raise CommandError('bad_model', say('Введите название модели латиницей, как на сервере.', 'Enter the model name in Latin letters, as on the server.'))
+            raise CommandError('bad_model', say('core.model.need-name'))
         target = dict(address=(address or '') if own else about['address'], place=self.connections.place_of(provider, place, model or ''))
         # If this fails, the minutes go on to the address the user has agreed to.
         self.save_options(self.connections.choose, provider=provider, model=model, address=address)
@@ -1662,13 +1660,13 @@ class CallService:
             if not keeper.info or keeper.info['provider'] != provider or not (keeper is self.keeper or keeper.job or keeper.wanted()):
                 continue
             if keeper.info['address'] != target['address']:
-                why = say('Адрес сервера изменён', 'The server address was changed')
+                why = say('core.minutes.address-changed')
             elif keeper.info['place'] != target['place']:
-                why = say('С этой моделью текст уходит в другое место', 'With this model the text goes to another place')
+                why = say('core.minutes.goes-elsewhere')
             else:
                 continue
             keeper.turn_off()
-            self.notice('minutes_moved', say(f'{why}, протокол остановлен. Включите его заново.', f'{why}, the minutes have stopped. Turn them on again.'), level='info')
+            self.notice('minutes_moved', say('core.minutes.stopped-because', why=why), level='info')
 
     def forget_check(self, provider):
         """What was found with the old key, model or address means nothing now."""
@@ -1682,13 +1680,13 @@ class CallService:
         """Answers at once. The result comes with `minutes_models`. Not a word of the call is sent."""
         about = self.connections.describe(provider)
         if about is None:
-            raise CommandError('bad_arguments', say('Неизвестное подключение.', 'Unknown connection.'))
+            raise CommandError('bad_arguments', say('core.connection.unknown'))
         if not about['address'] and provider == 'codex':
-            raise CommandError('no_program', NO_CODEX)
+            raise CommandError('no_program', say('core.codex.not-found'))
         if not about['address']:
-            raise CommandError('no_address', say('Сначала укажите адрес своего сервера.', 'Set the address of your server first.'))
+            raise CommandError('no_address', say('core.server.set-address'))
         if about['key'] == 'none':
-            raise CommandError('no_key', say(f"Нет ключа {about['name']}.", f'There is no {about["name"]} key.'))
+            raise CommandError('no_key', say('core.model.no-key', name=about['name']))
         model, what = self.connections.open(provider, about['model']), (about['address'], about['model'])
         with self.lock:
             if self.closed or provider in self.checking and self.connections.checks[provider][0] == what:
@@ -1714,14 +1712,14 @@ class CallService:
 
     def start_minutes_queue(self, calls, provider, model=None, consent=False, address=None, place=None):
         if not isinstance(calls, list) or not calls or not all(isinstance(call, str) for call in calls):
-            raise CommandError('bad_arguments', say('Выберите записи.', 'Choose recordings.'))
+            raise CommandError('bad_arguments', say('core.record.choose'))
         with self.lock:
             if self.recordings is None:
-                raise CommandError('unavailable', say('Здесь прошлых звонков нет.', 'There are no past calls here.'))
+                raise CommandError('unavailable', say('core.record.no-past-calls'))
             if self.queue_thread is not None and self.queue_thread.is_alive():
-                raise CommandError('busy', say('Очередь протоколов уже работает.', 'The queue of minutes is already running.'))
+                raise CommandError('busy', say('core.queue.already-running'))
             if not all(isinstance(value, str) and value for value in (model, address, place)):
-                raise CommandError('no_consent', say('Выберите модель и подтвердите очередь.', 'Choose a model and confirm the queue.'))
+                raise CommandError('no_consent', say('core.queue.confirm'))
             self.open_model(provider, model, consent, address, place)
             self.state['minutes_queue'] = [dict(call=call, state='waiting', reason=None) for call in dict.fromkeys(calls)]
             self.publish_minutes_queue()
@@ -1736,7 +1734,7 @@ class CallService:
                 if (call is None or item['call'] == call) and item['state'] in ('waiting', 'running'):
                     if item['state'] == 'running' and self.queue_keeper is not None:
                         self.queue_keeper.close()
-                    item.update(state='stopped', reason=say('Остановлено пользователем.', 'Stopped by the user.'))
+                    item.update(state='stopped', reason=say('core.queue.stopped-by-user'))
             self.publish_minutes_queue()
         return True
 
@@ -1751,7 +1749,7 @@ class CallService:
                         item.update(state='running', reason=None)
                         self.publish_minutes_queue()
                     elif item['reason'] is None:
-                        item['reason'] = say('Идёт звонок.', 'A call is going on.')
+                        item['reason'] = say('core.queue.call-going')
                         self.publish_minutes_queue()
                 if blocked:
                     time.sleep(.1)
@@ -1761,7 +1759,7 @@ class CallService:
                 except CommandError as error:
                     state, reason = 'failed', str(error)
                 except Exception as error:
-                    state, reason = 'failed', say(f'Не удалось составить протокол ({type(error).__name__}).', f'Could not write the minutes ({type(error).__name__}).')
+                    state, reason = 'failed', say('core.minutes.failed-error', error=type(error).__name__)
                 with self.lock:
                     if self.closed or item['state'] == 'stopped':
                         break
@@ -1776,42 +1774,42 @@ class CallService:
 
     def queue_record(self, item, root, provider, model, consent, address, place):
         if self.recordings.folder != root:
-            return 'skipped', say('Папка записей изменилась.', 'The recordings folder has changed.')
+            return 'skipped', say('core.queue.folder-changed')
         folder = find_call(root, item['call'])
         if folder is None:
-            return 'skipped', say('Запись больше недоступна.', 'The recording is no longer available.')
+            return 'skipped', say('core.queue.record-gone')
         if is_away(folder.stat()) or any(is_away(info) for info in files(folder).values()):
-            return 'skipped', say('Запись находится только в OneDrive.', 'The recording is only in OneDrive.')
+            return 'skipped', say('core.queue.only-in-onedrive')
         with recording_lock(folder) as free:
             if not free:
-                return 'skipped', say('Запись занята.', 'The recording is busy.')
+                return 'skipped', say('core.queue.record-busy')
             with self.lock:
                 if item['state'] == 'stopped':
                     return 'stopped', None
                 if self.active or self.queue_starting:
-                    return 'waiting', say('Идёт звонок.', 'A call is going on.')
+                    return 'waiting', say('core.queue.call-going')
                 if any((folder / name).exists() for name in ('minutes.json', 'minutes.txt')):
-                    return 'skipped', say('Протокол уже есть.', 'The minutes are already there.')
+                    return 'skipped', say('core.queue.minutes-exist')
                 if any(k.folder == folder and (k.job or k.model or k.worth_saving()) for k in self.keepers):
-                    return 'skipped', say('Протокол уже составляется.', 'The minutes are already being written.')
+                    return 'skipped', say('core.queue.minutes-in-progress')
                 if self.file_jobs and self.file_jobs.busy(folder):
-                    return 'skipped', say('Запись ещё обрабатывается.', 'The recording is still being processed.')
+                    return 'skipped', say('core.queue.record-processing')
             session = PastSession(folder)
             if session.file and session.file['stage'] != 'done':
-                return 'skipped', say('Расшифровка ещё не готова.', 'The transcript is not ready yet.')
+                return 'skipped', say('core.queue.no-transcript')
             rows = {key: dict(id=key, track=parts[0]['track'], parts=[wire_part(row) for row in parts])
                     for key, parts in session.rows()}
             if not rows:
-                return 'skipped', say('Нет текста разговора.', 'There is no text of the conversation.')
+                return 'skipped', say('core.queue.no-text')
             with self.lock:
                 if item['state'] == 'stopped' or self.closed:
                     return 'stopped', None
                 if self.active or self.queue_starting:
-                    return 'waiting', say('Идёт звонок.', 'A call is going on.')
+                    return 'waiting', say('core.queue.call-going')
                 if any((folder / name).exists() for name in ('minutes.json', 'minutes.txt')):
-                    return 'skipped', say('Протокол уже есть.', 'The minutes are already there.')
+                    return 'skipped', say('core.queue.minutes-exist')
                 if any(k.folder == folder and (k.job or k.model or k.worth_saving()) for k in self.keepers):
-                    return 'skipped', say('Протокол уже составляется.', 'The minutes are already being written.')
+                    return 'skipped', say('core.queue.minutes-in-progress')
                 connection, info = self.open_model(provider, model, consent, address, place)
 
                 def progress(status, _):
@@ -1828,7 +1826,7 @@ class CallService:
                 keeper.finish()
                 keeper.turn_on(connection, info, True)
                 if not keeper.allowed():
-                    return 'skipped', say('Нет текста разговора.', 'There is no text of the conversation.')
+                    return 'skipped', say('core.queue.no-text')
                 keeper.retire()
                 keeper.start()
                 self.queue_keeper = keeper
@@ -1837,9 +1835,9 @@ class CallService:
                 with self.lock:
                     if keeper.complete:
                         if keeper.save_conflict:
-                            return 'skipped', say('Протокол появился во время составления.', 'The minutes appeared meanwhile.')
+                            return 'skipped', say('core.queue.minutes-appeared')
                         if keeper.dirty:
-                            return 'failed', say('Не удалось сохранить протокол.', 'Could not save the minutes.')
+                            return 'failed', say('core.minutes.not-saved')
                         if self.session is not None and self.session.folder == folder:
                             data = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
                             if self.keeper is None:
@@ -1847,8 +1845,8 @@ class CallService:
                             self.keeper.reopen(data)
                         return 'done', None
                     if keeper.closed:
-                        return 'waiting', say('Идёт звонок.', 'A call is going on.')
-                    return 'failed', keeper.error.message if keeper.error else say('Не удалось составить протокол.', 'Could not write the minutes.')
+                        return 'waiting', say('core.queue.call-going')
+                    return 'failed', keeper.error.message if keeper.error else say('core.minutes.failed')
             finally:
                 with self.lock:
                     self.queue_keeper = None
@@ -1859,23 +1857,23 @@ class CallService:
         `call` is the recording the user has agreed for: another one may have been opened since.
         """
         if not isinstance(earlier, bool):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         session = self.session
         if session is None:
-            raise CommandError('no_session', say('Записи ещё нет.', 'There is no recording yet.'))
+            raise CommandError('no_session', say('core.record.none-yet'))
         if isinstance(session, ProjectSession):
-            raise CommandError('project_read_only', say('Откройте отдельную запись, чтобы включить протокол.', 'Open a single recording to turn on the minutes.'))
+            raise CommandError('project_read_only', say('core.minutes.open-single'))
         opened = self.open_model(provider, model, consent, address, place)
         self.publish_options()
         with self.lock:
             if self.queue_keeper is not None and self.queue_keeper.folder == session.folder:
-                raise CommandError('busy', say('Протокол этой записи уже составляется.', 'The minutes of this recording are already being written.'))
+                raise CommandError('busy', say('core.minutes.in-progress'))
             if self.file_jobs is not None and self.file_jobs.replaces_text(session.folder):
-                raise CommandError('busy', say('Текст этой записи распознаётся заново. Составьте протокол после этого.', 'The text of this recording is being transcribed again. Write the minutes after that.'))
+                raise CommandError('busy', say('core.minutes.text-changing'))
             if self.session is not session:
-                raise CommandError('no_session', say('Эта запись уже закрыта.', 'This recording is already closed.'))
+                raise CommandError('no_session', say('core.record.closed'))
             if call is not None and self.state['session']['id'] != call:
-                raise CommandError('no_session', say('Открыта уже другая запись. Выберите модель для неё заново.', 'Another recording is open now. Choose a model for it again.'))
+                raise CommandError('no_session', say('core.minutes.another-open'))
             self.turn_on(session, *opened, earlier)
         return True
 
@@ -1889,13 +1887,13 @@ class CallService:
 
     def working_keeper(self):
         if self.keeper is None or self.keeper.model is None:
-            raise CommandError('minutes_off', say('Протокол не ведётся.', 'No minutes are being written.'))
+            raise CommandError('minutes_off', say('core.minutes.off'))
         return self.keeper
 
     def resume_minutes(self, held=False):
         """`held` allows to send what was said while that was not allowed."""
         if not isinstance(held, bool):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         with self.lock:
             return self.working_keeper().resume(held)
 
@@ -1907,12 +1905,12 @@ class CallService:
         with self.lock:
             keeper = self.keeper
             if keeper is None:
-                raise CommandError('minutes_off', say('Протокола ещё нет.', 'There are no minutes yet.'))
+                raise CommandError('minutes_off', say('core.minutes.none-yet'))
             try:
                 changed = keeper.edit(item, fields)
             except Rejected as reason:
                 code = 'unknown_item' if str(reason) == 'id' else 'bad_arguments'
-                raise CommandError(code, say('Такого пункта нет.', 'There is no such item.') if code == 'unknown_item' else say('Так изменить пункт нельзя.', 'The item cannot be changed like this.')) from None
+                raise CommandError(code, say('core.minutes.no-item') if code == 'unknown_item' else say('core.minutes.wrong-change')) from None
         if changed:
             keeper.save()
         return changed
@@ -1921,20 +1919,20 @@ class CallService:
         """None forgets the key. A key of the own server comes with the address it was entered for. `paid` is the user's word about Gemini: Google may learn from what comes with a free key."""
         about = self.connections.describe(provider)
         if about is None or about['key'] is None or not isinstance(remember, bool) or address is not None and provider != 'own':
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         if key is not None:
             if not isinstance(key, str) or not re.fullmatch(r'[!-~]{8,300}', key):
-                raise CommandError('bad_key', say('Это не похоже на ключ.', 'This does not look like a key.'))
+                raise CommandError('bad_key', say('core.key.wrong'))
             if provider == 'gemini' and paid is not True:
-                raise CommandError('unpaid_key', say('Для звонков нужен ключ с оплатой. С бесплатным Google может использовать текст.', 'Calls need a key with billing. With a free one Google may use the text.'))
+                raise CommandError('unpaid_key', say('core.key.need-paid'))
         if provider == 'own' and not about['address']:
-            raise CommandError('no_address', say('Сначала укажите адрес своего сервера.', 'Set the address of your server first.'))
+            raise CommandError('no_address', say('core.server.set-address'))
         if provider == 'own' and address != about['address']:
-            raise self.outdated('address_changed', say('Адрес сервера изменился. Введите ключ для нового адреса.', 'The server address has changed. Enter a key for the new address.'))
+            raise self.outdated('address_changed', say('core.key.address-changed'))
         try:
             self.connections.keys.set(self.connections.key_name(provider, about['address']), key, remember)
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось сохранить ключ ({type(error).__name__}).', f'Could not save the key ({type(error).__name__}).')) from None
+            raise CommandError('storage', say('core.key.not-saved', error=type(error).__name__)) from None
         with self.lock:
             self.forget_check(provider)
         changed = self.publish_models()
@@ -1971,7 +1969,7 @@ class CallService:
         with self.reading_events:
             with self.lock:
                 if not self.active or self.state['session']['phase'] != 'save_failed':
-                    raise CommandError('busy', say('Нет записи, которую нужно сохранить повторно.', 'There is no recording to save again.'))
+                    raise CommandError('busy', say('core.record.nothing-to-save'))
                 session = self.session
                 self.update(session, phase='saving')
             with session.lock:
@@ -1983,7 +1981,7 @@ class CallService:
     def edit(self, session=None, **change):
         session = self.session if session is None else session
         if session is None:
-            raise CommandError('no_session', say('Записи ещё нет.', 'There is no recording yet.'))
+            raise CommandError('no_session', say('core.record.none-yet'))
         self.check_file_edit(session)
         with self.media_jobs.edit(session.folder) if self.media_jobs and not self.active_for(session) else nullcontext():
             return self.edit_session(session, change)
@@ -1992,7 +1990,7 @@ class CallService:
         try:
             changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
-            raise CommandError('storage', say(f'Не удалось сохранить правку ({type(error).__name__})', f'Could not save the change ({type(error).__name__})')) from error
+            raise CommandError('storage', say('core.record.edit-not-saved', error=type(error).__name__)) from error
         if changed:
             if not self.active_for(session):
                 with self.reading_events:
@@ -2010,20 +2008,20 @@ class CallService:
         session = self.session if session is None else session
         self.check_file_edit(session)
         if not whole(speaker) or session is None or speaker not in session.speakers()[0]:
-            raise CommandError('unknown_speaker', say('Такого собеседника уже нет.', 'This speaker no longer exists.'))
+            raise CommandError('unknown_speaker', say('core.speaker.gone'))
         return speaker
 
     def check_file_edit(self, session=None):
         session = self.session if session is None else session
         if isinstance(session, ProjectSession):
-            raise CommandError('project_read_only', say('Откройте отдельную запись, чтобы исправить собеседников.', 'Open a single recording to correct the speakers.'))
+            raise CommandError('project_read_only', say('core.speaker.open-single'))
         if (self.file_jobs and session is not None and session.folder in self.file_jobs.voices or
                 (getattr(session, 'file', None) or {}).get('stage', 'done') != 'done'):
-            raise CommandError('busy', say('Сначала завершите распознавание файла. Пока текст доступен только для чтения.', 'Finish transcribing the file first. For now the text is read-only.'))
+            raise CommandError('busy', say('core.speaker.finish-first'))
 
     def rename_speaker(self, speaker, name, session=None):
         if not isinstance(name, str) or not name.strip() or len(name) > 100:
-            raise CommandError('bad_name', say('Введите имя до 100 символов.', 'Enter a name of up to 100 characters.'))
+            raise CommandError('bad_name', say('core.speaker.need-name'))
         return self.edit(session, speaker=self.known(speaker, session), name=name)
 
     def merge_speakers(self, speaker, into, session=None):
@@ -2031,7 +2029,7 @@ class CallService:
 
     def assign_speaker(self, utterance, offset, into=None, new=False, session=None):
         if not whole(utterance) or not whole(offset) or not isinstance(new, bool):
-            raise CommandError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         return self.edit(session, anchor=(utterance, offset), into=None if into is None else self.known(into, session), new=new)
 
     def undo_speaker(self, session=None):
@@ -2050,10 +2048,10 @@ class CallService:
             if not isinstance(values, dict):
                 continue
             messages = []
-            for key, label in [('source_s', say('звук не поступал', 'no sound came')), ('disk_s', say('звук не записан на диск', 'sound was not written to the disk'))]:
+            for key, label in [('source_s', say('core.gap.no-sound')), ('disk_s', say('core.gap.not-on-disk'))]:
                 seconds = values.get(key, 0)
                 if isinstance(seconds, (int, float)) and seconds > 0:
-                    duration = say(f'{seconds:.1f} с', f'{seconds:.1f} s') if seconds >= 0.1 else say('менее 0,1 с', 'less than 0.1 s')
+                    duration = say('core.gap.seconds', seconds=seconds) if seconds >= 0.1 else say('core.gap.moment')
                     messages.append(f'{label} {duration}')
             if messages:
                 yield f'gap_{track}', f'{shown(track)}: {", ".join(messages)}.'
@@ -2078,18 +2076,17 @@ class CallService:
             self.update(session, **fields)
         elif kind == 'device':
             track, why = item
-            self.notice(f'device_{track}', say(f'{shown(track)}: {why}. Эта дорожка сейчас пишет тишину.', f'{shown(track)}: {why}. This track is recording silence now.'))
+            self.notice(f'device_{track}', say('core.track.device-lost', track=shown(track), why=why))
         elif kind == 'lost':
             track, why = item
-            self.notice(f'device_{track}', why and say(f'{shown(track)}: {why}. Пока пишется тишина, запись продолжится, '
-                        'когда устройство вернётся.', f'{shown(track)}: {why}. Silence is written meanwhile, recording goes on when the device is back.'))
+            self.notice(f'device_{track}', why and say('core.track.device-lost-retrying', track=shown(track), why=why))
         elif kind == 'source':
             track, why, retrying = item
-            state = say('пока пишется тишина, подключаюсь снова', 'writing silence for now, connecting again') if retrying else say('звук так и не подключился, дорожка пустая', 'the sound never connected, the track is empty')
-            self.notice(f'source_{track}', why and say(f'{shown(track)}: {state}. Причина: {why}', f'{shown(track)}: {state}. Reason: {why}'))
+            state = say('core.track.connecting') if retrying else say('core.track.never-connected')
+            self.notice(f'source_{track}', why and say('core.track.state-because', track=shown(track), state=state, why=why))
         elif kind == 'source_gap':
             track, missing = item
-            self.notice(f'gap_live_{track}', say(f'{shown(track)}: звук временно не поступает.', f'{shown(track)}: no sound is coming for now.') if missing else None)
+            self.notice(f'gap_live_{track}', say('core.track.no-sound', track=shown(track)) if missing else None)
         elif kind == 'wave_error':
             track, message = item
             self.notice(f'wave_{track}', message)
@@ -2136,7 +2133,7 @@ class CallService:
         with self.lock:
             if not getattr(session, 'saved', True):
                 if not any(n['code'] == 'save_error' for n in self.state['notices']):
-                    self.notice('save_error', say('Не удалось сохранить запись. Попробуйте ещё раз.', 'Could not save the recording. Try again.'))
+                    self.notice('save_error', say('core.record.not-saved'))
                 self.update(session, phase='save_failed', lag_s=0, queue=0, memory=None)
                 return
             self.publish_gaps(getattr(session, 'audio_gaps', {}))
@@ -2163,7 +2160,7 @@ class CallService:
                     with self.lock:
                         stopped = not alive and self.active_for(session)
                         if stopped:
-                            self.notice('processing', say('Обработка остановилась раньше времени. Проверьте папку записи.', 'Processing stopped too early. Check the recording folder.'))
+                            self.notice('processing', say('core.record.stopped-early'))
                     if stopped:
                         self.finish(session)
             if changed:
@@ -2204,7 +2201,7 @@ class CallService:
             show = hearing.look(levels[track], track in spoke or bool(self.state['session']['drafts'][track]), now)
             # A track without a source already has its own message.
             broken = any(n['code'] in (f'device_{track}', f'source_{track}') for n in self.state['notices'])
-            self.notice(f'quiet_{track}', HINT[track] if show and not broken else None, level='info')
+            self.notice(f'quiet_{track}', say(HINT[track]) if show and not broken else None, level='info')
 
     def close(self):
         """Stop recording and wait until it is saved. Requests for the minutes are broken off."""

@@ -32,7 +32,7 @@ SOURCE_COUNTERS = ('overflows', 'late', 'gaps', 'gap_samples')
 
 
 def shown(track):
-    return say('Я', 'Me') if track == 'mic' else say('Собеседники', 'Others')
+    return say('core.track.mic') if track == 'mic' else say('core.track.system')
 
 
 class WaveOutput:
@@ -265,7 +265,7 @@ class WasapiInput:
 
         found = [d for d in self.audio.get_device_info_generator() if same(d)]
         if not found:
-            raise SourceError(say('устройство не найдено', 'the device was not found'))
+            raise SourceError(say('core.audio.not-found'))
         return min(found, key=lambda d: d['index'] != device['index'])
 
     def read(self, start, end):
@@ -310,12 +310,12 @@ class WasapiInput:
 
     def check(self):
         if not self.stream.is_active():
-            raise SourceError(say('поток WASAPI остановился', 'the WASAPI stream stopped'))
+            raise SourceError(say('core.audio.stream-stopped'))
         now = time.perf_counter()
         if now - self.checked >= 1:
             self.checked = now
             if self.keys and not any(endpoint_active(key) for key in self.keys):
-                raise SourceError(say('устройство WASAPI отключено', 'the WASAPI device was disconnected'))
+                raise SourceError(say('core.audio.disconnected'))
 
     def close(self):
         with PORTAUDIO_LOCK:
@@ -338,7 +338,8 @@ def cause(error):
         return str(error)
     # PortAudio puts its code into errno. Its text is in English and may hold a device name.
     code = getattr(error, 'errno', None)
-    return say(f"устройство звука недоступно{f', код {code}' if isinstance(code, int) else ''} ({type(error).__name__})", f'the sound device is unavailable{f", code {code}" if isinstance(code, int) else ""} ({type(error).__name__})')
+    name = type(error).__name__
+    return say('core.audio.unavailable-code', code=code, error=name) if isinstance(code, int) else say('core.audio.unavailable', error=name)
 
 
 def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None, meter=None, resume=None,
@@ -423,9 +424,9 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
         loss['write_error'] = True
         if not write_down:
             write_down = True
-            reason = {errno.ENOSPC: say('нет места на диске', 'no space on the disk'), errno.EACCES: say('нет доступа к папке записи', 'no access to the recording folder'),
-                      errno.EPERM: say('нет доступа к папке записи', 'no access to the recording folder')}.get(getattr(error, 'errno', None))
-            message = say(f'не удалось записать звук: {reason}', f'could not write the sound: {reason}') if reason else say(f'не удалось записать WAV ({type(error).__name__})', f'could not write the WAV ({type(error).__name__})')
+            reason = {errno.ENOSPC: say('core.disk.no-space'), errno.EACCES: say('core.disk.no-access'),
+                      errno.EPERM: say('core.disk.no-access')}.get(getattr(error, 'errno', None))
+            message = say('core.audio.write-failed-because', reason=reason) if reason else say('core.audio.write-failed', error=type(error).__name__)
             events.put(('wave_error', (track, f'{shown(track)}: {message}')))
         if wav is not None:
             with suppress(OSError):
@@ -537,8 +538,8 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
                         last_sync = time.perf_counter()
                     if write_down:
                         write_down = False
-                        gap = say(' На месте пропуска в файле тишина.', ' The gap in the file is silence.') if loss.get('write_missing_samples') else ''
-                        events.put(('wave_error', (track, say(f'{shown(track)}: запись WAV продолжилась.{gap}', f'{shown(track)}: writing the WAV goes on.{gap}'))))
+                        gap = say('core.audio.gap-is-silence') if loss.get('write_missing_samples') else ''
+                        events.put(('wave_error', (track, say('core.audio.write-resumed', track=shown(track), gap=gap))))
                 except Exception as error:
                     write_failed(error)
             if wav is None or wav.frames < end:
@@ -556,7 +557,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             except Exception as error:
                 write_failed(error)
     except Exception as error:
-        events.put(('error', say(f'{shown(track)}: захват дорожки остановился ({type(error).__name__})', f'{shown(track)}: capturing the track stopped ({type(error).__name__})')))
+        events.put(('error', say('core.audio.capture-stopped', track=shown(track), error=type(error).__name__)))
     finally:
         try:
             if wav is not None:

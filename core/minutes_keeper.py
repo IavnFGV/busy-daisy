@@ -296,7 +296,7 @@ class Keeper:
         except ModelError as trouble:
             error, tokens = trouble, trouble.tokens
         except Exception as trouble:
-            error = ModelError('internal', say(f'Сбой при обращении к модели ({type(trouble).__name__}).', f'Failed to call the model ({type(trouble).__name__}).'))
+            error = ModelError('internal', say('core.minutes.call-failed', error=type(trouble).__name__))
         if job.request.unsure and not any(tokens):
             tokens = (len(job.rules) + len(job.text)) // 2, 0  # Broken off, but it may be on the bill.
         cost = None
@@ -306,7 +306,7 @@ class Keeper:
                 self.paid(info, cost)
                 trouble = None
             except (OSError, ValueError) as reason:
-                trouble = say(f'Не удалось записать расход на протокол ({type(reason).__name__}). Пока программа открыта, он учитывается.', f'Could not write down the spending on the minutes ({type(reason).__name__}). It is counted while the program is open.')
+                trouble = say('core.minutes.spending-not-saved', error=type(reason).__name__)
             self.notice('minutes_spending', trouble)
         with self.desk.ready:
             self.desk.busy, self.job = False, None
@@ -336,7 +336,7 @@ class Keeper:
                 file.write(json.dumps(record, ensure_ascii=False) + '\n')
             trouble = None
         except OSError as error:
-            trouble = say(f'Не удалось записать журнал протокола ({type(error).__name__}).', f'Could not write the journal of the minutes ({type(error).__name__}).')
+            trouble = say('core.minutes.journal-not-saved', error=type(error).__name__)
         self.notice('minutes_log', trouble)
 
     def spend(self, cost, tokens_in, tokens_out):
@@ -361,7 +361,7 @@ class Keeper:
         except Rejected:
             return bad_answer()
         except Exception as trouble:  # An answer we did not foresee must not end the thread.
-            return ModelError('internal', say(f'Сбой при разборе ответа модели ({type(trouble).__name__}).', f'Failed to read the answer of the model ({type(trouble).__name__}).'))
+            return ModelError('internal', say('core.minutes.answer-failed', error=type(trouble).__name__))
         self.sent.update(job.sent)
         self.sort()
         self.recover()
@@ -445,7 +445,7 @@ class Keeper:
                 trouble = None
             except OSError as error:
                 self.save_conflict = self.queue_record and isinstance(error, FileExistsError)
-                trouble = say(f'Не удалось сохранить протокол ({type(error).__name__})', f'Could not save the minutes ({type(error).__name__})')
+                trouble = say('core.minutes.not-saved-error', error=type(error).__name__)
                 with self.desk.ready:
                     self.dirty = True
         self.notice('minutes_save', trouble)

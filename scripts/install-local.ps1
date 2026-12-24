@@ -1,5 +1,5 @@
 ﻿# Puts the working copy over the user's program so it can be tried at once. Recordings, settings and models stay.
-# Default (fast, under a minute): rebuilds the window, replaces app\ and core\*.py, starts the program again.
+# Default (fast, under a minute): rebuilds the window, replaces app\ and core\, starts the program again.
 # -Full: builds a trial installer and installs it silently, as an update does: for changes of libraries, models or the installer.
 # -SkipBuild with -Full: installs the last dist\ installer again.
 # -As 0.13.0-build.0019: pretend to be that release, to try the update to the newer one with one button.
@@ -64,7 +64,10 @@ else {
     robocopy $out "$target\app" /E /XO /XF report-hub.json /NFL /NDL /NJH /NJS /NP | Out-Host
     if ($LASTEXITCODE -ge 8) { throw 'Не удалось скопировать окно.' }
     Push-Location $root
-    try { git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$target\core" }
+    try {
+        git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$target\core"
+        Copy-Item core\texts "$target\core" -Recurse -Force
+    }
     finally { Pop-Location }
     # The installer compiles core with unchecked hashes: old bytecode would run instead of the new files.
     Remove-Item "$target\core\__pycache__" -Recurse -Force -ErrorAction SilentlyContinue

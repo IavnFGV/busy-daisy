@@ -84,7 +84,7 @@ def main(open_source=WasapiInput):
 
     def source(device):
         if device is None:
-            raise NotChosen(say('устройство не выбрано', 'no device is chosen'))
+            raise NotChosen(say('core.audio.not-chosen'))
         return open_source(device, clock)
 
     for track, item in config['tracks'].items():
@@ -131,10 +131,10 @@ class Recorder:
                 break
             failures = 1 if sum(self.received.values()) > before else failures + 1
             if failures >= ATTEMPTS:
-                self.events.put(('error', say('Запись звука остановилась и не запускается снова', 'Recording the sound stopped and does not start again')))
+                self.events.put(('error', say('core.recorder.stopped-for-good')))
                 break
             self.restarts += 1
-            self.announce(say('процесс записи остановился', 'the recording process stopped'))
+            self.announce(say('core.recorder.stopped'))
             again = time.perf_counter() + (RETRY_S if failures > 1 else 0)
             while time.perf_counter() < again and self.clock.stop_at is None:
                 time.sleep(POLL_S)
