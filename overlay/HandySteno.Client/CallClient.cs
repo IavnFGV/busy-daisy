@@ -385,7 +385,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             finally { readGate.Release(); }
         }
         if (installing)
-            throw new CoreException("Стенограф готовится к обновлению.");
+            throw new CoreException("Ромашка готовится к обновлению.");
         if (CoreLost)
             throw new CoreException("Обработка остановилась. Перезапустите программу.");
         var id = ++lastRequest;

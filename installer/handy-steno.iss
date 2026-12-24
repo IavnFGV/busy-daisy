@@ -2,14 +2,16 @@
 ; Python and the libraries are inside. The models are not: the program downloads them itself.
 [Setup]
 AppId={{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}
-AppName=Стенограф
+AppName=Ромашка
 AppVersion={#Version}
-AppVerName=Стенограф {#Version}
+AppVerName=Ромашка {#Version}
 AppPublisher=IavnFGV
 VersionInfoDescription=HandySteno {#Version}
 DefaultDirName={localappdata}\Programs\HandySteno
 DisableProgramGroupPage=yes
-DefaultGroupName=Стенограф
+DefaultGroupName=Ромашка
+; The old group had the old name.
+UsePreviousGroup=no
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
@@ -25,7 +27,7 @@ SolidCompression=yes
 WizardStyle=modern
 SetupIconFile={#Payload}\app\app.ico
 UninstallDisplayIcon={app}\app\HandySteno.exe
-UninstallDisplayName=Стенограф
+UninstallDisplayName=Ромашка
 SetupLogging=yes
 ; Windows' own "close the applications" would also offer to close an editor or a browser.
 CloseApplications=no
@@ -44,20 +46,25 @@ Type: filesandordirs; Name: "{app}\core"
 Type: filesandordirs; Name: "{app}\runtime"
 Type: files; Name: "{app}\setup.cmd"
 Type: files; Name: "{app}\installer\fetch-python.ps1"
-Type: files; Name: "{group}\Докачать библиотеки и модели.lnk"
-Type: files; Name: "{group}\Научить различать собеседников.lnk"
+; Before 0.20 the program was called «Стенограф».
+Type: files; Name: "{userprograms}\Стенограф\Стенограф.lnk"
+Type: files; Name: "{userprograms}\Стенограф\Стенограф, показ на выдуманном звонке.lnk"
+Type: files; Name: "{userprograms}\Стенограф\Докачать библиотеки и модели.lnk"
+Type: files; Name: "{userprograms}\Стенограф\Научить различать собеседников.lnk"
+Type: dirifempty; Name: "{userprograms}\Стенограф"
+Type: files; Name: "{autodesktop}\Стенограф.lnk"
 
 [Files]
 Source: "processes.ps1"; Flags: dontcopy
 Source: "{#Payload}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
-Name: "{group}\Стенограф"; Filename: "{app}\app\HandySteno.exe"
-Name: "{group}\Стенограф, показ на выдуманном звонке"; Filename: "{app}\app\HandySteno.exe"; Parameters: "--demo"
-Name: "{autodesktop}\Стенограф"; Filename: "{app}\app\HandySteno.exe"; Tasks: desktopicon
+Name: "{group}\Ромашка"; Filename: "{app}\app\HandySteno.exe"
+Name: "{group}\Ромашка, показ на выдуманном звонке"; Filename: "{app}\app\HandySteno.exe"; Parameters: "--demo"
+Name: "{autodesktop}\Ромашка"; Filename: "{app}\app\HandySteno.exe"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\app\HandySteno.exe"; Description: "Запустить Стенограф"; Flags: postinstall nowait skipifsilent
+Filename: "{app}\app\HandySteno.exe"; Description: "Запустить Ромашку"; Flags: postinstall nowait skipifsilent
 Filename: "{app}\app\HandySteno.exe"; Parameters: "{code:RelaunchArguments}"; Flags: nowait runascurrentuser; Check: Relaunch
 
 [UninstallDelete]
@@ -92,14 +99,14 @@ var
 begin
   Result := '';
   if not DirExists(ExpandConstant('{app}')) then exit;
-  Result := 'Не удалось проверить, запущен ли Стенограф. Закройте его и повторите.';
+  Result := 'Не удалось проверить, запущена ли Ромашка. Закройте её и повторите.';
   if not Processes(Script, '', Code) then exit;
   if Code = 0 then begin
     Result := '';
     exit;
   end;
   if Code <> 64 then exit;
-  Result := 'Стенограф ещё работает. Закройте его и повторите. Файлы не изменены.';
+  Result := 'Ромашка ещё работает. Закройте её и повторите. Файлы не изменены.';
   LoadStringFromFile(ExpandConstant('{tmp}\running.txt.names'), Names);
   Log('Running: ' + String(Names));
   if Silent then exit; { Nobody was asked, so nothing may be stopped. }

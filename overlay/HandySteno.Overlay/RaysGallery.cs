@@ -26,7 +26,7 @@ internal sealed class RaysGallery : Window
     public RaysGallery(string? shots)
     {
         this.shots = shots;
-        Title = "Стенограф — знаки из лучей";
+        Title = "Ромашка — знаки из лучей";
         Width = 1000;
         Height = 860;
         if (shots != null) SizeToContent = SizeToContent.Height; // The whole page in one picture.

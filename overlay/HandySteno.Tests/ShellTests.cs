@@ -44,13 +44,13 @@ public sealed class ShellTests
         {
             var state = Tray(Phase.Live, lost, recording: true);
             Assert.True(state.Recording);
-            Assert.Equal("Стенограф: идёт запись", state.Tip);
+            Assert.Equal("Ромашка: идёт запись", state.Tip);
             Assert.Equal("Остановить запись и выйти", state.Exit);
             Assert.Equal(lost ? TrayAction.None : TrayAction.Stop, state.Action);
         }
         var dead = Tray(Phase.Live, lost: true);
         Assert.False(dead.Recording);
-        Assert.Equal("Стенограф: обработка остановилась", dead.Tip);
+        Assert.Equal("Ромашка: обработка остановилась", dead.Tip);
         Assert.Equal(TrayAction.None, dead.Action);
     }
 

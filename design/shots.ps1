@@ -46,7 +46,7 @@ public static class Shot {
 function Get-Window($overlay, [string]$title) {
     for ($i = 0; $i -lt 80; $i++) {
         if ($overlay.Process.HasExited) { throw "Программа закрылась, код $($overlay.Process.ExitCode)" }
-        $handle = [Shot]::Find($overlay.Process.Id, "$title — Стенограф")
+        $handle = [Shot]::Find($overlay.Process.Id, "$title — Ромашка")
         if ($handle -eq [IntPtr]::Zero) { $handle = [Shot]::Find($overlay.Process.Id, $title) }
         if ($handle -ne [IntPtr]::Zero) {
             Start-Sleep -Milliseconds 700 # Окно, найденное до первой отрисовки, так и остаётся пустым.
@@ -284,7 +284,7 @@ try {
 
         # Без --demo и без моделей программа показывает подготовку. Скачивание начинается только по кнопке.
         # Замок здесь общий с установленной программой, поэтому при открытой программе этот снимок пропускаем.
-        if (Test-Running '') { Write-Warning "preparation-$theme не снят: открыт «Стенограф». Закройте его и повторите."; continue }
+        if (Test-Running '') { Write-Warning "preparation-$theme не снят: открыта «Ромашка». Закройте её и повторите."; continue }
         $overlay = Start-Program $theme (Join-Path $work "empty-$theme") "{$hotkey}" @() ''
         try {
             $call = Get-Window $overlay 'Звонок'

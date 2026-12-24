@@ -1,4 +1,4 @@
-﻿# Puts the working copy over the user's Стенограф so it can be tried at once. Recordings, settings and models stay.
+﻿# Puts the working copy over the user's program so it can be tried at once. Recordings, settings and models stay.
 # Default (fast, under a minute): rebuilds the window, replaces app\ and core\*.py, starts the program again.
 # -Full: builds a trial installer and installs it silently, as an update does: for changes of libraries, models or the installer.
 # -SkipBuild with -Full: installs the last dist\ installer again.
@@ -7,8 +7,8 @@ param([switch]$Full, [switch]$SkipBuild, [string]$As)
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot
 $key = Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*', 'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue |
-    Where-Object { $_.DisplayName -eq 'Стенограф' } | Select-Object -First 1
-if (-not $key -or -not $key.InstallLocation) { throw 'Стенограф не установлен: сначала поставьте выпуск с GitHub.' }
+    Where-Object { $_.PSChildName -eq '{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}_is1' } | Select-Object -First 1
+if (-not $key -or -not $key.InstallLocation) { throw 'Ромашка не установлена: сначала поставьте выпуск с GitHub.' }
 $target = $key.InstallLocation.TrimEnd('\')
 $exe = "$target\app\HandySteno.exe"
 $watch = [Diagnostics.Stopwatch]::StartNew()
@@ -20,12 +20,12 @@ $env:UseSharedCompilation = 'false'
 function Stop-Steno {
     $running = @(Get-Process HandySteno -ErrorAction SilentlyContinue | Where-Object { $_.Path -like "$target\*" })
     if (-not $running) { return }
-    Write-Host 'Стенограф работает: прошу его сохраниться и выйти...'
+    Write-Host 'Ромашка работает: прошу её сохраниться и выйти...'
     # 0.12.2 and later save the call and exit on this event; older ones close by their window.
     try { $exit = [Threading.EventWaitHandle]::OpenExisting('Local\HandySteno-exit'); [void]$exit.Set(); $exit.Dispose() }
     catch { $running | ForEach-Object { [void]$_.CloseMainWindow() } }
     foreach ($process in $running) {
-        if (-not $process.WaitForExit(60000)) { throw 'Стенограф не закрылся за минуту. Выйдите через меню у часов и повторите.' }
+        if (-not $process.WaitForExit(60000)) { throw 'Ромашка не закрылась за минуту. Выйдите через меню у часов и повторите.' }
     }
     # The core is a child process; it exits after saving.
     $deadline = (Get-Date).AddSeconds(30)

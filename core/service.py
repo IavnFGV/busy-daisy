@@ -667,7 +667,7 @@ class CallService:
             try:
                 data = read_info(folder)
                 if 'marked' in fields and data['kind'] == 'call':
-                    raise CommandError('not_file', 'Эта запись уже является звонком Стенографа.')
+                    raise CommandError('not_file', 'Эта запись уже является звонком Ромашки.')
                 changed = any(data[key] != value for key, value in fields.items())
                 if changed:
                     data.update(fields)

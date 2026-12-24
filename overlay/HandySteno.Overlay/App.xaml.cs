@@ -147,11 +147,11 @@ public partial class App : Application
                 afterShow = () =>
             {
                 if (result.Error is { } message)
-                    Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Стенограф",
+                    Native.Notice(Options.HideFromCapture, message + "\n\nСкачать установщик в браузере?", "Ромашка",
                         warning: true, yes: () => Dispatcher.BeginInvoke(() => Guard(() =>
                             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.DownloadAddress(support.App, result.Version).ToString()) { UseShellExecute = true })?.Dispose())));
                 else
-                    Native.Notice(Options.HideFromCapture, $"Обновились до версии {Garden.Pages.UpdatePage.Title(result.Version)}.", "Стенограф");
+                    Native.Notice(Options.HideFromCapture, $"Обновились до версии {Garden.Pages.UpdatePage.Title(result.Version)}.", "Ромашка");
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
             else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check") && arg != barCheck &&
@@ -160,7 +160,7 @@ public partial class App : Application
         }
         catch (Exception error)
         {
-            MessageBox.Show($"Не удалось запустить обработку звонка.\n{error.Message}", "Стенограф");
+            MessageBox.Show($"Не удалось запустить обработку звонка.\n{error.Message}", "Ромашка");
             Shutdown(1);
             return;
         }
@@ -253,8 +253,8 @@ public partial class App : Application
                 }
                 catch (Exception second) when (!FaultGuard.Fatal(second)) { } // The window cannot say it itself.
             Native.Warn(Options.HideFromCapture, "Окно программы работает с ошибками. Если шла запись, она продолжается.\n\n" +
-                            "Закройте «Стенограф», чтобы сохранить звонок, и откройте снова. Если окно не слушается, " +
-                            "нажмите правой кнопкой на значок у часов и выберите выход.", "Стенограф");
+                            "Закройте «Ромашку», чтобы сохранить звонок, и откройте снова. Если окно не слушается, " +
+                            "нажмите правой кнопкой на значок у часов и выберите выход.", "Ромашка");
         });
     }
 

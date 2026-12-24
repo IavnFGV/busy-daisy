@@ -1,6 +1,6 @@
 # Правила и команды
 
-«Стенограф» (`handy-steno`) — окно для Windows, которое на ходу расшифровывает звонок. Сначала прочитай [README.md](README.md) и [docs/architecture.md](docs/architecture.md). На «продолжаем» открой [docs/status.md](docs/status.md): там, где остановились и что дальше. Задачи лежат в Issues, прежние выводы — в [docs/decisions.md](docs/decisions.md).
+«Ромашка» (`handy-steno`, прежде «Стенограф»; по-английски Busy Daisy) — окно для Windows, которое на ходу расшифровывает звонок. Сначала прочитай [README.md](README.md) и [docs/architecture.md](docs/architecture.md). На «продолжаем» открой [docs/status.md](docs/status.md): там, где остановились и что дальше. Задачи лежат в Issues, прежние выводы — в [docs/decisions.md](docs/decisions.md).
 
 | Где | Что |
 | --- | --- |
@@ -23,7 +23,7 @@ runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   на�
 runtime\python\python.exe -B scripts\work_watch.py   поток фоновой работы демо-ядра (work, #157): по строке на сообщение, разрывы seq и частота
 runtime\python\python.exe -X utf8 -B scripts/new_user_check.py   новый пользователь с нуля: качает 2,5 ГБ, обрыв, продолжение, запуск модели
 powershell -File package.ps1     пробный установщик в dist/
-powershell -File scripts\install-local.ps1   текущее окно и ядро поверх установленного Стенографа, меньше минуты
+powershell -File scripts\install-local.ps1   текущее окно и ядро поверх установленной Ромашки, меньше минуты
 powershell -File scripts\install-local.ps1 -Full   то же через пробный установщик (библиотеки, модели, установщик)
 ```
 Порядок правки, видной в окне: правка → тесты и демо (снимки сверить с эталоном) → агент сам ставит её командой `scripts\install-local.ps1` → коммит, PR и CI → если всё зелёное, агент сливает сам, не дожидаясь автора (решение автора от 21 декабря 2026 года). Автор щёлкает в программе потом; что слито без его проверки, перечислить в `docs/status.md`. Выпуск — только по прямой просьбе или разрешению автора. Записи и настройки остаются. Если идёт звонок, программа сохраняет его перед заменой.

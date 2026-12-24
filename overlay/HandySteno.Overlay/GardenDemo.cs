@@ -25,7 +25,7 @@ internal sealed class GardenDemo : Window
     public GardenDemo(string? shots)
     {
         this.shots = shots;
-        Title = "Стенограф — грядка";
+        Title = "Ромашка — грядка";
         WindowFrame.Follow(this);
         Width = 420;
         SizeToContent = SizeToContent.Height;

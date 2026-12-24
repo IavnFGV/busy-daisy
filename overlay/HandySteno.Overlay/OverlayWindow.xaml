@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
-        Title="Звонок — Стенограф" Width="452" Height="632" MinWidth="404" MinHeight="380"
+        Title="Звонок — Ромашка" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
         FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True">

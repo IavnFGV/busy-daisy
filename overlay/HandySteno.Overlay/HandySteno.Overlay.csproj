@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>HandySteno</AssemblyName>
     <!-- The name on the taskbar button. -->
-    <AssemblyTitle>Стенограф</AssemblyTitle>
+    <AssemblyTitle>Ромашка</AssemblyTitle>
     <RootNamespace>HandySteno.Overlay</RootNamespace>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>

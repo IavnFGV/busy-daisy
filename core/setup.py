@@ -134,7 +134,7 @@ def download(source, name, target, size, expected, progress, token=None):
             if error.code in (404, 410):
                 revisions.pop(0)
                 if not revisions:
-                    raise SetupError('Файла модели больше нет на Hugging Face. Нужна новая версия Стенографа: '
+                    raise SetupError('Файла модели больше нет на Hugging Face. Нужна новая версия Ромашки: '
                                      'проверьте обновления или напишите нам.') from None
                 continue
             reason = f'Hugging Face ответил ошибкой {error.code}.'

@@ -555,7 +555,7 @@ public partial class OverlayWindow : Window
             yield return "Не удалось прочитать настройки, взяты обычные. Если окна были спрятаны от демонстрации, сейчас их видно.";
         if (app.Privacy.Refused) yield return "Windows не дала спрятать окна: на демонстрации экрана их увидят.";
         if (client.Microphone is { LeftOff: true } && !client.CoreLost)
-            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Стенограф».";
+            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Ромашку».";
         foreach (var notice in client.Notices) yield return notice.Message;
     }
 
@@ -765,7 +765,7 @@ public partial class OverlayWindow : Window
         var newer = support.Updates.State == UpdateState.Available;
         if (menuShown == (now, newer)) return;
         menuShown = (now, newer);
-        var state = now.Tip.Replace("Стенограф: ", "");
+        var state = now.Tip.Replace("Ромашка: ", "");
         // «Запись не идёт» tells nothing: the state shows only while something happens.
         trayMenu!.SetState(now.Tip == TrayState.Idle ? null : char.ToUpper(state[0]) + state[1..],
             now.Recording ? "Окно звонка можно спрятать — запись идёт дальше" : null);
@@ -1287,7 +1287,7 @@ public partial class OverlayWindow : Window
     {
         var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
         if (pending.Count == 0) { ExitProgram(); return; }
-        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Стенографа?",
+        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Ромашки?",
             yes: () => Dispatcher.BeginInvoke(() => app.Guard(() =>
             {
                 exitConfirmed = true;

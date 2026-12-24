@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
-        Title="Протокол — Стенограф" Width="1080" Height="720" MinWidth="660" MinHeight="460"
+        Title="Протокол — Ромашка" Width="1080" Height="720" MinWidth="660" MinHeight="460"
         Background="{DynamicResource Raised}" FontFamily="{DynamicResource TextFont}" FontSize="15"
         Foreground="{DynamicResource Ink}" UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>

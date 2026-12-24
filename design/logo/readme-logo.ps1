@@ -35,9 +35,9 @@ function Draw-Logo([string]$path, [bool]$dark) {
         $dc.DrawLine($pen, [Windows.Point]::new($cx + $s * $inner * $r, $cy + $k * $inner * $r),
             [Windows.Point]::new($cx + $s * $outer * $r, $cy + $k * $outer * $r))
     }
-    $face = [Windows.Media.Typeface]::new([Windows.Media.FontFamily]::new('Segoe UI Variable Display, Segoe UI'),
+    $face = [Windows.Media.Typeface]::new([Windows.Media.FontFamily]::new([Uri]::new((Join-Path (Split-Path (Split-Path $PSScriptRoot)) 'busy-garden/data/fonts/')), './#Busy Garden Petal'),
         'Normal', [Windows.FontWeights]::SemiBold, 'Normal')
-    $text = [Windows.Media.FormattedText]::new('Стенограф', [Globalization.CultureInfo]::new('ru-RU'), 'LeftToRight',
+    $text = [Windows.Media.FormattedText]::new('Ромашка', [Globalization.CultureInfo]::new('ru-RU'), 'LeftToRight',
         $face, 72, [Windows.Media.BrushConverter]::new().ConvertFromString($ink), $scale)
     $dc.DrawText($text, [Windows.Point]::new(165, $cy - $text.Height / 2 - 2))
     $dc.Close()
@@ -49,5 +49,5 @@ function Draw-Logo([string]$path, [bool]$dark) {
     $file = [IO.File]::Create($path); $enc.Save($file); $file.Close()
 }
 
-Draw-Logo (Join-Path $PSScriptRoot 'stenograf-readme-light.png') $false
-Draw-Logo (Join-Path $PSScriptRoot 'stenograf-readme-dark.png') $true
+Draw-Logo (Join-Path $PSScriptRoot 'romashka-readme-light.png') $false
+Draw-Logo (Join-Path $PSScriptRoot 'romashka-readme-dark.png') $true

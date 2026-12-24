@@ -620,7 +620,7 @@ public partial class MinutesWindow : Window
         var heading = calls ? "Записи" : client.Busy || client.Id == null ? "Протокол"
             : client.Title is { Length: > 0 } || client.File != null ? RecordTitle() : "Звонок";
         TitleText.Text = heading;
-        Title = $"{heading} — Стенограф";
+        Title = $"{heading} — Ромашка";
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
         NewCallText.Text = client.Busy ? "Показать звонок" : "Начать стенограмму";
         NewCallIcon.Icon = client.Busy ? "show-call" : "record";

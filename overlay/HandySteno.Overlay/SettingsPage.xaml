@@ -15,7 +15,7 @@
                     <Button x:Name="ResetButton" Click="Reset" Content="Вернуть обычную" Style="{StaticResource Quiet}"/>
                 </WrapPanel>
                 <TextBlock TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"
-                           Text="Сюда попадут следующие звонки. Прежние записи останутся на своём месте. Папка одна на все копии Стенографа на этом компьютере, обновление её не сбросит."/>
+                           Text="Сюда попадут следующие звонки. Прежние записи останутся на своём месте. Папка одна на все копии Ромашки на этом компьютере, обновление её не сбросит."/>
                 <StackPanel x:Name="VdPanel" Margin="0,24,0,0" Visibility="Collapsed">
                     <TextBlock Text="Записи Video Descriptor" FontSize="20" FontWeight="SemiBold"/>
                     <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"

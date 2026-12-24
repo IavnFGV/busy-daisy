@@ -153,7 +153,8 @@ internal static class Native
             // Windows names the button after the executable ("HandySteno - 1 running window"), not the window title.
             var name = item.Current.Name;
             if (!name.StartsWith("HandySteno", StringComparison.OrdinalIgnoreCase)
-                && !name.StartsWith("Стенограф", StringComparison.OrdinalIgnoreCase)) continue;
+                && !name.StartsWith("Ромашка", StringComparison.OrdinalIgnoreCase)
+                && !name.StartsWith("Стенограф", StringComparison.OrdinalIgnoreCase)) continue; // Pinned under the old name.
             var box = item.Current.BoundingRectangle;
             if (box.IsEmpty) continue;
             return new System.Drawing.Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);

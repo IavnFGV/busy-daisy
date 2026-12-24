@@ -12,7 +12,7 @@ internal sealed record TrayState(bool Recording, string Tip, string Record, Tray
     /// <param name="phase">Idle while the window offers a new recording, whatever was recorded before.</param>
     /// <param name="lost">The core cannot be told anything.</param>
     /// <param name="recording">Sound is being written, also when the core is lost but still alive.</param>
-    public const string Idle = "Стенограф: запись не идёт";
+    public const string Idle = "Ромашка: запись не идёт";
 
     public static TrayState Describe(Phase phase, bool lost, bool recording, bool canStart, bool closing)
     {
@@ -25,8 +25,8 @@ internal sealed record TrayState(bool Recording, string Tip, string Record, Tray
             Phase.Done when !lost => ("Новая запись", closing ? TrayAction.None : TrayAction.Prepare),
             _ => ("Начать запись", canStart && !lost && !closing ? TrayAction.Start : TrayAction.None),
         };
-        var tip = saving ? "Стенограф: сохраняем запись" : recording ? "Стенограф: идёт запись"
-            : lost && !closing ? "Стенограф: обработка остановилась" : Idle;
+        var tip = saving ? "Ромашка: сохраняем запись" : recording ? "Ромашка: идёт запись"
+            : lost && !closing ? "Ромашка: обработка остановилась" : Idle;
         return new(recording, tip, record, action,
             recording && !closing ? "Остановить запись и выйти" : "Выйти")
         { MenuRecord = phase == Phase.Idle && !recording && !lost && !closing ? TrayAction.Prepare : action };
