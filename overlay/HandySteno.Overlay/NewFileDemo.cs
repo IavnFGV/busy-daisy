@@ -19,6 +19,8 @@ internal sealed partial class RecordingsDemo
         void Shot(string name) { window.UpdateLayout(); DemoSnapshot.Save(window, Path.Combine(shots!, $"{name}.png")); }
         double[] Loud(int from, int count) => Enumerable.Range(from, count).Select(i => .25 + .6 * Math.Abs(Math.Sin(i * .173) * Math.Cos(i * .061))).ToArray();
 
+        // The heroes need the motion, and a server has it switched off.
+        RayMotion.Current.User = RayMotion.Current.System = true;
         bareLoudness = id;
         window.Width = 900;
         window.Open(calls: true);
