@@ -7,25 +7,26 @@ using System.Windows.Media.Imaging;
 using System.Windows.Shell;
 using BusyGarden.Support;
 using HandySteno.Client;
-using Microsoft.Win32;
+using Garden = BusyGarden.Wpf;
 
 namespace HandySteno.Overlay;
 
 public partial class App : Application
 {
-    private const string Personalize = @"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
     private readonly FaultGuard faults = new();
     private readonly ScreenPrivacy privacy = new();
-    private bool dark, contrast;
+    private readonly DispatcherTimer settled = new() { Interval = TimeSpan.FromSeconds(0.6) };
+    private Garden.Theme? theme;
+    private ResourceDictionary? own;
     private SettingsLoss loss;
     private SingleInstance? instance;
     private CallSupport? support;
     private OverlayWindow? window;
     internal Preferences Options { get; private set; } = new();
-    internal Palette Palette => Palettes.Find(Options.Palette);
-    internal bool Dark => dark;
+    internal BusyGarden.Motion.Data.ColorPair Palette => Palettes.Find(Options.Palette);
+    internal bool Dark => NamedTheme == "contrast" ? SystemColors.WindowColor.R < 128 : theme!.Dark;
     internal bool Demo { get; private set; }
-    internal bool Contrast => contrast;
+    internal bool Contrast => theme!.Contrast || NamedTheme == "contrast";
     internal ScreenPrivacy Privacy => privacy;
 
     /// <summary>The colors were replaced. Brushes found in code must be found again.</summary>
@@ -41,17 +42,11 @@ public partial class App : Application
         base.OnStartup(e);
         CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = new CultureInfo("ru-RU");
         // Busy Garden takes the language of Windows. Until every window here has both languages, all of them speak Russian.
-        CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("ru-RU");
+        Garden.Speech.Choose(Garden.LanguageChoice.Russian);
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
-        ApplyTheme(first: true);
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) => ((Window)window).Icon = picture));
         privacy.Set(Options.HideFromCapture);
-        SystemEvents.UserPreferenceChanged += (_, _) => Dispatcher.BeginInvoke(() =>
-        {
-            ApplyTheme();
-            PaintIcon(); // The taskbar may change without the windows of programs.
-        });
         RayMotion.Current.User = Options.Animation;
         RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation;
         SystemParameters.StaticPropertyChanged += (_, change) =>
@@ -59,6 +54,11 @@ public partial class App : Application
             if (change.PropertyName == nameof(SystemParameters.ClientAreaAnimation))
                 Dispatcher.BeginInvoke(() => RayMotion.Current.Windows = SystemParameters.ClientAreaAnimation);
         };
+        // Two engines of rays live side by side until the signs move to Busy Garden (#230): one switch for both.
+        void Follow() => Garden.Animations.User = RayMotion.Current.User && RayMotion.Current.Windows;
+        RayMotion.Current.Changed += Follow;
+        Follow();
+        AttachTheme();
         // The page that checks the signs of rays needs neither the core nor a call.
         if (e.Args.Contains("--garden"))
         {
@@ -304,11 +304,10 @@ public partial class App : Application
         if (on != Options.Animation) SaveOptions(Options with { Animation = on });
     }
 
-    internal void ChoosePalette(Palette palette)
+    /// <summary>The picker has already changed the theme, here the choice is only kept.</summary>
+    internal void KeepPalette(string id)
     {
-        if (palette == Palette) return;
-        SaveOptions(Options with { Palette = palette.Id });
-        ApplyPalette();
+        if (id != Palette.Id) SaveOptions(Options with { Palette = id });
     }
 
     internal event Action? ScaleZoomChanged;
@@ -325,34 +324,55 @@ public partial class App : Application
     {
         if (theme == Options.Theme) return;
         SaveOptions(Options with { Theme = theme });
-        ApplyTheme();
+        this.theme!.Choose(WantedTheme);
     }
 
-    private void ApplyTheme(bool first = false)
+    // HANDY_STENO_THEME=light, dark or contrast helps to check a design without changing Windows.
+    private static string? NamedTheme => Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { Length: > 0 } named ? named : null;
+
+    private Garden.ThemeChoice WantedTheme => (NamedTheme ?? Options.Theme) switch
     {
-        // HANDY_STENO_THEME=light, dark or contrast helps to check a design without changing Windows.
-        var theme = Environment.GetEnvironmentVariable("HANDY_STENO_THEME") is { Length: > 0 } named ? named
-            : SystemParameters.HighContrast ? null : Options.Theme;
-        var high = theme is null or "" ? SystemParameters.HighContrast : theme == "contrast";
-        var now = high ? IsDark(SystemColors.WindowColor)
-            : theme is null or "" ? Registry.GetValue(Personalize, "AppsUseLightTheme", 1) is 0 : theme == "dark";
-        if (!first && !high && (high, now) == (contrast, dark)) return; // The colors of high contrast themselves may change.
-        (contrast, dark) = (high, now);
-        Resources.MergedDictionaries[0] = contrast ? ContrastColors() : new ResourceDictionary
-            { Source = new Uri($"Themes/{(dark ? "Dark" : "Light")}.xaml", UriKind.Relative) };
-        ApplyPalette();
+        "light" => Garden.ThemeChoice.Light, "dark" => Garden.ThemeChoice.Dark, _ => Garden.ThemeChoice.System,
+    };
+
+    private void AttachTheme()
+    {
+        theme = Garden.Theme.Attach(this, "daisy", Palette.Id, WantedTheme);
+        ShowColors();
+        PaintIcon();
+        theme.Changed += ShowColors;
+        theme.IconChanged += PaintIcon;
+        settled.Tick += (_, _) => { settled.Stop(); ThemeChanged?.Invoke(); };
     }
 
-    private static bool IsDark(Color color) => 0.299 * color.R + 0.587 * color.G + 0.114 * color.B < 128;
+    /// <summary>Puts our own few colors over those of Busy Garden.</summary>
+    private void ShowColors()
+    {
+        var wanted = Contrast ? ContrastColors(NamedTheme == "contrast") : new ResourceDictionary
+            { Source = new Uri($"Themes/{(Dark ? "Dark" : "Light")}.xaml", UriKind.Relative) };
+        Resources.MergedDictionaries[Resources.MergedDictionaries.IndexOf(own ?? Resources.MergedDictionaries[^1])] = wanted;
+        var first = own == null;
+        own = wanted;
+        ThemeChanged?.Invoke();
+        // The colors flow to the new ones. Whoever has copied a color and not a brush has to take the last one.
+        settled.Stop();
+        if (!first && !Contrast && Garden.Animations.Allowed) settled.Start();
+    }
 
     /// <summary>Colors the user has chosen in Windows. They are few, so people differ by their names only.</summary>
-    private static ResourceDictionary ContrastColors()
+    /// <param name="all">Only for a check: Windows itself has no high contrast now, so Busy Garden gives the usual colors.</param>
+    private static ResourceDictionary ContrastColors(bool all)
     {
-        var (back, text) = (SystemColors.WindowColor, SystemColors.WindowTextColor);
+        var (back, text, link) = (SystemColors.WindowColor, SystemColors.WindowTextColor, SystemColors.HotTrackColor);
         var colors = new ResourceDictionary();
-        foreach (var name in new[] { "Surface", "Raised", "WarningTint" }) colors[name] = Solid(back);
-        foreach (var name in new[] { "Ink", "Muted", "Warning" }.Concat(Enumerable.Range(1, 6).Select(i => $"Speaker{i}"))) colors[name] = Solid(text);
-        colors["MicCut"] = colors["Record"] = Solid(SystemColors.HotTrackColor);
+        foreach (var name in Enumerable.Range(1, 6).Select(i => $"Speaker{i}")) colors[name] = Solid(text);
+        colors["MicCut"] = Solid(link);
+        if (!all) return colors;
+        foreach (var name in new[] { "Surface", "Raised", "Tint", "WarningTint" }) colors[name] = Solid(back);
+        foreach (var name in new[] { "Ink", "Muted", "Warning", "Hero", "SignFirst", "SignSecond" }) colors[name] = Solid(text);
+        foreach (var name in new[] { "Record", "Others", "AccentText" }) colors[name] = Solid(link);
+        colors["Accent"] = Solid(SystemColors.HighlightColor);
+        colors["OnAccent"] = Solid(SystemColors.HighlightTextColor);
         colors["Line"] = Solid(Color.FromArgb(0x70, text.R, text.G, text.B)); // Also lies under the text of a chosen line.
         return colors;
     }
@@ -367,36 +387,11 @@ public partial class App : Application
     /// <summary>The chosen colors, light or dark by the taskbar itself: the theme of the windows may differ from it.</summary>
     private void PaintIcon()
     {
-        var bar = Registry.GetValue(Personalize, "SystemUsesLightTheme", 0) is not 1; // Before the setting appeared the taskbar was dark.
-        var colors = Palette.Icon(bar);
-        (Color First, Color Second) wanted = contrast ? (SystemColors.WindowTextColor, SystemColors.WindowTextColor)
-            : (Brush(colors.First).Color, Brush(colors.Second).Color);
-        if (picture != null && wanted == IconColors) return;
-        IconColors = wanted;
-        picture = AppIcon.Make(wanted.First, wanted.Second);
+        var colors = theme!.IconColors;
+        IconColors = NamedTheme == "contrast" ? (SystemColors.WindowTextColor, SystemColors.WindowTextColor) : (colors.First, colors.Second);
+        picture = AppIcon.Make(IconColors.First, IconColors.Second);
         foreach (Window window in Windows) if (window.IsLoaded) window.Icon = picture;
         IconChanged?.Invoke();
-    }
-
-    private void ApplyPalette()
-    {
-        PaintIcon();
-        if (contrast)
-        {
-            Resources["Accent"] = Solid(SystemColors.HighlightColor);
-            Resources["OnAccent"] = Solid(SystemColors.HighlightTextColor);
-            Resources["Tint"] = Solid(SystemColors.WindowColor);
-            Resources["SoundOthers"] = Resources["AccentText"] = Solid(SystemColors.HotTrackColor);
-            ThemeChanged?.Invoke();
-            return;
-        }
-        var colors = Palette.In(dark);
-        Resources["Accent"] = Brush(colors.Accent);
-        Resources["OnAccent"] = Brush(colors.OnAccent);
-        Resources["Tint"] = Brush(colors.Tint);
-        Resources["SoundOthers"] = Brush(colors.Others);
-        Resources["AccentText"] = Brush(colors.AccentText);
-        ThemeChanged?.Invoke();
     }
 
     internal static SolidColorBrush Brush(uint argb)

@@ -31,7 +31,7 @@ internal sealed class WhoGlyph : FrameworkElement
     public WhoGlyph()
     {
         SetResourceReference(AccentProperty, "Accent");
-        SetResourceReference(OthersProperty, "SoundOthers");
+        SetResourceReference(OthersProperty, "Others");
         SetResourceReference(RestProperty, "Line");
         IsHitTestVisible = false;
         ticker = new RayTicker(() => { last = clock.Elapsed.TotalSeconds; CompositionTarget.Rendering += Tick; }, () => CompositionTarget.Rendering -= Tick);

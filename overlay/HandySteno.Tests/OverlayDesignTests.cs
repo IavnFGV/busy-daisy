@@ -21,8 +21,8 @@ public sealed class OverlayDesignTests
         foreach (var palette in Palettes.Choices)
         foreach (var colors in new[] { palette.Light, palette.Dark })
         {
-            var foreground = Luminance(colors.OnAccent);
-            var background = Luminance(colors.Accent);
+            var foreground = Luminance(colors.OnAccent.Argb);
+            var background = Luminance(colors.Accent.Argb);
             Assert.True((Math.Max(foreground, background) + 0.05) /
                         (Math.Min(foreground, background) + 0.05) >= 4.5, palette.Name);
         }

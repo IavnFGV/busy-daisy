@@ -44,7 +44,7 @@
 
                     <Grid Grid.Row="1">
                         <TextBox x:Name="MessageBox" Style="{StaticResource Field}" AcceptsReturn="True" TextChanged="Edited" MinHeight="60"/>
-                        <TextBox x:Name="PreviewBox" Style="{StaticResource Field}" IsReadOnly="True" FontSize="12" FontFamily="Consolas"
+                        <TextBox x:Name="PreviewBox" Style="{StaticResource Field}" IsReadOnly="True" FontSize="13" FontFamily="{DynamicResource MonoFont}"
                                  Visibility="Collapsed" AutomationProperties.Name="Что уйдёт"/>
                     </Grid>
 

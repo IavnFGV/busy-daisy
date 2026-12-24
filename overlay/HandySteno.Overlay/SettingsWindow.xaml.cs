@@ -18,7 +18,6 @@ public partial class SettingsWindow : Window
 {
     private readonly App app = (App)Application.Current;
     private readonly CallSupport support;
-    private readonly List<(Palette Palette, Ellipse First, Ellipse Second)> swatches = [];
     private readonly Size minimum;
     private Button? openedFrom;
     private bool ending, captureUnsaved, leaving;
@@ -56,32 +55,13 @@ public partial class SettingsWindow : Window
         UpdateScreen.Changed += DrawUpdate;
         DrawUpdate();
 
-        foreach (var palette in Palettes.Choices)
-        {
-            var first = new Ellipse { Width = 14, Height = 14, Margin = new Thickness(0, 0, 3, 0) };
-            var second = new Ellipse { Width = 14, Height = 14, Margin = new Thickness(0, 0, 10, 0) };
-            var content = new StackPanel { Orientation = Orientation.Horizontal };
-            content.Children.Add(first);
-            content.Children.Add(second);
-            content.Children.Add(new TextBlock { Text = palette.Name });
-            var button = new RadioButton
-            {
-                Style = (Style)FindResource("PaletteChoice"),
-                GroupName = "Palettes",
-                Content = content,
-                IsChecked = palette == app.Palette,
-            };
-            AutomationProperties.SetName(button, palette.Name);
-            button.Checked += (_, _) => app.ChoosePalette(palette);
-            PaletteChoices.Children.Add(button);
-            swatches.Add((palette, first, second));
-        }
+        PaletteChoices.Chosen += app.KeepPalette;
         (app.Options.Theme switch { "light" => ThemeLight, "dark" => ThemeDark, _ => ThemeSystem }).IsChecked = true;
         DrawZoomChoice();
         app.ScaleZoomChanged += DrawZoomChoice;
         themesReady = true;
-        DrawSwatches();
-        app.ThemeChanged += DrawSwatches;
+        DrawThemeText();
+        app.ThemeChanged += DrawThemeText;
         CaptureBox.IsChecked = app.Options.HideFromCapture;
         app.Privacy.Changed += DrawCapture;
         DrawCapture();
@@ -125,7 +105,7 @@ public partial class SettingsWindow : Window
         ending = true;
         ResetHeaderSign();
         UpdateScreen.Stop();
-        app.ThemeChanged -= DrawSwatches;
+        app.ThemeChanged -= DrawThemeText;
         app.ScaleZoomChanged -= DrawZoomChoice;
         app.Privacy.Changed -= DrawCapture;
         RayMotion.Current.Changed -= DrawAnimation;
@@ -194,15 +174,9 @@ public partial class SettingsWindow : Window
         app.ChooseTheme(sender == ThemeLight ? "light" : sender == ThemeDark ? "dark" : null);
     }
 
-    private void DrawSwatches()
+    private void DrawThemeText()
     {
         ThemeText.Visibility = SystemParameters.HighContrast ? Visibility.Visible : Visibility.Collapsed;
-        foreach (var (palette, first, second) in swatches)
-        {
-            var colors = palette.In(app.Dark);
-            first.Fill = App.Brush(colors.Accent);
-            second.Fill = App.Brush(colors.Others);
-        }
     }
 
     private void HeaderSignEntered(object sender, MouseEventArgs e)

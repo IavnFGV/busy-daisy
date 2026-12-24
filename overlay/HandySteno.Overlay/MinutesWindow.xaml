@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="Протокол — Стенограф" Width="1080" Height="720" MinWidth="660" MinHeight="460"
-        Background="{DynamicResource Raised}" FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15"
+        Background="{DynamicResource Raised}" FontFamily="{DynamicResource TextFont}" FontSize="15"
         Foreground="{DynamicResource Ink}" UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <!-- Windows itself moves, snaps and maximizes this window. Only the frame is ours. -->
@@ -16,7 +16,7 @@
                 <DockPanel Height="51">
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0"
                                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabIndex="1">
-                        <Button x:Name="LiveCallButton" Click="ShowLiveCall" Style="{StaticResource Primary}"
+                        <Button x:Name="LiveCallButton" MinHeight="36" Click="ShowLiveCall" Style="{StaticResource Primary}"
                                 Background="{DynamicResource Record}" Foreground="{DynamicResource Surface}"
                                 Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="Показать окно звонка">
                             <StackPanel Orientation="Horizontal">
@@ -48,7 +48,7 @@
                         </Grid>
                         </Button>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
-                        <Button x:Name="CopyButton" Click="CopyMinutes" Content="Скопировать протокол"/>
+                        <Button x:Name="CopyButton" MinHeight="36" Click="CopyMinutes" Content="Скопировать протокол"/>
                         <!-- The same «⋯» as in the rows of the list: just the dots. -->
                         <Button x:Name="MoreButton" Click="MoreMenu" Style="{StaticResource Bare}" Margin="0,0,4,0" Visibility="Collapsed"
                                 ToolTip="Ещё" AutomationProperties.Name="Ещё">

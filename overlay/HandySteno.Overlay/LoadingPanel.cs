@@ -24,7 +24,7 @@ internal sealed class LoadingPanel : StackPanel
     {
         Ring = new VoiceRing();
         Ring.SetResourceReference(VoiceRing.FromProperty, "Accent");
-        Ring.SetResourceReference(VoiceRing.ToProperty, "SoundOthers");
+        Ring.SetResourceReference(VoiceRing.ToProperty, "Others");
         Ring.SetResourceReference(VoiceRing.RestProperty, "Muted");
         label.SetResourceReference(TextBlock.ForegroundProperty, "Ink");
         System.Windows.Documents.Typography.SetNumeralAlignment(label, FontNumeralAlignment.Tabular);

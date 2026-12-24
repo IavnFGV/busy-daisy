@@ -7,7 +7,7 @@ description: Use when changing visual appearance, colors, fonts, layout, or icon
 
 1. Сначала прочитай [design/guide.md](../../../design/guide.md): «Рисунок из лучей», «Значки из лучей при наведении», «Нельзя», «Каждый экран проверить» и «Как поручить экран». Запиши изменённое правило или исключение там же до правки кода.
 2. Если меняется движение значков или других элементов, пройди [motion-change](../motion-change/SKILL.md). Если меняется окно или меню, сверяй переходы по [window-change](../window-change/SKILL.md).
-3. Меняй внешний вид через общие темы в [Themes](../../../overlay/HandySteno.Overlay/Themes/).
+3. Общие цвета, шрифт и элементы лежат в Деловом саду (`busy-garden/`, submodule): менять их там, отдельным PR в IavnFGV/busy-garden. Здесь — только свои цвета в [Themes](../../../overlay/HandySteno.Overlay/Themes/).
 4. Проверь экран по разделу «Каждый экран проверить» и сделай снимки только из `--demo`.
 5. В той же правке обнови [README.md](../../../README.md) и снимки по разделу «Обновить снимки» в руководстве.
 6. Обнови [docs/regression.md](../../../docs/regression.md) и пройди нужный раздел.

@@ -48,7 +48,7 @@ internal sealed class GardenDemo : Window
         page.Children.Add(controls);
         page.Children.Add(host);
         page.Children.Add(speakers);
-        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 11 };
+        var hint = new TextBlock { TextWrapping = TextWrapping.Wrap, FontSize = 13 };
         hint.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         page.Children.Add(hint);
         zoomHint = hint;

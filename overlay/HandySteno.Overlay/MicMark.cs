@@ -19,7 +19,7 @@ public sealed class MicMark : FrameworkElement
     public MicMark()
     {
         SetResourceReference(AccentProperty, "Accent");
-        SetResourceReference(OthersProperty, "SoundOthers");
+        SetResourceReference(OthersProperty, "Others");
         SetResourceReference(MutedProperty, "Muted");
         SetResourceReference(CutProperty, "MicCut");
         timer.Tick += (_, _) => Refresh();

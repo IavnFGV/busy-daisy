@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="Звонок — Стенограф" Width="452" Height="632" MinWidth="404" MinHeight="380"
         WindowStyle="None" AllowsTransparency="True" Background="Transparent" Topmost="True" ResizeMode="CanResize"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" Foreground="{DynamicResource Ink}"
+        FontFamily="{DynamicResource TextFont}" FontSize="15" Foreground="{DynamicResource Ink}"
         UseLayoutRounding="True">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="0" ResizeBorderThickness="20" GlassFrameThickness="0" CornerRadius="0"/>
@@ -35,7 +35,7 @@
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
                                Margin="14,0,10,0" Typography.NumeralAlignment="Tabular"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
-                        <Button x:Name="StopButton" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
+                        <Button x:Name="StopButton" MinHeight="36" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="Новая запись" Margin="0,0,4,0"/>
                         <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="Настройки" AutomationProperties.Name="Настройки">
                             <Grid Width="18" Height="22">
@@ -61,11 +61,11 @@
                     </StackPanel>
                     <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Button x:Name="BarMicButton" Click="SwitchMic" Style="{StaticResource Plain}">
-                            <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
+                            <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource Others}"
                                              Cut="{DynamicResource MicCut}"/>
                         </Button>
                         <local:SoundRing x:Name="BarSystemRing" Width="32" Height="32" Compact="True" Others="True"
-                                         From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
+                                         From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
                     </StackPanel>
                     <local:MicMark x:Name="BarMicMark" DockPanel.Dock="Left" Width="32" Height="32" Compact="True"
                                    Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
@@ -91,7 +91,7 @@
                     <Button x:Name="StartButton" DockPanel.Dock="Bottom" Click="Start" Content="Начать запись" MinHeight="44"
                             Style="{StaticResource Primary}" Margin="0,12,0,0" KeyboardNavigation.TabIndex="1"/>
                     <TextBlock DockPanel.Dock="Bottom" Text="Перед записью предупредите всех участников звонка."
-                               TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+                               FontSize="13" TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
                     <ScrollViewer DockPanel.Dock="Top" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,0,-10,0" Padding="0,0,10,0"
                                   KeyboardNavigation.TabIndex="0">
                         <StackPanel>
@@ -100,12 +100,12 @@
                                 <Button Click="OpenCalls" Content="Все записи" Style="{StaticResource Quiet}"/>
                             </WrapPanel>
                             <DockPanel Margin="0,0,0,4">
-                                <local:SoundRing x:Name="SetupMicRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"/>
+                                <local:SoundRing x:Name="SetupMicRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource Others}"/>
                                 <TextBlock Text="Я, микрофон" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
                             </DockPanel>
                             <ComboBox x:Name="MicBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Я, микрофон"/>
                             <DockPanel Margin="0,14,0,4">
-                                <local:SoundRing x:Name="SetupSystemRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" Others="True" From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
+                                <local:SoundRing x:Name="SetupSystemRing" DockPanel.Dock="Right" Width="32" Height="32" Compact="True" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
                                 <TextBlock Text="Собеседники, звук компьютера" FontSize="13" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                             </DockPanel>
                             <ComboBox x:Name="SystemBox" SelectionChanged="DeviceChosen" AutomationProperties.Name="Собеседники, звук компьютера"/>
@@ -126,7 +126,7 @@
                         </StackPanel>
                     </ScrollViewer>
                     <local:VoiceRing Share="1" Margin="0,12,0,0" MaxHeight="200" From="{DynamicResource Accent}"
-                                     To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
+                                     To="{DynamicResource Others}" Rest="{DynamicResource Muted}"/>
                 </DockPanel>
 
                 <Border x:Name="Conversation" Grid.Row="2" BorderBrush="{DynamicResource Line}" BorderThickness="0,1,0,0">
@@ -146,7 +146,7 @@
                                         <ColumnDefinition Width="80"/>
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="MicButton" Click="SwitchMic" Style="{StaticResource Plain}">
-                                        <local:SoundRing x:Name="MicRing" Width="80" Height="80" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}"
+                                        <local:SoundRing x:Name="MicRing" Width="80" Height="80" From="{DynamicResource Accent}" To="{DynamicResource Others}"
                                                          Cut="{DynamicResource MicCut}"/>
                                     </Button>
                                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
@@ -159,7 +159,7 @@
                                         <TextBlock x:Name="SystemState" FontSize="13" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" From="{DynamicResource SoundOthers}" To="{DynamicResource Accent}"/>
+                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
                                 </Grid>
                                 <DockPanel>
                                     <StackPanel x:Name="MemoryPanel" DockPanel.Dock="Right" Orientation="Horizontal">

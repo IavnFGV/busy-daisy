@@ -1,16 +1,9 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-    <SolidColorBrush x:Key="Surface" Color="#FAFBFAF8"/>
-    <SolidColorBrush x:Key="Raised" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="Ink" Color="#171513"/>
+    <!-- Only what Busy Garden does not have. The rest comes from BusyGarden.Wpf.Theme. -->
     <SolidColorBrush x:Key="SearchMatch" Color="#F4E4AA"/>
     <SolidColorBrush x:Key="SearchCurrent" Color="#E8BB55"/>
-    <SolidColorBrush x:Key="Muted" Color="#635D57"/>
-    <SolidColorBrush x:Key="Line" Color="#22171513"/>
-    <SolidColorBrush x:Key="Record" Color="#D1242F"/>
     <SolidColorBrush x:Key="MicCut" Color="#EC1C2A"/>
-    <SolidColorBrush x:Key="Warning" Color="#A22830"/>
-    <SolidColorBrush x:Key="WarningTint" Color="#14D1242F"/>
     <SolidColorBrush x:Key="Speaker1" Color="#1F5FD0"/>
     <SolidColorBrush x:Key="Speaker2" Color="#00736A"/>
     <SolidColorBrush x:Key="Speaker3" Color="#AD1F69"/>

@@ -10,7 +10,7 @@
         <StackPanel DockPanel.Dock="Top">
             <StackPanel x:Name="ProgressPanel" Margin="0,8,0,0" Visibility="Collapsed">
                 <local:DownloadRing x:Name="Ring" Width="96" Height="96" HorizontalAlignment="Center"
-                                    From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
+                                    From="{DynamicResource Accent}" To="{DynamicResource Others}" Rest="{DynamicResource Muted}"/>
                 <TextBlock x:Name="Amounts" HorizontalAlignment="Center" Margin="0,4,0,0"
                            Foreground="{DynamicResource Muted}" Typography.NumeralAlignment="Tabular"/>
             </StackPanel>

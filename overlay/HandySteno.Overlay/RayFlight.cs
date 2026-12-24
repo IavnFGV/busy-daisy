@@ -14,7 +14,7 @@ internal sealed record RayGrass(Point Ground, double Span, double[] Tips, Color[
 /// </summary>
 internal sealed class RayFlight : FrameworkElement
 {
-    private static readonly string[] Keys = ["Surface", "Muted", "Accent", "SoundOthers", "Ink",
+    private static readonly string[] Keys = ["Surface", "Muted", "Accent", "Others", "Ink",
         "Speaker1", "Speaker2", "Speaker3", "Speaker4", "Speaker5", "Speaker6"];
     private static readonly Dictionary<string, DependencyProperty> Colors = Keys.ToDictionary(key => key, key =>
         DependencyProperty.Register(key + "Color", typeof(Brush), typeof(RayFlight), new FrameworkPropertyMetadata(Brushes.Gray)));
@@ -95,7 +95,7 @@ internal sealed class RayFlight : FrameworkElement
     protected override void OnRender(DrawingContext context)
     {
         if (flight is not { } f || f.Grass() is not { } grass) return;
-        var palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("SoundOthers"), Argb("Ink"),
+        var palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("Others"), Argb("Ink"),
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray());
         if (f.Waiting != null)
         {

@@ -85,7 +85,7 @@ public sealed class MenuIconView : FrameworkElement
         // SetResourceReference stores a local expression; keep it to tell the default from an explicit Ink.
         defaultInk = ReadLocalValue(InkProperty);
         SetResourceReference(TailInkProperty, "Accent");
-        SetResourceReference(OthersInkProperty, "SoundOthers");
+        SetResourceReference(OthersInkProperty, "Others");
     }
 
     public MenuIcon Icon { get => (MenuIcon)GetValue(IconProperty); set => SetValue(IconProperty, value); }

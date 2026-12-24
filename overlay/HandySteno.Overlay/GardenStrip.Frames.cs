@@ -260,7 +260,7 @@ public sealed partial class GardenStrip
             dc.DrawImage(picture, new Rect(image.Left + fit.X, image.Top + fit.Y, fit.Width, fit.Height));
             dc.Pop();
             var label = new FormattedText(CallTime.Format(owner.frameCardTime), CultureInfo.GetCultureInfo("ru-RU"),
-                FlowDirection.LeftToRight, new Typeface("Segoe UI"), 12, owner.Ink, VisualTreeHelper.GetDpi(owner).PixelsPerDip);
+                FlowDirection.LeftToRight, new Typeface(BusyGarden.Wpf.Fonts.Text, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), 13, owner.Ink, VisualTreeHelper.GetDpi(owner).PixelsPerDip);
             dc.DrawText(label, new Point(box.Left + (box.Width - label.Width) / 2,
                 box.Top + 6 + FrameCardImageHeight + (box.Height - 6 - FrameCardImageHeight - label.Height) / 2));
         }

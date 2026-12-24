@@ -128,14 +128,14 @@
                 <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
             </Grid>
             <Grid Margin="13,0,13,4">
-                <TextBlock x:Name="ZoomHintSpace" TextWrapping="Wrap" FontSize="11" Visibility="Hidden"/>
-                <TextBlock x:Name="ZoomHintText" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource Muted}"/>
+                <TextBlock x:Name="ZoomHintSpace" TextWrapping="Wrap" FontSize="13" Visibility="Hidden"/>
+                <TextBlock x:Name="ZoomHintText" TextWrapping="Wrap" FontSize="13" Foreground="{DynamicResource Muted}"/>
             </Grid>
             <DockPanel Margin="13,0,13,6" MinHeight="20">
                 <CheckBox x:Name="SpeakersCheck" DockPanel.Dock="Right" Margin="8,0,0,0"
-                          VerticalAlignment="Center" FontSize="11" Content="Собеседники" IsChecked="True"
+                          VerticalAlignment="Center" FontSize="13" Content="Собеседники" IsChecked="True"
                           Checked="ToggleSpeakers" Unchecked="ToggleSpeakers"/>
-                <TextBlock x:Name="Silence" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="11"
+                <TextBlock x:Name="Silence" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="13"
                            Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </StackPanel>

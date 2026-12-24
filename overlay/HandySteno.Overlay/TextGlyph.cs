@@ -84,7 +84,7 @@ internal sealed class TextGlyph : FrameworkElement
         var center = new Point(ActualWidth / 2, ActualHeight / 2);
         var size = Math.Min(ActualWidth, ActualHeight) / 44;
         double Figure = TextGlyph.Figure * size, Ring = TextGlyph.Ring * size;
-        Brush accent = (Brush)FindResource("Accent"), others = (Brush)FindResource("SoundOthers"), rest = (Brush)FindResource("Line");
+        Brush accent = (Brush)FindResource("Accent"), others = (Brush)FindResource("Others"), rest = (Brush)FindResource("Line");
         if (fold >= 1) { WhoGlyph.DrawShare(context, center, Ring, shown, i => WhoGlyph.Between(accent, others, i / 24.0), accent, rest); return; }
         Brush Own(int ray) => ray >= Sheet && ray < Rays.Length - 1 ? others : accent;
         var p = RaySignShape.Smooth(fold);
