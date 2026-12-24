@@ -42,7 +42,7 @@ public sealed record Preferences
     /// <summary>light or dark; null follows Windows.</summary>
     public string? Theme { get; init; }
 
-    /// <summary>ru or en; null follows Windows. Works from the next start: texts are made once.</summary>
+    /// <summary>ru or en; null follows Windows.</summary>
     public string? Language { get; init; }
 
     /// <summary>Look for a new version once a day. It is never downloaded without a click.</summary>

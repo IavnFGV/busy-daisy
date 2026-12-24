@@ -6,7 +6,7 @@ namespace HandySteno.Overlay;
 /// <summary>Words about saved calls.</summary>
 internal static class CallsText
 {
-    internal static CultureInfo Local { get; } = new(Speech.Russian ? "ru-RU" : "en-GB");
+    internal static CultureInfo Local => CultureInfo.GetCultureInfo(Speech.Russian ? "ru-RU" : "en-GB");
 
     internal static string Quoted(string name) => Speech.Text("calls.value", name);
 

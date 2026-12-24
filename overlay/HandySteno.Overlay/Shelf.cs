@@ -15,7 +15,7 @@ internal sealed record ShelfDay(string Name, IReadOnlyList<SavedCall> Calls);
 /// </summary>
 internal static class Shelf
 {
-    private static readonly CultureInfo Local = CallsText.Local;
+    private static CultureInfo Local => CallsText.Local;
 
     public static bool Fits(SavedCall call, ShelfFilter filter) => filter switch
     {

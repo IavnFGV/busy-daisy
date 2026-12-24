@@ -54,9 +54,6 @@
                         <RadioButton x:Name="LanguageEnglish" Style="{StaticResource PaletteChoice}" GroupName="Languages"
                                      Content="English" Checked="ChooseLanguage"/>
                     </StackPanel>
-                    <TextBlock x:Name="LanguageText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"
-                               Visibility="Collapsed" AutomationProperties.LiveSetting="Polite"
-                               Text="{garden:Text settings.the-language-changes-when-you}"/>
                     <TextBlock Text="{garden:Text settings.motion}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" Margin="0,24,0,10"/>
                     <CheckBox x:Name="AnimationBox" Click="SwitchAnimation" AutomationProperties.Name="{garden:Text settings.animation}">
                         <TextBlock Text="{garden:Text settings.animation}" TextWrapping="Wrap"/>

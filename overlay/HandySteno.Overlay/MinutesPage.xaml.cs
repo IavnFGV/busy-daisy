@@ -21,6 +21,17 @@ public partial class MinutesPage : UserControl
     public MinutesPage()
     {
         InitializeComponent();
+        NameChoices();
+        this.FollowLanguage(() =>
+        {
+            drawing = true;
+            NameChoices();
+            Draw();
+        });
+    }
+
+    private void NameChoices()
+    {
         PaceBox.ItemsSource = MinutesText.Paces.Select(pace => new Row(pace.Seconds.ToString(), pace.Name)).ToList();
         DetailBox.ItemsSource = MinutesText.Details.Select(detail => new Row(detail.Id, detail.Name)).ToList();
     }

@@ -44,8 +44,7 @@ public partial class PlayerBar : UserControl
             UpdateKnob();
         };
         Garden.ZoomChanged += () => { ZoomHintText.Text = Garden.ZoomHint; DrawSeams(); UpdateKnob(); };
-        ZoomHintText.Text = Garden.ZoomHint;
-        ZoomHintSpace.Text = GardenStrip.FrozenZoomHint;
+        TellZoom();
         Garden.Home = () => Glyph.IsVisible && Glyph.ActualWidth > 0
             ? Glyph.TranslatePoint(new Point(Glyph.ActualWidth / 2, Glyph.ActualHeight / 2), Garden) : null;
         Garden.GardenerHome = () => WhoSign.IsVisible && WhoSign.ActualWidth > 0 ? WhoSign.TranslatePoint(WhoSign.GardenerPlace, Garden) : null;
@@ -102,6 +101,13 @@ public partial class PlayerBar : UserControl
         listening.Changed += Draw;
         listening.Moved += Place;
         if (IsLoaded) SubscribeWork(true);
+        this.FollowLanguage(() => { TellZoom(); Draw(); });
+    }
+
+    private void TellZoom()
+    {
+        ZoomHintText.Text = Garden.ZoomHint;
+        ZoomHintSpace.Text = GardenStrip.FrozenZoomHint;
     }
 
     private void SubscribeWork(bool on)

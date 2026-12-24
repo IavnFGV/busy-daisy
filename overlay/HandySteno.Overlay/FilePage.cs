@@ -21,14 +21,13 @@ internal sealed class FilePage : UserControl
     private readonly TextBlock stage = new TextBlock { FontWeight = FontWeights.SemiBold, TextAlignment = TextAlignment.Center, Margin = new Thickness(0, 18, 0, 0) }.Sized("SectionSize");
     private readonly TextBlock detail = new() { TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0) };
     private readonly StackPanel heard = new() { Margin = new Thickness(0, 22, 0, 8), MaxWidth = 620 };
-    private readonly Button read = new() { Content = Speech.Text("file.read-what-is-ready"), Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(16, 0, 16, 0) };
+    private readonly Button read = new() { Margin = new Thickness(4, 0, 4, 0), Padding = new Thickness(16, 0, 16, 0) };
     private readonly Button action = new() { Margin = new Thickness(4, 0, 4, 0) };
-    private readonly Button find = new() { Content = Speech.Text("common.locate-the-file"), Margin = new Thickness(4, 0, 4, 0) };
+    private readonly Button find = new() { Margin = new Thickness(4, 0, 4, 0) };
     private readonly Grid ring = new() { Width = SignSize, Height = SignSize, HorizontalAlignment = HorizontalAlignment.Center };
     private readonly LoadingPanel loading = new()
     {
         Visibility = Visibility.Collapsed, MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Center,
-        Hint = Speech.Text("file.the-models-load-once"),
     };
     // The author wants the ring at once, without a pause before it.
     private const double LoadingDelayS = 0;
@@ -69,6 +68,15 @@ internal sealed class FilePage : UserControl
             if (work?.Call is { } call && FileText.CanFind(work)) FileBar.Do(FileAction.Find, call, client, desk, run, this);
         };
         FileBar.SuppressRepeats(this);
+        NameParts();
+        this.FollowLanguage(NameParts);
+    }
+
+    private void NameParts()
+    {
+        read.Content = Speech.Text("file.read-what-is-ready");
+        find.Content = Speech.Text("common.locate-the-file");
+        loading.Hint = Speech.Text("file.the-models-load-once");
     }
 
     /// <summary>The user wants to read the text that is ready.</summary>

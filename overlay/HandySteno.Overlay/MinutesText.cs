@@ -96,9 +96,9 @@ internal static class MinutesText
         _ => check.Message ?? Speech.Text("minutes.no-answer"),
     };
 
-    public static readonly (int Seconds, string Name)[] Paces = [(60, Speech.Text("minutes.every-minute")), (120, Speech.Text("minutes.every-2-minutes")), (300, Speech.Text("minutes.every-5-minutes"))];
+    public static (int Seconds, string Name)[] Paces => [(60, Speech.Text("minutes.every-minute")), (120, Speech.Text("minutes.every-2-minutes")), (300, Speech.Text("minutes.every-5-minutes"))];
 
-    public static readonly (string Id, string Name)[] Details = [("short", Speech.Text("minutes.main-points-only")), ("usual", Speech.Text("minutes.usual-title")), ("full", Speech.Text("minutes.detailed"))];
+    public static (string Id, string Name)[] Details => [("short", Speech.Text("minutes.main-points-only")), ("usual", Speech.Text("minutes.usual-title")), ("full", Speech.Text("minutes.detailed"))];
 
     /// <summary>The money of this month. What is not known is said, not counted as nothing.</summary>
     public static string Month(MinutesOptions options)
