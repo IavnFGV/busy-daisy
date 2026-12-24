@@ -29,37 +29,37 @@
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
 
-                <DockPanel Background="Transparent" MouseLeftButtonDown="DragWindow">
+                <DockPanel x:Name="Header" Background="Transparent" MouseLeftButtonDown="DragWindow">
                     <garden:FlowerSign x:Name="HeaderSign" BloomOnHover="True" DockPanel.Dock="Left" Width="34" Height="34" Margin="10,0,0,0"/>
                     <Ellipse x:Name="RecordDot" DockPanel.Dock="Left" Width="10" Height="10" Margin="14,0,-6,0"
                              VerticalAlignment="Center" AutomationProperties.Name="{garden:Text common.recording-in-progress}"/>
                     <TextBlock x:Name="ClockText" DockPanel.Dock="Left" FontWeight="SemiBold" VerticalAlignment="Center"
-                               Margin="14,0,10,0" Typography.NumeralAlignment="Tabular"/>
-                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="4,0,8,0">
+                               Margin="14,0,8,0" Typography.NumeralAlignment="Tabular"/>
+                    <local:SnugRow x:Name="HeaderButtons" DockPanel.Dock="Right" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Button x:Name="StopButton" MinHeight="36" Click="Stop" Style="{StaticResource Primary}" Margin="0,0,4,0"/>
                         <Button x:Name="AgainButton" Click="PrepareAgain" Content="{garden:Text common.new-recording}" Margin="0,0,4,0"/>
-                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="{garden:Text common.settings}" AutomationProperties.Name="{garden:Text common.settings}">
+                        <Button x:Name="SettingsButton" Padding="0" Click="OpenSettings" ToolTip="{garden:Text common.settings}" AutomationProperties.Name="{garden:Text common.settings}">
                             <Grid Width="18" Height="22">
                                 <garden:MenuIconView Icon="settings" Width="18" Height="22"/>
                                 <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
                                          VerticalAlignment="Top" Fill="{DynamicResource Accent}" Visibility="Collapsed"/>
                             </Grid>
                         </Button>
-                        <Button x:Name="WriteButton" Click="OpenFeedback" ToolTip="{garden:Text common.write-to-the-developer}"
+                        <Button x:Name="WriteButton" Padding="0" Click="OpenFeedback" ToolTip="{garden:Text common.write-to-the-developer}"
                                 AutomationProperties.Name="{garden:Text common.write-to-the-developer}">
                             <garden:MenuIconView Icon="write" Width="18" Height="22"/>
                         </Button>
-                        <Button x:Name="FoldButton" Click="ToggleBar" ToolTip="{garden:Text call.fold-into-a-bar}"
+                        <Button x:Name="FoldButton" Padding="0" Click="ToggleBar" ToolTip="{garden:Text call.fold-into-a-bar}"
                                 AutomationProperties.Name="{garden:Text call.fold-into-a-bar}">
                             <Path x:Name="FoldIcon" Style="{StaticResource Icon}" Data="M0,6 L6,0 12,6" RenderTransformOrigin="0.5,0.5"/>
                         </Button>
-                        <Button x:Name="HideButton" Click="MinimizeWindow" ToolTip="{garden:Text call.minimize-the-window}" AutomationProperties.Name="{garden:Text call.minimize-the-window}">
+                        <Button x:Name="HideButton" Padding="0" Click="MinimizeWindow" ToolTip="{garden:Text call.minimize-the-window}" AutomationProperties.Name="{garden:Text call.minimize-the-window}">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
-                        <Button Click="CloseWindow" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}">
+                        <Button x:Name="CloseButton" Click="CloseWindow" Padding="0" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
-                    </StackPanel>
+                    </local:SnugRow>
                     <StackPanel x:Name="BarRings" DockPanel.Dock="Left" Orientation="Horizontal" VerticalAlignment="Center" Margin="0,0,6,0">
                         <Button x:Name="BarMicButton" Click="SwitchMic" Style="{StaticResource Plain}">
                             <local:SoundRing x:Name="BarMicRing" Width="32" Height="32" Compact="True" From="{DynamicResource Accent}" To="{DynamicResource Others}"
@@ -138,29 +138,29 @@
                         </Grid.RowDefinitions>
                         <Border BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1" Padding="14,10,14,9">
                             <StackPanel>
-                                <Grid x:Name="Meters" Margin="0,0,0,5">
+                                <Grid x:Name="Meters" Margin="0,0,0,5" SizeChanged="FitRings">
                                     <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition Width="Auto"/>
                                         <ColumnDefinition/>
                                         <ColumnDefinition Width="8"/>
-                                        <ColumnDefinition MinWidth="104"/>
-                                        <ColumnDefinition Width="80"/>
+                                        <ColumnDefinition MinWidth="108"/>
+                                        <ColumnDefinition Width="Auto"/>
                                     </Grid.ColumnDefinitions>
                                     <Button x:Name="MicButton" Click="SwitchMic" Style="{StaticResource Plain}">
                                         <local:SoundRing x:Name="MicRing" Width="80" Height="80" From="{DynamicResource Accent}" To="{DynamicResource Others}"
                                                          Cut="{DynamicResource MicCut}"/>
                                     </Button>
-                                    <StackPanel Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
+                                    <StackPanel x:Name="MicWords" Grid.Column="1" VerticalAlignment="Center" Margin="8,0,0,0">
                                         <TextBlock Text="{garden:Text common.me}" FontWeight="SemiBold"/>
                                         <TextBlock x:Name="MicState" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <StackPanel Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
+                                    <StackPanel x:Name="SystemWords" Grid.Column="3" VerticalAlignment="Center" Margin="0,0,8,0">
                                         <TextBlock Text="{garden:Text call.others}" FontWeight="SemiBold" TextAlignment="Right"/>
                                         <TextBlock x:Name="SystemState" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" TextAlignment="Right"
                                                    Foreground="{DynamicResource Muted}" Margin="0,4,0,0"/>
                                     </StackPanel>
-                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Height="80" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
+                                    <local:SoundRing x:Name="SystemRing" Grid.Column="4" Width="80" Height="80" Others="True" From="{DynamicResource Others}" To="{DynamicResource Accent}"/>
                                 </Grid>
                                 <DockPanel>
                                     <StackPanel x:Name="MemoryPanel" DockPanel.Dock="Right" Orientation="Horizontal">

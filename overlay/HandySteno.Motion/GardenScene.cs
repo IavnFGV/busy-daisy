@@ -278,13 +278,13 @@ public sealed class GardenScene
         };
     }
 
-    private static string QueueMessage(int place) => place switch
+    public static string QueueMessage(int place) => place switch
     {
         1 => Speech.Text("scene.first-in-the-queue"), 2 => Speech.Text("scene.second-in-the-queue"), 3 => Speech.Text("scene.third-in-the-queue"),
         4 => Speech.Text("scene.fourth-in-the-queue"), 5 => Speech.Text("scene.fifth-in-the-queue"), _ => Speech.Text("scene.place-in-the-queue", place)
     };
 
-    private static string? SpeechMessage(string? reason) => reason switch
+    public static string? SpeechMessage(string? reason) => reason switch
     {
         "silence" => Speech.Text("scene.quiet-nothing-can-be-heard"),
         "sound" => Speech.Text("scene.there-is-sound-but-no"),

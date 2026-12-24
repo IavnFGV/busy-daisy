@@ -83,17 +83,17 @@ internal sealed partial class RecordingsDemo
         // The keyboard: Space, Esc, Delete.
         page.FocusRow(Stand);
         Press(Key.Space);
-        CheckReading(page.SelectionBar.IsVisible && page.SelectionText.Text == "Выбрано: 1 запись", "Пробел выбирает строку");
+        CheckReading(page.SelectionBar.IsVisible && page.SelectionText.Text == Speech.Text("calls.selected", BulkDelete.Count(1, 0)), "Пробел выбирает строку");
         CheckReading(!page.GatherButton.IsVisible, "Одну запись в проект не собрать");
         Press(Key.Space);
         CheckReading(!page.SelectionBar.IsVisible, "Второй пробел снимает выбор");
         page.SelectDemo(Stand);
         page.SelectDemo(Meeting, range: true);
-        CheckReading(page.SelectionText.Text == "Выбрано: 2 записи" && page.GatherButton.IsVisible, "Диапазон из двух записей можно собрать в проект");
+        CheckReading(page.SelectionText.Text == Speech.Text("calls.selected", BulkDelete.Count(2, 0)) && page.GatherButton.IsVisible, "Диапазон из двух записей можно собрать в проект");
         page.ExpandProject(Lecture);
         page.SelectDemo(Lecture);
         page.SelectDemo("demo-part-2");
-        CheckReading(page.SelectionText.Text == "Выбрано: 2 записи и 1 проект", "Запись выбранного проекта не считается дважды");
+        CheckReading(page.SelectionText.Text == Speech.Text("calls.selected", BulkDelete.Count(2, 1)), "Запись выбранного проекта не считается дважды");
         CheckReading(!page.GatherButton.IsVisible, "Проект в другой проект не собрать");
         page.FocusRow(Stand);
         foreach (var width in new[] { 900, 420, 372 })
@@ -104,8 +104,8 @@ internal sealed partial class RecordingsDemo
         }
         Press(Key.Delete);
         await Until(() => Focused() == page.QuestionCancel);
-        CheckReading(page.SelectionQuestion.IsVisible && page.QuestionTitle.Text == "Удалить 5 записей и 1 проект?", "Delete спрашивает и считает записи проекта");
-        CheckReading(page.QuestionText.Text.Contains("«Курс по картам»"), "Проект назван");
+        CheckReading(page.SelectionQuestion.IsVisible && page.QuestionTitle.Text == Speech.Text("bulk.delete", BulkDelete.Count(5, 1)), "Delete спрашивает и считает записи проекта");
+        CheckReading(page.QuestionText.Text.Contains(CallsText.Quoted("Курс по картам")), "Проект назван");
         CheckReading(Focused() == page.QuestionCancel, "Фокус стоит на «Отмена»");
         foreach (var width in new[] { 372, 420, 900 })
         {
@@ -113,7 +113,7 @@ internal sealed partial class RecordingsDemo
             await Shot($"question-{width}");
         }
         page.KeepRecords.IsChecked = true;
-        CheckReading(page.QuestionTitle.Text.StartsWith("Удалить 2 записи и 1 проект?"), "Записи проекта можно оставить");
+        CheckReading(page.QuestionTitle.Text == Speech.Text("bulk.delete-keep-project", BulkDelete.Count(2, 1)), "Записи проекта можно оставить");
         await Shot("question-keep-900");
         Press(Key.Escape);
         CheckReading(!page.SelectionQuestion.IsVisible && page.SelectionBar.IsVisible, "Esc закрывает вопрос, выбор остаётся");
@@ -129,7 +129,7 @@ internal sealed partial class RecordingsDemo
             foreach (var id in new[] { Stand, Meeting, Lecture }) page.SelectDemo(id);
             page.AskSelected();
             await page.DeleteSelected();
-            CheckReading(!client.Calls!.Any(call => call.Id is Stand or Meeting or Lecture) && page.DeletedText.Text == "Удалено: 5 записей и 1 проект.",
+            CheckReading(!client.Calls!.Any(call => call.Id is Stand or Meeting or Lecture) && page.DeletedText.Text == Speech.Text("bulk.deleted", BulkDelete.Count(5, 1)),
                 $"Удалено всё выбранное, анимация {(moving ? "включена" : "выключена")}");
             if (moving)
                 foreach (var width in new[] { 372, 420, 900 })
@@ -147,26 +147,26 @@ internal sealed partial class RecordingsDemo
         page.AskSelected();
         page.KeepRecords.IsChecked = true;
         await page.DeleteSelected();
-        CheckReading(client.Calls!.Any(call => call.Id == "demo-part-1") && page.DeletedText.Text == "Удалено: 1 проект.", "Проект исчез, записи остались");
+        CheckReading(client.Calls!.Any(call => call.Id == "demo-part-1") && page.DeletedText.Text == Speech.Text("bulk.deleted", BulkDelete.Count(0, 1)), "Проект исчез, записи остались");
         await page.RestoreDeleted();
 
         // Busy recordings are told before and after.
         page.Filter(ShelfFilter.Sound);
         page.SelectAll();
-        CheckReading(page.SelectionText.Text.StartsWith("Выбрано: ") && !page.SelectionText.Text.Contains("проект"), "Ctrl+A берёт только строки фильтра");
+        CheckReading(Enumerable.Range(1, 99).Any(count => page.SelectionText.Text == Speech.Text("calls.selected", BulkDelete.Count(count, 0))), "Ctrl+A берёт только строки фильтра");
         page.Filter(ShelfFilter.Projects);
         page.AskSelected();
-        CheckReading(page.QuestionText.Text.Contains("не видно в списке"), "Вопрос говорит о строках, которых не видно");
+        CheckReading(page.QuestionText.Text.Contains(Fixed("bulk.selected-but-not-visible")), "Вопрос говорит о строках, которых не видно");
         page.CancelQuestion();
         Press(Key.Escape);
         page.Filter(ShelfFilter.All);
         stuck.Add(Meeting);
         foreach (var id in new[] { Notes, Meeting, Sound }) page.SelectDemo(id);
         page.AskSelected();
-        CheckReading(page.QuestionText.Text.Contains("Останутся: «Интервью с поставщиком»") && page.QuestionText.Text.Contains("«Заметки к выставке»"), "Занятая запись и её проект названы до удаления");
+        CheckReading(page.QuestionText.Text.Contains(Speech.Text("bulk.will-stay") + "«Интервью с поставщиком»") && page.QuestionText.Text.Contains(CallsText.Quoted("Заметки к выставке")), "Занятая запись и её проект названы до удаления");
         await Shot("busy-900");
         await page.DeleteSelected();
-        CheckReading(page.DeletedText.Text.Contains("Остались") && page.DeletedText.Text.Contains("«Планёрка»") && page.DeletedText.Text.Contains("«Заметки к выставке» — в проекте остались неудалённые записи") && client.Calls!.Any(call => call.Id == Meeting), "После частичной ошибки видно, что осталось");
+        CheckReading(page.DeletedText.Text.Contains(Speech.Text("bulk.still-here")) && page.DeletedText.Text.Contains(CallsText.Quoted("Планёрка")) && page.DeletedText.Text.Contains(CallsText.Quoted("Заметки к выставке") + " — в проекте остались неудалённые записи") && client.Calls!.Any(call => call.Id == Meeting), "После частичной ошибки видно, что осталось");
         foreach (var width in new[] { 372, 420, 900 })
         {
             window.Width = width;

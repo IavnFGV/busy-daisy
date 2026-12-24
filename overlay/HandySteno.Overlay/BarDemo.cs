@@ -34,12 +34,12 @@ public partial class OverlayWindow
             // The freeze needs the motion of the window, and a server has it switched off.
             RayMotion.Current.User = RayMotion.Current.System = true;
             (Width, Height) = (452, 632);
-            await Until(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
+            await DemoReady(() => client.Connected && StartButton.IsEnabled, "Демо не подключилось.");
             watch.Start();
             Minutes().PrepareCall!();
-            await Until(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying && StartButton.IsVisible, "Окно звонка не открылось.");
+            await DemoReady(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying && StartButton.IsVisible, "Окно звонка не открылось.");
             StartButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-            await Until(() => Recording && FoldButton.IsVisible, "Звонок не начался.");
+            await DemoReady(() => Recording && FoldButton.IsVisible, "Звонок не начался.");
             await Task.Delay(4000);
             // The rows must come while the bar folds and unfolds, and be more than the window shows.
             while (pressed < presses || client.Feed.Count < 10)
@@ -57,15 +57,5 @@ public partial class OverlayWindow
             Environment.ExitCode = 1;
         }
         Environment.Exit(Environment.ExitCode);
-
-        // The first start on a server is slow.
-        static async Task Until(Func<bool> ready, string message)
-        {
-            for (var i = 0; !ready(); i++)
-            {
-                if (i == 600) throw new InvalidOperationException(message);
-                await Task.Delay(50);
-            }
-        }
     }
 }

@@ -148,6 +148,29 @@ jobs:
           if (-not $done) { $window.Kill($true) }
           if (Test-Path $report) { Get-Content -Encoding utf8 $report }
           if (-not $done -or $window.ExitCode) { throw 'The call window froze or failed' }
+      # The narrowest window once cut the close button and a letter off, in Russian only (#243).
+      - name: Every button and word of the call window fits, in both languages
+        shell: pwsh
+        run: |
+          $failed = @()
+          foreach ($language in 'ru', 'en') {
+            $env:HANDY_STENO_LANG = $language
+            $report = "$env:RUNNER_TEMP/header/$language.txt"
+            New-Item -ItemType Directory -Force (Split-Path $report) | Out-Null
+            $window = Start-Process dist/HandySteno/app/HandySteno.exe -ArgumentList '--demo', '--header-check', $report -PassThru
+            $done = $window.WaitForExit(120000)
+            if (-not $done) { $window.Kill($true) }
+            if (Test-Path $report) { Get-Content -Encoding utf8 $report }
+            if (-not $done -or $window.ExitCode) { $failed += $language }
+          }
+          if ($failed) { throw "The call window does not fit: $failed" }
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: header
+          path: ${{ runner.temp }}/header
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
@@ -156,6 +179,56 @@ jobs:
           name: setup
           path: dist/*-setup.exe
           if-no-files-found: error
+          retention-days: 7
+
+  # The list, the player and their windows walk through themselves on invented recordings, in both languages (#244).
+  # Beside the check and not in it: nothing waits for this.
+  demo:
+    needs: changes
+    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changes.outputs.fresh == 'true') }}
+    runs-on: windows-latest
+    timeout-minutes: 25
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { language: ru, theme: light }
+          - { language: en, theme: dark }
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: true
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+      - name: An empty picture is an error, a good one is not
+        shell: powershell
+        run: ./design/empty-shot.ps1 -Check
+      - run: dotnet build overlay/HandySteno.Overlay -c Release -nologo -v q -o ${{ runner.temp }}/app
+      - name: Walk through
+        shell: pwsh
+        env:
+          HANDY_STENO_LANG: ${{ matrix.language }}
+          HANDY_STENO_THEME: ${{ matrix.theme }}
+        run: |
+          $failed = @()
+          foreach ($check in '', '--bulk-delete-check', '--minutes-queue-check', '--speakers-check', '--new-file-check', '--text-check', '--garden-stream-check') {
+            $name = if ($check) { $check.Trim('-') } else { 'recordings' }
+            $folder = "$env:RUNNER_TEMP/demo/$name"
+            $clock = [Diagnostics.Stopwatch]::StartNew()
+            $window = Start-Process "$env:RUNNER_TEMP/app/HandySteno.exe" -ArgumentList (@('--demo', '--recordings', $check, '--shots', $folder) | Where-Object { $_ }) -PassThru
+            $done = $window.WaitForExit(240000)
+            if (-not $done) { $window.Kill($true) }
+            "== $name, $([int]$clock.Elapsed.TotalSeconds) s, code $(if ($done) { $window.ExitCode } else { 'none, stopped' })"
+            if (Test-Path "$folder/recordings.txt") { Get-Content -Encoding utf8 "$folder/recordings.txt" }
+            if (-not $done -or $window.ExitCode) { $failed += $name }
+          }
+          if ($failed) { throw "Failed: $failed" }
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: demo-${{ matrix.language }}
+          path: ${{ runner.temp }}/demo
           retention-days: 7
 
   # The real installer on a clean computer, up to recognized speech; then the same with the models already there.

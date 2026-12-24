@@ -93,13 +93,13 @@ public partial class App : Application
         else if (!TaskbarIdentity.PinnedByPath(TaskbarIdentity.Pins())) Native.UseTaskbarId(TaskbarIdentity.Id);
         var menuShotsAt = Array.IndexOf(e.Args, "--shots");
         var menuShots = demo && menuShotsAt >= 0 && menuShotsAt + 1 < e.Args.Length ? e.Args[menuShotsAt + 1] : null;
-        var barCheckAt = Array.IndexOf(e.Args, "--bar-check");
-        var barCheck = demo && barCheckAt >= 0 && barCheckAt + 1 < e.Args.Length ? e.Args[barCheckAt + 1] : null;
+        string? ReportOf(string check) => demo && Array.IndexOf(e.Args, check) is var at and >= 0 && at + 1 < e.Args.Length ? e.Args[at + 1] : null;
+        var (barCheck, headerCheck) = (ReportOf("--bar-check"), ReportOf("--header-check"));
         var quiet = e.Args.Contains(WindowsStart.Quiet);
         var launch = e.Args.Contains("--taskbar-prepare") ? LaunchAction.Prepare
             : e.Args.Contains("--taskbar-records") ? LaunchAction.Records
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
-        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : barCheck != null ? @"Local\HandySteno-bar-check" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
+        var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : (barCheck ?? headerCheck) != null ? @"Local\HandySteno-bar-check" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
         instance = SingleInstance.Take(instanceName,
             e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
         if (instance == null)
@@ -153,7 +153,7 @@ public partial class App : Application
                     Native.Notice(Options.HideFromCapture, Speech.Text("app.updated-to-version", Garden.Pages.UpdatePage.Title(result.Version)), Speech.Text("common.busy-daisy"));
             };
             if (menuShots != null) (demoClient, channel) = new RecordingsDemo(null).PrepareCore();
-            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check" or WindowsStart.Quiet) && arg != barCheck &&
+            else channel = ProcessChannel.Start(ProcessChannel.FindRoot(), e.Args.Where(arg => arg is not ("--updated" or "--bar-check" or "--header-check" or WindowsStart.Quiet) && arg != barCheck && arg != headerCheck &&
                 !arg.StartsWith("--taskbar-", StringComparison.Ordinal)).ToArray());
             if (!demo) preparation = new Preparation(root);
         }
@@ -172,6 +172,7 @@ public partial class App : Application
         if (launch != LaunchAction.Show) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.FromTaskbar(launch));
         if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.MenuShots(menuShots));
         if (barCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.BarCheck(barCheck));
+        if (headerCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.HeaderCheck(headerCheck));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
     }
 

@@ -34,13 +34,13 @@ internal sealed partial class RecordingsDemo
         Shot("new-0");
         await Task.Delay(1800);
         CheckReading(player.Garden.HeroesOut, "Трактор вышел на шкалу");
-        CheckReading(player.TextText.Text == "Ждёт" && player.WhoText.Text == "Ждёт", "Кто ещё не начал, тот ждёт");
+        CheckReading(player.TextText.Text == Speech.Text("common.waiting") && player.WhoText.Text == Speech.Text("common.waiting"), "Кто ещё не начал, тот ждёт");
         Shot("new-1");
         Work("loudness", "working", 100, new { loudness = new { from = 300, values = Loud(300, 700) } });
         Work("loudness", "done", 100);
         for (var at = 5; at <= 40; at += 5) { Work("text", "working", at); await Task.Delay(500); }
         CheckReading(player.TextText.Text == "40 %", "Ромашка в «Тексте» показывает долю");
-        CheckReading(player.Silence.Text.StartsWith("Осталось"), "Под шкалой видно, сколько осталось");
+        CheckReading(player.Silence.Text.StartsWith(Speech.Text("player.left")), "Под шкалой видно, сколько осталось");
         Shot("new-2");
         Work("text", "done", 100);
         Work("speakers", "working", 40, new { speakers = new object[] {
@@ -57,9 +57,9 @@ internal sealed partial class RecordingsDemo
         Work("speakers", "done", 100);
         for (var i = 0; i < 7; i++) { await Task.Delay(700); Shot($"end-{i}"); }
         Finish(id);
-        await Until(() => player.TextText.Text == "Текст" && client.File is { State: "done" });
+        await Until(() => player.TextText.Text == Speech.Text("common.text") && client.File is { State: "done" });
         await Task.Delay(1500);
-        CheckReading(player.TextText.Text == "Текст" && !player.Garden.HeroesOut && player.Silence.Text == "", "Готово: герои дома, лишнего нет");
+        CheckReading(player.TextText.Text == Speech.Text("common.text") && !player.Garden.HeroesOut && player.Silence.Text == "", "Готово: герои дома, лишнего нет");
         Shot("new-ready");
     }
 

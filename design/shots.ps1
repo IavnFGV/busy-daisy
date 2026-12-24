@@ -12,6 +12,7 @@ $images = Join-Path $root 'docs\images'
 $work = Join-Path $env:PUBLIC ('steno-' + [guid]::NewGuid().ToString('N').Substring(0, 6))
 $app = Join-Path $work 'stage\app'
 Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, System.Drawing
+. (Join-Path $PSScriptRoot 'empty-shot.ps1')
 Add-Type @'
 using System; using System.Runtime.InteropServices; using System.Text;
 public static class Shot {
@@ -129,6 +130,7 @@ function Get-Picture($window, [int]$edge, [int]$radius, [int]$height) {
     $cut
 }
 function Save-Picture($picture, [string]$folder, [string]$name) {
+    Assert-Drawn $picture $name
     $picture.Save((Join-Path $folder "$name.png"), [Drawing.Imaging.ImageFormat]::Png); $picture.Dispose()
     Write-Host "$(Split-Path -Leaf $folder)\$name.png"
 }
@@ -148,6 +150,8 @@ function Invoke-Tour([string]$theme, [string]$kind, [string[]]$arguments, [strin
 }
 function Copy-Shots([string]$from, [string]$folder, [string]$theme, [string[]]$names) {
     foreach ($name in $names) {
+        $picture = New-Object Drawing.Bitmap((Join-Path $from "$name-$theme.png"))
+        try { Assert-Drawn $picture "$name-$theme" } finally { $picture.Dispose() }
         Copy-Item (Join-Path $from "$name-$theme.png") $folder
         Write-Host "$(Split-Path -Leaf $folder)\$name-$theme.png"
     }
@@ -268,6 +272,7 @@ try {
             # Рамка у этого окна полупрозрачная и на снимке чернеет, поэтому берём без неё.
             $left = Get-Picture (Get-Window $overlay 'Протокол встречи') 13 13
             $right = Get-Picture $call 16 14
+            Assert-Drawn $left "call-$theme, протокол"; Assert-Drawn $right "call-$theme, звонок" # Вместе половина с рисунком скрыла бы пустую.
             $gap = [int]($left.Width / 12)
             $both = New-Object Drawing.Bitmap(($left.Width + $gap + $right.Width), [Math]::Max($left.Height, $right.Height))
             $canvas = [Drawing.Graphics]::FromImage($both)

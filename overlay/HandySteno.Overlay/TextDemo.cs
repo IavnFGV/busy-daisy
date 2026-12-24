@@ -41,7 +41,7 @@ internal sealed partial class RecordingsDemo
         await Until(() => client.Id == Unsplit && player.IsVisible);
         await FinishPlayerFlight();
         await Task.Delay(1200);
-        CheckReading(player.TextButton.IsVisible && player.TextText.Text == "Текст", "Кнопка «Текст» есть у готовой записи");
+        CheckReading(player.TextButton.IsVisible && player.TextText.Text == Speech.Text("common.text"), "Кнопка «Текст» есть у готовой записи");
         for (var i = 0; i < 8; i++)
         {
             player.TextSign.ShowForShot(.01 + i * TextGlyph.WriteSeconds / 8);
@@ -52,12 +52,12 @@ internal sealed partial class RecordingsDemo
         Click(player.TextButton);
         await Until(() => player.Words != null);
         var words = player.Words!;
-        CheckReading(words.StateText.Text == "Не распознано: 2 места" && commands.Count == 0, "Окошко называет непонятные места и ничего не запускает");
+        CheckReading(words.StateText.Text == Speech.Text("text.not-recognized-named", TextPlan.Places(2)) && commands.Count == 0, "Окошко называет непонятные места и ничего не запускает");
         Shot("gaps");
-        Click(All<Button>(words.Places).Last(button => (string)button.Content == "Показать"));
+        Click(All<Button>(words.Places).Last(button => (string)button.Content == Speech.Text("text.show")));
         await Task.Delay(400);
         Shot("shown");
-        CheckReading(All<Button>(words.Places).Count(button => (string)button.Content == "Показать") == 2, "У каждого места есть «Показать»");
+        CheckReading(All<Button>(words.Places).Count(button => (string)button.Content == Speech.Text("text.show")) == 2, "У каждого места есть «Показать»");
         Click(words.AgainButton);
         await Until(() => commands.Count > 0);
         CheckReading(commands[0].Contains("find_text"), "Непонятные места распознаются по отдельной кнопке");
@@ -71,14 +71,15 @@ internal sealed partial class RecordingsDemo
         gaps = null;
         Hear("done", 55);
         core.Say(new { type = "session_started", session = Session(Unsplit) });
-        await Until(() => words.StateText.Text.StartsWith("Распознали"));
-        CheckReading(words.StateText.Text == "Распознали ещё 1 место. Осталось: 1.", "Окошко говорит, сколько мест стало понятно");
+        var heard = Speech.Text("text.more-recognized", TextPlan.Places(1)) + Speech.Text("text.left", 1);
+        await Until(() => words.StateText.Text == heard);
+        CheckReading(words.StateText.Text == heard, "Окошко говорит, сколько мест стало понятно");
         await Task.Delay(500);
         Shot("heard");
         var path = Path.Combine(shots!, "saved.txt");
         words.SaveTo(path);
-        await Until(() => (string)words.SaveButton.Content == "Сохранено");
-        CheckReading(File.ReadAllText(path).Contains("[не распознано]"), "Текст сохранён в файл, непонятое в нём отмечено");
+        await Until(() => (string)words.SaveButton.Content == Speech.Text("text.saved"));
+        CheckReading(File.ReadAllText(path).Contains(Speech.Text("minutes.not-recognized")), "Текст сохранён в файл, непонятое в нём отмечено");
         Click(player.WhoButton);
         await Until(() => player.Words == null);
         CheckReading(player.Words == null, "«Кто говорит» закрывает окошко «Текст»");
@@ -94,15 +95,15 @@ internal sealed partial class RecordingsDemo
         Stage("again");
         Hear("working", 33);
         await Until(() => words.ShareText.Text == "60 %");
-        CheckReading(words.StateText.Text == "Распознаём заново. Пока здесь прежний текст." && !words.WholeButton.IsVisible && player.IsVisible, "Пока распознаём заново, виден прежний текст");
+        CheckReading(words.StateText.Text == Speech.Text("text.transcribing-again-the-previous-text") && !words.WholeButton.IsVisible && player.IsVisible, "Пока распознаём заново, виден прежний текст");
         await Task.Delay(500);
         Shot("whole");
         (gaps, previousText) = (false, "earlier");
         core.Say(new { type = "session_started", session = Session(Unsplit) });
         Hear("done", 55);
         Stage("done");
-        await Until(() => words.StateText.Text.StartsWith("Распознали заново"));
-        CheckReading(words.StateText.Text == "Распознали заново." && (string)words.RestoreButton.Content == "Вернуть прежний текст" && words.RestoreButton.IsVisible, "После нового распознавания можно вернуть прежний текст");
+        await Until(() => words.StateText.Text.StartsWith(Speech.Text("text.transcribed-again")));
+        CheckReading(words.StateText.Text == Speech.Text("text.transcribed-again") && (string)words.RestoreButton.Content == Speech.Text("text.bring-back-the-previous-text") && words.RestoreButton.IsVisible, "После нового распознавания можно вернуть прежний текст");
         await Task.Delay(500);
         Shot("whole-done");
         commands.Clear();
@@ -110,8 +111,8 @@ internal sealed partial class RecordingsDemo
         await Until(() => commands.Count > 0);
         (gaps, previousText) = (null, "later");
         core.Say(new { type = "session_started", session = Session(Unsplit) });
-        await Until(() => (string)words.RestoreButton.Content == "Вернуть новый текст");
-        CheckReading(commands[0].Contains("restore_text") && words.StateText.Text == "Вернули прежний текст.", "Прежний текст вернулся, новый остался рядом");
+        await Until(() => (string)words.RestoreButton.Content == Speech.Text("text.bring-back-the-new-text"));
+        CheckReading(commands[0].Contains("restore_text") && words.StateText.Text == Speech.Text("text.the-previous-text-is-back"), "Прежний текст вернулся, новый остался рядом");
         Shot("whole-back");
         Click(player.TextButton);
         await Until(() => player.Words == null);
@@ -121,7 +122,7 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(500);
         Click(player.TextButton);
         await Until(() => player.Words != null);
-        CheckReading(player.Words!.StateText.Text == "Распознано всё", "Без непонятных мест окошко говорит «Распознано всё»");
+        CheckReading(player.Words!.StateText.Text == Speech.Text("text.everything-is-recognized"), "Без непонятных мест окошко говорит «Распознано всё»");
         Shot("all");
         Click(player.TextButton);
         await Until(() => player.Words == null);
