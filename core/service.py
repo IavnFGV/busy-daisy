@@ -35,7 +35,7 @@ from projects import Projects, ProjectError, ProjectSession
 from session import recording_lock, recover_recordings
 from text_versions import FRESH, PREVIOUS, exchange, move_references, numbered, previous, read_json
 import vd_import
-from words import say
+from words import LANGUAGES, choose, has_phrase, joined, say, told
 
 
 PROTOCOL = 1
@@ -103,6 +103,7 @@ class CallService:
         self.recordings = recordings
         self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
         self.importing = threading.Lock()
+        self.calls_have_phrases = False
         self.remove = remove
         self.restore = restore or (restore_recycled if remove is recycle else None)
         self.deleted_call = self.deleted_items = None
@@ -148,7 +149,7 @@ class CallService:
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
-        self.commands = dict(work_snapshot=self.work_snapshot, start=self.start, set_recordings=self.set_recordings,
+        self.commands = dict(language=self.language, work_snapshot=self.work_snapshot, start=self.start, set_recordings=self.set_recordings,
                              keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
@@ -191,7 +192,7 @@ class CallService:
     # Publishing: state changes and their messages share one lock, so a snapshot never misses a change.
 
     def send(self, **message):
-        self.publish(message)
+        self.publish(told(message))
 
     def snapshot(self):
         """Give a newly connected interface everything it needs."""
@@ -204,6 +205,27 @@ class CallService:
         with self.lock, self.work.lock:
             for item in self.work.snapshot(call):
                 self.send(type='work', work=item)
+        return True
+
+    def language(self, language):
+        """Nothing stops: only what holds phrases is sent again, in the new language."""
+        if language not in LANGUAGES:
+            raise CommandError('bad_request', say('core.command.wrong-arguments'))
+        with self.lock:
+            if not choose(language):
+                return False
+            for name, value in self.state.items():
+                if name != 'session' and has_phrase(value):
+                    self.send(type=name, **{name: value})
+            fields = {name: value for name, value in (self.state['session'] or {}).items() if has_phrase(value)}
+            if fields:
+                self.send(type='session', session=fields)
+            for item in self.utterances.values():
+                if has_phrase(item):
+                    self.send(type='utterance', utterance=item)
+        if self.calls_have_phrases:
+            with suppress(CommandError):
+                self.list_calls()
         return True
 
     def update(self, session, **fields):
@@ -306,7 +328,7 @@ class CallService:
             signature(action).bind(**arguments)
         except TypeError as error:
             raise CommandError('bad_arguments', say('core.command.wrong-arguments')) from error
-        return action(**arguments)
+        return told(action(**arguments))
 
     @property
     def active(self):
@@ -858,6 +880,7 @@ class CallService:
                         call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
         with self.project_storage() as projects:
             grouped = projects.grouped([call for call in calls if call['id'] != running])
+        self.calls_have_phrases = has_phrase(grouped)
         self.send(type='calls', calls=grouped)
         return True
 
@@ -2047,14 +2070,14 @@ class CallService:
             values = gaps.get(track, {})
             if not isinstance(values, dict):
                 continue
-            messages = []
+            parts = []
             for key, label in [('source_s', say('core.gap.no-sound')), ('disk_s', say('core.gap.not-on-disk'))]:
                 seconds = values.get(key, 0)
                 if isinstance(seconds, (int, float)) and seconds > 0:
                     duration = say('core.gap.seconds', seconds=seconds) if seconds >= 0.1 else say('core.gap.moment')
-                    messages.append(f'{label} {duration}')
-            if messages:
-                yield f'gap_{track}', f'{shown(track)}: {", ".join(messages)}.'
+                    parts += [', ' if parts else ': ', label, ' ', duration]
+            if parts:
+                yield f'gap_{track}', joined(shown(track), *parts, '.')
 
     def handle(self, session, kind, item):
         """Apply one event. Returns True when speaker totals may have changed."""

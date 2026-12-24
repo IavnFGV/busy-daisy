@@ -19,6 +19,7 @@ from session import recording_lock, write_transcript
 from settings import Recordings
 from test_service import Mirror
 from test_session import workspace_temp
+import words
 
 
 class ProjectTests(unittest.TestCase):
@@ -103,6 +104,45 @@ class ProjectTests(unittest.TestCase):
         self.assertEqual(len(asked), 3)
         self.assertEqual(saved.read_text(encoding='utf-8'), '{}')
         self.assertTrue((self.recordings.folder / calls[3] / 'minutes.json').exists())
+
+    def test_language_changes_the_reasons_of_the_queue_while_it_works(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        entered, gate = threading.Event(), threading.Event()
+        def slow(request):
+            entered.set()
+            gate.wait(8)
+            return dict(topics=[], questions=[], decisions=[], actions=[])
+        _, model = self.queue_model([slow])
+        calls = [self.call() for _ in range(2)]
+        (self.recordings.folder / calls[0] / 'minutes.json').write_text('{}', encoding='utf-8')
+        def reason():
+            return self.mirror.state['minutes_queue'][0]['reason']
+        try:
+            self.service.start_minutes_queue(calls, **model)
+            self.assertTrue(entered.wait(8))
+            self.assertEqual(words.phrases('ru')['core.queue.minutes-exist'], reason())
+            self.service.command('language', dict(language='en'))
+            self.assertEqual(words.phrases('en')['core.queue.minutes-exist'], reason())
+            self.assertEqual(self.queue_states(), ['skipped', 'running'])
+        finally:
+            gate.set()
+        self.join_queue()
+        self.assertEqual(self.queue_states(), ['skipped', 'done'])
+
+    def test_language_changes_a_missing_recording_of_a_project(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        calls = [self.call(), self.call()]
+        project = self.create(calls)
+        erase(self.recordings.folder / calls[0])
+        self.service.command('open_project', dict(project=project))
+        self.service.command('list_calls', {})
+        for language in ('en', 'ru'):
+            self.service.command('language', dict(language=language))
+            listed = next(c for c in self.mirror.state['calls'] if c['id'] == project)
+            for items in (self.mirror.state['session']['items'], listed['items']):
+                self.assertEqual(words.phrases(language)['core.record.unavailable'], items[0]['error'])
 
     def test_minutes_queue_preserves_protocol_created_during_request(self):
         call = self.call()

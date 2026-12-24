@@ -17,7 +17,7 @@ import wave
 import numpy as np
 
 from segment import RATE
-from words import say
+from words import joined, say
 
 
 BLOCK = RATE // 5
@@ -427,7 +427,7 @@ def capture(track, factory, clock, folder, audio, events, stats, diar_feed=None,
             reason = {errno.ENOSPC: say('core.disk.no-space'), errno.EACCES: say('core.disk.no-access'),
                       errno.EPERM: say('core.disk.no-access')}.get(getattr(error, 'errno', None))
             message = say('core.audio.write-failed-because', reason=reason) if reason else say('core.audio.write-failed', error=type(error).__name__)
-            events.put(('wave_error', (track, f'{shown(track)}: {message}')))
+            events.put(('wave_error', (track, joined(shown(track), ': ', message))))
         if wav is not None:
             with suppress(OSError):
                 wav.close()
