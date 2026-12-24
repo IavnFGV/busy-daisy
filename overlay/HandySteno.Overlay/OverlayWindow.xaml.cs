@@ -21,7 +21,7 @@ public partial class OverlayWindow : Window
 {
     private sealed record Keeper(MinutesModel? Model)
     {
-        public override string ToString() => Model?.Name ?? "Не вести";
+        public override string ToString() => Model?.Name ?? Speech.Of("Не вести", "No minutes");
     }
 
     private const double BarWidth = 652, BarHeight = 86; // With 16 on each side for the shadow.
@@ -115,7 +115,7 @@ public partial class OverlayWindow : Window
         };
         LocationChanged += (_, _) => PlaceMeeting();
         SizeChanged += (_, _) => PlaceMeeting();
-        files = new FileDesk(client, () => preparation is { Ready: false } ? "Сначала скачайте модели. Без них файл не расшифровать." : null);
+        files = new FileDesk(client, () => preparation is { Ready: false } ? Speech.Of("Сначала скачайте модели. Без них файл не расшифровать.", "Download the models first. A file cannot be transcribed without them.") : null);
         files.Changed += Draw;
         FileStrip.Use(client, files, Run, reads: false);
         FileStrip.Opening += call => Run(async () =>
@@ -160,9 +160,9 @@ public partial class OverlayWindow : Window
             loaded = true;
             if (!Native.OnScreen(Card.PointToScreen(new Point(Card.ActualWidth / 2, 26)))) PlaceInCorner();
             if (Native.OnHotkey(this, preferences.Hotkey, ToggleHidden))
-                HideButton.ToolTip = $"Спрятать или вернуть: {preferences.Hotkey}";
+                HideButton.ToolTip = Speech.Of($"Спрятать или вернуть: {preferences.Hotkey}", $"Hide or show: {preferences.Hotkey}");
             else
-                Fail($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.");
+                Fail(Speech.Of($"Сочетание {preferences.Hotkey} занято другой программой, спрятать окно им не получится.", $"{preferences.Hotkey} is taken by another program, so it cannot hide the window."));
             // A build made by hand asks only when the update screen is opened.
             if (support.App.Version.Released) _ = settings.CheckUpdatesAsync();
             // Nothing is shown until it is known whether the models are there (#121).
@@ -256,14 +256,14 @@ public partial class OverlayWindow : Window
         var panelVisible = !bar && WindowState != WindowState.Minimized;
         Show(RecordDot, !idle);
         RecordDot.SetResourceReference(Shape.FillProperty, Recording ? "Record" : "Muted");
-        ClockText.Text = idle ? "Звонок" : CallTime.Format(client.Elapsed.TotalSeconds);
+        ClockText.Text = idle ? Speech.Of("Звонок", "Call") : CallTime.Format(client.Elapsed.TotalSeconds);
         Show(StopButton, client.Busy);
         StopButton.IsEnabled = phase != Phase.Saving && !client.CoreLost;
         StopButton.Content = phase switch
         {
-            Phase.Saving => "Сохраняем…",
-            Phase.SaveFailed => "Повторить",
-            _ => "Остановить",
+            Phase.Saving => Speech.Of("Сохраняем…", "Saving…"),
+            Phase.SaveFailed => Speech.Of("Повторить", "Try again"),
+            _ => Speech.Of("Остановить", "Stop"),
         };
         Show(AgainButton, phase == Phase.Done && !client.CoreLost);
 
@@ -310,7 +310,7 @@ public partial class OverlayWindow : Window
         Show(VersionButton, idle);
         Show(AllRecordsButton, !idle || !prepared);
         Show(CallsPanel, client.Recordings != null);
-        VersionButton.Content = newer ? "Есть обновление" : $"Версия {support.App.Version.Product}";
+        VersionButton.Content = newer ? Speech.Of("Есть обновление", "Update available") : Speech.Of($"Версия {support.App.Version.Product}", $"Version {support.App.Version.Product}");
         VersionButton.SetResourceReference(ForegroundProperty, newer ? "AccentText" : "Muted");
         Show(UndoButton, !idle && client.CanUndo);
         Show(FolderButton, phase == Phase.Done && client.Folder != null);
@@ -320,7 +320,7 @@ public partial class OverlayWindow : Window
         var status = Status(phase);
         StatusText.Text = status;
         // The live lag number changes every tick: same news until the phase itself changes.
-        Announce.Changed(StatusText, phase == Phase.Live && client.Lag >= 3 ? "Текст отстаёт" : status, ref statusTold);
+        Announce.Changed(StatusText, phase == Phase.Live && client.Lag >= 3 ? Speech.Of("Текст отстаёт", "The text is behind") : status, ref statusTold);
         DrawLast(phase, problems, micWarning);
     }
 
@@ -404,8 +404,8 @@ public partial class OverlayWindow : Window
         {
             null => "",
             { Cloud: false } => MinutesText.Stays(model),
-            _ when ConsentBox.IsChecked == true => (model.Codex ? "Протокол будет после звонка. " : "") + "Звук остаётся на компьютере. " + MinutesText.Warning(model),
-            _ => "Без разрешения запись пойдёт без протокола.",
+            _ when ConsentBox.IsChecked == true => (model.Codex ? Speech.Of("Протокол будет после звонка. ", "The minutes come after the call. ") : "") + Speech.Of("Звук остаётся на компьютере. ", "The sound stays on the computer. ") + MinutesText.Warning(model),
+            _ => Speech.Of("Без разрешения запись пойдёт без протокола.", "Without permission the call is recorded without minutes."),
         };
         Show(MinutesNote, MinutesNote.Text != "");
     }
@@ -449,23 +449,23 @@ public partial class OverlayWindow : Window
         Show(BarRings, showSound && bar);
         DrawSoundState();
         var size = CallsText.Size(client.WrittenBytes);
-        SavedText.Text = client.CoreLost ? Recording ? "Запись идёт, но окно её не видит" : $"До остановки записано {size}" : phase switch
+        SavedText.Text = client.CoreLost ? Recording ? Speech.Of("Запись идёт, но окно её не видит", "Recording goes on, but the window cannot see it") : Speech.Of($"До остановки записано {size}", $"{size} recorded before the stop") : phase switch
         {
-            Phase.Saving => $"Сохраняем звук и текст, {size}",
-            Phase.SaveFailed => "Не удалось сохранить запись",
-            Phase.Done => $"В папке две дорожки звука и текст, {size}",
-            _ => $"Пишем на диск: {size}",
+            Phase.Saving => Speech.Of($"Сохраняем звук и текст, {size}", $"Saving the sound and the text, {size}"),
+            Phase.SaveFailed => Speech.Of("Не удалось сохранить запись", "Could not save the recording"),
+            Phase.Done => Speech.Of($"В папке две дорожки звука и текст, {size}", $"The folder has two sound tracks and the text, {size}"),
+            _ => Speech.Of($"Пишем на диск: {size}", $"Writing to disk: {size}"),
         };
         Show(MemoryPanel, client.Memory != null && !client.CoreLost);
         if (client.Memory is not { } memory) return;
         var own = memory.Core + (client.LocalProcessing ? Environment.WorkingSet : 0);
-        MemoryText.Text = $"Память {CallsText.Size(own)}";
+        MemoryText.Text = Speech.Of($"Память {CallsText.Size(own)}", $"Memory {CallsText.Size(own)}");
         MemoryUsed.Width = 72.0 * memory.Used / memory.Total;
         MemoryOwn.Width = Math.Max(4, 72.0 * own / memory.Total);
         var low = memory.Total - memory.Used < 2L << 30;
         MemoryText.SetResourceReference(TextBlock.ForegroundProperty, low ? "Warning" : "Muted");
-        MemoryPanel.ToolTip = $"Программа занимает {CallsText.Size(own)}.\nВсего занято {CallsText.Size(memory.Used)} из {CallsText.Size(memory.Total)}." +
-                              (low ? "\nПамяти мало, распознавание может замедлиться." : "");
+        MemoryPanel.ToolTip = Speech.Of($"Программа занимает {CallsText.Size(own)}.\nВсего занято {CallsText.Size(memory.Used)} из {CallsText.Size(memory.Total)}.", $"The program uses {CallsText.Size(own)}.\nIn use overall: {CallsText.Size(memory.Used)} of {CallsText.Size(memory.Total)}.") +
+                              (low ? Speech.Of("\nПамяти мало, распознавание может замедлиться.", "\nMemory is low, transcribing may slow down.") : "");
     }
 
     private void Meter(double mic, double system)
@@ -507,7 +507,7 @@ public partial class OverlayWindow : Window
     private void DrawMicSwitch()
     {
         MicRing.Muted = BarMicRing.Muted = MicOff;
-        var name = MicOff ? "Включить микрофон" : "Выключить микрофон для всех программ";
+        var name = MicOff ? Speech.Of("Включить микрофон", "Turn the microphone on") : Speech.Of("Выключить микрофон для всех программ", "Mute the microphone for all programs");
         foreach (var button in new[] { MicButton, BarMicButton })
         {
             button.IsEnabled = client.Microphone is { Present: true } && client.Phase is Phase.Loading or Phase.Live;
@@ -527,11 +527,11 @@ public partial class OverlayWindow : Window
         var mic = SoundState.Describe(recordingTracks?.Mic, MicOff, quietMic != null, Stopwatch.GetElapsedTime(heardMic),
             client.Microphone?.Doubt);
         var system = SoundState.Describe(recordingTracks?.System, false, false, Stopwatch.GetElapsedTime(heardSystem));
-        MicState.Text = TrackMissing("mic") ? "Нет звука" : mic;
-        SystemState.Text = TrackMissing("system") ? "Нет звука" : system;
+        MicState.Text = TrackMissing("mic") ? Speech.Of("Нет звука", "No sound") : mic;
+        SystemState.Text = TrackMissing("system") ? Speech.Of("Нет звука", "No sound") : system;
         MicState.ToolTip = quietMic?.Message;
         if (!bar) return;
-        var label = $"Я — {mic}. Собеседники — {system}.";
+        var label = Speech.Of($"Я — {mic}. Собеседники — {system}.", $"Me: {mic}. Others: {system}.");
         BarRings.ToolTip = label;
         AutomationProperties.SetName(BarRings, label);
     }
@@ -539,40 +539,40 @@ public partial class OverlayWindow : Window
     private void DrawStages()
     {
         Loading.Draw(client.Stages);
-        Loading.Hint = "Говорить уже можно: звук пишется, текст догонит.";
+        Loading.Hint = Speech.Of("Говорить уже можно: звук пишется, текст догонит.", "You can talk already: the sound is being recorded, the text will catch up.");
     }
 
     private IEnumerable<string> ProblemList()
     {
         if (failure != "") yield return failure;
         if (fault)
-            yield return Recording ? "В окне произошла ошибка. Запись продолжается."
-                : "В окне произошла ошибка. Если что-то не отвечает, перезапустите программу.";
+            yield return Recording ? Speech.Of("В окне произошла ошибка. Запись продолжается.", "The window had an error. Recording goes on.")
+                : Speech.Of("В окне произошла ошибка. Если что-то не отвечает, перезапустите программу.", "The window had an error. If something does not respond, restart the program.");
         if (client.CoreLost && !closing)
-            yield return Recording ? "Окно потеряло связь с обработкой, но запись идёт. Закройте программу, чтобы сохранить звонок, и откройте снова."
-                : "Обработка остановилась. Перезапустите программу.";
+            yield return Recording ? Speech.Of("Окно потеряло связь с обработкой, но запись идёт. Закройте программу, чтобы сохранить звонок, и откройте снова.", "The window lost touch with processing, but recording goes on. Close the program to save the call, then open it again.")
+                : Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program.");
         if (app.OptionsLost)
-            yield return "Не удалось прочитать настройки, взяты обычные. Если окна были спрятаны от демонстрации, сейчас их видно.";
-        if (app.Privacy.Refused) yield return "Windows не дала спрятать окна: на демонстрации экрана их увидят.";
+            yield return Speech.Of("Не удалось прочитать настройки, взяты обычные. Если окна были спрятаны от демонстрации, сейчас их видно.", "Could not read the settings, the usual ones are used. If the windows were hidden from screen sharing, they are visible now.");
+        if (app.Privacy.Refused) yield return Speech.Of("Windows не дала спрятать окна: на демонстрации экрана их увидят.", "Windows did not let the windows hide: they will be seen when you share the screen.");
         if (client.Microphone is { LeftOff: true } && !client.CoreLost)
-            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Ромашку».";
+            yield return Speech.Of("Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Ромашку».", "The microphone is off for all programs. It turns on by itself when you close Busy Daisy.");
         foreach (var notice in client.Notices) yield return notice.Message;
     }
 
     private string Status(Phase phase)
     {
         var here = client.LocalProcessing;
-        if (!client.Connected && !client.CoreLost) return "Запускаемся…";
+        if (!client.Connected && !client.CoreLost) return Speech.Of("Запускаемся…", "Starting…");
         return phase switch
         {
-            Phase.SaveFailed => "Ошибка сохранения",
-            Phase.Done when client.SpeakersState == "failed" => "Сохранено, собеседники не различены",
-            Phase.Done => here ? "Сохранено на диске" : "Сохранено на сервере",
-            Phase.Saving when client.SpeakersState == "refining" => "Уточняем собеседников…",
-            Phase.Live when client.SpeakersState == "failed" => "Собеседники не различаются, запись идёт",
-            Phase.Live when client.Lag >= 3 => $"Текст отстаёт на {client.Lag:0} с",
-            _ when here && client.Minutes is { On: true, Cloud: true } => "Звук остаётся на компьютере",
-            _ => here ? "Всё считается на компьютере" : "Звук и текст обрабатываются на сервере",
+            Phase.SaveFailed => Speech.Of("Ошибка сохранения", "Could not save"),
+            Phase.Done when client.SpeakersState == "failed" => Speech.Of("Сохранено, собеседники не различены", "Saved, speakers not told apart"),
+            Phase.Done => here ? Speech.Of("Сохранено на диске", "Saved on the disk") : Speech.Of("Сохранено на сервере", "Saved on the server"),
+            Phase.Saving when client.SpeakersState == "refining" => Speech.Of("Уточняем собеседников…", "Refining the speakers…"),
+            Phase.Live when client.SpeakersState == "failed" => Speech.Of("Собеседники не различаются, запись идёт", "Speakers are not told apart, recording goes on"),
+            Phase.Live when client.Lag >= 3 => Speech.Of($"Текст отстаёт на {client.Lag:0} с", $"The text is {client.Lag:0} s behind"),
+            _ when here && client.Minutes is { On: true, Cloud: true } => Speech.Of("Звук остаётся на компьютере", "The sound stays on the computer"),
+            _ => here ? Speech.Of("Всё считается на компьютере", "Everything runs on the computer") : Speech.Of("Звук и текст обрабатываются на сервере", "The sound and the text are processed on the server"),
         };
     }
 
@@ -582,8 +582,8 @@ public partial class OverlayWindow : Window
         if (!bar) return;
         if (micWarning != null) LastText.Text = micWarning;
         else if (problems.Count > 0) LastText.Text = problems[0];
-        else if (phase == Phase.Idle) LastText.Text = "Готов к записи";
-        else if (client.Feed.Count == 0) LastText.Text = phase == Phase.Done ? "Речи не было" : "Слушаю…";
+        else if (phase == Phase.Idle) LastText.Text = Speech.Of("Готов к записи", "Ready to record");
+        else if (client.Feed.Count == 0) LastText.Text = phase == Phase.Done ? Speech.Of("Речи не было", "There was no speech") : Speech.Of("Слушаю…", "Listening…");
         else
         {
             var row = client.Feed[^1];
@@ -605,17 +605,17 @@ public partial class OverlayWindow : Window
         var system = Chosen(SystemBox) != null;
         DeviceWarning.Text = (mic, system) switch
         {
-            (false, false) => "Нет выбранных устройств звука. Подключите устройство и обновите список.",
-            (false, true) => "Микрофон не выбран. Ваш голос не будет записан.",
-            (true, false) => "Звук компьютера не выбран. Собеседники не будут записаны.",
+            (false, false) => Speech.Of("Нет выбранных устройств звука. Подключите устройство и обновите список.", "No sound devices are selected. Connect a device and refresh the list."),
+            (false, true) => Speech.Of("Микрофон не выбран. Ваш голос не будет записан.", "No microphone is selected. Your voice will not be recorded."),
+            (true, false) => Speech.Of("Звук компьютера не выбран. Собеседники не будут записаны.", "No computer sound is selected. The others will not be recorded."),
             _ => "",
         };
         Show(DeviceWarning, DeviceWarning.Text != "");
         StartButton.Content = (mic, system) switch
         {
-            (true, false) => "Записать только микрофон",
-            (false, true) => "Записать только звук компьютера",
-            _ => "Начать запись",
+            (true, false) => Speech.Of("Записать только микрофон", "Record only the microphone"),
+            (false, true) => Speech.Of("Записать только звук компьютера", "Record only the computer sound"),
+            _ => Speech.Of("Начать запись", "Start recording"),
         };
         StartButton.IsEnabled = !starting && !closing && !client.Installing && client.Connected &&
             (mic || system);
@@ -625,7 +625,7 @@ public partial class OverlayWindow : Window
     {
         if (ReferenceEquals(box.Tag, devices)) return;
         var old = box.SelectedItem as Device;
-        var items = devices.Append(new Device("", devices.Count > 0 ? "Не записывать" : "Нет доступных устройств")).ToList();
+        var items = devices.Append(new Device("", devices.Count > 0 ? Speech.Of("Не записывать", "Do not record") : Speech.Of("Нет доступных устройств", "No devices available"))).ToList();
         var known = box.Tag is IReadOnlyList<Device> { Count: > 0 };
         box.Tag = devices;
         box.ItemsSource = items;
@@ -749,7 +749,7 @@ public partial class OverlayWindow : Window
     {
         if (trayMenu is null)
         {
-            trayMenu = new TrayMenu("Ромашка") { Sign = new FlowerSign() };
+            trayMenu = new TrayMenu(Speech.Of("Ромашка", "Busy Daisy")) { Sign = new FlowerSign() };
             trayMenu.Near += item => app.Guard(() => PrepareTray(item.Icon switch
             {
                 "settings" => TrayAction.Settings, "records" => TrayAction.Records, "record" => TrayAction.Prepare, _ => TrayAction.None,
@@ -765,16 +765,16 @@ public partial class OverlayWindow : Window
         var newer = support.Updates.State == UpdateState.Available;
         if (menuShown == (now, newer)) return;
         menuShown = (now, newer);
-        var state = now.Tip.Replace("Ромашка: ", "");
+        var state = now.Tip.Replace(Speech.Of("Ромашка: ", "Busy Daisy: "), "");
         // «Запись не идёт» tells nothing: the state shows only while something happens.
         trayMenu!.SetState(now.Tip == TrayState.Idle ? null : char.ToUpper(state[0]) + state[1..],
-            now.Recording ? "Окно звонка можно спрятать — запись идёт дальше" : null);
+            now.Recording ? Speech.Of("Окно звонка можно спрятать — запись идёт дальше", "You can hide the call window, recording goes on") : null);
         trayMenu.Items =
         [
-            new(now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Начать стенограмму" : now.Record, () => Choose(now.MenuRecord))
+            new(now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? Speech.Of("Начать стенограмму", "Start a transcript") : now.Record, () => Choose(now.MenuRecord))
                 { Icon = now.Recording ? "stop" : "record", Enabled = now.MenuRecord != TrayAction.None },
-            new("Записи и файлы", () => Choose(TrayAction.Records)) { Icon = "records" },
-            new("Настройки", () => app.Guard(() => OpenSettingsFromTray(trayMenu.Place.Icon))) { Icon = "settings", Dot = newer ? "есть новая версия" : null },
+            new(Speech.Of("Записи и файлы", "Recordings and files"), () => Choose(TrayAction.Records)) { Icon = "records" },
+            new(Speech.Of("Настройки", "Settings"), () => app.Guard(() => OpenSettingsFromTray(trayMenu.Place.Icon))) { Icon = "settings", Dot = newer ? Speech.Of("есть новая версия", "new version available") : null },
             new(now.Exit, () => Choose(TrayAction.Exit)) { Separated = true },
         ];
         void Choose(TrayAction action) => app.Guard(() => FromTray(action, trayMenu.Place.Item, trayMenu.Place.Icon is { IsEmpty: false } icon ? icon : null));
@@ -917,7 +917,7 @@ public partial class OverlayWindow : Window
     {
         Loading.BeginAnimation(OpacityProperty, null);
         Loading.Ring.Share = 1;
-        Loading.Say("Сохраняем звонок", 18); // Words, not a number: they must fit inside the ring.
+        Loading.Say(Speech.Of("Сохраняем звонок", "Saving the call"), 18); // Words, not a number: they must fit inside the ring.
         Loading.Hint = ""; // It is about the start of a call.
         Show(Loading, true);
         Loading.StagesShown = false;
@@ -1087,10 +1087,10 @@ public partial class OverlayWindow : Window
         if (Directory.Exists(client.Folder))
             Process.Start(new ProcessStartInfo(client.Folder) { UseShellExecute = true })?.Dispose();
         else
-            Fail("Папка записи не найдена.");
+            Fail(Speech.Of("Папка записи не найдена.", "The folder of the recording was not found."));
     }
 
-    private void CopyAll(object sender, RoutedEventArgs e) => MinutesWindow.Copy(MinutesText.Copy(client.Feed), CopyButton, "Скопировать");
+    private void CopyAll(object sender, RoutedEventArgs e) => MinutesWindow.Copy(MinutesText.Copy(client.Feed), CopyButton, Speech.Of("Скопировать", "Copy"));
 
     // Window
 
@@ -1185,7 +1185,7 @@ public partial class OverlayWindow : Window
         else (Left, Top) = (panelPosition.X, panelPosition.Y);
         Card.CornerRadius = Shadow.CornerRadius = new CornerRadius(bar ? 26 : 14);
         FoldIcon.RenderTransform = new RotateTransform(bar ? 180 : 0);
-        var label = bar ? "Развернуть" : "Свернуть в полосу";
+        var label = bar ? Speech.Of("Развернуть", "Expand") : Speech.Of("Свернуть в полосу", "Fold into a bar");
         FoldButton.ToolTip = label;
         AutomationProperties.SetName(FoldButton, label);
         Draw();
@@ -1287,7 +1287,7 @@ public partial class OverlayWindow : Window
     {
         var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
         if (pending.Count == 0) { ExitProgram(); return; }
-        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Ромашки?",
+        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), Speech.Of("Выйти из Ромашки?", "Exit Busy Daisy?"),
             yes: () => Dispatcher.BeginInvoke(() => app.Guard(() =>
             {
                 exitConfirmed = true;
@@ -1309,8 +1309,8 @@ public partial class OverlayWindow : Window
             return;
         }
         if (client.Phase == Phase.SaveFailed && !exitConfirmed && MessageBox.Show(this,
-                "Запись ещё не сохранена. При закрытии часть звука или текста может потеряться. Закрыть окно?",
-                "Ошибка сохранения", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+                Speech.Of("Запись ещё не сохранена. При закрытии часть звука или текста может потеряться. Закрыть окно?", "The recording is not saved yet. If you close now, part of the sound or text may be lost. Close the window?"),
+                Speech.Of("Ошибка сохранения", "Could not save"), MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;
         closing = true;
         // None of this may get in the way of saving the call.

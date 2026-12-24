@@ -10,17 +10,18 @@ import numpy as np
 from audio import LABEL
 from clustering import average_clusters
 from segment import RATE
+from words import say
 
 
 UNKNOWN = 'Собеседник ?'
 REASONS = {
-    'short': 'Слишком короткая реплика',
-    'clean': 'Мало чистого голоса',
-    'overlap': 'Говорят двое одновременно',
-    'threshold': 'Пока нет уверенного совпадения',
-    'tentative': 'Похож на знакомый голос, но совпадение слабое',
-    'no_speech': 'У начала слова нет метки голоса',
-    'neighbor': 'Метка по соседним участкам речи',
+    'short': say('Слишком короткая реплика', 'The phrase is too short'),
+    'clean': say('Мало чистого голоса', 'Too little clean voice'),
+    'overlap': say('Говорят двое одновременно', 'Two people speak at once'),
+    'threshold': say('Пока нет уверенного совпадения', 'No sure match yet'),
+    'tentative': say('Похож на знакомый голос, но совпадение слабое', 'Sounds like a known voice, but the match is weak'),
+    'no_speech': say('У начала слова нет метки голоса', 'No voice mark at the start of the word'),
+    'neighbor': say('Метка по соседним участкам речи', 'Marked by the neighbouring speech'),
 }
 
 
@@ -213,7 +214,7 @@ class OnlineDiarization:
         second = scores[1] if len(scores) > 1 else (-1.0, None)
         best = min(1.0, max(0.0, best))
         if best >= self.cluster_similarity and best - second[0] < 0.07:
-            return member or speaker, best, f'Похож на {speaker} и на {second[1]}', True
+            return member or speaker, best, say(f'Похож на {speaker} и на {second[1]}', f'Sounds like {speaker} and like {second[1]}'), True
         if member is not None:
             return member, best, 'tentative' if member != speaker else None, member != speaker
         if observation >= len(self.members) and best >= max(0.49, self.cluster_similarity + 0.08):

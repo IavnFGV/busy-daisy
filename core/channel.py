@@ -6,6 +6,7 @@ import threading
 
 from pipes import private_stdin, private_stdout, write_all
 from service import CommandError
+from words import say
 
 
 class Output:
@@ -48,9 +49,9 @@ def serve(service, output, lines):
             except CommandError as error:
                 reply = dict(ok=False, error=dict(code=error.code, message=str(error)))
             except (ValueError, KeyError, TypeError):
-                reply = dict(ok=False, error=dict(code='bad_request', message='Неверный запрос.'))
+                reply = dict(ok=False, error=dict(code='bad_request', message=say('Неверный запрос.', 'Wrong request.')))
             except Exception as error:
-                reply = dict(ok=False, error=dict(code='internal', message=f'Внутренняя ошибка ({type(error).__name__}).'))
+                reply = dict(ok=False, error=dict(code='internal', message=say(f'Внутренняя ошибка ({type(error).__name__}).', f'Internal error ({type(error).__name__}).')))
             output(dict(type='reply', id=number, **reply))
     finally:
         service.close()

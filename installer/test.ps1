@@ -2,6 +2,7 @@
 # Nothing is stopped except what this script started.
 param([string]$SetupPath, [string]$PreviousSetup = $env:STENO_PREVIOUS_SETUP, [string]$Evidence)
 $ErrorActionPreference = 'Stop'
+$env:HANDY_STENO_LANG = 'ru' # The windows are looked up by their Russian names.
 $root = Split-Path $PSScriptRoot
 $setup = if ($SetupPath) { (Get-Item -LiteralPath $SetupPath).FullName } else { (Get-Item "$root\dist\*-setup.exe").FullName }
 if (-not $PreviousSetup) { $PreviousSetup = (Get-Item "$root\dist\previous\*-setup.exe").FullName }
@@ -96,6 +97,10 @@ try {
     New-Item -ItemType Directory "$app\recordings" | Out-Null
     'kept' | Set-Content "$app\recordings\call.txt"
     'old' | Set-Content "$app\app\old-module.dll"
+    # Before 0.20 the program had another name, and its shortcuts must not stay next to the new ones.
+    $menu = [Environment]::GetFolderPath('Programs')
+    New-Item -ItemType Directory -Force "$menu\Стенограф" | Out-Null
+    'old' | Set-Content "$menu\Стенограф\Стенограф.lnk"
 
     $window = Start-Window
     Wait-Window $window
@@ -146,6 +151,8 @@ try {
     Check ($current -ne $before -and $current.StartsWith($target.Substring(1))) 'the new build replaced the old one'
     Check (-not (Test-Path -LiteralPath $receipt)) 'the new window consumes the update result once'
     Check (-not (Test-Path "$app\app\old-module.dll")) 'files of the old version are gone'
+    Check (-not (Test-Path "$menu\Стенограф")) 'shortcuts with the old name are gone'
+    Check (Test-Path "$menu\Ромашка\Ромашка.lnk") 'the shortcut has the new name'
     # The topmost «updated» message would be the main window and ignores WM_CLOSE: close «Записи» as a person would.
     Close-Records $window
     Check (-not $window.WaitForExit(5000)) 'closing «Записи» leaves the program near the clock'

@@ -134,7 +134,7 @@ public partial class CallsView
         if (records.Count + projects.Count == 0) asking = false;
         SelectionBar.Visibility = records.Count + projects.Count > 0 && !asking ? Visibility.Visible : Visibility.Collapsed;
         SelectionQuestion.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
-        SelectionText.Text = records.Count + projects.Count == 0 ? "" : $"Выбрано: {BulkDelete.Count(records.Count, projects.Count)}";
+        SelectionText.Text = records.Count + projects.Count == 0 ? "" : Speech.Of($"Выбрано: {BulkDelete.Count(records.Count, projects.Count)}", $"Selected: {BulkDelete.Count(records.Count, projects.Count)}");
         Announce.Changed(SelectionText, SelectionText.Text, ref selectionTold);
         QueueMinutesButton.Visibility = records.Count > 1 || projects.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
         QueueMinutesButton.IsEnabled = !client.MinutesQueue.Any(item => item.Active);
@@ -174,10 +174,10 @@ public partial class CallsView
         queueCalls = chosen.Where(call => !call.Missing && !call.Away && (call.File == null || call.File.State == "done")).ToArray();
         QueueQuestion.Visibility = Visibility.Visible;
         var unsplit = queueCalls.Count(call => !call.Minutes && (call.Parts is not { Count: > 0 } || call.Parts.Any(part => part.Speaker == null)));
-        QueueQuestionText.Text = queueCalls.Length == 0 ? "Нет готовых записей для протокола."
-            : $"Составить протоколы для {BulkDelete.Records(queueCalls.Length, genitive: true)}? Готовые протоколы будут пропущены.";
-        if (chosen.Length > queueCalls.Length) QueueQuestionText.Text += $" Недоступных или ещё не готовых записей: {chosen.Length - queueCalls.Length}.";
-        if (unsplit > 0) QueueQuestionText.Text += $" У {BulkDelete.Records(unsplit, genitive: true)} собеседники ещё не полностью разобраны. Можно продолжить.";
+        QueueQuestionText.Text = queueCalls.Length == 0 ? Speech.Of("Нет готовых записей для протокола.", "No finished recordings to write minutes for.")
+            : Speech.Of($"Составить протоколы для {BulkDelete.Records(queueCalls.Length, genitive: true)}? Готовые протоколы будут пропущены.", $"Write minutes for {BulkDelete.Records(queueCalls.Length, genitive: true)}? Finished minutes will be skipped.");
+        if (chosen.Length > queueCalls.Length) QueueQuestionText.Text += Speech.Of($" Недоступных или ещё не готовых записей: {chosen.Length - queueCalls.Length}.", $" Recordings unavailable or not ready yet: {chosen.Length - queueCalls.Length}.");
+        if (unsplit > 0) QueueQuestionText.Text += Speech.Of($" У {BulkDelete.Records(unsplit, genitive: true)} собеседники ещё не полностью разобраны. Можно продолжить.", $" Speakers are not fully told apart yet in {BulkDelete.Records(unsplit, genitive: true)}. You can go on.");
         queueModels = client.MinutesModels.Where(model => model.Ready).ToArray();
         QueueModel.ItemsSource = queueModels.Select(model => model.Name).ToArray();
         QueueModel.SelectedIndex = 0;
@@ -192,10 +192,10 @@ public partial class CallsView
         if (QueueConfirm == null) return;
         var model = SelectedQueueModel;
         QueueConfirm.IsEnabled = model != null && queueCalls.Length > 0;
-        QueueConfirm.Content = model is { Cloud: true } ? "Разрешить и составить" : "Составить протоколы";
-        QueueConsentText.Text = model == null ? "Настройте подключение к модели." : model.Cloud
-            ? $"Разрешить отправку текста {BulkDelete.Records(queueCalls.Length, genitive: true)} в {model.Name} ({model.Model}), {model.Address}? {MinutesText.Warning(model)}"
-            : $"Модель {model.Model}: текст этих записей остаётся на компьютере.";
+        QueueConfirm.Content = model is { Cloud: true } ? Speech.Of("Разрешить и составить", "Allow and write") : Speech.Of("Составить протоколы", "Write minutes");
+        QueueConsentText.Text = model == null ? Speech.Of("Настройте подключение к модели.", "Set up a connection to a model.") : model.Cloud
+            ? Speech.Of($"Разрешить отправку текста {BulkDelete.Records(queueCalls.Length, genitive: true)} в {model.Name} ({model.Model}), {model.Address}? {MinutesText.Warning(model)}", $"Allow sending the text of {BulkDelete.Records(queueCalls.Length, genitive: true)} to {model.Name} ({model.Model}), {model.Address}? {MinutesText.Warning(model)}")
+            : Speech.Of($"Модель {model.Model}: текст этих записей остаётся на компьютере.", $"Model {model.Model}: the text of these recordings stays on the computer.");
     }
 
     private void CancelQueueMinutes(object sender, RoutedEventArgs e) => CloseQueueQuestion();
@@ -248,23 +248,23 @@ public partial class CallsView
         (drawnQueue, drawnQueueCalls) = (queue, client.Calls);
         var names = AllWork().ToDictionary(item => item.Call.Id, item => Shelf.Title(item.Call));
         var active = queue.Count(item => item.Active);
-        QueueSummary.Text = active > 0 ? $"Протоколы · осталось: {BulkDelete.Records(active)}" : "Очередь завершена";
+        QueueSummary.Text = active > 0 ? Speech.Of($"Протоколы · осталось: {BulkDelete.Records(active)}", $"Minutes · left: {BulkDelete.Records(active)}") : Speech.Of("Очередь завершена", "The queue is finished");
         if (queue.FirstOrDefault(item => item.State == "running") is { } current)
-            QueueSummary.Text += $" · сейчас: {names.GetValueOrDefault(current.Call, current.Call)}";
-        QueueStop.Content = active > 0 ? "Остановить очередь" : "Скрыть";
+            QueueSummary.Text += Speech.Of($" · сейчас: {names.GetValueOrDefault(current.Call, current.Call)}", $" · now: {names.GetValueOrDefault(current.Call, current.Call)}");
+        QueueStop.Content = active > 0 ? Speech.Of("Остановить очередь", "Stop the queue") : Speech.Of("Скрыть", "Hide");
         QueueRows.Children.Clear();
         foreach (var item in queue)
         {
             var row = new DockPanel();
             if (item.Active)
             {
-                var stop = new Button { Content = "Убрать" };
-                AutomationProperties.SetName(stop, $"Убрать из очереди: {names.GetValueOrDefault(item.Call, item.Call)}");
+                var stop = new Button { Content = Speech.Of("Убрать", "Remove") };
+                AutomationProperties.SetName(stop, Speech.Of($"Убрать из очереди: {names.GetValueOrDefault(item.Call, item.Call)}", $"Remove from the queue: {names.GetValueOrDefault(item.Call, item.Call)}"));
                 stop.Click += (_, _) => run(() => client.StopMinutesQueueAsync(item.Call));
                 DockPanel.SetDock(stop, Dock.Right);
                 row.Children.Add(stop);
             }
-            var state = item.State switch { "waiting" => "Ждёт", "running" => "Составляется", "done" => "Готово", "failed" => "Сбой", "skipped" => "Пропущено", _ => "Остановлено" };
+            var state = item.State switch { "waiting" => Speech.Of("Ждёт", "Waiting"), "running" => Speech.Of("Составляется", "Being written"), "done" => Speech.Of("Готово", "Done"), "failed" => Speech.Of("Сбой", "Failed"), "skipped" => Speech.Of("Пропущено", "Skipped"), _ => Speech.Of("Остановлено", "Stopped") };
             var description = state;
             if (item.Reason is { Length: > 0 } reason)
                 description = reason.StartsWith(state) ? reason : $"{state} — {reason}";
@@ -298,7 +298,7 @@ public partial class CallsView
             foreach (var id in answer.Deleted) files.Forget(id);
             asking = false;
             selection.Clear();
-            batch = (answer.Undo, names, BulkDelete.Result(answer, id => names.GetValueOrDefault(id, "Запись")));
+            batch = (answer.Undo, names, BulkDelete.Result(answer, id => names.GetValueOrDefault(id, Speech.Of("Запись", "Recording"))));
             deletedCall = null;
             DrawSelection();
             fading = Moving(answer.Deleted.Concat(answer.Projects));
@@ -318,7 +318,7 @@ public partial class CallsView
         {
             var answer = await client.RestoreItemsAsync(undo);
             batch = answer.Failed.Count == 0 ? null
-                : (undo, last.Names, BulkDelete.Returned(answer, id => last.Names.GetValueOrDefault(id, "Запись")));
+                : (undo, last.Names, BulkDelete.Returned(answer, id => last.Names.GetValueOrDefault(id, Speech.Of("Запись", "Recording"))));
             await client.ListCallsAsync();
             changingRow = false;
             Draw();
@@ -361,7 +361,7 @@ public partial class CallsView
 
     private void DrawNote()
     {
-        DeletedText.Text = batch?.Text ?? (deletedCall != null ? "Запись удалена" : "");
+        DeletedText.Text = batch?.Text ?? (deletedCall != null ? Speech.Of("Запись удалена", "The recording was deleted") : "");
         DeletedNote.Visibility = DeletedText.Text == "" ? Visibility.Collapsed : Visibility.Visible;
         RestoreButton.Visibility = batch == null || batch.Value.Undo != null ? Visibility.Visible : Visibility.Collapsed;
         Announce.Changed(DeletedText, DeletedText.Text, ref noteTold);

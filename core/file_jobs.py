@@ -17,6 +17,7 @@ from file_transcription import DATABASE, checkpoint, create_import, imported, st
 from recording_info import write_info
 from segment import RATE
 from session import new_recording_folder, recording_lock, write_transcript
+from words import say
 
 
 STORAGE = (OSError, sqlite3.Error)
@@ -31,7 +32,7 @@ def selected_source(path):
             with os.scandir(folder) as entries:
                 if any(entry.name.casefold() in ('session.json', 'mic.wav', 'system.wav', DATABASE)
                        and entry.is_file(follow_symlinks=False) for entry in entries):
-                    raise MediaError('managed_file', 'Этот файл уже в папке сохранённого звонка. Выберите исходный файл вне неё.')
+                    raise MediaError('managed_file', say('Этот файл уже в папке сохранённого звонка. Выберите исходный файл вне неё.', 'This file is already in the folder of a saved call. Choose an original file outside it.'))
     return source
 
 
@@ -226,7 +227,7 @@ class FileJobs:
                                 slot.process.close()
                         slot.process = None
                         self.finish(slot, 'failed', error=MediaError(
-                            'storage', 'Не удалось прочитать или сохранить данные файла.'))
+                            'storage', say('Не удалось прочитать или сохранить данные файла.', 'Could not read or save the data of the file.')))
         with self.lock:
             if (len(self.slots) == 1 and self.pending and self.pending[0] not in self.voices and not self.live and
                     self.slots[0].process is not None and not self.slots[0].stopping and
@@ -305,7 +306,7 @@ class FileJobs:
             with self.lock:
                 slot.starting = False
                 if self.ready(slot):
-                    self.finish(slot, 'failed', data, MediaError('processing', 'Не удалось запустить обработку файла.'))
+                    self.finish(slot, 'failed', data, MediaError('processing', say('Не удалось запустить обработку файла.', 'Could not start processing the file.')))
             return
 
         with self.lock:
@@ -392,7 +393,7 @@ class FileJobs:
                 else:
                     data = imported(slot.folder)
                     if result and data is not None and not data['error'] and self.repeats(slot.folder, 'speakers'):
-                        data['error'] = dict(code='speakers', message='Не удалось различить собеседников. Текст сохранён.')
+                        data['error'] = dict(code='speakers', message=say('Не удалось различить собеседников. Текст сохранён.', 'Could not tell the speakers apart. The text is saved.'))
                         with recording_lock(slot.folder) as free:
                             if free:
                                 with store(slot.folder) as db:
@@ -403,7 +404,7 @@ class FileJobs:
         if retry or result == 2:
             data = imported(slot.folder)
             if result == 2 and not retry:
-                error = MediaError('busy', 'Этот файл обрабатывает другая копия программы.')
+                error = MediaError('busy', say('Этот файл обрабатывает другая копия программы.', 'Another copy of the program is processing this file.'))
         else:
             with recording_lock(slot.folder) as free:
                 if not free:
@@ -411,7 +412,7 @@ class FileJobs:
                 data = imported(slot.folder)
                 if data and data['stage'] != 'done' and not data['error']:
                     data['error'] = dict(code='processing', message=(
-                        f'Процесс обработки завершился с кодом {result}. Обработку можно продолжить.'))
+                        say(f'Процесс обработки завершился с кодом {result}. Обработку можно продолжить.', f'Processing ended with code {result}. You can resume it.')))
                     with store(slot.folder) as db:
                         checkpoint(db, data)
         if data is None:
@@ -510,20 +511,20 @@ class FileJobs:
     def repeat(self, folder, job, stage):
         with self.lock:
             if self.busy(folder):
-                raise MediaError('busy', 'Эта запись уже обрабатывается.')
+                raise MediaError('busy', say('Эта запись уже обрабатывается.', 'This recording is already being processed.'))
             try:
                 data = imported(folder)
                 if data is None or data['stage'] != 'done':
-                    raise MediaError('unavailable', 'Сначала завершите распознавание записи из файла.')
+                    raise MediaError('unavailable', say('Сначала завершите распознавание записи из файла.', 'Finish transcribing the recording from the file first.'))
                 if not (folder / 'session.json').is_file():
-                    raise MediaError('unavailable', 'Расшифровка записи не найдена.')
+                    raise MediaError('unavailable', say('Расшифровка записи не найдена.', 'The transcript of the recording was not found.'))
                 local_attributes(folder / 'session.json', strict=True)
                 match(data['source'], identify(data['source']['path']))
             except MediaError as error:
                 raise MediaError('unavailable', str(error)) from error
             with recording_lock(folder) as free:
                 if not free:
-                    raise MediaError('busy', 'Эта запись уже обрабатывается.')
+                    raise MediaError('busy', say('Эта запись уже обрабатывается.', 'This recording is already being processed.'))
             self.voices[folder] = dict(job=job, stage=stage, duration=data['total'], revise=None)
             self.enqueue(folder, {**data, 'stage': stage, 'error': None})
             self.positions()
@@ -557,7 +558,7 @@ class FileJobs:
 
     def add_many(self, root, paths):
         if not isinstance(paths, list) or not paths or any(not isinstance(path, str) for path in paths):
-            raise MediaError('bad_arguments', 'Укажите список путей к файлам.')
+            raise MediaError('bad_arguments', say('Укажите список путей к файлам.', 'Give a list of file paths.'))
         def order(path):
             return [(1, int(part)) if part.isdecimal() else (0, part.casefold())
                     for part in re.split(r'(\d+)', Path(path).name)]
@@ -568,7 +569,7 @@ class FileJobs:
             except STORAGE as error:
                 results.append(dict(path=path, changed=False, error=dict(
                     code=getattr(error, 'code', 'storage'), message=str(error) if isinstance(error, MediaError)
-                    else 'Не удалось прочитать или сохранить данные файла.')))
+                    else say('Не удалось прочитать или сохранить данные файла.', 'Could not read or save the data of the file.'))))
         return dict(changed=any(item['changed'] for item in results), files=results)
 
     def resume(self, folder):
@@ -576,10 +577,10 @@ class FileJobs:
             return False
         with recording_lock(folder) as free:
             if not free:
-                raise MediaError('busy', 'Этот файл обрабатывает другая копия программы.')
+                raise MediaError('busy', say('Этот файл обрабатывает другая копия программы.', 'Another copy of the program is processing this file.'))
             data = imported(folder)
             if data is None:
-                raise MediaError('not_file', 'Этот звонок записан в программе.')
+                raise MediaError('not_file', say('Этот звонок записан в программе.', 'This call was recorded in the program.'))
             if data['stage'] == 'done':
                 return False
             match(data['source'], selected_source(data['source']['path']))
@@ -618,13 +619,13 @@ class FileJobs:
 
     def relink(self, folder, path):
         if self.busy(folder):
-            raise MediaError('busy', 'Сначала остановите обработку файла.')
+            raise MediaError('busy', say('Сначала остановите обработку файла.', 'Stop processing the file first.'))
         with recording_lock(folder) as free:
             if not free:
-                raise MediaError('busy', 'Этот файл обрабатывает другая копия программы.')
+                raise MediaError('busy', say('Этот файл обрабатывает другая копия программы.', 'Another copy of the program is processing this file.'))
             data = imported(folder)
             if data is None:
-                raise MediaError('not_file', 'Этот звонок записан в программе.')
+                raise MediaError('not_file', say('Этот звонок записан в программе.', 'This call was recorded in the program.'))
             source = match(data['source'], selected_source(path))
             changed = source != data['source']
             if changed:

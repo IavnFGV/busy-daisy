@@ -106,7 +106,7 @@ internal sealed class CallPlayer
             if (waveOutOpen(out device, anyDevice, ref format, ready.SafeWaitHandle.DangerousGetHandle(), IntPtr.Zero, signalEvent) != 0)
             {
                 device = IntPtr.Zero;
-                trouble = "Не удалось включить звук. Проверьте, подключены ли динамики или наушники.";
+                trouble = Speech.Of("Не удалось включить звук. Проверьте, подключены ли динамики или наушники.", "Could not turn the sound on. Check that speakers or headphones are connected.");
                 return;
             }
             var size = Marshal.SizeOf<WaveHeader>();
@@ -151,7 +151,7 @@ internal sealed class CallPlayer
                     Interlocked.Exchange(ref played, time.Value);
             }
         }
-        catch (Exception error) when (error is IOException or ExternalException) { trouble = "Звук прервался."; }
+        catch (Exception error) when (error is IOException or ExternalException) { trouble = Speech.Of("Звук прервался.", "The sound broke off."); }
         finally
         {
             if (device != IntPtr.Zero)

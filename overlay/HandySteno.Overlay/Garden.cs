@@ -2,7 +2,7 @@
 global using ContextMenus = BusyGarden.Wpf.ContextMenus;
 global using FlowerSign = BusyGarden.Wpf.FlowerSign;
 global using MenuIconView = BusyGarden.Wpf.MenuIconView;
-global using Speech = BusyGarden.Wpf.Speech;
+global using Speech = HandySteno.Client.Speech;
 global using TrayIcon = BusyGarden.Wpf.TrayIcon;
 global using TrayMenu = BusyGarden.Wpf.TrayMenu;
 global using TrayMenuItem = BusyGarden.Wpf.TrayMenuItem;

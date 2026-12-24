@@ -41,9 +41,9 @@ public partial class TextWindow : Window
         var empty = !client.Feed.Any(row => row.Utterance >= 0);
         var stopped = progress == null && client.File is { State: "paused" or "failed" };
         Sign.Share = waits ? null : progress;
-        StopButton.ToolTip = client.File is { State: "done" } ? "Перестать слушать. Текст останется прежним." : "Перестать распознавать. Готовый текст останется, продолжить можно потом.";
+        StopButton.ToolTip = client.File is { State: "done" } ? Speech.Of("Перестать слушать. Текст останется прежним.", "Stop listening. The text will stay as it was.") : Speech.Of("Перестать распознавать. Готовый текст останется, продолжить можно потом.", "Stop transcribing. The text that is ready will stay, you can go on later.");
         StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
-        ShareText.Text = waits ? "Ждёт очереди" : $"{Math.Round((progress ?? 0) * 100)} %";
+        ShareText.Text = waits ? Speech.Of("Ждёт очереди", "Waits in the queue") : $"{Math.Round((progress ?? 0) * 100)} %";
         ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         var again = client.File is { State: "done" };
         var whole = client.FileJobs.LastOrDefault(job => job.Call == call) is { Stage: "again" };
@@ -58,15 +58,15 @@ public partial class TextWindow : Window
         RestoreButton.Content = TextPlan.Other(client.PreviousText);
         RestoreButton.Visibility = free && RestoreButton.Content != null ? Visibility.Visible : Visibility.Collapsed;
         var result = progress == null ? client.Works.GetValueOrDefault((call!, "text"))?.State : null;
-        StateText.Text = progress != null && again ? whole ? "Распознаём заново. Пока здесь прежний текст." : "Слушаем непонятные места. Остальной текст не меняется."
+        StateText.Text = progress != null && again ? whole ? Speech.Of("Распознаём заново. Пока здесь прежний текст.", "Transcribing again. The previous text is shown meanwhile.") : Speech.Of("Слушаем непонятные места. Остальной текст не меняется.", "Listening to the unclear places. The rest of the text does not change.")
             : note != null ? note
             : words is { } old && result == "done" ? TextPlan.HeardAll(old == TextPlan.Words(client.Feed), gaps.Count)
             : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count)
-            : (before != null || words != null) && result == "failed" ? "Не получилось. Текст остался прежним."
-            : progress != null ? waits ? "Готовое появится здесь же." : "Слушаем и записываем."
-            : stopped ? "Распознано не до конца. Продолжить можно внизу окна записи."
-            : empty ? "В этой записи нет речи."
-            : gaps.Count > 0 ? $"Не распознано: {TextPlan.Places(gaps.Count)}" : "Распознано всё";
+            : (before != null || words != null) && result == "failed" ? Speech.Of("Не получилось. Текст остался прежним.", "It did not work. The text stayed as it was.")
+            : progress != null ? waits ? Speech.Of("Готовое появится здесь же.", "The result will appear right here.") : Speech.Of("Слушаем и записываем.", "Listening and writing down.")
+            : stopped ? Speech.Of("Распознано не до конца. Продолжить можно внизу окна записи.", "Not transcribed to the end. You can go on at the bottom of the recording window.")
+            : empty ? Speech.Of("В этой записи нет речи.", "There is no speech in this recording.")
+            : gaps.Count > 0 ? Speech.Of($"Не распознано: {TextPlan.Places(gaps.Count)}", $"Not recognized: {TextPlan.Places(gaps.Count)}") : Speech.Of("Распознано всё", "Everything is recognized");
         Announce.Changed(StateText, StateText.Text, ref told);
         Bottom.Visibility = empty ? Visibility.Collapsed : Visibility.Visible;
         var playable = listening.Choice.Playable;
@@ -83,12 +83,12 @@ public partial class TextWindow : Window
         var row = new DockPanel { Margin = new(0, 4, 0, 4) };
         var acts = new StackPanel { Orientation = Orientation.Horizontal };
         DockPanel.SetDock(acts, Dock.Right);
-        if (playable) acts.Children.Add(Act("Послушать", $"Послушать место {time}", () => { listening.Go(gap.Start); if (!listening.Playing) listening.Play(); }));
-        acts.Children.Add(Act("Показать", $"Показать место {time} в разговоре", () => show(gap.Row)));
+        if (playable) acts.Children.Add(Act(Speech.Of("Послушать", "Listen"), Speech.Of($"Послушать место {time}", $"Listen to the place {time}"), () => { listening.Go(gap.Start); if (!listening.Playing) listening.Play(); }));
+        acts.Children.Add(Act(Speech.Of("Показать", "Show"), Speech.Of($"Показать место {time} в разговоре", $"Show the place {time} in the conversation"), () => show(gap.Row)));
         row.Children.Add(acts);
         row.Children.Add(new TextBlock { Text = time, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var length = new TextBlock { Text = gap.Partly ? "часть" : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", FontSize = 13, Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
-        if (gap.Partly) length.ToolTip = "Часть этой фразы не распознана";
+        var length = new TextBlock { Text = gap.Partly ? Speech.Of("часть", "part") : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", FontSize = 13, Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        if (gap.Partly) length.ToolTip = Speech.Of("Часть этой фразы не распознана", "Part of this phrase was not recognized");
         length.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         row.Children.Add(length);
         var frame = new Border { BorderThickness = new(0, 1, 0, 0), Child = row };
@@ -104,11 +104,11 @@ public partial class TextWindow : Window
         return button;
     }
 
-    private void Copy(object sender, RoutedEventArgs e) => MinutesWindow.Copy(MinutesText.Copy(client.Feed), CopyButton, "Скопировать");
+    private void Copy(object sender, RoutedEventArgs e) => MinutesWindow.Copy(MinutesText.Copy(client.Feed), CopyButton, Speech.Of("Скопировать", "Copy"));
 
     private void Save(object sender, RoutedEventArgs e)
     {
-        var dialog = new SaveFileDialog { Title = "Сохранить текст", FileName = TextPlan.FileName(title), DefaultExt = ".txt", Filter = "Текст|*.txt" };
+        var dialog = new SaveFileDialog { Title = Speech.Of("Сохранить текст", "Save the text"), FileName = TextPlan.FileName(title), DefaultExt = ".txt", Filter = Speech.Of("Текст|*.txt", "Text|*.txt") };
         if (dialog.ShowDialog(this) == true) SaveTo(dialog.FileName);
     }
 
@@ -118,11 +118,11 @@ public partial class TextWindow : Window
         {
             // With a mark, so that old editors read Russian too.
             await File.WriteAllTextAsync(path, MinutesText.Copy(client.Feed) + Environment.NewLine, new UTF8Encoding(true));
-            SaveButton.Content = "Сохранено";
+            SaveButton.Content = Speech.Of("Сохранено", "Saved");
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.Content = "Не удалось"; }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.Content = Speech.Of("Не удалось", "Failed"); }
         await Task.Delay(1500);
-        SaveButton.Content = "Сохранить в файл";
+        SaveButton.Content = Speech.Of("Сохранить в файл", "Save to a file");
     }
 
     private void Again(object sender, RoutedEventArgs e)
@@ -144,7 +144,7 @@ public partial class TextWindow : Window
         run(async () =>
         {
             await client.RestoreTextAsync(id);
-            (before, words, note) = (null, null, earlier ? "Вернули прежний текст." : "Вернули новый текст.");
+            (before, words, note) = (null, null, earlier ? Speech.Of("Вернули прежний текст.", "The previous text is back.") : Speech.Of("Вернули новый текст.", "The new text is back."));
             Draw();
         });
     }

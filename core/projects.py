@@ -12,6 +12,7 @@ from archive import Busy, End, NAME, PastSession, describe, find_call
 from file_audio import local_attributes
 from recording_media import read_media
 from session import recording_lock
+from words import say
 
 
 FILE = 'projects.json'
@@ -26,7 +27,7 @@ class ProjectError(Exception):
 
 def title_of(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 500:
-        raise ProjectError('bad_title', 'Введите название до 500 символов.')
+        raise ProjectError('bad_title', say('Введите название до 500 символов.', 'Enter a name of up to 500 characters.'))
     return value.strip()
 
 
@@ -44,7 +45,7 @@ def common_title(calls):
         if not group[0] or len(set(group)) != 1:
             break
         common.append(group[0])
-    return ' '.join(common).rstrip(' _-–—') or calls[0]['title'] or 'Новый проект'
+    return ' '.join(common).rstrip(' _-–—') or calls[0]['title'] or say('Новый проект', 'New project')
 
 
 class Projects:
@@ -99,25 +100,25 @@ class Projects:
 
     def get(self, data, project):
         if not isinstance(project, str):
-            raise ProjectError('bad_arguments', 'Неверные параметры команды.')
+            raise ProjectError('bad_arguments', say('Неверные параметры команды.', 'Wrong parameters of the command.'))
         found = next((p for p in data if p['id'] == project), None)
         if found is None:
-            raise ProjectError('unknown_project', 'Этого проекта уже нет.')
+            raise ProjectError('unknown_project', say('Этого проекта уже нет.', 'This project no longer exists.'))
         return found
 
     def selection(self, data, calls):
         if (not isinstance(calls, list) or not calls or any(not isinstance(c, str) for c in calls)
                 or len(set(calls)) != len(calls)):
-            raise ProjectError('bad_arguments', 'Выберите записи без повторов.')
+            raise ProjectError('bad_arguments', say('Выберите записи без повторов.', 'Choose recordings without repeats.'))
         owned = {c for p in data for c in p['calls']}
         if owned.intersection(calls):
-            raise ProjectError('call_in_project', 'Запись уже входит в проект. Сначала уберите её оттуда.')
+            raise ProjectError('call_in_project', say('Запись уже входит в проект. Сначала уберите её оттуда.', 'The recording is already in a project. Remove it from there first.'))
         result = []
         for call in calls:
             folder = find_call(self.root, call)
             item = describe(folder) if folder is not None else None
             if item is None:
-                raise ProjectError('unknown_call', 'Этой записи уже нет в папке.')
+                raise ProjectError('unknown_call', say('Этой записи уже нет в папке.', 'This recording is no longer in the folder.'))
             result.append(item)
         return result
 
@@ -182,7 +183,7 @@ class ProjectSession:
         names = {}
         for item in view['items']:
             if item['missing'] or item.get('away'):
-                item['error'] = 'Запись недоступна.'
+                item['error'] = say('Запись недоступна.', 'The recording is unavailable.')
                 view['parts'][item['index']]['parts'] = [[None, 1]] if item['length_s'] else []
                 continue
             try:
@@ -226,7 +227,7 @@ class ProjectSession:
                 boundary = view['parts'][item['index']]
                 boundary['parts'] = [[speaker_map.get(speaker), width] for speaker, width in item['parts']]
             except (OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
-                item['error'] = f'Не удалось прочитать запись ({type(error).__name__}).'
+                item['error'] = say(f'Не удалось прочитать запись ({type(error).__name__}).', f'Could not read the recording ({type(error).__name__}).')
                 view['parts'][item['index']]['parts'] = [[None, 1]] if item['length_s'] else []
         self.diar_state = 'done' if self.people else 'off'
         # Ordering recordings must not change a person's color ID.

@@ -61,9 +61,9 @@ public partial class SpeakersWindow : Window
         WorkSign.Content = working ??= new ShareDaisy((Brush)FindResource("Accent"), (Brush)FindResource("Line"));
         working.Share = share;
         var waits = client.Works[(client.Id!, "speakers")].State == "queued";
-        WorkShare.Text = waits ? "Ждёт очереди" : $"{Math.Round(share * 100)} %";
-        WorkText.Text = "Слушаем голоса. Прежние имена пока на месте.";
-        if (client.Speakers.Count == 0) WorkText.Text = "Слушаем голоса.";
+        WorkShare.Text = waits ? Speech.Of("Ждёт очереди", "Waits in the queue") : $"{Math.Round(share * 100)} %";
+        WorkText.Text = Speech.Of("Слушаем голоса. Прежние имена пока на месте.", "Listening to the voices. The previous names are still here.");
+        if (client.Speakers.Count == 0) WorkText.Text = Speech.Of("Слушаем голоса.", "Listening to the voices.");
         Announce.Changed(WorkText, WorkText.Text, ref told);
     }
 
@@ -71,7 +71,7 @@ public partial class SpeakersWindow : Window
     {
         People.Children.Clear();
         rows.Clear();
-        if (lines.Count == 0) People.Children.Add(Small("Пока никого не услышали.", new(0, 8, 0, 12)));
+        if (lines.Count == 0) People.Children.Add(Small(Speech.Of("Пока никого не услышали.", "Nobody has been heard yet."), new(0, 8, 0, 12)));
         foreach (var line in lines) People.Children.Add(Row(line, lines, editable));
     }
 
@@ -86,7 +86,7 @@ public partial class SpeakersWindow : Window
         var daisy = new ShareDaisy(ink, (Brush)FindResource("Line")) { Width = 40, Height = 40, HorizontalAlignment = HorizontalAlignment.Left };
         grid.Children.Add(daisy);
         var share = Small("", new(8, 0, 0, 0));
-        share.ToolTip = "Доля речи в записи";
+        share.ToolTip = Speech.Of("Доля речи в записи", "Share of speech in the recording");
         share.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(share, 2);
         grid.Children.Add(share);
@@ -99,12 +99,12 @@ public partial class SpeakersWindow : Window
 
         var acts = new WrapPanel();
         if (line.Longest is { } start)
-            acts.Children.Add(Act("Послушать", $"Послушать: {line.Name}", _ => { listening.Go(start); if (!listening.Playing) listening.Play(); }));
+            acts.Children.Add(Act(Speech.Of("Послушать", "Listen"), Speech.Of($"Послушать: {line.Name}", $"Listen: {line.Name}"), _ => { listening.Go(start); if (!listening.Playing) listening.Play(); }));
         if (line is { Id: { } own, Mine: false } && editable)
         {
-            if (client.File != null) acts.Children.Add(Act("Это я", $"Это я: {line.Name}", _ => run(() => client.MarkMeAsync(own))));
+            if (client.File != null) acts.Children.Add(Act(Speech.Of("Это я", "This is me"), Speech.Of($"Это я: {line.Name}", $"This is me: {line.Name}"), _ => run(() => client.MarkMeAsync(own))));
             var others = lines.Where(other => other is { Id: not (null or 0) } && other.Id != own).ToArray();
-            if (others.Length > 0) acts.Children.Add(Act("Это тот же, что…", $"Объединить: {line.Name}", button =>
+            if (others.Length > 0) acts.Children.Add(Act(Speech.Of("Это тот же, что…", "The same as…"), Speech.Of($"Объединить: {line.Name}", $"Merge: {line.Name}"), button =>
             {
                 var menu = ContextMenus.ForButton(button);
                 foreach (var other in others)
@@ -127,8 +127,8 @@ public partial class SpeakersWindow : Window
 
     private TextBox NameBox(int id, string name)
     {
-        var box = new TextBox { Text = name, MaxLength = 100, Style = (Style)FindResource("Field"), TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, ToolTip = "Enter изменит имя во всех репликах" };
-        AutomationProperties.SetName(box, "Имя собеседника");
+        var box = new TextBox { Text = name, MaxLength = 100, Style = (Style)FindResource("Field"), TextWrapping = TextWrapping.NoWrap, VerticalScrollBarVisibility = ScrollBarVisibility.Hidden, ToolTip = Speech.Of("Enter изменит имя во всех репликах", "Enter changes the name in every phrase") };
+        AutomationProperties.SetName(box, Speech.Of("Имя собеседника", "Speaker’s name"));
         void Save()
         {
             var text = box.Text.Trim();

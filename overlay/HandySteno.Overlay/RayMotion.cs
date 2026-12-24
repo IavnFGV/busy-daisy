@@ -45,12 +45,12 @@ public sealed class RayMotion
     };
 
     /// <summary>Why something stands still, in words for the person. Null when everything moves.</summary>
-    public string? Reason => !user ? "Анимация выключена в настройках."
-        : !windows ? "Анимация выключена в Windows."
+    public string? Reason => !user ? Speech.Of("Анимация выключена в настройках.", "Animation is off in the settings.")
+        : !windows ? Speech.Of("Анимация выключена в Windows.", "Animation is off in Windows.")
         : load switch
         {
-            RayLoad.NoFlowers => "Компьютер не успевает рисовать, поэтому цветочки у реплик стоят.",
-            RayLoad.NoWaves => "Компьютер не успевает рисовать, поэтому цветочки у реплик и волны стоят.",
+            RayLoad.NoFlowers => Speech.Of("Компьютер не успевает рисовать, поэтому цветочки у реплик стоят.", "The computer cannot draw fast enough, so the flowers next to phrases stand still."),
+            RayLoad.NoWaves => Speech.Of("Компьютер не успевает рисовать, поэтому цветочки у реплик и волны стоят.", "The computer cannot draw fast enough, so the flowers next to phrases and the waves stand still."),
             _ => null,
         };
 

@@ -4,6 +4,7 @@
 # -ListOnly: только список записей и выбор строк, около двух минут на тему.
 param([string]$Python, [string[]]$Themes = @('light', 'dark'), [switch]$ListOnly)
 $ErrorActionPreference = 'Stop'
+$env:HANDY_STENO_LANG = 'ru' # Снимки README русские, какой бы ни была Windows.
 $root = Split-Path $PSScriptRoot
 $screens = Join-Path $PSScriptRoot 'screens'
 $images = Join-Path $root 'docs\images'

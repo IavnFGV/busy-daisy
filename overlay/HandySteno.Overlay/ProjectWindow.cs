@@ -22,11 +22,11 @@ public partial class MinutesWindow
             item.Click += (_, _) => click();
             menu.Items.Add(item);
         }
-        Add("Весь проект", () => Run(async () => { listening.Stop(); await client.OpenProjectAsync(project.Id); }));
+        Add(Speech.Of("Весь проект", "Whole project"), () => Run(async () => { listening.Stop(); await client.OpenProjectAsync(project.Id); }));
         foreach (var call in project.Items ?? [])
             Add($"{call.Index + 1}. {Shelf.Title(call)}", () => CallsPage.Open(call.Id));
         menu.Items.Add(new Separator());
-        Add("Порядок и состав…", () => { sheetProject = project.Id; DrawProjectSheet(); ProjectSheet.Visibility = Visibility.Visible; });
+        Add(Speech.Of("Порядок и состав…", "Order and contents…"), () => { sheetProject = project.Id; DrawProjectSheet(); ProjectSheet.Visibility = Visibility.Visible; });
         menu.IsOpen = true;
     }
 
@@ -54,7 +54,7 @@ public partial class MinutesWindow
                 button.Click += (_, _) => Run(async () => { await command(); DrawProjectSheet(call.Id); });
                 DockPanel.SetDock(button, Dock.Right); row.Children.Add(button);
             }
-            Button("Убрать", true, () => client.RemoveFromProjectAsync(project.Id, call.Id));
+            Button(Speech.Of("Убрать", "Remove"), true, () => client.RemoveFromProjectAsync(project.Id, call.Id));
             Button("↓", call.Index < items.Count - 1, () => client.MoveInProjectAsync(project.Id, call.Id, call.Index + 1));
             Button("↑", call.Index > 0, () => client.MoveInProjectAsync(project.Id, call.Id, call.Index - 1));
             var label = $"{call.Index + 1}. {Shelf.Title(call)} · {Shelf.Length(call.LengthS)}";
@@ -96,7 +96,7 @@ public partial class MinutesWindow
             item.Click += (_, _) => Run(async () => { await client.AddToProjectAsync(id, [call.Id]); DrawProjectSheet(call.Id); });
             menu.Items.Add(item);
         }
-        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = "Нет свободных записей. Сначала откройте файл.", IsEnabled = false });
+        if (menu.Items.Count == 0) menu.Items.Add(new MenuItem { Header = Speech.Of("Нет свободных записей. Сначала откройте файл.", "No free recordings. Open a file first."), IsEnabled = false });
         menu.IsOpen = true;
     }
 

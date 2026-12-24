@@ -98,7 +98,7 @@ public partial class MeetingMinutesWindow : Window
         Status.Draw();
         Where.Text = client.Minutes is { On: true } status
             ? client.MinutesModels.FirstOrDefault(model => model.Id == status.Provider)?.Name ?? status.Provider ?? ""
-            : "Протокол остановлен";
+            : Speech.Of("Протокол остановлен", "The minutes have stopped");
         Announce.Changed(Where, Where.Text, ref whereTold);
         CopyButton.IsEnabled = client.MinuteItems.Count > 0;
     }
@@ -118,7 +118,7 @@ public partial class MeetingMinutesWindow : Window
     }
 
     private void Copy(object sender, RoutedEventArgs e) =>
-        MinutesWindow.Copy(MinutesText.Copy(client.MinuteItems, List.ByFlow), CopyButton, "Скопировать");
+        MinutesWindow.Copy(MinutesText.Copy(client.MinuteItems, List.ByFlow), CopyButton, Speech.Of("Скопировать", "Copy"));
 
     private void Dismiss(object sender, RoutedEventArgs e) => Close();
 

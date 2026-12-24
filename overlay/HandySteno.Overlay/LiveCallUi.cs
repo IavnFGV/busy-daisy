@@ -16,7 +16,7 @@ internal static class LiveCallUi
     public static string RunningText(TimeSpan elapsed)
     {
         var total = Math.Max(0, (long)elapsed.TotalSeconds);
-        return $"Идёт звонок {total / 60}:{total % 60:00}";
+        return Speech.Of($"Идёт звонок {total / 60}:{total % 60:00}", $"Call in progress {total / 60}:{total % 60:00}");
     }
 
     /// <summary>Open the saved call unless the open window is already showing another record.</summary>

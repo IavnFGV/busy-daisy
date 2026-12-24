@@ -80,7 +80,7 @@ public partial class FeedView : UserControl
         Show(SystemDraft, client.SystemDraft != "");
         Show(MicDraft, client.MicDraft != "");
         Show(EmptyText, client.Feed.Count == 0 && !loading);
-        EmptyText.Text = client.Phase == Phase.Done ? "В этой записи нет речи." : "Слушаю. Текст появится через пару секунд после фразы.";
+        EmptyText.Text = client.Phase == Phase.Done ? Speech.Of("В этой записи нет речи.", "There is no speech in this recording.") : Speech.Of("Слушаю. Текст появится через пару секунд после фразы.", "Listening. The text appears a couple of seconds after a phrase.");
         // A ready record without speech says so in the empty conversation.
         if (client.Phase == Phase.Done && client.NoSpeech is { } reason)
             EmptyText.Text = NoSpeech.Window(reason) ?? EmptyText.Text;
@@ -105,7 +105,7 @@ public partial class FeedView : UserControl
     private void DrawButtons()
     {
         Show(StopButton, !HasBar && listening.Playing);
-        StopButton.Content = $"Остановить, {CallTime.Format(listening.Position)}";
+        StopButton.Content = Speech.Of($"Остановить, {CallTime.Format(listening.Position)}", $"Stop, {CallTime.Format(listening.Position)}");
         Show(BackButton, HasBar && !trail && listening.Playing);
         Show(LatestButton, !follow && client.Busy);
     }
@@ -338,7 +338,7 @@ public partial class FeedView : UserControl
         MenuItems.Children.Clear();
         if (client.ReadOnly || client.File is { State: not "done" })
         {
-            AddTitle("Распознавание ещё идёт, текст только для чтения. Собеседников можно будет назвать, когда файл распознается целиком.");
+            AddTitle(Speech.Of("Распознавание ещё идёт, текст только для чтения. Собеседников можно будет назвать, когда файл распознается целиком.", "Transcribing is still going on, so the text is read-only. You can name the speakers when the whole file is done."));
             OpenMenuAt(target, at, size, null);
             return;
         }
@@ -349,26 +349,26 @@ public partial class FeedView : UserControl
             {
                 Text = current.Name, MaxLength = 100, Height = 38, FontSize = 16,
             };
-            AutomationProperties.SetName(name, "Имя собеседника");
+            AutomationProperties.SetName(name, Speech.Of("Имя собеседника", "Speaker’s name"));
             name.KeyDown += (_, key) =>
             {
                 if (key.Key == Key.Enter && !string.IsNullOrWhiteSpace(name.Text))
                     Choose(() => client.RenameAsync(current.Id, name.Text));
             };
             MenuItems.Children.Add(name);
-            AddTitle("Enter изменит имя во всех репликах");
+            AddTitle(Speech.Of("Enter изменит имя во всех репликах", "Enter changes the name in every phrase"));
             first = name;
         }
         if (client.File != null && current is { Id: not 0 })
-            AddChoice("Это я", 0, () => client.MarkMeAsync(current.Id));
+            AddChoice(Speech.Of("Это я", "This is me"), 0, () => client.MarkMeAsync(current.Id));
         AddTitle(PlayerPlan.SpeakerMenuTitle(rows.Count));
         foreach (var (speaker, key) in others)
             AddChoice(speaker.Name, speaker.Id, () => AssignRows(rows, speaker.Id), key);
-        AddChoice("Новый собеседник", null, () => AssignNewRows(rows));
-        if (row.Part.Speaker != null) AddChoice("Не знаю", null, () => AssignRows(rows, null));
+        AddChoice(Speech.Of("Новый собеседник", "New speaker"), null, () => AssignNewRows(rows));
+        if (row.Part.Speaker != null) AddChoice(Speech.Of("Не знаю", "I don’t know"), null, () => AssignRows(rows, null));
         if (current != null && others.Count > 0)
         {
-            AddTitle("Это тот же человек, что и");
+            AddTitle(Speech.Of("Это тот же человек, что и", "The same person as"));
             foreach (var (speaker, _) in others)
                 AddChoice(speaker.Name, speaker.Id, () => client.MergeAsync(current.Id, speaker.Id));
         }
@@ -388,7 +388,7 @@ public partial class FeedView : UserControl
         var updated = client.Feed.FirstOrDefault(row => row.Call == first.Call &&
             row.Utterance == first.Utterance && row.Part.Offset == first.Part.Offset);
         if (updated?.Part.Speaker is not int speaker || speaker == first.Part.Speaker)
-            throw new CoreException("Не удалось определить нового собеседника.");
+            throw new CoreException(Speech.Of("Не удалось определить нового собеседника.", "Could not work out the new speaker."));
         await AssignRows(rows.Skip(1).ToArray(), speaker);
     }
 

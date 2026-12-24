@@ -3,6 +3,7 @@
 # Runs before every release and must not be skipped (#184). Uses the real profile, so it refuses to run on a lived-in one.
 param([Parameter(Mandatory)][string]$SetupPath, [Parameter(Mandatory)][string]$PreviousSetup)
 $ErrorActionPreference = 'Stop'
+$env:HANDY_STENO_LANG = 'ru' # The windows are looked up by their Russian names.
 $setup = (Get-Item $SetupPath).FullName
 $previous = (Get-Item $PreviousSetup).FullName
 if ((Split-Path $setup -Leaf) -eq (Split-Path $previous -Leaf)) { throw 'Two different builds are required' }
