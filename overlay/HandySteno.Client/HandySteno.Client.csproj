@@ -6,6 +6,6 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
-    <ProjectReference Include="..\AppSupport\AppSupport.csproj" />
+    <ProjectReference Include="..\..\busy-garden\src\BusyGarden.Support\BusyGarden.Support.csproj" />
   </ItemGroup>
 </Project>

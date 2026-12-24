@@ -4,7 +4,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using AppSupport;
+using BusyGarden.Support;
 using Microsoft.Win32;
 
 namespace HandySteno.Overlay;

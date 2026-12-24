@@ -158,7 +158,7 @@ Windows 10 или 11 (64 бита), 16 ГБ памяти и 7 ГБ на диск
 Нужен [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0). Python ставить не нужно, `setup.cmd` положит свой в папку `runtime`. Модели общие с установленной программой.
 
 ```
-git clone https://github.com/IavnFGV/handy-steno
+git clone --recurse-submodules https://github.com/IavnFGV/handy-steno
 cd handy-steno
 setup.cmd
 handy-steno.cmd

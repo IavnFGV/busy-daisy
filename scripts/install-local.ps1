@@ -54,6 +54,7 @@ else {
     $tag = git -C $root describe --tags --abbrev=0 --match 'v*-build.*' 2>$null
     $version = if ($As) { $As } elseif ($tag) { $tag.TrimStart('v') } else { ([xml](Get-Content "$root\overlay\Directory.Build.props")).Project.PropertyGroup.VersionPrefix }
     $out = "$root\dist\local-app"
+    if (-not (Test-Path "$root\busy-garden\src")) { git -C $root submodule update --init busy-garden; if ($LASTEXITCODE) { throw 'Деловой сад не скачался.' } }
     # Built while the program still runs: it is closed only for the copy.
     dotnet publish "$root\overlay\HandySteno.Overlay" -c Release -r win-x64 --self-contained -o $out -nologo -v q `
         "-p:InformationalVersion=$version" -nodeReuse:false | Out-Host

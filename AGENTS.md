@@ -7,7 +7,7 @@
 | `core/` | Python: звук, модели, файлы записи, канал к окну |
 | `overlay/HandySteno.Client` | C# без окна: состояние звонка и команды |
 | `overlay/HandySteno.Overlay` | WPF: только внешний вид |
-| `overlay/AppSupport` | Обновления, журнал, отчёты. Не знает о звонках |
+| `busy-garden/` | [Деловой сад](https://github.com/IavnFGV/busy-garden), git submodule на точный выпуск: обновления, журнал, отчёты. Править там, не здесь |
 | `design/` | Как должно выглядеть: [guide.md](design/guide.md), снимки экранов, макет, логотипы |
 | `installer/`, `setup.cmd`, `core/setup.py` | Установщик, библиотеки и модели |
 
@@ -16,6 +16,7 @@
 setup.cmd                        библиотеки и модели, один раз
 handy-steno.cmd --demo           окно с выдуманным звонком
 cd core && ..\runtime\python\python.exe -B -m unittest
+git submodule update --init       Деловой сад, один раз после клонирования и в новой рабочей папке
 dotnet test overlay/HandySteno.Tests
 python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
 runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   нагрузочный прогон, отчёт без путей и текстов

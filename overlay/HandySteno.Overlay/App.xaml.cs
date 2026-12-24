@@ -5,7 +5,7 @@ using System.Windows.Threading;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Shell;
-using AppSupport;
+using BusyGarden.Support;
 using HandySteno.Client;
 using Microsoft.Win32;
 
@@ -40,6 +40,8 @@ public partial class App : Application
     {
         base.OnStartup(e);
         CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = new CultureInfo("ru-RU");
+        // Busy Garden takes the language of Windows. Until every window here has both languages, all of them speak Russian.
+        CultureInfo.CurrentUICulture = CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("ru-RU");
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
         ApplyTheme(first: true);
@@ -139,7 +141,7 @@ public partial class App : Application
             // Arguments such as --demo belong to the core.
             var folder = new DirectoryInfo(AppContext.BaseDirectory);
             var root = folder is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
-            update = new UpdateInstall(support.App, support.Journal, root, demo);
+            update = new UpdateInstall(support.App with { InstallRoot = root }, support.Journal, demo);
             if (update.TakeResult(e.Args.Contains("--updated")) is { } result)
                 // After the window: the first visible window must be the program's, not this message.
                 afterShow = () =>
