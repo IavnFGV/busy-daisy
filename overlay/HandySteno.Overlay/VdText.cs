@@ -6,7 +6,7 @@ namespace HandySteno.Overlay;
 internal static class VdText
 {
     public const string Offer = "На компьютере есть записи Video Descriptor. Перенести их сюда? Текст, собеседники, конспекты и проекты " +
-                                "перейдут в Стенограф, исходные файлы останутся на месте. Папка Video Descriptor не изменится.";
+                                "перейдут в Ромашку, исходные файлы останутся на месте. Папка Video Descriptor не изменится.";
     public const string Working = "Переносим записи Video Descriptor…";
 
     public static bool Offered(CallClient client) => client.VdImport is { Found: true, Offered: false } && client.Recordings != null;

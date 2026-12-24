@@ -68,37 +68,6 @@ internal static class Native
         return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
     }
 
-    /// <summary>Frame and border in the theme's colors. Windows would use its accent color for them,
-    /// and the frame shows through a window that is not drawn yet, for one frame after it appears.</summary>
-    internal static void ThemeFrame(Window window)
-    {
-        void Apply()
-        {
-            var handle = new WindowInteropHelper(window).Handle;
-            if (handle == IntPtr.Zero) return;
-            var back = Over(Brush(window, "Surface"), Brush(window, "Raised"));
-            var caption = ColorRef(back);
-            var border = ColorRef(Over(Brush(window, "Line"), back));
-            DwmSetWindowAttribute(handle, 35, ref caption, sizeof(int)); // DWMWA_CAPTION_COLOR, also fills the frame under the client area
-            DwmSetWindowAttribute(handle, 34, ref border, sizeof(int)); // DWMWA_BORDER_COLOR
-        }
-        window.SourceInitialized += (_, _) => Apply();
-        var app = (App)Application.Current;
-        app.ThemeChanged += Apply;
-        window.Closed += (_, _) => app.ThemeChanged -= Apply;
-    }
-
-    private static System.Windows.Media.Color Brush(Window window, string key) =>
-        window.TryFindResource(key) is System.Windows.Media.SolidColorBrush brush ? brush.Color : System.Windows.Media.Colors.Black;
-
-    private static System.Windows.Media.Color Over(System.Windows.Media.Color top, System.Windows.Media.Color bottom)
-    {
-        byte Mix(byte a, byte b) => (byte)Math.Round((a * top.A + b * (255 - top.A)) / 255.0);
-        return System.Windows.Media.Color.FromRgb(Mix(top.R, bottom.R), Mix(top.G, bottom.G), Mix(top.B, bottom.B));
-    }
-
-    private static int ColorRef(System.Windows.Media.Color color) => color.R | color.G << 8 | color.B << 16;
-
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 
@@ -153,38 +122,6 @@ internal static class Native
         SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, place.Width, place.Height, noZOrder | noActivate);
     }
 
-    /// <summary>Puts the menu next to the icon near the clock, in pixels of the icon's monitor. Returns the side it slides in from.</summary>
-    public static (double X, double Y) PlaceOver(Window window, System.Drawing.Rectangle icon)
-    {
-        const uint noZOrder = 0x0004, noActivate = 0x0010, noSize = 0x0001;
-        var handle = new WindowInteropHelper(window).Handle;
-        var monitor = MonitorFromPoint(new NativePoint(icon.X + icon.Width / 2, icon.Y + icon.Height / 2), 2);
-        var info = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
-        if (!GetMonitorInfo(monitor, ref info)) return (0, 16);
-        // Move onto that monitor first, so WPF takes its DPI before the size is measured.
-        if (MonitorFromWindow(handle, 2) != monitor)
-            SetWindowPos(handle, IntPtr.Zero, icon.X, icon.Y, 0, 0, noZOrder | noActivate | noSize);
-        window.UpdateLayout();
-        var scale = GetDpiForWindow(handle) / 96.0;
-        var size = new System.Drawing.Size((int)Math.Round(window.ActualWidth * scale), (int)Math.Round(window.ActualHeight * scale));
-        var place = TrayMenuPlacement.Beside(icon, info.Work.Rectangle, size, (int)Math.Round(12 * scale));
-        SetWindowPos(handle, IntPtr.Zero, place.X, place.Y, 0, 0, noZOrder | noActivate | noSize);
-        return TrayMenuPlacement.Slide(icon, info.Work.Rectangle);
-    }
-
-    /// <summary>A click does not activate such a window, and it does not take the keyboard from the window in use.</summary>
-    public static void NoActivate(Window window, bool on)
-    {
-        const int extendedStyle = -20;
-        const long noActivate = 0x08000000;
-        var handle = new WindowInteropHelper(window).EnsureHandle();
-        var style = (long)GetWindowLongPtr(handle, extendedStyle);
-        SetWindowLongPtr(handle, extendedStyle, (IntPtr)(on ? style | noActivate : style & ~noActivate));
-    }
-
-    [DllImport("user32.dll")] private static extern IntPtr GetWindowLongPtr(IntPtr window, int index);
-    [DllImport("user32.dll")] private static extern IntPtr SetWindowLongPtr(IntPtr window, int index, IntPtr value);
-
     internal static void UseTaskbarId(string id) => SetCurrentProcessExplicitAppUserModelID(id);
 
     [DllImport("shell32.dll", CharSet = CharSet.Unicode)]
@@ -216,7 +153,8 @@ internal static class Native
             // Windows names the button after the executable ("HandySteno - 1 running window"), not the window title.
             var name = item.Current.Name;
             if (!name.StartsWith("HandySteno", StringComparison.OrdinalIgnoreCase)
-                && !name.StartsWith("Стенограф", StringComparison.OrdinalIgnoreCase)) continue;
+                && !name.StartsWith("Ромашка", StringComparison.OrdinalIgnoreCase)
+                && !name.StartsWith("Стенограф", StringComparison.OrdinalIgnoreCase)) continue; // Pinned under the old name.
             var box = item.Current.BoundingRectangle;
             if (box.IsEmpty) continue;
             return new System.Drawing.Rectangle((int)box.X, (int)box.Y, (int)box.Width, (int)box.Height);

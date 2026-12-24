@@ -29,7 +29,7 @@ public partial class OverlayWindow
             var animated = RayMotion.Current.Allows(RayRole.Morph);
             var theme = app.Dark ? "dark" : "light";
             DemoSnapshot.Save(menu, Path.Combine(folder, $"tray-menu-{theme}.png"));
-            menu.Close2();
+            menu.Dismiss();
             // It slides back toward the taskbar for a moment, then hides.
             if (animated && !menu.IsVisible) throw new InvalidOperationException("Меню закрылось без анимации.");
             await WaitFor(() => !menu.IsVisible, "Меню не закрылось.");
@@ -38,7 +38,7 @@ public partial class OverlayWindow
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню не открылось снова.");
             if (IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала окно звонка раньше полёта.");
-            menu.RecordButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Press(Item(menu, 0));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок записи не полетел.");
             await WaitFor(() => IsVisible && Opacity == 1 && !DesktopFlight.Flying, "Окно подготовки не открылось.");
             DemoSnapshot.Save(this, Path.Combine(folder, $"call-prepare-{theme}.png"));
@@ -46,29 +46,32 @@ public partial class OverlayWindow
             await Task.Delay(350);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню списка не открылось.");
-            menu.RecordsButton.Focus();
+            Item(menu, 1).Focus();
             if (Minutes().IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала список раньше полёта.");
-            menu.RecordsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Press(Item(menu, 1));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок списка не полетел.");
             await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1 && !DesktopFlight.Flying, "Список не открылся.");
             DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"list-menu-{theme}.png"));
             var gear = Minutes().SettingsIcon;
             if (Minutes().NewDot.Visibility != Visibility.Visible)
                 throw new InvalidOperationException("На шестерёнке списка нет точки обновления.");
+            void Hover(bool on) => Minutes().SettingsButton.RaiseEvent(new System.Windows.Input.MouseEventArgs(System.Windows.Input.Mouse.PrimaryDevice, Environment.TickCount)
+                { RoutedEvent = on ? System.Windows.Input.Mouse.MouseEnterEvent : System.Windows.Input.Mouse.MouseLeaveEvent });
             var hoverUser = RayMotion.Current.User;
             var hoverWindows = RayMotion.Current.Windows;
             RayMotion.Current.User = RayMotion.Current.Windows = true;
             try
             {
-                gear.Hover!.SetHovered(true);
-                await WaitFor(() => gear.Morph == 1, "Шестерёнка списка не превратилась в ромашку.");
+                Hover(true);
+                await WaitFor(() => gear.IsAnimating, "Шестерёнка списка не ожила.");
+                await Task.Delay(700);
                 DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-hover-{theme}.png"));
-                await WaitFor(() => gear.Live.Strength == 1 && gear.Live.Phase > .25, "Ромашка списка не ожила.");
+                await Task.Delay(700);
                 DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"records-gear-live-{theme}.png"));
             }
             finally
             {
-                gear.Hover!.Reset();
+                Hover(false);
                 RayMotion.Current.User = hoverUser;
                 RayMotion.Current.Windows = hoverWindows;
             }
@@ -79,46 +82,29 @@ public partial class OverlayWindow
             try
             {
                 ShowTrayMenu();
-                menu.RecordsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Press(Item(menu, 1));
                 if (!Minutes().IsVisible || Minutes().Opacity != 1) throw new InvalidOperationException("Список не открылся сразу.");
             }
             finally { RayMotion.Current.Windows = animations; }
             await Task.Delay(400);
             ShowTrayMenu();
             await WaitFor(() => menu.Ready, "Меню настроек не открылось.");
-            menu.SettingsButton.Focus();
+            Item(menu, 2).Focus();
             if (settings.IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала настройки раньше полёта.");
-            menu.SettingsButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок настроек не полетел.");
-            await WaitFor(() => settings.IsVisible && settings.Opacity == 1 && !DesktopFlight.Flying, "Настройки не открылись.");
+            Press(Item(menu, 2));
+            if (animated && settings is { IsVisible: true, Opacity: 1 }) throw new InvalidOperationException("Настройки показались раньше полёта.");
+            await WaitFor(() => settings.IsVisible && settings.Opacity == 1, "Настройки не открылись.");
             settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
             await FeedbackShots(folder, theme);
-            settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
-            var userAnimation = RayMotion.Current.User;
-            RayMotion.Current.User = true;
-            RayMotion.Current.Windows = true;
-            try
-            {
-                settings.ResetHeaderSign();
-                if (settings.HeaderSignMorph != 0) throw new InvalidOperationException("В шапке настроек не шестерёнка.");
-                DemoSnapshot.Save(settings, Path.Combine(folder, $"settings-gear-{theme}.png"));
-                settings.ToggleHeaderSign();
-                await WaitFor(() => settings.HeaderSignMorph == 1, "Шестерёнка не превратилась в ромашку.");
-                settings.ToggleHeaderSign();
-                await WaitFor(() => settings.HeaderSignMorph == 0, "Ромашка не вернулась в шестерёнку.");
-            }
-            finally
-            {
-                RayMotion.Current.User = userAnimation;
-                RayMotion.Current.Windows = animations;
-            }
+            settings.Navigation.SelectedIndex = (int)SettingsSection.About;
+            await Task.Delay(1000);
+            DemoSnapshot.Save(settings, Path.Combine(folder, $"about-{theme}.png"));
             // Every flight closes its layer: a hidden layer left open would keep the program alive.
             if (DesktopFlight.Layers > 0) throw new InvalidOperationException($"Слоёв полёта не закрыто: {DesktopFlight.Layers}.");
-            settings.UpdateScreen.DownloadButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            if (settings.IsVisible || animated && !DesktopFlight.Flying)
-                throw new InvalidOperationException("Настройки не улетели при перезапуске.");
+            settings.RestartDemo();
+            await WaitFor(() => !settings.IsVisible || settings.Opacity == 0, "Настройки не улетели при перезапуске.");
             File.WriteAllText(Path.Combine(folder, "menu.txt"),
                 $"Меню, подготовка, список, настройки и перезапуск: да. Прямоугольник трея: {(trayFound ? "Windows" : "демо")}. Анимация Windows: {animated}.");
         }
@@ -130,68 +116,35 @@ public partial class OverlayWindow
         }
     }
 
-    /// <summary>The invented windows just saved serve as screenshots.</summary>
+    /// <summary>The invented windows just saved serve as screenshots. The page itself is tested in Busy Garden.</summary>
     private async Task FeedbackShots(string folder, string theme)
     {
         settings.Navigation.SelectedIndex = (int)SettingsSection.Feedback;
         var page = settings.FeedbackScreen;
-        if (page.SendButton.IsEnabled) throw new InvalidOperationException("Пустое сообщение можно отправить.");
-        page.Add([() => Screenshot.FromFile(Path.Combine(folder, $"list-menu-{theme}.png")),
-            () => Screenshot.FromFile(Path.Combine(folder, $"call-prepare-{theme}.png"))]);
-        if (!page.SendButton.IsEnabled) throw new InvalidOperationException("Скриншот без текста нельзя отправить.");
-        page.MessageBox.Text = "Кнопка внизу списка не помещается, если сделать окно узким.";
-        await Task.Delay(100);
+        T Part<T>(string name) => (T)page.FindName(name);
+        page.Attach([Path.Combine(folder, $"list-menu-{theme}.png"), Path.Combine(folder, $"call-prepare-{theme}.png")]);
+        Part<TextBox>("MessageBox").Text = "Кнопка внизу списка не помещается, если сделать окно узким.";
+        if (!Part<Button>("SendButton").IsEnabled) throw new InvalidOperationException("Готовое сообщение нельзя отправить.");
+        await Task.Delay(400);
         DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-{theme}.png"));
-        page.PreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        var preview = Part<Button>("PreviewButton");
+        Press(preview);
+        await Task.Delay(100);
         DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-preview-{theme}.png"));
-        page.PreviewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        File.WriteAllBytes(Path.Combine(folder, "report.zip"), page.Report());
-        ((Button)((StackPanel)page.PictureList.Children[0]).Children[0]).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-viewer-{theme}.png"));
-        if (!page.CloseViewer()) throw new InvalidOperationException("Скриншот не открылся крупно.");
-
-        // Noise does not compress: a big one must come out as a smaller JPEG, and the sixth must be refused.
-        var noise = new byte[3000 * 1500 * 4];
-        new Random(1).NextBytes(noise);
-        var png = new PngBitmapEncoder();
-        png.Frames.Add(BitmapFrame.Create(BitmapSource.Create(3000, 1500, 96, 96, PixelFormats.Bgr32, null, noise, 3000 * 4)));
-        using var memory = new MemoryStream();
-        png.Save(memory);
-        var large = Screenshot.FromBytes(memory.ToArray());
-        if (large.Picture.PixelWidth > 2560 || large.Data.Length > BusyGarden.Support.Feedback.MaxPicture || BusyGarden.Support.Feedback.PictureType(large.Data) != "jpg")
-            throw new InvalidOperationException("Большая картинка не уменьшилась.");
-        CheckPhoto();
+        Press(preview);
         var size = (settings.Width, settings.Height);
         (settings.Width, settings.Height) = (settings.MinWidth, settings.MinHeight);
-        page.Add([.. Enumerable.Repeat(() => large, 4)]);
         await Task.Delay(100);
-        if (page.PictureList.Children.Count != 5 || page.Notice.Visibility != Visibility.Visible)
-            throw new InvalidOperationException("Шестой скриншот не остановлен.");
-        page.Scroll.ScrollToEnd();
+        Part<ScrollViewer>("Scroll").ScrollToEnd();
+        await Task.Delay(100);
         DemoSnapshot.Save(settings, Path.Combine(folder, $"feedback-small-{theme}.png"));
         (settings.Width, settings.Height) = size;
     }
 
-    /// <summary>A photo taken with the phone on its side: it must stand upright and lose its notes.</summary>
-    private static void CheckPhoto()
-    {
-        var notes = new BitmapMetadata("jpg");
-        notes.SetQuery("/app1/ifd/{ushort=274}", (ushort)6);
-        notes.SetQuery("/app1/ifd/{ushort=271}", "SECRET-CAMERA");
-        var pixels = new byte[40 * 20 * 4];
-        for (var y = 0; y < 20; y++) for (var x = 0; x < 20; x++) pixels[(y * 40 + x) * 4 + 2] = 255; // The left half is red.
-        var jpeg = new JpegBitmapEncoder { QualityLevel = 100 };
-        jpeg.Frames.Add(BitmapFrame.Create(BitmapSource.Create(40, 20, 96, 96, PixelFormats.Bgr32, null, pixels, 160), null, notes, null));
-        using var memory = new MemoryStream();
-        jpeg.Save(memory);
-        var photo = Screenshot.FromBytes(memory.ToArray());
-        var top = new byte[4];
-        photo.Picture.CopyPixels(new Int32Rect(10, 5, 1, 1), top, 4, 0);
-        if (memory.ToArray().AsSpan().IndexOf("SECRET-CAMERA"u8) < 0 || photo.Data.AsSpan().IndexOf("SECRET-CAMERA"u8) >= 0)
-            throw new InvalidOperationException("Сведения о съёмке остались в картинке.");
-        if (photo.Picture.PixelWidth != 20 || photo.Picture.PixelHeight != 40 || top[2] < 200)
-            throw new InvalidOperationException("Фотография лежит на боку.");
-    }
+    private static void Press(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+    /// <summary>An item of the menu near the clock, by its place: the recording, the list, the settings, the exit.</summary>
+    private static Button Item(TrayMenu menu, int at) => ((Panel)menu.FindName("List")).Children.OfType<Button>().ElementAt(at);
 
     private static async Task WaitFor(Func<bool> ready, string message)
     {
@@ -209,7 +162,8 @@ internal static class DemoSnapshot
     internal static void Save(Window window, string path, FrameworkElement? popup = null)
     {
         window.UpdateLayout();
-        var content = (FrameworkElement)window.Content;
+        // The header of a window of Busy Garden is in its template and not in its content.
+        var content = window is BusyGarden.Wpf.BusyGardenWindow ? (FrameworkElement)VisualTreeHelper.GetChild(window, 0) : (FrameworkElement)window.Content;
         var scale = VisualTreeHelper.GetDpi(window);
         var bitmap = new RenderTargetBitmap((int)(content.ActualWidth * scale.DpiScaleX),
             (int)(content.ActualHeight * scale.DpiScaleY), scale.PixelsPerInchX, scale.PixelsPerInchY, PixelFormats.Pbgra32);

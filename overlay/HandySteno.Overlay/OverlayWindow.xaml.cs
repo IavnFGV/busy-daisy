@@ -44,6 +44,8 @@ public partial class OverlayWindow : Window
     private bool firstRun;
     private TrayIcon? tray;
     private TrayMenu? trayMenu;
+    private TrayState? trayShown;
+    private (TrayState State, bool Newer)? menuShown;
     private string failure = "";
     private IReadOnlyList<MinutesModel>? offered;
     private readonly Listening sound;
@@ -66,10 +68,7 @@ public partial class OverlayWindow : Window
         InitializeComponent();
         // First of all and apart from the window: a failed drawing must not hide that a recording goes on.
         client.PropertyChanged += (_, _) => DrawTray();
-        settings = new SettingsWindow(client, preparation, support)
-        {
-            TrayTarget = () => DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace),
-        };
+        settings = new SettingsWindow(client, preparation, support);
         settings.ConnectUpdate(update, () => UpdateWork.Busy(closing, starting, preparation is { Busy: true },
                 client.RequestsWaiting, client.Phase, client.FileJob is { Active: true }, client.Minutes?.State),
             () =>
@@ -185,7 +184,10 @@ public partial class OverlayWindow : Window
             }
             await listening;
         };
-        tray = new TrayIcon(DescribeTray, FromTray);
+        trayShown = DescribeTray();
+        tray = new TrayIcon(DrawTrayIcon(trayShown.Recording), trayShown.Tip);
+        tray.MenuAsked += () => app.Guard(ShowTrayMenu);
+        tray.OpenAsked += () => app.Guard(OpenFromTray);
         Draw();
     }
 
@@ -218,8 +220,11 @@ public partial class OverlayWindow : Window
 
     private void DrawTray() => app.Guard(() =>
     {
-        tray?.Draw();
-        if (trayMenu is { IsVisible: true }) trayMenu.Draw(DescribeTray());
+        if (tray == null) return;
+        var now = DescribeTray();
+        if (now != trayShown) tray.Update(now.Tip, now.Recording != trayShown?.Recording ? DrawTrayIcon(now.Recording) : null);
+        trayShown = now;
+        if (trayMenu is { IsVisible: true }) DrawTrayMenu();
     });
 
     private void Draw()
@@ -550,7 +555,7 @@ public partial class OverlayWindow : Window
             yield return "Не удалось прочитать настройки, взяты обычные. Если окна были спрятаны от демонстрации, сейчас их видно.";
         if (app.Privacy.Refused) yield return "Windows не дала спрятать окна: на демонстрации экрана их увидят.";
         if (client.Microphone is { LeftOff: true } && !client.CoreLost)
-            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Стенограф».";
+            yield return "Микрофон выключен для всех программ. Он включится сам, когда вы закроете «Ромашку».";
         foreach (var notice in client.Notices) yield return notice.Message;
     }
 
@@ -702,7 +707,7 @@ public partial class OverlayWindow : Window
                 if (client.Busy) { ShowFromTray(); if (bar) SetBar(false); break; }
                 var newCall = !IsVisible || WindowState == WindowState.Minimized;
                 if (newCall) prepareSource = null;
-                await DesktopFlight.Arrive(this, HeaderSign, newCall ? from : null, MenuIcon.Record, sign, () =>
+                await DesktopFlight.Arrive(this, HeaderSign, newCall ? from : null, "record", sign, () =>
                 {
                     ShowFromTray();
                     PrepareAgain(this, new RoutedEventArgs());
@@ -711,7 +716,7 @@ public partial class OverlayWindow : Window
             case TrayAction.Records:
                 var library = Minutes();
                 var newLibrary = !library.IsVisible || library.WindowState == WindowState.Minimized;
-                await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, MenuIcon.Records, sign,
+                await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, "records", sign,
                     () => OpenMinutes(calls: true), refreshPreview: !library.ShowingCalls);
                 break;
             case TrayAction.Start:
@@ -720,30 +725,71 @@ public partial class OverlayWindow : Window
                 break;
             case TrayAction.Stop: Stop(this, new RoutedEventArgs()); break;
             case TrayAction.Exit: ExitFromTray(); break;
-            case TrayAction.Menu: ShowTrayMenu(); break;
         }
     }
 
     private void DrawUpdateDots()
     {
         var newer = support.Updates.State == UpdateState.Available;
-        MenuIconView.UpdateDot(SettingsButton, NewDot, newer);
+        SettingsWindow.UpdateDot(SettingsButton, NewDot, newer);
         minutes?.SetUpdateDot(newer);
-        trayMenu?.SetUpdateDot(newer);
+        if (trayMenu is { IsVisible: true }) DrawTrayMenu();
     }
+
+    /// <summary>The flower of the program; a red dot on it means that sound is being recorded.</summary>
+    private BusyGarden.Wpf.DrawIcon DrawTrayIcon(bool recording) => (canvas, size) =>
+    {
+        AppIcon.Draw(canvas, size, app.IconColors.First, app.IconColors.Second);
+        if (!recording) return;
+        var (radius, edge) = (size * 0.3, Math.Max(1, size / 16.0));
+        canvas.DrawEllipse(App.Brush(0xFFD1242F), new Pen(Brushes.White, edge), new Point(size - radius - edge / 2, size - radius - edge / 2), radius, radius);
+    };
 
     private void ShowTrayMenu()
     {
         if (trayMenu is null)
         {
-            trayMenu = new TrayMenu();
-            trayMenu.SetUpdateDot(support.Updates.State == UpdateState.Available);
-            trayMenu.Preparing += (action, from, sign) => app.Guard(() => PrepareTray(action, from, sign));
-            trayMenu.Chosen += (action, from, sign) => app.Guard(() => FromTray(action, from, sign));
-            trayMenu.Settings += (from, sign) => app.Guard(() => OpenSettingsFromTray(from, sign));
+            trayMenu = new TrayMenu("Ромашка") { Sign = new FlowerSign() };
+            trayMenu.Near += item => app.Guard(() => PrepareTray(item.Icon switch
+            {
+                "settings" => TrayAction.Settings, "records" => TrayAction.Records, "record" => TrayAction.Prepare, _ => TrayAction.None,
+            }, trayMenu.Place.Item, trayMenu.Place.Icon));
         }
-        if (trayMenu.IsVisible || trayMenu.JustHidden) { if (trayMenu.IsVisible) trayMenu.Close2(); return; }
-        trayMenu.Show(DescribeTray(), tray?.Bounds() ?? demoTrayPlace);
+        DrawTrayMenu();
+        trayMenu.Toggle(tray?.Bounds() ?? demoTrayPlace);
+    }
+
+    private void DrawTrayMenu()
+    {
+        var now = DescribeTray();
+        var newer = support.Updates.State == UpdateState.Available;
+        if (menuShown == (now, newer)) return;
+        menuShown = (now, newer);
+        var state = now.Tip.Replace("Ромашка: ", "");
+        // «Запись не идёт» tells nothing: the state shows only while something happens.
+        trayMenu!.SetState(now.Tip == TrayState.Idle ? null : char.ToUpper(state[0]) + state[1..],
+            now.Recording ? "Окно звонка можно спрятать — запись идёт дальше" : null);
+        trayMenu.Items =
+        [
+            new(now.MenuRecord is TrayAction.Start or TrayAction.Prepare ? "Начать стенограмму" : now.Record, () => Choose(now.MenuRecord))
+                { Icon = now.Recording ? "stop" : "record", Enabled = now.MenuRecord != TrayAction.None },
+            new("Записи и файлы", () => Choose(TrayAction.Records)) { Icon = "records" },
+            new("Настройки", () => app.Guard(() => OpenSettingsFromTray(trayMenu.Place.Icon))) { Icon = "settings", Dot = newer ? "есть новая версия" : null },
+            new(now.Exit, () => Choose(TrayAction.Exit)) { Separated = true },
+        ];
+        void Choose(TrayAction action) => app.Guard(() => FromTray(action, trayMenu.Place.Item, trayMenu.Place.Icon is { IsEmpty: false } icon ? icon : null));
+    }
+
+    /// <summary>A double click on the icon: the call that goes on, otherwise the recordings.</summary>
+    private void OpenFromTray()
+    {
+        trayMenu?.Dismiss();
+        if (client.Busy)
+        {
+            ShowFromTray();
+            if (bar) SetBar(false);
+        }
+        else FromTray(TrayAction.Records, DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace), null);
     }
 
     private void PrepareTray(TrayAction action, Rect? from, Rect? sign)
@@ -751,10 +797,6 @@ public partial class OverlayWindow : Window
         if (closing || client.Installing || !RayMotion.Current.Allows(RayRole.Morph)) return;
         switch (action)
         {
-            case TrayAction.Settings:
-                DesktopFlight.Prepare(settings, settings.HeaderSign,
-                    () => settings.Preview(minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? minutes : this), from, sign);
-                break;
             case TrayAction.Records:
                 var library = Minutes();
                 DesktopFlight.Prepare(library, library.LibrarySign, library.Show, from, sign);
@@ -765,15 +807,18 @@ public partial class OverlayWindow : Window
         }
     }
 
-    private async void OpenSettingsFromTray(Rect? from, Rect? sign)
+    private void OpenSettingsFromTray(Rect item)
     {
         if (closing || client.Installing) return;
-        var wasVisible = settings.IsVisible;
         var owner = minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? (Window)minutes : this;
-        var section = support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording;
-        await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : from, MenuIcon.Settings, sign,
-            () => settings.Open(owner, SettingsButton, section, false),
-            refreshPreview: settings.Navigation.SelectedIndex != (int)section);
+        // Out of the menu, which is gone by the time it closes: then back into the icon near the clock.
+        Rect? from = item;
+        settings.Open(owner, support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, window => window.OpenFrom(() =>
+        {
+            var place = from ?? DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace);
+            from = null;
+            return place;
+        }));
     }
 
     // Transition 2: the models are there, the download window flies into the tray and the records open.
@@ -1024,18 +1069,11 @@ public partial class OverlayWindow : Window
 
     private void OpenUpdates(object sender, RoutedEventArgs e) => OpenSettings((Button)sender, SettingsSection.Update);
 
-    private async void OpenSettings(Button from, SettingsSection section, string? message = null)
+    private void OpenSettings(Button from, SettingsSection section, string? message = null)
     {
         if (closing) return;
         ClosePopups();
-        var wasVisible = settings.IsVisible;
-        var start = DesktopFlight.ScreenBounds(from);
-        var icon = DesktopFlight.MenuSign(from);
-        icon?.Hover?.Reset();
-        var sign = icon == null ? null : DesktopFlight.ScreenBounds(icon);
-        await DesktopFlight.Arrive(settings, settings.HeaderSign, wasVisible ? null : start,
-            icon?.Icon ?? (section == SettingsSection.Feedback ? MenuIcon.Write : MenuIcon.Settings), sign,
-            () => settings.Open(Window.GetWindow(from) ?? this, from, section, from == TellButton || message != null, message));
+        settings.Open(Window.GetWindow(from) ?? this, section, window => window.OpenFrom(from), from == TellButton || message != null, message);
     }
 
     private void ClosePopups()
@@ -1224,7 +1262,7 @@ public partial class OverlayWindow : Window
         try
         {
             var target = DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace);
-            if (settings.IsVisible) await DesktopFlight.Depart(settings, settings.HeaderSign, target);
+            if (settings.IsVisible) await settings.LeaveAsync();
             else if (minutes is { IsVisible: true }) await DesktopFlight.Depart(minutes, minutes.LibrarySign, target);
             else if (IsVisible) await DesktopFlight.Depart(this, HeaderSign, target);
         }
@@ -1249,7 +1287,7 @@ public partial class OverlayWindow : Window
     {
         var pending = ExitPlan.Pending(client.Phase, client.FileJob is { Active: true }, client.Minutes?.State);
         if (pending.Count == 0) { ExitProgram(); return; }
-        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Стенографа?",
+        Native.Notice(app.Options.HideFromCapture, ExitPlan.Question(pending), "Выйти из Ромашки?",
             yes: () => Dispatcher.BeginInvoke(() => app.Guard(() =>
             {
                 exitConfirmed = true;
@@ -1278,7 +1316,7 @@ public partial class OverlayWindow : Window
         // None of this may get in the way of saving the call.
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
-        app.Guard(() => trayMenu?.Close());
+        app.Guard(() => trayMenu?.CloseForGood());
         app.Guard(DesktopFlight.ClearPrepared); // A hidden prepared layer would keep the program alive.
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(() => meeting?.CloseForGood());

@@ -274,12 +274,12 @@ public partial class CallsView : UserControl
         Draw();
     }
 
-    private static MenuIcon KindIcon(RaySignForm form) => form switch
+    private static string KindIcon(RaySignForm form) => form switch
     {
-        RaySignForm.Phone => MenuIcon.Phone,
-        RaySignForm.Camera => MenuIcon.Camera,
-        RaySignForm.Speaker => MenuIcon.Speaker,
-        _ => MenuIcon.Project,
+        RaySignForm.Phone => "phone",
+        RaySignForm.Camera => "camera",
+        RaySignForm.Speaker => "sound",
+        _ => "project",
     };
 
     private void DrawFilters()
@@ -846,7 +846,7 @@ public partial class CallsView : UserControl
             };
 
             expand = Quiet("▸", () => { if (!list.expanded.Add(id)) list.expanded.Remove(id); list.Draw(); });
-            rename = Quiet("Переименовать", () => list.Rename(call), MenuIcon.Rename);
+            rename = Quiet("Переименовать", () => list.Rename(call), "rename");
             rename.ToolTip = "Переименовать, F2";
             action = Quiet("", () =>
             {
@@ -859,12 +859,12 @@ public partial class CallsView : UserControl
             {
                 if (file != null && FileText.CanFind(file)) FileBar.Do(FileAction.Find, id, list.client, list.files, list.run, list);
             });
-            delete = Quiet("Удалить", () => list.Ask(call, delete!), MenuIcon.Delete);
-            close = Quiet("Закрыть окно", () => list.CloseSeparate?.Invoke(id), MenuIcon.Close);
+            delete = Quiet("Удалить", () => list.Ask(call, delete!), "delete");
+            close = Quiet("Закрыть окно", () => list.CloseSeparate?.Invoke(id), "close");
             buttons = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center, HorizontalAlignment = HorizontalAlignment.Right,
                 Margin = new Thickness(0, 0, 8, 0), Opacity = 0 };
             // Just the dots, no button around them: under the mouse they gather into the daisy like every sign of rays.
-            more = Quiet("Ещё", () => OpenMenu(false, from: more!), MenuIcon.More);
+            more = Quiet("Ещё", () => OpenMenu(false, from: more!), "more");
             more.ToolTip = "Ещё: открыть, переименовать, удалить";
             more.Style = (Style)list.FindResource("Bare");
             ((MenuIconView)more.Content).Width = ((MenuIconView)more.Content).Height = 32;
@@ -927,7 +927,7 @@ public partial class CallsView : UserControl
         private static string StepName(FileAction next, FileWork? work) =>
             next == FileAction.Stop && work is { State: "waiting" } ? "Убрать из очереди" : FileText.Name(next);
 
-        private Button Quiet(string text, Action click, MenuIcon? icon = null)
+        private Button Quiet(string text, Action click, string? icon = null)
         {
             var button = new Button { Content = text, Style = (Style)list.FindResource("Quiet") };
             if (icon is { } shape)
@@ -1030,9 +1030,9 @@ public partial class CallsView : UserControl
             var step = StepName(next, work);
             ((MenuIconView)action.Content).Icon = next switch
             {
-                FileAction.Stop => work is { State: "waiting" } ? MenuIcon.Close : MenuIcon.Stop,
-                FileAction.Continue => MenuIcon.Play,
-                _ => MenuIcon.OpenFile,
+                FileAction.Stop => work is { State: "waiting" } ? "close" : "stop",
+                FileAction.Continue => "start",
+                _ => "open-file",
             };
             action.ToolTip = step;
             AutomationProperties.SetName(action, $"{step}: {name}");

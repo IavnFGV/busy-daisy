@@ -191,47 +191,47 @@
   },
   {
    "id": "HB",
-   "name": "Шапка «Записей»",
+   "name": "Ромашка в шапке",
    "group": "Знак и значки",
    "job": null,
-   "home": "шапка окна «Записи»",
-   "about": "Под мышью ромашка по очереди играет четыре сцены: цветок, бутон, хвост по кругу, ветер.",
+   "home": "шапка «Записей» и окна звонка, верх меню у часов, «О программе»",
+   "about": "Под мышью ромашка по очереди играет четыре сцены: цветок, бутон, хвост по кругу, ветер. Рисует FlowerSign Делового сада, 48 лучей.",
    "states": [
     {
      "id": "дома",
      "text": "ромашка",
      "ref": "header-sign.html",
-     "code": "RaySign.cs:51"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     },
     {
      "id": "работает.цветок",
      "text": "лепестки опадают, до падения двух",
      "ref": "header-sign.html · Цветок",
-     "code": "HeaderBloom.cs:164"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     },
     {
      "id": "работает.бутон",
      "text": "бутон, около двух кругов",
      "ref": "header-sign.html · Бутон",
-     "code": "HeaderBloom.cs:164"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     },
     {
      "id": "работает.хвост",
      "text": "хвост обходит круг",
      "ref": "header-sign.html · Хвост по кругу",
-     "code": "HeaderBloom.cs:164"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     },
     {
      "id": "работает.ветер",
      "text": "лучи гнёт ветер",
      "ref": "header-sign.html · Ветер",
-     "code": "HeaderBloom.cs:164"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     },
     {
      "id": "возвращается",
      "text": "сцена перетекает обратно в ромашку",
      "ref": "guide.md «Значки из лучей при наведении»",
-     "code": "HeaderBloom.cs:164"
+     "code": "busy-garden: FlowerSign.cs, DaisyLife.cs"
     }
    ],
    "transitions": [
@@ -330,19 +330,6 @@
      "time": "hover",
      "off": "дома",
      "status": "есть"
-    },
-    {
-     "id": "HB-8",
-     "from": "работает.цветок",
-     "to": "дома",
-     "cause": {
-      "kind": "S",
-      "event": "DesktopFlight.Flying",
-      "text": "начался полёт окна: знак сразу в исходной форме"
-     },
-     "time": "none",
-     "off": "дома",
-     "status": "есть"
     }
    ]
   },
@@ -352,43 +339,37 @@
    "group": "Знак и значки",
    "job": null,
    "home": "шапка окна настроек",
-   "about": "В покое шестерёнка. Под мышью собирается в ромашку, хвост обходит круг, шестерёнка возвращается и встряхивается, как у значков меню. После отправки письма знак подпрыгивает.",
+   "about": "В покое шестерёнка. Под мышью собирается в ромашку, хвост обходит круг, шестерёнка возвращается и встряхивается, как у значков меню. Письмо провожает конверт на самой странице, знак в шапке не прыгает (24 декабря 2026 года).",
    "states": [
     {
      "id": "дома",
      "text": "шестерёнка",
      "ref": "guide.md «Значки из лучей при наведении»",
-     "code": "SettingsWindow.xaml.cs:41"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "превращается",
      "text": "шестерёнка → ромашка и обратно",
      "ref": "guide.md",
-     "code": "SignMorph.cs:41 Cycle"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "работает.встряска",
      "text": "шестерёнка встряхивается, ждёт",
      "ref": "guide.md",
-     "code": "SignMorph.cs:41"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "работает.хвост",
      "text": "ромашка, хвост обходит круг",
      "ref": "guide.md",
-     "code": "SignMorph.cs:41"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "возвращается",
      "text": "плавно в шестерёнку из текущего кадра",
      "ref": "guide.md",
-     "code": "RayHover.cs:52"
-    },
-    {
-     "id": "работает.прыжок",
-     "text": "знак подпрыгивает вверх и опускается",
-     "ref": "transitions.html №35",
-     "code": "SettingsWindow.xaml.cs:211 FlashSign"
+     "code": "busy-garden: MenuIconMorph.cs"
     }
    ],
    "transitions": [
@@ -470,32 +451,6 @@
      "time": "hover",
      "off": "дома",
      "status": "есть"
-    },
-    {
-     "id": "SH-7",
-     "from": "дома",
-     "to": "работает.прыжок",
-     "cause": {
-      "kind": "S",
-      "event": "FeedbackScreen.Sent",
-      "text": "письмо разработчику отправлено"
-     },
-     "time": "hop",
-     "off": "дома",
-     "status": "есть"
-    },
-    {
-     "id": "SH-8",
-     "from": "работает.прыжок",
-     "to": "дома",
-     "cause": {
-      "kind": "H",
-      "event": "hop.end",
-      "text": "знак опустился"
-     },
-     "time": "hop",
-     "off": "дома",
-     "status": "есть"
     }
    ]
   },
@@ -511,31 +466,31 @@
      "id": "дома",
      "text": "исходный значок",
      "ref": "ray-icons-chosen.js",
-     "code": "MenuIconView.cs:66"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "превращается",
      "text": "значок ↔ ромашка, цвет переходит в цвета знака",
      "ref": "icon-variants.html",
-     "code": "MenuIconMorph.cs:30"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "работает.хвост",
      "text": "хвост обходит круг с мягкой волной",
      "ref": "guide.md «Значки из лучей при наведении»",
-     "code": "SignMorph.cs SignLife.Lap"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "работает.встряска",
      "text": "значок встряхивается, ждёт",
      "ref": "guide.md",
-     "code": "SignMorph.cs"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "возвращается",
      "text": "плавно в значок из текущего кадра",
      "ref": "guide.md",
-     "code": "RayHover.cs:20"
+     "code": "busy-garden: MenuIconMorph.cs"
     },
     {
      "id": "летит",
@@ -1642,7 +1597,7 @@
      "id": "меню у часов",
      "text": "меню у часов открыто",
      "ref": "two-windows-plan.md §6 №4",
-     "code": "TrayMenu.xaml.cs:76"
+     "code": "busy-garden: TrayMenu.xaml.cs"
     }
    ],
    "transitions": [
@@ -2090,7 +2045,7 @@
   {
    "id": "hover",
    "s": 0.6,
-   "where": "guide.md; SignMorph.Duration",
+   "where": "guide.md; busy-garden MenuHoverMotion",
    "question": null
   },
   {
@@ -2102,13 +2057,13 @@
   {
    "id": "shake",
    "s": 0.4,
-   "where": "значки SignMorph 0,4; травка и plough GRASS_SHAKE 0,45",
+   "where": "значки busy-garden MenuHoverMotion 0,4; травка и plough GRASS_SHAKE 0,45",
    "question": "0,4 или 0,45? (D-W3)"
   },
   {
    "id": "bloom-scene",
    "s": 4.8,
-   "where": "HeaderBloom.cs (два круга по 2,4)",
+   "where": "busy-garden DaisyLife.cs (два круга по 2,4)",
    "question": null
   },
   {
@@ -2300,13 +2255,13 @@
   {
    "id": "tray-open",
    "s": 0.2,
-   "where": "TrayMenu.xaml.cs:76",
+   "where": "busy-garden: TrayMenu.xaml.cs",
    "question": null
   },
   {
    "id": "tray-close",
    "s": 0.12,
-   "where": "TrayMenu.xaml.cs:167",
+   "where": "busy-garden: TrayMenu.xaml.cs",
    "question": null
   },
   {

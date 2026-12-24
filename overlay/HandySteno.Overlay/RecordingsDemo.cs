@@ -148,13 +148,15 @@ internal sealed partial class RecordingsDemo
         var (user, windowsMotion) = (RayMotion.Current.User, RayMotion.Current.Windows);
         RayMotion.Current.User = true;
         RayMotion.Current.Windows = true;
+        window.SignHoverDemo(true);
         foreach (var name in new[] { "flower", "bud", "wave", "wind" })
         {
-            window.SignBloomDemo(1.0);
-            await Task.Delay(60);
+            await Task.Delay(1200);
             shot($"sign-{name}");
+            await Task.Delay(1200);
         }
-        window.SignRestDemo();
+        window.SignHoverDemo(false);
+        await Task.Delay(700);
         (RayMotion.Current.User, RayMotion.Current.Windows) = (user, windowsMotion);
         window.CallsPage.LightRowDemo("20000000-lekcia", true);
         await Task.Delay(100);

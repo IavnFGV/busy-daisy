@@ -1,4 +1,4 @@
-"""Нагрузочный прогон Стенографа на папке настоящих записей.
+"""Нагрузочный прогон Ромашки на папке настоящих записей.
 
 Запуск из папки программы:
     runtime\\python\\python.exe -B scripts\\load_test.py <папка> --limit 5
@@ -54,7 +54,7 @@ OUTCOMES = dict(done='готово', failed='ошибка', stalled='броше�
                 core_exit='ядро завершилось')
 CODES = dict(cloud='файл только в облаке', codec='файл не читается или повреждён', no_audio='в файле нет звука',
              format='формат не поддерживается', missing='файл пропал', unreadable='нет доступа к файлу',
-             offline='файл только в облаке', managed_file='файл лежит в папке записи Стенографа',
+             offline='файл только в облаке', managed_file='файл лежит в папке записи Ромашки',
              speakers='текст готов, голоса не разобраны', processing='сбой обработки', storage='сбой записи на диск',
              no_progress='нет движения дольше --stall-min', same='тот же файл уже был в прогоне',
              no_answer='ядро не отвечает дольше --stall-min', different_file='файл изменился',
@@ -548,7 +548,7 @@ class Run:
         temp = Path(tempfile.mkdtemp(prefix='handy-steno-load-'))
         try:
             try:
-                say('Запускаем ядро Стенографа с временной папкой записей…')
+                say('Запускаем ядро Ромашки с временной папкой записей…')
                 self.core = Core(self.prepare(temp), temp / 'local', temp / 'core-stderr.log')
                 self.monitor = Monitor(self.core.process.pid, args.sample_s, self.started)
                 self.monitor.start()
@@ -725,7 +725,7 @@ class Run:
         spans = [(row['_running'], row['_running'] + row['processing_s']) for row in done if row.get('processing_s')]
         busy = max(end for _, end in spans) - min(start for start, _ in spans) if spans else 0
         lines = [
-            '# Нагрузочный прогон Стенографа',
+            '# Нагрузочный прогон Ромашки',
             '',
             'Только числа и коды, без путей, имён и текстов. Файлы названы по номерам.',
             '',
@@ -757,7 +757,7 @@ class Run:
         ]
         if npu:
             lines.append(f'- NPU (счётчики Windows, engtype_neural): в среднем {mean(npu, 1)} %, пик {max(npu)} %;'
-                         f' из них процессов Стенографа: в среднем {mean(npu_ours, 1)} %, пик {max(npu_ours, default=0)} %')
+                         f' из них процессов Ромашки: в среднем {mean(npu_ours, 1)} %, пик {max(npu_ours, default=0)} %')
         else:
             lines.append('- NPU: не измерено (Windows не дала счётчиков NPU)')
         waits = [item['waiting'] for item in timeline]

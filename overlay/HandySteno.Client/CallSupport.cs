@@ -22,8 +22,8 @@ public sealed partial class CallSupport
         {
             ReportSettings = settings,
             UpdateEnvironmentPrefix = "STENO_UPDATE_",
-            OtherCopyMessage = "Из этой папки работает ещё одна копия Стенографа. Закройте её и попробуйте снова.",
-            WindowExitMessage = "Стенограф не успел закрыться. Попробуйте обновиться вручную.",
+            OtherCopyMessage = "Из этой папки работает ещё одна копия Ромашки. Закройте её и попробуйте снова.",
+            WindowExitMessage = "Ромашка не успела закрыться. Попробуйте обновиться вручную.",
         };
         Journal = new Journal(App);
         Feedback = new Feedback(App, Journal);

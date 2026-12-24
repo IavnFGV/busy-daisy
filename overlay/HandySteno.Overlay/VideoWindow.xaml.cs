@@ -18,7 +18,7 @@ public partial class VideoWindow : Window
     {
         (this.client, this.listening) = (client, listening);
         InitializeComponent();
-        Native.ThemeFrame(this);
+        WindowFrame.Follow(this);
         Player.Use(listening, client, showVideo: false);
         listening.Changed += Draw;
         client.PropertyChanged += ClientChanged;
@@ -67,7 +67,7 @@ public partial class VideoWindow : Window
     {
         if (!IsVisible) return;
         NameText.Text = client.Title ?? client.File?.Source?.Name ?? client.Id ?? "Видео";
-        Title = NameText.Text + " — Стенограф";
+        Title = NameText.Text + " — Ромашка";
         var media = listening.Media;
         var message = VideoPlan.Message(client.Kind, listening.Recording, !listening.Choice.Playable,
             media.Opened || listening.Blind, media.Player?.HasVideo == true);

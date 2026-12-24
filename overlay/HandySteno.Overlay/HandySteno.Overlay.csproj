@@ -4,7 +4,7 @@
     <TargetFramework>net10.0-windows</TargetFramework>
     <AssemblyName>HandySteno</AssemblyName>
     <!-- The name on the taskbar button. -->
-    <AssemblyTitle>Стенограф</AssemblyTitle>
+    <AssemblyTitle>Ромашка</AssemblyTitle>
     <RootNamespace>HandySteno.Overlay</RootNamespace>
     <UseWPF>true</UseWPF>
     <Nullable>enable</Nullable>
@@ -16,6 +16,7 @@
     <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="icons.json" LogicalName="icons.json" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
     <ProjectReference Include="..\..\busy-garden\src\BusyGarden.Wpf\BusyGarden.Wpf.csproj" />
     <ProjectReference Include="..\HandySteno.Motion\HandySteno.Motion.csproj" />

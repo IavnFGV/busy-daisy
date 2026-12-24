@@ -71,7 +71,7 @@ public partial class MinutesWindow
         if (protocolWindow == window && !returningProtocol) window.Activate();
     }
 
-    private string ProtocolWindowTitle() => $"Протокол — {RecordTitle()} — Стенограф";
+    private string ProtocolWindowTitle() => $"Протокол — {RecordTitle()} — Ромашка";
 
     private async void ReturnProtocolWindow(object sender, RoutedEventArgs e)
     {

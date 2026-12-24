@@ -1,4 +1,4 @@
-﻿using System.Reflection;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading.Channels;
 using BusyGarden.Support;
@@ -44,13 +44,13 @@ public sealed class ShellTests
         {
             var state = Tray(Phase.Live, lost, recording: true);
             Assert.True(state.Recording);
-            Assert.Equal("Стенограф: идёт запись", state.Tip);
+            Assert.Equal("Ромашка: идёт запись", state.Tip);
             Assert.Equal("Остановить запись и выйти", state.Exit);
             Assert.Equal(lost ? TrayAction.None : TrayAction.Stop, state.Action);
         }
         var dead = Tray(Phase.Live, lost: true);
         Assert.False(dead.Recording);
-        Assert.Equal("Стенограф: обработка остановилась", dead.Tip);
+        Assert.Equal("Ромашка: обработка остановилась", dead.Tip);
         Assert.Equal(TrayAction.None, dead.Action);
     }
 
@@ -92,71 +92,6 @@ public sealed class ShellTests
         Assert.False(FaultGuard.Fatal(new InsufficientMemoryException()));
         Assert.False(FaultGuard.Fatal(new NullReferenceException()));
         Assert.False(FaultGuard.Fatal(new TargetInvocationException(new FormatException())));
-    }
-
-    [Fact]
-    public void TrayRemembersOnlyWhatExplorerHasConfirmed()
-    {
-        var (answers, sent) = (true, new List<uint>());
-        var shell = new TrayShell(message => { sent.Add(message); return answers; });
-        var now = DateTime.UnixEpoch;
-        Assert.Null(shell.Update((false, "a"), now));
-        Assert.Equal([TrayShell.Add, TrayShell.SetVersion], sent);
-        answers = false;
-        Assert.Equal(TrayShell.Shortest, shell.Update((true, "b"), now));
-        sent.Clear();
-        Assert.NotNull(shell.Update((true, "b"), now.AddSeconds(1))); // The window is drawn many times a second.
-        Assert.Empty(sent);
-        answers = true;
-        Assert.Null(shell.Update((true, "b"), now.AddSeconds(2)));
-        Assert.Equal([TrayShell.Modify], sent);
-        Assert.Null(shell.Update((true, "b"), now.AddSeconds(3)));
-        Assert.Single(sent);
-    }
-
-    [Fact]
-    public void ANewPictureIsSentAlthoughTheStateIsTheSame()
-    {
-        var sent = new List<uint>();
-        var shell = new TrayShell(message => { sent.Add(message); return true; });
-        shell.Update((false, "a"), DateTime.UnixEpoch);
-        sent.Clear();
-        shell.Repaint();
-        Assert.Null(shell.Update((false, "a"), DateTime.UnixEpoch));
-        Assert.Equal([TrayShell.Modify], sent);
-    }
-
-    [Fact]
-    public void TrayIsTriedMoreRarelyButANewStateAtOnce()
-    {
-        var sent = 0;
-        var shell = new TrayShell(_ => { sent++; return false; });
-        var now = DateTime.UnixEpoch;
-        for (var i = 0; i < 6000; i++) shell.Update((false, "a"), now.AddMilliseconds(i * 100)); // Ten minutes.
-        Assert.InRange(sent, 20, 60);
-        var before = sent;
-        shell.Update((true, "b"), now.AddMinutes(10));
-        Assert.True(sent > before);
-    }
-
-    [Fact]
-    public void TrayIconThatHasGoneIsAddedAgain()
-    {
-        var (present, versions) = (false, 0);
-        var shell = new TrayShell(message => message switch
-        {
-            TrayShell.Add => !present && (present = true),
-            TrayShell.Delete => !(present = false),
-            TrayShell.SetVersion => present && ++versions > 0,
-            _ => present,
-        });
-        Assert.Null(shell.Update((false, "a"), DateTime.UnixEpoch));
-        present = false;
-        Assert.Null(shell.Update((true, "b"), DateTime.UnixEpoch));
-        Assert.True(present);
-        shell.Forget();
-        Assert.Null(shell.Update((true, "b"), DateTime.UnixEpoch));
-        Assert.Equal((true, 3), (present, versions));
     }
 
     [Fact]
