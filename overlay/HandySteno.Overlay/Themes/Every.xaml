@@ -1,0 +1,5 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!-- The same in every theme. Veil dims what lies under a sheet. -->
+    <SolidColorBrush x:Key="Veil" Color="#66000000"/>
+</ResourceDictionary>

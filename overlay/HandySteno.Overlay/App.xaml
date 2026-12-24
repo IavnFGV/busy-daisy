@@ -4,10 +4,10 @@
     <Application.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="Themes/Every.xaml"/>
+                <!-- The last one: App.ShowColors puts the colors of the theme in its place. -->
                 <ResourceDictionary Source="Themes/Light.xaml"/>
             </ResourceDictionary.MergedDictionaries>
-            <!-- Dims what lies under a sheet, the same in every theme. -->
-            <SolidColorBrush x:Key="Veil" Color="#66000000"/>
         </ResourceDictionary>
     </Application.Resources>
 </Application>
