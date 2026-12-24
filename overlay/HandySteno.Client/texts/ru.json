@@ -1,0 +1,15 @@
+{
+  "channel.some-program-files-are-missing": "Не хватает файлов программы. Установите её заново.",
+  "channel.the-libraries-are-missing-run": "Нет библиотек. Запустите {0}",
+  "channel.there-is-no-core-folder": "Рядом с программой нет папки core. Переустановите программу.",
+  "client.busy-daisy-is-getting-ready": "Ромашка готовится к обновлению.",
+  "client.no-text-yet": "Текста пока нет",
+  "client.processing-has-stopped-restart": "Обработка остановилась. Перезапустите программу.",
+  "client.recording": "Запись",
+  "client.the-recording-is-unavailable": "Запись недоступна",
+  "client.the-recording-window-is-already": "Окно записи уже закрыто.",
+  "client.this-command-works": "Эта команда доступна в основном окне записи.",
+  "setup.the-preparation-stopped-unexpectedly-try": "Подготовка неожиданно прервалась. Попробуйте ещё раз.",
+  "support.another-copy-of-busy-daisy": "Из этой папки работает ещё одна копия Ромашки. Закройте её и попробуйте снова.",
+  "support.busy-daisy-did-not-close": "Ромашка не успела закрыться. Попробуйте обновиться вручную."
+}

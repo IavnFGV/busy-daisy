@@ -37,8 +37,8 @@ public partial class SettingsPage : UserControl
     private void DrawStartup(bool refused = false)
     {
         StartupBox.IsChecked = WindowsStart.On;
-        StartupText.Text = refused ? Speech.Of("Windows не дала это поменять.", "Windows did not let this be changed.")
-            : Speech.Of("Программа встанет к часам и не откроет окон. Запись сама не начнётся.", "The program goes to the clock and opens no windows. It does not start recording by itself.");
+        StartupText.Text = refused ? Speech.Text("settings.windows-did-not-let")
+            : Speech.Text("settings.the-program-goes");
     }
 
     /// <summary>The choices the core keeps. False when it did not answer.</summary>
@@ -62,9 +62,9 @@ public partial class SettingsPage : UserControl
     private void Draw()
     {
         var folder = client!.Recordings;
-        FolderText.Text = folder?.Folder ?? Speech.Of("Неизвестна: обработка не отвечает.", "Unknown: processing does not answer.");
+        FolderText.Text = folder?.Folder ?? Speech.Text("settings.unknown-processing-does-not-answer");
         ProblemText.Text = failure != "" ? failure
-            : folder is { Cloud: true } ? Speech.Of("Эту папку копирует OneDrive: записи звонков уйдут в облако. Лучше выбрать другую.", "OneDrive copies this folder, so recordings of calls would go to the cloud. Better choose another one.") : "";
+            : folder is { Cloud: true } ? Speech.Text("settings.onedrive-copies-this-folder-so") : "";
         ProblemText.Visibility = ProblemText.Text != "" ? Visibility.Visible : Visibility.Collapsed;
         ChooseButton.IsEnabled = OpenButton.IsEnabled = folder != null && !client.CoreLost;
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
@@ -147,8 +147,8 @@ public partial class SettingsPage : UserControl
             if (old.Count > 0)
             {
                 asked = days;
-                DaysText.Text = Speech.Of($"Сразу уйдёт в корзину звук {old.Count} {MinutesText.Plural(old.Count, "звонка", "звонков", "звонков")}, ", $"The sound of {old.Count} {(old.Count == 1 ? "call" : "calls")} will go to the Recycle Bin at once, ") +
-                                Speech.Of($"{CallsText.Size(old.Sum(call => call.Sound))}. Послушать его потом не получится.", $"{CallsText.Size(old.Sum(call => call.Sound))}. You will not be able to listen to it later.");
+                DaysText.Text = Speech.Many("settings.sound-to-bin", old.Count) +
+                                Speech.Text("settings.you-will-not-be-able", CallsText.Size(old.Sum(call => call.Sound)));
                 Draw();
                 DaysNo.Focus();
                 return;
@@ -177,20 +177,20 @@ public partial class SettingsPage : UserControl
     {
         if (preparation is not { Ready: true })
         {
-            SpeakersText.Text = preparation == null ? Speech.Of("Различение собеседников здесь недоступно.", "Telling speakers apart is not available here.") : Speech.Of("Сначала скачайте основные модели.", "Download the main models first.");
+            SpeakersText.Text = preparation == null ? Speech.Text("settings.telling-speakers-apart-is-not") : Speech.Text("settings.download-the-main-models-first");
             KeyPanel.Visibility = StopButton.Visibility = Visibility.Collapsed;
             return;
         }
         var (ready, busy) = (preparation.Speakers, preparation.Busy);
-        SpeakersText.Text = ready ? Speech.Of("Включено. Собеседники получают номера, а имена можно вписать во время звонка.", "On. Speakers get numbers, and you can enter their names during a call.")
+        SpeakersText.Text = ready ? Speech.Text("settings.on-speakers-get-numbers")
             : busy ? preparation.Step switch
             {
-                "download" => Speech.Of($"Скачиваем модель: {PreparationPage.Size(preparation.Done)} из {PreparationPage.Size(preparation.Total)}.", $"Downloading the model: {PreparationPage.Size(preparation.Done)} of {PreparationPage.Size(preparation.Total)}."),
-                "tool" => Speech.Of("Ставим временный инструмент, около 400 МБ. Несколько минут.", "Installing a temporary tool, about 400 MB. A few minutes."),
-                "convert" => Speech.Of("Готовим модель. Осталось немного.", "Preparing the model. Almost there."),
-                _ => Speech.Of("Начинаем…", "Starting…"),
+                "download" => Speech.Text("settings.downloading-the-model-of", PreparationPage.Size(preparation.Done), PreparationPage.Size(preparation.Total)),
+                "tool" => Speech.Text("settings.installing-a-temporary-tool-about"),
+                "convert" => Speech.Text("settings.preparing-the-model-almost-there"),
+                _ => Speech.Text("settings.starting"),
             }
-            : preparation.Error ?? Speech.Of("Сейчас все, кроме вас, подписаны «Собеседники». Модель бесплатная, но авторы просят войти на Hugging Face.", "Now everyone but you is labelled “Others”. The model is free, but its authors ask you to sign in to Hugging Face.");
+            : preparation.Error ?? Speech.Text("settings.now-everyone-but-you");
         SpeakersText.SetResourceReference(TextBlock.ForegroundProperty, !ready && !busy && preparation.Error != null ? "Warning" : "Ink");
         KeyPanel.Visibility = ready || busy ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = !ready && busy ? Visibility.Visible : Visibility.Collapsed;
@@ -217,7 +217,7 @@ public partial class SettingsPage : UserControl
 
     private async void Choose(object sender, RoutedEventArgs e)
     {
-        var dialog = new OpenFolderDialog { Title = Speech.Of("Папка записей", "Recordings folder") };
+        var dialog = new OpenFolderDialog { Title = Speech.Text("settings.recordings-folder") };
         if (Directory.Exists(client!.Recordings?.Folder)) dialog.InitialDirectory = client.Recordings.Folder;
         if (dialog.ShowDialog(Window.GetWindow(this)) == true) await Save(dialog.FolderName);
     }
@@ -235,7 +235,7 @@ public partial class SettingsPage : UserControl
     private void Open(object sender, RoutedEventArgs e)
     {
         var folder = client!.Recordings?.Folder;
-        failure = Directory.Exists(folder) ? "" : Speech.Of("Папки ещё нет, она появится с первой записью.", "The folder does not exist yet, it appears with the first recording.");
+        failure = Directory.Exists(folder) ? "" : Speech.Text("settings.the-folder-does-not-exist");
         if (failure == "") Process.Start(new ProcessStartInfo(folder!) { UseShellExecute = true })?.Dispose();
         Draw();
     }

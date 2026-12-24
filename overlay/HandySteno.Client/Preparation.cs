@@ -69,7 +69,7 @@ public sealed class Preparation(string root)
         }
         await running.WaitForExitAsync();
         process = null;
-        if (!finished && !stopped) Error = Speech.Of("Подготовка неожиданно прервалась. Попробуйте ещё раз.", "The preparation stopped unexpectedly. Try again.");
+        if (!finished && !stopped) Error = Speech.Text("setup.the-preparation-stopped-unexpectedly-try");
         await LoadAsync();
     }
 

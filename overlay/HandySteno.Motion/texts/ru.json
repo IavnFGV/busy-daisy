@@ -1,0 +1,16 @@
+{
+  "scene.could-not-measure-the-loudness": "Громкость посчитать не удалось",
+  "scene.could-not-tell-the-voices": "Голоса разобрать не удалось",
+  "scene.fifth-in-the-queue": "В очереди пятая",
+  "scene.first-in-the-queue": "В очереди первая",
+  "scene.fourth-in-the-queue": "В очереди четвёртая",
+  "scene.no-words-can-be-made": "Слов не разобрать",
+  "scene.place-in-the-queue": "Место в очереди — {0}",
+  "scene.quiet-nothing-can-be-heard": "Тихо — ничего не слышно",
+  "scene.second-in-the-queue": "В очереди вторая",
+  "scene.the-file": "Файл в облаке — откройте его, чтобы скачать",
+  "scene.the-original-file-is-gone": "Исходного файла нет",
+  "scene.there-is-sound-but-no": "Звук есть, а слов не разобрать",
+  "scene.third-in-the-queue": "В очереди третья",
+  "scene.waiting-a-call-is-going": "Ждёт: идёт звонок"
+}

@@ -16,7 +16,7 @@ internal static class BulkDelete
 
     /// <summary>Why this recording cannot go now, or null.</summary>
     public static string? Reason(SavedCall call, string? liveId, bool working, bool separate) =>
-        call.Id == liveId ? Speech.Of("звонок ещё идёт", "the call is still going on") : separate ? Speech.Of("открыта в своём окне", "open in its own window") : working ? Speech.Of("файл распознаётся или ждёт очереди", "the file is being transcribed or waits in the queue") : null;
+        call.Id == liveId ? Speech.Text("bulk.the-call-is-still-going") : separate ? Speech.Text("bulk.open-in-its-own-window") : working ? Speech.Text("bulk.the-file-is-being-transcribed") : null;
 
     /// <summary>A recording chosen together with its project belongs to the project, as in the core.</summary>
     public static (IReadOnlyList<SavedCall> Records, IReadOnlyList<SavedCall> Projects) Chosen(IEnumerable<SavedCall> calls, IReadOnlyCollection<string> ids)
@@ -51,33 +51,33 @@ internal static class BulkDelete
         return projects.Count == 0 && records.Count >= 2 && records.All(call => call.Project == null);
     }
 
-    public static string Records(int count, bool genitive = false) => Speech.Of($"{count} {MinutesText.Plural(count, genitive ? "записи" : "запись", genitive ? "записей" : "записи", "записей")}", $"{count} {(count == 1 ? "recording" : "recordings")}");
-    private static string Projects(int count) => Speech.Of($"{count} {MinutesText.Plural(count, "проект", "проекта", "проектов")}", $"{count} {(count == 1 ? "project" : "projects")}");
+    public static string Records(int count, bool genitive = false) => Speech.Many(genitive ? "bulk.records-of" : "bulk.records", count);
+    private static string Projects(int count) => Speech.Many("bulk.projects", count);
 
     public static string Count(int records, int projects) =>
-        string.Join(Speech.Of(" и ", " and "), new[] { records > 0 ? Records(records) : "", projects > 0 ? Projects(projects) : "" }.Where(part => part != ""));
+        string.Join(Speech.Text("bulk.and"), new[] { records > 0 ? Records(records) : "", projects > 0 ? Projects(projects) : "" }.Where(part => part != ""));
 
     public static string Question(BulkPlan plan) => plan switch
     {
-        { Nothing: true } => Speech.Of("Сейчас удалить нельзя", "Cannot be deleted now"),
-        { Keep: true, Records.Count: 0 } => Speech.Of($"Удалить {Count(0, plan.Projects.Count)}, а записи оставить?", $"Delete {Count(0, plan.Projects.Count)} and keep the recordings?"),
-        { Keep: true, Projects.Count: > 0 } => Speech.Of($"Удалить {Count(plan.Records.Count, plan.Projects.Count)}? Записи {(plan.Projects.Count == 1 ? "проекта" : "проектов")} останутся", $"Delete {Count(plan.Records.Count, plan.Projects.Count)}? Recordings of the {(plan.Projects.Count == 1 ? "project" : "projects")} will stay"),
-        _ => Speech.Of($"Удалить {Count(plan.Records.Count, plan.Projects.Count)}?", $"Delete {Count(plan.Records.Count, plan.Projects.Count)}?"),
+        { Nothing: true } => Speech.Text("bulk.cannot-be-deleted-now"),
+        { Keep: true, Records.Count: 0 } => Speech.Text("bulk.delete-and-keep-the-recordings", Count(0, plan.Projects.Count)),
+        { Keep: true, Projects.Count: > 0 } => Speech.Text(plan.Projects.Count == 1 ? "bulk.delete-keep-project" : "bulk.delete-keep-projects", Count(plan.Records.Count, plan.Projects.Count)),
+        _ => Speech.Text("bulk.delete", Count(plan.Records.Count, plan.Projects.Count)),
     };
 
     /// <param name="hidden">Chosen rows that this filter does not show.</param>
     public static string Details(BulkPlan plan, int hidden = 0)
     {
         var lines = new List<string>();
-        if (plan.Projects.Count > 0) lines.Add(Speech.Of($"{(plan.Projects.Count == 1 ? "Проект" : "Проекты")}: {Names(plan.Projects)}.", $"{(plan.Projects.Count == 1 ? "Project" : "Projects")}: {Names(plan.Projects)}."));
-        if (plan.Owners.Count > 0) lines.Add(Speech.Of($"Записи исчезнут и из {(plan.Owners.Count == 1 ? "проекта" : "проектов")} {Names(plan.Owners)}.", $"The recordings will also leave the {(plan.Owners.Count == 1 ? "project" : "projects")} {Names(plan.Owners)}."));
-        if (hidden > 0) lines.Add(Speech.Of($"Из выбранного сейчас не видно в списке: {hidden}.", $"Selected but not visible in the list now: {hidden}."));
+        if (plan.Projects.Count > 0) lines.Add(Speech.Text(plan.Projects.Count == 1 ? "bulk.named-project" : "bulk.named-projects", Names(plan.Projects)));
+        if (plan.Owners.Count > 0) lines.Add(Speech.Text(plan.Owners.Count == 1 ? "bulk.leave-project" : "bulk.leave-projects", Names(plan.Owners)));
+        if (hidden > 0) lines.Add(Speech.Text("bulk.selected-but-not-visible", hidden));
         if (plan.Skipped.Count > 0)
-            lines.Add(Speech.Of("Останутся: ", "Will stay: ") + Limited(plan.Skipped.Select(item => $"«{Shelf.Title(item.Call)}» — {item.Reason}"), "; ") + ".");
+            lines.Add(Speech.Text("bulk.will-stay") + Limited(plan.Skipped.Select(item => $"«{Shelf.Title(item.Call)}» — {item.Reason}"), "; ") + ".");
         if (plan.KeptProjects.Count > 0)
-            lines.Add(Speech.Of($"Из-за этого {(plan.KeptProjects.Count == 1 ? "останется проект" : "останутся проекты")} {Names(plan.KeptProjects)}.", $"Because of this {(plan.KeptProjects.Count == 1 ? "the project" : "the projects")} {Names(plan.KeptProjects)} will stay."));
+            lines.Add(Speech.Text(plan.KeptProjects.Count == 1 ? "bulk.project-stays" : "bulk.projects-stay", Names(plan.KeptProjects)));
         if (plan.Records.Count > 0)
-            lines.Add(Speech.Of("Записи уйдут в корзину Windows.", "The recordings will go to the Windows Recycle Bin.") + (plan.Records.Any(call => call.Imported) ? Speech.Of(" Исходные файлы останутся на своих местах.", " The original files will stay where they are.") : ""));
+            lines.Add(Speech.Text("bulk.the-recordings-will-go") + (plan.Records.Any(call => call.Imported) ? Speech.Text("bulk.the-original-files-will-stay") : ""));
         return string.Join(Environment.NewLine, lines);
     }
 
@@ -86,13 +86,13 @@ internal static class BulkDelete
     public static string Result(DeletedItems answer, Func<string, string> name)
     {
         var gone = Count(answer.Deleted.Count, answer.Projects.Count);
-        return (gone == "" ? Speech.Of("Ничего не удалено.", "Nothing was deleted.") : Speech.Of($"Удалено: {gone}.", $"Deleted: {gone}.")) + Left(Speech.Of("Остались", "Still here"), answer.Skipped, name);
+        return (gone == "" ? Speech.Text("bulk.nothing-was-deleted") : Speech.Text("bulk.deleted", gone)) + Left(Speech.Text("bulk.still-here"), answer.Skipped, name);
     }
 
     public static string Returned(RestoredItems answer, Func<string, string> name)
     {
         var back = Count(answer.Restored.Count, answer.Projects.Count);
-        return (back == "" ? Speech.Of("Вернуть не удалось.", "Could not bring them back.") : Speech.Of($"Возвращено: {back}.", $"Brought back: {back}.")) + Left(Speech.Of("Ещё в корзине", "Still in the bin"), answer.Failed, name);
+        return (back == "" ? Speech.Text("bulk.could-not-bring-them-back") : Speech.Text("bulk.brought-back", back)) + Left(Speech.Text("bulk.still-in-the-bin"), answer.Failed, name);
     }
 
     private static string Left(string title, IReadOnlyList<ItemError> items, Func<string, string> name) => items.Count == 0 ? ""
@@ -103,6 +103,6 @@ internal static class BulkDelete
     private static string Limited(IEnumerable<string> items, string between)
     {
         var all = items.ToList();
-        return string.Join(between, all.Take(Named)) + (all.Count > Named ? Speech.Of($" и ещё {all.Count - Named}", $" and {all.Count - Named} more") : "");
+        return string.Join(between, all.Take(Named)) + (all.Count > Named ? Speech.Text("bulk.and-more", all.Count - Named) : "");
     }
 }

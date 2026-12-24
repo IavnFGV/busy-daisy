@@ -6,6 +6,7 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <EmbeddedResource Include="texts\*.json" LogicalName="texts/%(Filename)%(Extension)" />
     <ProjectReference Include="..\HandySteno.Client\HandySteno.Client.csproj" />
   </ItemGroup>
 </Project>

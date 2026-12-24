@@ -5,11 +5,11 @@
              xmlns:local="clr-namespace:HandySteno.Overlay">
     <DockPanel>
         <DockPanel DockPanel.Dock="Top" Margin="18,12,18,6">
-            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenFile" Content="{garden:Say 'Добавить файлы', 'Add files'}" Style="{StaticResource Primary}"
-                    Padding="16,0" ToolTip="{garden:Say 'Расшифровать готовые записи: аудио и видео, можно несколько сразу. Файлы можно и перетащить сюда', 'Transcribe existing recordings: audio and video, several at once if you like. You can also drag files here'}"/>
+            <Button x:Name="OpenButton" DockPanel.Dock="Right" Click="OpenFile" Content="{garden:Text common.add-files}" Style="{StaticResource Primary}"
+                    Padding="16,0" ToolTip="{garden:Text calls.transcribe-existing-recordings-audio}"/>
             <!-- Not a kind of recording but a state: apart on the right, only while files are being recognised (design/queue-rows.html). -->
             <Button x:Name="WorkingButton" DockPanel.Dock="Right" Padding="10,0" Visibility="Collapsed" Click="ChooseWorking"
-                    ToolTip="{garden:Say 'Распознавание файлов и составление протоколов. Правая кнопка — управление файлами', 'Transcribing files and writing minutes. Right-click to manage the files'}">
+                    ToolTip="{garden:Text calls.transcribing-files-and-writing-minutes}">
                 <StackPanel Orientation="Horizontal">
                     <local:RaySign x:Name="WorkingSign" Width="20" Height="20" Margin="0,0,6,0"/>
                     <TextBlock x:Name="WorkingText" VerticalAlignment="Center"/>
@@ -20,10 +20,10 @@
         <Border x:Name="Added" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4"
                 Padding="14,4,4,4" Visibility="Collapsed">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Click="HideAdded" ToolTip="{garden:Say 'Убрать строку', 'Remove this line'}" AutomationProperties.Name="{garden:Say 'Убрать строку о добавленных файлах', 'Remove the line about the added files'}">
+                <Button DockPanel.Dock="Right" Click="HideAdded" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about}">
                     <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                 </Button>
-                <Button x:Name="GatherAdded" DockPanel.Dock="Right" Content="{garden:Say 'Собрать в проект', 'Make a project'}" Click="GatherFresh"/>
+                <Button x:Name="GatherAdded" DockPanel.Dock="Right" Content="{garden:Text calls.make-a-project}" Click="GatherFresh"/>
                 <TextBlock x:Name="AddedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>
@@ -35,10 +35,10 @@
                     <TextBlock x:Name="VdOfferText" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </ScrollViewer>
                 <StackPanel Orientation="Horizontal" Margin="0,8,0,0">
-                    <Button x:Name="VdMove" Content="{garden:Say 'Перенести', 'Move'}" Click="ImportVd" Style="{StaticResource Primary}" Padding="14,0"/>
-                    <Button x:Name="VdLater" Content="{garden:Say 'Не сейчас', 'Not now'}" Click="DeclineVd" Margin="6,0,0,0"
-                            ToolTip="{garden:Say 'Больше не спрашивать. Перенести можно в настройках', 'Do not ask again. You can move them later in the settings'}"/>
-                    <Button x:Name="VdDone" Content="{garden:Say 'Понятно', 'Got it'}" Click="CloseVd" Visibility="Collapsed"/>
+                    <Button x:Name="VdMove" Content="{garden:Text calls.move}" Click="ImportVd" Style="{StaticResource Primary}" Padding="14,0"/>
+                    <Button x:Name="VdLater" Content="{garden:Text common.not-now}" Click="DeclineVd" Margin="6,0,0,0"
+                            ToolTip="{garden:Text calls.do-not-ask-again-you}"/>
+                    <Button x:Name="VdDone" Content="{garden:Text calls.got-it}" Click="CloseVd" Visibility="Collapsed"/>
                 </StackPanel>
             </StackPanel>
         </Border>
@@ -47,27 +47,27 @@
             <WrapPanel>
                 <TextBlock x:Name="SelectionText" VerticalAlignment="Center" Margin="0,0,10,0" FontWeight="SemiBold"
                            AutomationProperties.LiveSetting="Polite"/>
-                <Button Content="{garden:Say 'Удалить…', 'Delete…'}" Click="AskSelected" ToolTip="{garden:Say 'Удалить выбранное, Delete', 'Delete the selected, Delete'}"/>
-                <Button x:Name="QueueMinutesButton" Content="{garden:Say 'Составить протоколы', 'Write minutes'}" Click="AskQueueMinutes"/>
-                <Button x:Name="GatherButton" Content="{garden:Say 'Собрать в проект', 'Make a project'}" Click="GatherSelected"/>
-                <Button Content="{garden:Say 'Снять выбор', 'Clear selection'}" Click="ClearSelected" ToolTip="{garden:Say 'Снять выбор, Esc', 'Clear selection, Esc'}"/>
+                <Button Content="{garden:Text calls.delete}" Click="AskSelected" ToolTip="{garden:Text calls.delete-the-selected-delete}"/>
+                <Button x:Name="QueueMinutesButton" Content="{garden:Text calls.write-minutes}" Click="AskQueueMinutes"/>
+                <Button x:Name="GatherButton" Content="{garden:Text calls.make-a-project}" Click="GatherSelected"/>
+                <Button Content="{garden:Text calls.clear-selection}" Click="ClearSelected" ToolTip="{garden:Text calls.clear-selection-esc}"/>
             </WrapPanel>
         </Border>
         <Border x:Name="QueueQuestion" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4" Padding="14,8" Visibility="Collapsed">
             <StackPanel>
                 <TextBlock x:Name="QueueQuestionText" TextWrapping="Wrap"/>
-                <ComboBox x:Name="QueueModel" AutomationProperties.Name="{garden:Say 'Модель протоколов', 'Model for the minutes'}" SelectionChanged="QueueModelChanged" Margin="0,6"/>
+                <ComboBox x:Name="QueueModel" AutomationProperties.Name="{garden:Text calls.model-for-the-minutes}" SelectionChanged="QueueModelChanged" Margin="0,6"/>
                 <TextBlock x:Name="QueueConsentText" TextWrapping="Wrap"/>
                 <WrapPanel>
-                    <Button x:Name="QueueConfirm" Style="{StaticResource Primary}" Content="{garden:Say 'Составить протоколы', 'Write minutes'}" Click="ConfirmQueueMinutes"/>
-                    <Button x:Name="QueueCancel" Content="{garden:Say 'Отмена', 'Cancel'}" Click="CancelQueueMinutes"/>
+                    <Button x:Name="QueueConfirm" Style="{StaticResource Primary}" Content="{garden:Text calls.write-minutes}" Click="ConfirmQueueMinutes"/>
+                    <Button x:Name="QueueCancel" Content="{garden:Text common.cancel}" Click="CancelQueueMinutes"/>
                 </WrapPanel>
             </StackPanel>
         </Border>
         <Border x:Name="QueueProgress" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4" Padding="14,8" Visibility="Collapsed">
             <StackPanel>
                 <DockPanel>
-                    <Button x:Name="QueueStop" DockPanel.Dock="Right" Content="{garden:Say 'Остановить очередь', 'Stop the queue'}" Click="StopQueueMinutes"/>
+                    <Button x:Name="QueueStop" DockPanel.Dock="Right" Content="{garden:Text calls.stop-the-queue}" Click="StopQueueMinutes"/>
                     <TextBlock x:Name="QueueSummary" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
                 <ScrollViewer MaxHeight="170" VerticalScrollBarVisibility="Auto">
@@ -83,18 +83,18 @@
                 <Border x:Name="KeepChoice" Background="{DynamicResource Tint}" CornerRadius="9" Padding="3" Margin="0,8,0,0"
                         HorizontalAlignment="Left">
                     <StackPanel Orientation="Horizontal">
-                        <RadioButton x:Name="WithRecords" Content="{garden:Say 'Вместе с записями', 'With the recordings'}" IsChecked="True" Style="{StaticResource Choice}"
-                                     Width="150" Checked="KeepChanged" AutomationProperties.Name="{garden:Say 'Удалить проекты вместе с записями', 'Delete the projects with their recordings'}"/>
-                        <RadioButton x:Name="KeepRecords" Content="{garden:Say 'Записи оставить', 'Keep the recordings'}" Style="{StaticResource Choice}" Width="140"
-                                     Checked="KeepChanged" AutomationProperties.Name="{garden:Say 'Удалить проекты, записи оставить', 'Delete the projects, keep the recordings'}"/>
+                        <RadioButton x:Name="WithRecords" Content="{garden:Text calls.with-the-recordings}" IsChecked="True" Style="{StaticResource Choice}"
+                                     Width="150" Checked="KeepChanged" AutomationProperties.Name="{garden:Text calls.delete-the-projects-with-their}"/>
+                        <RadioButton x:Name="KeepRecords" Content="{garden:Text calls.keep-the-recordings}" Style="{StaticResource Choice}" Width="140"
+                                     Checked="KeepChanged" AutomationProperties.Name="{garden:Text calls.delete-the-projects-keep}"/>
                     </StackPanel>
                 </Border>
                 <ScrollViewer MaxHeight="130" VerticalScrollBarVisibility="Auto" Focusable="False" Margin="0,6,0,8">
                     <TextBlock x:Name="QuestionText" TextWrapping="Wrap"/>
                 </ScrollViewer>
                 <StackPanel Orientation="Horizontal">
-                    <Button x:Name="QuestionDelete" Content="{garden:Say 'Удалить', 'Delete'}" Click="DeleteSelected" Style="{StaticResource Primary}" Padding="14,0"/>
-                    <Button x:Name="QuestionCancel" Content="{garden:Say 'Отмена', 'Cancel'}" Click="CancelQuestion" Margin="6,0,0,0"
+                    <Button x:Name="QuestionDelete" Content="{garden:Text common.delete}" Click="DeleteSelected" Style="{StaticResource Primary}" Padding="14,0"/>
+                    <Button x:Name="QuestionCancel" Content="{garden:Text common.cancel}" Click="CancelQuestion" Margin="6,0,0,0"
                             AutomationProperties.HelpText="{Binding Text, ElementName=QuestionText}"/>
                 </StackPanel>
             </StackPanel>
@@ -102,10 +102,10 @@
         <Border x:Name="DeletedNote" DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" CornerRadius="9"
                 Margin="18,4,18,8" Padding="14,4,4,4" Visibility="Collapsed">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Click="HideNote" ToolTip="{garden:Say 'Убрать строку', 'Remove this line'}" AutomationProperties.Name="{garden:Say 'Убрать строку об удалении', 'Remove the line about deleting'}">
+                <Button DockPanel.Dock="Right" Click="HideNote" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about-deleting}">
                     <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                 </Button>
-                <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="{garden:Say 'Отменить', 'Undo'}" Click="Restore"/>
+                <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="{garden:Text common.undo}" Click="Restore"/>
                 <TextBlock x:Name="DeletedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
         </Border>

@@ -8,5 +8,11 @@ namespace HandySteno.Tests;
 internal static class RussianTexts
 {
     [ModuleInitializer]
+    internal static void Start()
+    {
+        foreach (var project in new[] { typeof(RussianTexts), typeof(Motion.GardenScene) }) Speech.Load(project.Assembly);
+        Choose();
+    }
+
     internal static void Choose() => CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("ru-RU");
 }

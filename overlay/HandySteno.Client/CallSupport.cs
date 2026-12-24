@@ -22,8 +22,8 @@ public sealed partial class CallSupport
         {
             ReportSettings = settings,
             UpdateEnvironmentPrefix = "STENO_UPDATE_",
-            OtherCopyMessage = Speech.Of("Из этой папки работает ещё одна копия Ромашки. Закройте её и попробуйте снова.", "Another copy of Busy Daisy is running from this folder. Close it and try again."),
-            WindowExitMessage = Speech.Of("Ромашка не успела закрыться. Попробуйте обновиться вручную.", "Busy Daisy did not close in time. Try updating by hand."),
+            OtherCopyMessage = Speech.Text("support.another-copy-of-busy-daisy"),
+            WindowExitMessage = Speech.Text("support.busy-daisy-did-not-close"),
         };
         Journal = new Journal(App);
         Feedback = new Feedback(App, Journal);

@@ -53,7 +53,7 @@ public partial class MicNotice : UserControl
         var changed = motion.Set(state, MicMark.Now);
 
         var barText = bar && (!hasProblems || mic is { Heard: true })
-            ? state.Kind == MicMarkKind.Synced ? Speech.Of("Микрофон включён", "The microphone is on") : MicText.InBar(mic)
+            ? state.Kind == MicMarkKind.Synced ? Speech.Text("mic.the-microphone-is-on") : MicText.InBar(mic)
             : null;
         Show(compactMark!, barText != null);
         Show(this, panel && state.Kind != MicMarkKind.None);
@@ -78,11 +78,11 @@ public partial class MicNotice : UserControl
         TitleText.FontWeight = plain ? FontWeights.Medium : FontWeights.SemiBold;
         TitleText.Text = kind switch
         {
-            MicMarkKind.Check => Speech.Of($"Проверка кнопки · {check!.Step} из {check.Steps}", $"Button check · {check!.Step} of {check.Steps}"),
-            MicMarkKind.Unknown => Speech.Of("Состояние микрофона неизвестно", "The microphone state is unknown"),
-            MicMarkKind.Synced => Speech.Of("Микрофон включён", "The microphone is on"),
+            MicMarkKind.Check => Speech.Text("mic.button-check-of", check!.Step, check.Steps),
+            MicMarkKind.Unknown => Speech.Text("mic.the-microphone-state-is-unknown"),
+            MicMarkKind.Synced => Speech.Text("mic.the-microphone-is-on"),
             MicMarkKind.Success or MicMarkKind.NoSignal => MicText.OutcomeTitle(outcome!),
-            _ when asking => Speech.Of("Значок и микрофон разошлись", "The icon and the microphone disagree"),
+            _ when asking => Speech.Text("mic.the-icon-and-the-microphone"),
             _ => MicText.Doubt(mic) ?? "",
         };
         BodyText.Text = running ? MicText.Step(check!) : asking ? MicText.Ask(mic) : outcome != null ? MicText.Outcome(outcome) : "";

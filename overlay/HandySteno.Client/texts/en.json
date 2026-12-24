@@ -1,0 +1,15 @@
+{
+  "channel.some-program-files-are-missing": "Some program files are missing. Install the program again.",
+  "channel.the-libraries-are-missing-run": "The libraries are missing. Run {0}",
+  "channel.there-is-no-core-folder": "There is no core folder next to the program. Reinstall the program.",
+  "client.busy-daisy-is-getting-ready": "Busy Daisy is getting ready to update.",
+  "client.no-text-yet": "No text yet",
+  "client.processing-has-stopped-restart": "Processing has stopped. Restart the program.",
+  "client.recording": "Recording",
+  "client.the-recording-is-unavailable": "The recording is unavailable",
+  "client.the-recording-window-is-already": "The recording window is already closed.",
+  "client.this-command-works": "This command works in the main recording window.",
+  "setup.the-preparation-stopped-unexpectedly-try": "The preparation stopped unexpectedly. Try again.",
+  "support.another-copy-of-busy-daisy": "Another copy of Busy Daisy is running from this folder. Close it and try again.",
+  "support.busy-daisy-did-not-close": "Busy Daisy did not close in time. Try updating by hand."
+}

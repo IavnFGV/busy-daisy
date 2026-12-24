@@ -12,12 +12,12 @@ public sealed record GardenMark(double X, int Level, int? Speaker, IReadOnlyList
     public double Start => Pieces[0].StartS;
     public string Label => Speaker switch
     {
-        null when Pieces.All(p => p.Speaker != null && p.Speaker == Pieces[0].Speaker) => Speech.Of($"Похоже: {Name(Pieces[0].Speaker!.Value)}", $"Probably {Name(Pieces[0].Speaker!.Value)}"),
-        null => Speech.Of("Не понятно, кто говорит", "Not clear who speaks"),
+        null when Pieces.All(p => p.Speaker != null && p.Speaker == Pieces[0].Speaker) => Speech.Text("garden.probably", Name(Pieces[0].Speaker!.Value)),
+        null => Speech.Text("garden.not-clear-who-speaks"),
         { } speaker => Name(speaker),
     };
 
-    private static string Name(int speaker) => speaker == 0 ? Speech.Of("Я", "Me") : Speech.Of($"Собеседник {speaker}", $"Speaker {speaker}");
+    private static string Name(int speaker) => speaker == 0 ? Speech.Text("common.me") : Speech.Text("garden.speaker", speaker);
 
     /// <summary>The same sign as it looks for another piece: before a change, for example.</summary>
     public GardenMark As(WorkSpeakerPiece piece) => this with { Speaker = piece.SureVoice, Level = piece.SureVoice == null ? 0 : 1 };

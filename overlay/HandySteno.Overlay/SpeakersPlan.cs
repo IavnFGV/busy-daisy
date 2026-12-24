@@ -35,12 +35,12 @@ internal static class SpeakersPlan
         var lines = new List<SpeakerLine>();
         // The microphone is always the user; in a recording from a file number 0 is the one marked «Это я».
         var me = rows.Where(row => row.Mine || row.Part.Speaker == 0).ToArray();
-        if (me.Length > 0) lines.Add(Line(0, speakers.FirstOrDefault(s => s.Id == 0)?.Name ?? Speech.Of("Я", "Me"), true, me));
+        if (me.Length > 0) lines.Add(Line(0, speakers.FirstOrDefault(s => s.Id == 0)?.Name ?? Speech.Text("common.me"), true, me));
         lines.AddRange(speakers.Where(s => s.Id != 0)
             .Select(s => Line(s.Id, s.Name, false, rows.Where(row => !row.Mine && row.Part.Speaker == s.Id)))
             .OrderByDescending(line => line.Share));
         var nobody = rows.Where(row => !row.Mine && row.Part.Speaker == null).ToArray();
-        if (nobody.Length > 0) lines.Add(Line(null, Speech.Of("Не понятно, кто", "Not clear who"), false, nobody));
+        if (nobody.Length > 0) lines.Add(Line(null, Speech.Text("speakers.not-clear-who"), false, nobody));
         return lines;
     }
 }

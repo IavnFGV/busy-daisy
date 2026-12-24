@@ -52,11 +52,11 @@ internal static class PlayerPlan
 
     public static readonly double[] Speeds = [1, 1.25, 1.5, 2];
 
-    public static string Recording => Speech.Of("Во время записи звук не играет, чтобы он не попал в запись.", "The sound does not play while recording, so that it does not get into the recording.");
-    public static string Elsewhere => Speech.Of("Звук этой записи хранится на другом компьютере.", "The sound of this recording is on another computer.");
-    public static string Removed => Speech.Of("Звук удалён по сроку хранения. Текст и время остались.", "The sound was deleted when its time ran out. The text and the times stay.");
-    public static string NoSound => Speech.Of("Звука у этой записи нет. Текст и время остались.", "This recording has no sound. The text and the times stay.");
-    public static string WindowsCannot => Speech.Of("Windows не может проиграть этот файл. Текст и время остаются.", "Windows cannot play this file. The text and the times stay.");
+    public static string Recording => Speech.Text("player.the-sound-does-not-play");
+    public static string Elsewhere => Speech.Text("player.the-sound-of-this-recording");
+    public static string Removed => Speech.Text("player.the-sound-was-deleted-when");
+    public static string NoSound => Speech.Text("player.this-recording-has-no-sound");
+    public static string WindowsCannot => Speech.Text("player.windows-cannot-play-this-file");
 
     public static PlayerChoice Choose(PlayerFacts facts)
     {
@@ -110,17 +110,8 @@ internal static class PlayerPlan
     internal static bool HasSingleSpeaker(IReadOnlyList<FeedRow> rows) =>
         rows.Count > 0 && rows.All(row => row.Part.Speaker == rows[0].Part.Speaker);
 
-    internal static string SpeakerMenuTitle(int count)
-    {
-        if (count == 1) return Speech.Of("Только эта реплика", "Only this phrase");
-        var noun = count % 100 is >= 11 and <= 14 ? Speech.Of("реплик", "phrases") : (count % 10) switch
-        {
-            1 => Speech.Of("реплика", "phrase"),
-            2 or 3 or 4 => Speech.Of("реплики", "phrases"),
-            _ => Speech.Of("реплик", "phrases"),
-        };
-        return Speech.Of($"Эти {count} {noun}", $"These {count} {noun}");
-    }
+    internal static string SpeakerMenuTitle(int count) =>
+        count == 1 ? Speech.Text("player.only-this-phrase") : Speech.Many("player.these", count);
 
     public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
         .Where(row => row.Utterance >= 0)

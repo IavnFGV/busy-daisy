@@ -6,6 +6,9 @@
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <!-- The reader of dictionaries: Busy Garden gives it to every library as a source. -->
+    <Compile Include="..\..\busy-garden\src\Shared\Tongue.cs" Link="Tongue.cs" />
+    <EmbeddedResource Include="texts\*.json" LogicalName="texts/%(Filename)%(Extension)" />
     <ProjectReference Include="..\..\busy-garden\src\BusyGarden.Support\BusyGarden.Support.csproj" />
   </ItemGroup>
 </Project>

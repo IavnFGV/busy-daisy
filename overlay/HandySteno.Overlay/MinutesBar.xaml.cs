@@ -37,8 +37,8 @@ public partial class MinutesBar : UserControl
 
     internal void ShowMeetingButton(bool visible)
     {
-        OpenButton.Content = Speech.Of("Показать протокол", "Show the minutes");
-        OpenButton.ToolTip = Speech.Of("Показать протокол встречи", "Show the minutes of the meeting");
+        OpenButton.Content = Speech.Text("minutes.show-the-minutes");
+        OpenButton.ToolTip = Speech.Text("minutes.show-the-minutes-of-the-meeting");
         OpenButton.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -66,12 +66,12 @@ public partial class MinutesBar : UserControl
     {
         var status = Working;
         var name = client.MinutesModels.FirstOrDefault(model => model.Id == status?.Provider)?.Name ?? status?.Provider ?? "";
-        NameText.Text = status == null ? Speech.Of("Протокол", "Minutes") : Speech.Of($"Протокол: {name}", $"Minutes: {name}");
+        NameText.Text = status == null ? Speech.Text("common.minutes") : Speech.Text("minutes.minutes", name);
         // Where the minutes are not in view, their number tells more than the time of the last change.
         StateText.Text = opening != null && client.MinuteItems.Count > 0 && status?.State is null or "waiting" or "done"
             ? MinutesText.Count(client.MinuteItems.Count) : MinutesText.State(status);
         // A saved call opens with nobody working on it. Its minutes are there all the same.
-        if (status == null && !client.Busy && opening == null) StateText.Text = client.MinuteItems.Count > 0 ? Speech.Of("Собран раньше", "Written earlier") : Speech.Of("Не собран", "Not written");
+        if (status == null && !client.Busy && opening == null) StateText.Text = client.MinuteItems.Count > 0 ? Speech.Text("minutes.written-earlier") : Speech.Text("minutes.not-written");
         RouteText.Visibility = status == null ? Visibility.Collapsed : Visibility.Visible;
         var trouble = status?.State is "failed" or "retrying";
         // What is wrong matters more here: nothing is being sent anyway.
@@ -102,11 +102,11 @@ public partial class MinutesBar : UserControl
         if (findSpeakers == null) ShowActions();
         else
         {
-            BeginPage(Speech.Of("Собеседники ещё не разобраны", "The speakers are not told apart yet"));
-            AddNote(Speech.Of("Программа пока не знает, кто что сказал. В протоколе не будет видно, кто задал вопрос и кто взял поручение.", "The program does not know yet who said what. The minutes will not show who asked a question and who took a task."));
-            AddAction(Speech.Of("Разобрать, кто говорит", "Work out who speaks"), () => Do(findSpeakers), primary: true);
-            AddNote(Speech.Of("Когда разбор закончится, снова выберите «Составить протокол».", "When it is done, choose “Write minutes” again."));
-            AddAction(Speech.Of("Составить без этого", "Write without it"), ShowActions);
+            BeginPage(Speech.Text("minutes.the-speakers-are-not-told"));
+            AddNote(Speech.Text("minutes.the-program-does-not-know"));
+            AddAction(Speech.Text("common.work-out-who-speaks"), () => Do(findSpeakers), primary: true);
+            AddNote(Speech.Text("minutes.when-it-is-done-choose"));
+            AddAction(Speech.Text("minutes.write-without-it"), ShowActions);
         }
         Choices.IsOpen = true;
     }
@@ -126,8 +126,8 @@ public partial class MinutesBar : UserControl
     private void ShowActions()
     {
         var status = Working;
-        BeginPage(Speech.Of("Кто ведёт протокол", "Who writes the minutes"));
-        AddChoice(Speech.Of("Никто", "Nobody"), Speech.Of("Текст никуда не уходит", "The text goes nowhere"), status == null, () => Do(client.StopMinutesAsync));
+        BeginPage(Speech.Text("minutes.who-writes-the-minutes"));
+        AddChoice(Speech.Text("minutes.nobody"), Speech.Text("minutes.the-text-goes-nowhere"), status == null, () => Do(client.StopMinutesAsync));
         foreach (var model in client.MinutesModels)
         {
             var current = status?.Provider == model.Id;
@@ -138,45 +138,45 @@ public partial class MinutesBar : UserControl
         }
         if (status == null) return;
         AddLine();
-        if (status.Error != null) AddNote(status.Error.Message + Speech.Of(" Запись и расшифровка идут дальше.", " Recording and transcribing go on."), "Warning");
+        if (status.Error != null) AddNote(status.Error.Message + Speech.Text("minutes.recording-and-transcribing-go-on"), "Warning");
         if (status.State == "paused")
-            AddAction(Speech.Of("Продолжить", "Resume"), () => { if (status.Held > 0) AskAboutPause(status); else Do(() => client.ResumeMinutesAsync(false)); });
+            AddAction(Speech.Text("common.resume"), () => { if (status.Held > 0) AskAboutPause(status); else Do(() => client.ResumeMinutesAsync(false)); });
         else
         {
-            AddAction(client.Busy ? Speech.Of("Обновить сейчас", "Update now") : Speech.Of("Собрать заново", "Write again"), () => Do(client.UpdateMinutesAsync),
+            AddAction(client.Busy ? Speech.Text("minutes.update-now") : Speech.Text("minutes.write-again"), () => Do(client.UpdateMinutesAsync),
                 enabled: status.State is not ("updating" or "finishing" or "later"));
-            if (client.Busy) AddAction(Speech.Of("Пауза", "Pause"), () => Do(client.PauseMinutesAsync));
-            else if (status.State is not "done") AddAction(Speech.Of("Остановить", "Stop"), () => Do(client.StopMinutesAsync));
+            if (client.Busy) AddAction(Speech.Text("common.pause"), () => Do(client.PauseMinutesAsync));
+            else if (status.State is not "done") AddAction(Speech.Text("common.stop"), () => Do(client.StopMinutesAsync));
             if (status.Held > 0)
             {
                 AddNote(MinutesText.Held(status.Held));
-                AddAction(status.Cloud ? Speech.Of("Отправить и это", "Send this too") : Speech.Of("Учесть и это", "Include this too"), () => Do(() => client.ResumeMinutesAsync(true)));
+                AddAction(status.Cloud ? Speech.Text("minutes.send-this-too") : Speech.Text("minutes.include-this-too"), () => Do(() => client.ResumeMinutesAsync(true)));
             }
         }
         AddNote(MinutesText.Usage(status.Usage, status.Provider == "codex"));
-        if (client.MinutesOptions != null) AddAction(Speech.Of("Ещё", "More"), ShowMore);
+        if (client.MinutesOptions != null) AddAction(Speech.Text("common.more"), ShowMore);
     }
 
     private void ShowMore()
     {
         if (client.MinutesOptions is not { } options) return;
-        BeginPage(Speech.Of("Как вести протокол", "How to write the minutes"));
-        AddNote(Speech.Of("Действует сразу и на следующие звонки.", "Works at once and for the next calls."));
+        BeginPage(Speech.Text("minutes.how-to-write-the-minutes"));
+        AddNote(Speech.Text("minutes.works-at-once"));
         foreach (var (seconds, name) in MinutesText.Paces)
-            AddChoice(name, seconds == 120 ? Speech.Of("Обычно", "Usual") : seconds < 120 ? Speech.Of("Свежее, но запросов больше", "Fresher, but more requests") : Speech.Of("Запросов меньше", "Fewer requests"),
+            AddChoice(name, seconds == 120 ? Speech.Text("minutes.usual") : seconds < 120 ? Speech.Text("minutes.fresher-but-more-requests") : Speech.Text("minutes.fewer-requests"),
                 options.EveryS == seconds, () => Do(() => client.TuneMinutesAsync(everyS: seconds)));
         AddLine();
         foreach (var (id, name) in MinutesText.Details)
             AddChoice(name, id switch
             {
-                "short" => Speech.Of("Темы, решения, поручения и важные вопросы", "Topics, decisions, tasks and important questions"),
-                "full" => Speech.Of("И мелкие вопросы, с причинами и цифрами", "Small questions too, with reasons and figures"),
-                _ => Speech.Of("Все вопросы, решения и поручения", "All questions, decisions and tasks"),
+                "short" => Speech.Text("minutes.topics-decisions-tasks-and-important"),
+                "full" => Speech.Text("minutes.small-questions-too-with-reasons"),
+                _ => Speech.Text("minutes.all-questions-decisions-and-tasks"),
             }, options.Detail == id, () => Do(() => client.TuneMinutesAsync(detail: id)));
         AddLine();
         AddNote(MinutesText.Month(options), options.SpentUsd == null ? "Warning" : "Muted");
-        AddAction(Speech.Of("Потолок расходов", "Spending limit"), () => { CloseMenu(); Connect?.Invoke(Toggle); });
-        AddAction(Speech.Of("Назад", "Back"), ShowActions);
+        AddAction(Speech.Text("minutes.spending-limit"), () => { CloseMenu(); Connect?.Invoke(Toggle); });
+        AddAction(Speech.Text("minutes.back"), ShowActions);
     }
 
     private void AddLine()
@@ -195,28 +195,28 @@ public partial class MinutesBar : UserControl
             TurnOn(model, earlier: true, call);
             return;
         }
-        BeginPage(Speech.Of($"Отправлять текст {MinutesText.To(model.Id, model.Name)}?", $"Send the text {MinutesText.To(model.Id, model.Name)}?"));
-        AddNote(model.Codex ? Speech.Of("Текст уйдёт одним заданием, когда звонок закончится. Звук и имена, которые вы вписали, остаются на компьютере.", "The text will be sent once, when the call ends. The sound and the names you entered stay on the computer.")
-            : Speech.Of($"Текст этого звонка будет уходить на {model.Address}. Звук и имена, которые вы вписали, остаются на компьютере.", $"The text of this call will be sent to {model.Address}. The sound and the names you entered stay on the computer."));
+        BeginPage(Speech.Text("minutes.send-the-text", MinutesText.To(model.Id, model.Name)));
+        AddNote(model.Codex ? Speech.Text("minutes.the-text-will-be-sent")
+            : Speech.Text("minutes.the-text-of-this-call", model.Address));
         AddNote(MinutesText.Warning(model), "Warning");
-        if (client.Feed.Count == 0) AddAction(Speech.Of("Разрешить на этот звонок", "Allow for this call"), () => TurnOn(model, earlier: true, call), primary: true);
+        if (client.Feed.Count == 0) AddAction(Speech.Text("minutes.allow-for-this-call"), () => TurnOn(model, earlier: true, call), primary: true);
         else if (client.Busy)
         {
-            if (client.MinuteItems.Count > 0) AddNote(Speech.Of("Уже собранный протокол модель получит в любом случае.", "The model will get the minutes written so far in any case."));
-            AddAction(Speech.Of("Только новые реплики", "Only new phrases"), () => TurnOn(model, earlier: false, call), primary: true);
-            AddAction(Speech.Of("Весь звонок, с самого начала", "The whole call from the beginning"), () => TurnOn(model, earlier: true, call));
+            if (client.MinuteItems.Count > 0) AddNote(Speech.Text("minutes.the-model-will-get"));
+            AddAction(Speech.Text("minutes.only-new-phrases"), () => TurnOn(model, earlier: false, call), primary: true);
+            AddAction(Speech.Text("minutes.the-whole-call"), () => TurnOn(model, earlier: true, call));
         }
-        else AddAction(Speech.Of("Отправить весь разговор", "Send the whole conversation"), () => TurnOn(model, earlier: true, call), primary: true);
-        AddAction(Speech.Of("Назад", "Back"), ShowActions);
+        else AddAction(Speech.Text("minutes.send-the-whole-conversation"), () => TurnOn(model, earlier: true, call), primary: true);
+        AddAction(Speech.Text("minutes.back"), ShowActions);
     }
 
     private void AskAboutPause(MinutesStatus status)
     {
-        BeginPage(status.Cloud ? Speech.Of("Отправить сказанное на паузе?", "Send what was said during the pause?") : Speech.Of("Учесть сказанное на паузе?", "Include what was said during the pause?"));
+        BeginPage(status.Cloud ? Speech.Text("minutes.send-what-was-said-during") : Speech.Text("minutes.include-what-was-said-during"));
         AddNote(MinutesText.Held(status.Held));
-        AddAction(Speech.Of("Только новые реплики", "Only new phrases"), () => Do(() => client.ResumeMinutesAsync(false)), primary: true);
-        AddAction(status.Cloud ? Speech.Of("Отправить и продолжить", "Send and resume") : Speech.Of("Учесть и продолжить", "Include and resume"), () => Do(() => client.ResumeMinutesAsync(true)));
-        AddAction(Speech.Of("Назад", "Back"), ShowActions);
+        AddAction(Speech.Text("minutes.only-new-phrases"), () => Do(() => client.ResumeMinutesAsync(false)), primary: true);
+        AddAction(status.Cloud ? Speech.Text("minutes.send-and-resume") : Speech.Text("minutes.include-and-resume"), () => Do(() => client.ResumeMinutesAsync(true)));
+        AddAction(Speech.Text("minutes.back"), ShowActions);
     }
 
     private void TurnOn(MinutesModel model, bool earlier, string? call) => Do(async () =>
@@ -249,7 +249,7 @@ public partial class MinutesBar : UserControl
         content.Children.Add(check);
         content.Children.Add(words);
         var button = new Button { Content = content, HorizontalContentAlignment = HorizontalAlignment.Stretch };
-        AutomationProperties.SetName(button, $"{name}. {hint}" + (current ? Speech.Of(". Выбрано", ". Selected") : ""));
+        AutomationProperties.SetName(button, $"{name}. {hint}" + (current ? Speech.Text("minutes.selected") : ""));
         button.Click += (_, _) => action();
         MenuItems.Children.Add(button);
     }

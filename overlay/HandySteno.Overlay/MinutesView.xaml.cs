@@ -71,13 +71,13 @@ public partial class MinutesView : UserControl
         Empty.Visibility = client.MinuteItems.Count == 0 ? Visibility.Visible : Visibility.Collapsed;
         (EmptyTitle.Text, EmptyText.Text) = client.Minutes switch
         {
-            { State: "later" } => (Speech.Of("Протокол будет после звонка", "The minutes come after the call"), Speech.Of("Модель прочитает весь разговор сразу, когда запись закончится.", "The model will read the whole conversation at once when the recording ends.")),
-            { On: true } when live => (Speech.Of("Пунктов пока нет", "No items yet"), Speech.Of("Первые появятся через пару минут разговора: вопросы, поручения и решения.", "The first ones will appear after a couple of minutes: questions, tasks and decisions.")),
-            { State: "finishing" or "updating" or "waiting" } => (Speech.Of("Собираем протокол", "Writing the minutes"), Speech.Of("Модель читает разговор. Остановить можно внизу окна.", "The model is reading the conversation. You can stop it at the bottom of the window.")),
-            { State: "done" } => (Speech.Of("Пунктов нет", "No items"), Speech.Of("Вопросов, поручений и решений в разговоре не нашлось.", "There were no questions, tasks or decisions in the conversation.")),
-            { On: true } => (Speech.Of("Пунктов пока нет", "No items yet"), Speech.Of("Протокол остановился. Почему, написано внизу окна.", "The minutes have stopped. The reason is at the bottom of the window.")),
-            _ when live => (Speech.Of("Протокол не ведётся", "No minutes are being written"), Speech.Of("Его можно включить в любой момент, внизу окна.", "You can turn them on at any moment, at the bottom of the window.")),
-            _ => (Speech.Of("Протокола нет", "There are no minutes"), Speech.Of("Его можно собрать и сейчас: нажмите внизу на «Протокол» и выберите, кто его составит.", "You can still write them: press “Minutes” at the bottom and choose who writes them.")),
+            { State: "later" } => (Speech.Text("minutes.the-minutes-come-after"), Speech.Text("minutes.the-model-will-read")),
+            { On: true } when live => (Speech.Text("minutes.no-items-yet"), Speech.Text("minutes.the-first-ones-will-appear")),
+            { State: "finishing" or "updating" or "waiting" } => (Speech.Text("minutes.writing-the-minutes"), Speech.Text("minutes.the-model-is-reading")),
+            { State: "done" } => (Speech.Text("minutes.no-items"), Speech.Text("minutes.there-were-no-questions-tasks")),
+            { On: true } => (Speech.Text("minutes.no-items-yet"), Speech.Text("minutes.the-minutes-have-stopped")),
+            _ when live => (Speech.Text("minutes.no-minutes-are-being-written"), Speech.Text("minutes.you-can-turn-them")),
+            _ => (Speech.Text("minutes.there-are-no-minutes"), Speech.Text("minutes.you-can-still-write-them")),
         };
         var collecting = !live && client.MinuteItems.Count == 0 && client.Minutes?.State is "finishing" or "updating" or "waiting";
         WorkingSign.Visibility = collecting ? Visibility.Visible : Visibility.Collapsed;
@@ -118,7 +118,7 @@ public partial class MinutesView : UserControl
         var line = new Border { Height = 1, Margin = new Thickness(10, 24, 10, 18) };
         line.SetResourceReference(BackgroundProperty, "Line");
         Items.Children.Add(line);
-        Items.Children.Add(new TextBlock { Text = Speech.Of("Кто что делает", "Who does what"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 4) }.Sized("SectionSize"));
+        Items.Children.Add(new TextBlock { Text = Speech.Text("minutes.who-does-what"), FontWeight = FontWeights.SemiBold, Margin = new Thickness(10, 0, 0, 4) }.Sized("SectionSize"));
         foreach (var item in tasks) Items.Children.Add(Row(item, alone: false));
     }
 
@@ -154,7 +154,7 @@ public partial class MinutesView : UserControl
     {
         var row = new DockPanel { Margin = new Thickness(0, 0, 0, 2) };
         var dots = new Path { Data = Geometry.Parse("M0,0 h0.01 M6,0 h0.01 M12,0 h0.01"), StrokeThickness = 3 };
-        var more = Small(dots, item.Id + " edit", Speech.Of("Изменить или удалить", "Edit or delete"), Speech.Of($"Изменить: {item.Text}", $"Edit: {item.Text}"));
+        var more = Small(dots, item.Id + " edit", Speech.Text("minutes.edit-or-delete"), Speech.Text("minutes.edit", item.Text));
         more.Click += (_, _) => Edit(item, more);
         row.Children.Add(more);
 
@@ -171,10 +171,10 @@ public partial class MinutesView : UserControl
         {
             Content = flow && item.Kind != "topic" ? Step(item, text) : item.Kind == "action" && drawn!.Value.Roomy ? Line(item, text) : Block(item, text),
             Tag = item.Id, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(10, 7, 10, 7),
-            ToolTip = Speech.Of("Показать в разговоре", "Show in the conversation"),
+            ToolTip = Speech.Text("minutes.show-in-the-conversation"),
         };
         if (item.Id == chosen) jump.SetResourceReference(BackgroundProperty, "Tint");
-        AutomationProperties.SetName(jump, item.Text + (item.Open ? Speech.Of(", ответа пока нет", ", no answer yet") : ""));
+        AutomationProperties.SetName(jump, item.Text + (item.Open ? Speech.Text("minutes.no-answer-yet") : ""));
         jump.Click += (_, _) => Choose(item);
         row.Children.Add(jump);
         return row;
@@ -206,10 +206,10 @@ public partial class MinutesView : UserControl
         var line = new Grid();
         foreach (var width in new[] { new GridLength(1, GridUnitType.Star), new GridLength(134), new GridLength(112) })
             line.ColumnDefinitions.Add(new ColumnDefinition { Width = width });
-        var who = new TextBlock { Text = item.Owner?.Label ?? Speech.Of("Не назначен", "Nobody yet") };
+        var who = new TextBlock { Text = item.Owner?.Label ?? Speech.Text("minutes.nobody-yet") };
         if (item.Owner != null) who.FontWeight = FontWeights.SemiBold;
         who.SetResourceReference(TextBlock.ForegroundProperty, SpeakerBrush.Key(item.Owner?.Speaker));
-        var due = new TextBlock { Text = item.Cancelled != null ? Speech.Of("отменено", "cancelled") : item.Due ?? Speech.Of("без срока", "no due date") };
+        var due = new TextBlock { Text = item.Cancelled != null ? Speech.Text("minutes.cancelled-small") : item.Due ?? Speech.Text("minutes.no-due-date-small") };
         due.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         line.Children.Add(text);
         foreach (var (cell, column) in new[] { (who, 1), (due, 2) })
@@ -282,19 +282,19 @@ public partial class MinutesView : UserControl
         words.Children.Add(text);
         var under = new TextBlock { LineHeight = 18, TextWrapping = TextWrapping.Wrap }.Sized("NoteSize");
         under.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
-        if (item.Kind == "question") under.Inlines.Add(new Run(item.Answer?.Text ?? Speech.Of("Ответа пока нет", "No answer yet")));
+        if (item.Kind == "question") under.Inlines.Add(new Run(item.Answer?.Text ?? Speech.Text("minutes.no-answer-yet-title")));
         if (item.Kind == "action")
         {
-            var who = new Run(item.Owner?.Label ?? Speech.Of("Никто не назначен", "Nobody is assigned"));
+            var who = new Run(item.Owner?.Label ?? Speech.Text("minutes.nobody-is-assigned"));
             if (item.Owner != null)
             {
                 who.FontWeight = FontWeights.SemiBold;
                 who.SetResourceReference(TextElement.ForegroundProperty, SpeakerBrush.Key(item.Owner.Speaker));
             }
             under.Inlines.Add(who);
-            under.Inlines.Add(new Run(Speech.Of($", {(item.Due == null ? "без срока" : $"срок: {item.Due}")}", $", {(item.Due == null ? "no due date" : $"due: {item.Due}")}")));
+            under.Inlines.Add(new Run((item.Due == null ? Speech.Text("minutes.no-due-date") : Speech.Text("minutes.due", item.Due))));
         }
-        if (item.Cancelled != null) under.Inlines.Add(new Run(under.Inlines.Count > 0 ? Speech.Of(", отменено", ", cancelled") : Speech.Of("Отменили позже в разговоре", "Cancelled later in the conversation")));
+        if (item.Cancelled != null) under.Inlines.Add(new Run(under.Inlines.Count > 0 ? Speech.Text("minutes.cancelled-after") : Speech.Text("minutes.cancelled-later-in-the-conversation")));
         if (under.Inlines.Count > 0) words.Children.Add(under);
         content.Children.Add(words);
         return content;
@@ -314,11 +314,11 @@ public partial class MinutesView : UserControl
             if (speaker != null) who.SetResourceReference(TextElement.ForegroundProperty, SpeakerBrush.Key(speaker));
             note.Inlines.Add(who);
         }
-        else if (action) note.Inlines.Add(new Run(Speech.Of("Никто не назначен", "Nobody is assigned")));
+        else if (action) note.Inlines.Add(new Run(Speech.Text("minutes.nobody-is-assigned")));
         var rest = new List<string>();
-        if (item.Due != null) rest.Add(Speech.Of($"срок: {item.Due}", $"due: {item.Due}"));
+        if (item.Due != null) rest.Add(Speech.Text("minutes.due-small", item.Due));
         if (client.FindRow(item.Utterance, item.Offset) is { } row) rest.Add(CallTime.Format(row.Part.Start));
-        if (item.Cancelled != null) rest.Add(Speech.Of("отменено", "cancelled"));
+        if (item.Cancelled != null) rest.Add(Speech.Text("minutes.cancelled-small"));
         foreach (var part in rest) note.Inlines.Add(new Run((note.Inlines.Count > 0 ? ", " : "") + part));
         return note;
     }
@@ -328,19 +328,19 @@ public partial class MinutesView : UserControl
     private void Edit(MinuteItem item, Button from)
     {
         Fields.Children.Clear();
-        var text = Field(Speech.Of("Текст", "Text"), item.Text, 500);
-        var answer = item.Kind == "question" ? Field(Speech.Of("Ответ", "Answer"), item.Answer?.Text ?? "", 500) : null;
+        var text = Field(Speech.Text("common.text"), item.Text, 500);
+        var answer = item.Kind == "question" ? Field(Speech.Text("minutes.answer"), item.Answer?.Text ?? "", 500) : null;
         ComboBox? owner = null;
         TextBox? due = null;
         if (item.Kind == "action")
         {
             owner = new ComboBox();
             FillPeople(owner, item.Owner);
-            Label(Speech.Of("Кто делает", "Who does it"), owner);
-            due = Field(Speech.Of("Срок", "Due"), item.Due ?? "", 100);
+            Label(Speech.Text("minutes.who-does-it"), owner);
+            due = Field(Speech.Text("minutes.due-title"), item.Due ?? "", 100);
         }
         var before = owner?.SelectedItem;
-        var save = new Button { Content = Speech.Of("Сохранить", "Save"), Style = (Style)FindResource("Primary"), Margin = new Thickness(0, 14, 0, 0) };
+        var save = new Button { Content = Speech.Text("common.save"), Style = (Style)FindResource("Primary"), Margin = new Thickness(0, 14, 0, 0) };
         text.TextChanged += (_, _) => save.IsEnabled = text.Text.Trim() != "";
         save.Click += (_, _) =>
         {
@@ -355,9 +355,9 @@ public partial class MinutesView : UserControl
         Fields.Children.Add(save);
         var actions = new WrapPanel { Margin = new Thickness(-10, 4, 0, 0) };
         if (item.Kind is "decision" or "action")
-            actions.Children.Add(Quiet(item.Cancelled == null ? Speech.Of("Пометить отменённым", "Mark as cancelled") : Speech.Of("Снова действует", "Valid again"),
+            actions.Children.Add(Quiet(item.Cancelled == null ? Speech.Text("minutes.mark-as-cancelled") : Speech.Text("minutes.valid-again"),
                 () => Send(item, new() { ["cancelled"] = item.Cancelled == null })));
-        actions.Children.Add(Quiet(Speech.Of("Удалить", "Delete"), () => Delete(item)));
+        actions.Children.Add(Quiet(Speech.Text("common.delete"), () => Delete(item)));
         Fields.Children.Add(actions);
         // The list may be drawn again while this is open, so it is tied to a place and not to the button.
         Editor.PlacementTarget = this;
@@ -369,8 +369,8 @@ public partial class MinutesView : UserControl
     private void FillPeople(ComboBox box, MinuteOwner? owner)
     {
         // The core finds people by what they have said, so only those who spoke are offered.
-        var people = new List<Person> { new(null, Speech.Of("Никто не назначен", "Nobody is assigned")) };
-        if (client.Feed.Any(row => row.Mine)) people.Add(new("me", Speech.Of("Я", "Me")));
+        var people = new List<Person> { new(null, Speech.Text("minutes.nobody-is-assigned")) };
+        if (client.Feed.Any(row => row.Mine)) people.Add(new("me", Speech.Text("common.me")));
         people.AddRange(client.Speakers.Where(speaker => speaker.Count > 0).Select(speaker => new Person(speaker.Id, speaker.Name)));
         var now = owner == null ? 0 : people.FindIndex(person => person.Name == owner.Label);
         if (now < 0)

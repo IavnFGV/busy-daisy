@@ -70,9 +70,9 @@
         <StackPanel>
             <DockPanel>
                 <Button x:Name="VideoButton" DockPanel.Dock="Right" Click="OpenVideo" FontSize="{DynamicResource NoteSize}" Padding="0"
-                        Visibility="Collapsed" ToolTip="{garden:Say 'Открыть видео', 'Open the video'}" AutomationProperties.Name="{garden:Say 'Видео', 'Video'}">
+                        Visibility="Collapsed" ToolTip="{garden:Text player.open-the-video}" AutomationProperties.Name="{garden:Text common.video}">
                     <Grid>
-                        <TextBlock x:Name="VideoText" Text="{garden:Say 'Видео', 'Video'}" Margin="10,0" VerticalAlignment="Center"/>
+                        <TextBlock x:Name="VideoText" Text="{garden:Text common.video}" Margin="10,0" VerticalAlignment="Center"/>
                         <Border x:Name="VideoPreview" Width="58" Height="32" CornerRadius="8" Visibility="Collapsed"
                                 Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1">
                             <Grid>
@@ -93,7 +93,7 @@
                 </Button>
                 <DockPanel x:Name="Controls" LastChildFill="False">
                     <Button x:Name="PlayButton" DockPanel.Dock="Left" Click="Toggle" Height="44" Padding="0,0,6,0" FontSize="{DynamicResource NoteSize}"
-                            HorizontalContentAlignment="Left" ToolTip="{garden:Say 'Пробел', 'Space'}">
+                            HorizontalContentAlignment="Left" ToolTip="{garden:Text common.space}">
                         <StackPanel Orientation="Horizontal">
                             <local:PlayGlyph x:Name="Glyph" Width="44" Height="44" Margin="0,0,2,0"/>
                             <TextBlock x:Name="PlayText" Width="54" VerticalAlignment="Center"/>
@@ -114,18 +114,18 @@
                         </StackPanel>
                     </Button>
                     <TextBlock x:Name="NowText" DockPanel.Dock="Left" MinWidth="40" Margin="8,0" FontSize="{DynamicResource NoteSize}" TextAlignment="Center"
-                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{garden:Say 'Текущее время', 'Current time'}"/>
-                    <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="{DynamicResource NoteSize}" ToolTip="{garden:Say 'Скорость', 'Speed'}"/>
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{garden:Text player.current-time}"/>
+                    <Button x:Name="SpeedButton" DockPanel.Dock="Right" Click="ChangeSpeed" MinWidth="58" FontSize="{DynamicResource NoteSize}" ToolTip="{garden:Text player.speed}"/>
                     <TextBlock x:Name="TotalText" DockPanel.Dock="Right" MinWidth="40" Margin="8,0" FontSize="{DynamicResource NoteSize}" TextAlignment="Center"
-                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{garden:Say 'Длительность записи', 'Length of the recording'}"/>
+                               VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{garden:Text player.length-of-the-recording}"/>
                 </DockPanel>
             </DockPanel>
             <!-- Ground + 13 - 10 = 99: the middle of a full grass blade. -->
             <Grid Height="132">
                 <local:GardenStrip x:Name="GardenView" Focusable="True"/>
                 <Slider x:Name="Seek" Height="44" VerticalAlignment="Top" Margin="0,77,0,0"
-                        Style="{StaticResource Seek}" AutomationProperties.Name="{garden:Say 'Место записи', 'Place in the recording'}"
-                        ValueChanged="Moved" ToolTip="{garden:Say 'Стрелки: на 5 секунд', 'Arrows move 5 seconds'}"/>
+                        Style="{StaticResource Seek}" AutomationProperties.Name="{garden:Text player.place-in-the-recording}"
+                        ValueChanged="Moved" ToolTip="{garden:Text player.arrows-move-5-seconds}"/>
                 <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
             </Grid>
             <Grid Margin="13,0,13,4">
@@ -134,7 +134,7 @@
             </Grid>
             <DockPanel Margin="13,0,13,6" MinHeight="20">
                 <CheckBox x:Name="SpeakersCheck" DockPanel.Dock="Right" Margin="8,0,0,0"
-                          VerticalAlignment="Center" FontSize="{DynamicResource NoteSize}" Content="{garden:Say 'Собеседники', 'Speakers'}" IsChecked="True"
+                          VerticalAlignment="Center" FontSize="{DynamicResource NoteSize}" Content="{garden:Text common.speakers}" IsChecked="True"
                           Checked="ToggleSpeakers" Unchecked="ToggleSpeakers"/>
                 <TextBlock x:Name="Silence" VerticalAlignment="Center" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}"
                            Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>

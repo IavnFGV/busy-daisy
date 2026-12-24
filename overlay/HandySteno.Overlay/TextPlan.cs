@@ -29,28 +29,28 @@ internal static class TextPlan
     /// <summary>What came out of hearing the unclear places again.</summary>
     /// <param name="before">How many there were.</param>
     public static string Heard(int before, int now) => before > now
-        ? Speech.Of($"Распознали ещё {Places(before - now)}.", $"{Places(before - now)} more recognized.") + (now > 0 ? Speech.Of($" Осталось: {now}.", $" Left: {now}.") : Speech.Of(" Теперь распознано всё.", " Now everything is recognized."))
-        : Speech.Of("Послушали ещё раз: слов там не разобрать.", "Listened again: no words can be made out there.");
+        ? Speech.Text("text.more-recognized", Places(before - now)) + (now > 0 ? Speech.Text("text.left", now) : Speech.Text("text.now-everything-is-recognized"))
+        : Speech.Text("text.listened-again-no-words-can");
 
     /// <summary>The words of the shown text without speakers, to tell whether another recognition gave the same.</summary>
     public static string Words(IReadOnlyList<FeedRow> feed) => string.Join("\n", feed.Where(row => row.Utterance >= 0).OrderBy(row => row.Start).Select(row => row.Part.Text));
 
     /// <summary>What came out of recognizing the whole recording again.</summary>
-    public static string HeardAll(bool same, int gaps) => same ? Speech.Of("Текст получился таким же.", "The text came out the same.")
-        : Speech.Of("Распознали заново.", "Transcribed again.") + (gaps > 0 ? Speech.Of($" Не распознано: {Places(gaps)}.", $" Not recognized: {Places(gaps)}.") : "");
+    public static string HeardAll(bool same, int gaps) => same ? Speech.Text("text.the-text-came-out")
+        : Speech.Text("text.transcribed-again") + (gaps > 0 ? Speech.Text("text.not-recognized", Places(gaps)) : "");
 
     /// <summary>What the button that exchanges the two texts offers, or null when there is one text only.</summary>
-    public static string? Other(string? kept) => kept switch { "earlier" => Speech.Of("Вернуть прежний текст", "Bring back the previous text"), "later" => Speech.Of("Вернуть новый текст", "Bring back the new text"), _ => null };
+    public static string? Other(string? kept) => kept switch { "earlier" => Speech.Text("text.bring-back-the-previous-text"), "later" => Speech.Text("text.bring-back-the-new-text"), _ => null };
 
-    public static string Places(int count) => Speech.Of($"{count} {MinutesText.Plural(count, "место", "места", "мест")}", $"{count} {(count == 1 ? "place" : "places")}");
+    public static string Places(int count) => Speech.Many("text.places", count);
 
-    public static string Seconds(double length) => Speech.Of($"{Math.Max(1, Math.Round(length))} с", $"{Math.Max(1, Math.Round(length))} s");
+    public static string Seconds(double length) => Speech.Text("common.s", Math.Max(1, Math.Round(length)));
 
     /// <summary>The title of the recording as a name Windows accepts.</summary>
     public static string FileName(string title)
     {
         var bad = Path.GetInvalidFileNameChars();
         var name = new string([.. title.Select(letter => bad.Contains(letter) ? ' ' : letter)]).Trim(' ', '.');
-        return (name.Length == 0 ? Speech.Of("Запись", "Recording") : name.Length > 120 ? name[..120].Trim() : name) + ".txt";
+        return (name.Length == 0 ? Speech.Text("common.recording") : name.Length > 120 ? name[..120].Trim() : name) + ".txt";
     }
 }

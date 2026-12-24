@@ -40,9 +40,9 @@ public sealed partial class GardenStrip
     internal bool Measured => model.Duration > 0;
     internal bool FishActive => Fish && CurrentZoom != null;
     internal double ScaleFraction(double time) => FishActive ? CurrentZoom!.Warp(time) : model.Duration > 0 ? Math.Clamp(time / model.Duration, 0, 1) : 0;
-    internal static string FrozenZoomHint => Speech.Of("Картинка замерла: щелчок — перемотка, по ромашке или вопросу — собеседник. Отпустите Ctrl — снова по шкале", "The picture is frozen: a click moves to that place, a click on a daisy or a question mark opens the speaker. Release Ctrl to follow the scale again");
+    internal static string FrozenZoomHint => Speech.Text("garden.the-picture-is-frozen");
     internal string ZoomHint => zoomFrozen ? FrozenZoomHint
-        : Speech.Of("Зажмите Ctrl, чтобы выбрать на картинке · Ctrl + колесо — крупнее или мельче", "Hold Ctrl to pick on the picture · Ctrl + wheel zooms");
+        : Speech.Text("garden.hold-ctrl-to-pick");
 
     internal void ShowZoomForShot(double center, double seconds, bool frozen = true)
     {
@@ -249,8 +249,8 @@ public sealed partial class GardenStrip
         {
             HideFrameCard();
             var menu = ContextMenus.Create(this, position: p);
-            menu.Items.Add(new MenuItem { Header = Speech.Of("Увеличение шкалы", "Scale zoom"), IsEnabled = false });
-            foreach (var (mode, title) in new[] { ("loupe", Speech.Of("Лупа над шкалой", "A magnifier above the scale")), ("fisheye", Speech.Of("Шкала раздвигается", "The scale spreads apart")) })
+            menu.Items.Add(new MenuItem { Header = Speech.Text("common.scale-zoom"), IsEnabled = false });
+            foreach (var (mode, title) in new[] { ("loupe", Speech.Text("common.a-magnifier-above-the-scale")), ("fisheye", Speech.Text("common.the-scale-spreads-apart")) })
             {
                 bool selected = Fish == (mode == "fisheye");
                 var item = new MenuItem { Header = (selected ? "✓  " : "    ") + title, IsCheckable = true, IsChecked = selected };

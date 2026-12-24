@@ -129,12 +129,12 @@ internal sealed class GardenData
         Failed = state == "failed";
         return reason switch
         {
-            "busy" => Speech.Of("Ждёт: идёт звонок", "Waiting: a call is going on"),
-            "offline" => Speech.Of("Файл в облаке — откройте его, чтобы скачать", "The file is in the cloud: open it to download"),
-            "missing" => Speech.Of("Исходного файла нет", "The original file is gone"),
-            _ when Failed && Received < Count => Speech.Of("Громкость посчитать не удалось", "Could not measure the loudness"),
-            _ when Failed => Speech.Of("Голоса разобрать не удалось", "Could not tell the voices apart"),
-            _ => Speech.Of("Отложено", "Put off")
+            "busy" => Speech.Text("garden.waiting-a-call-is-going"),
+            "offline" => Speech.Text("garden.the-file"),
+            "missing" => Speech.Text("garden.the-original-file-is-gone"),
+            _ when Failed && Received < Count => Speech.Text("garden.could-not-measure-the-loudness"),
+            _ when Failed => Speech.Text("garden.could-not-tell-the-voices"),
+            _ => Speech.Text("garden.put-off")
         };
     }
 

@@ -66,8 +66,8 @@ public partial class VideoWindow : Window
     private void Draw()
     {
         if (!IsVisible) return;
-        NameText.Text = client.Title ?? client.File?.Source?.Name ?? client.Id ?? Speech.Of("Видео", "Video");
-        Title = NameText.Text + Speech.Of(" — Ромашка", " — Busy Daisy");
+        NameText.Text = client.Title ?? client.File?.Source?.Name ?? client.Id ?? Speech.Text("common.video");
+        Title = NameText.Text + Speech.Text("video.busy-daisy");
         var media = listening.Media;
         var message = VideoPlan.Message(client.Kind, listening.Recording, !listening.Choice.Playable,
             media.Opened || listening.Blind, media.Player?.HasVideo == true);

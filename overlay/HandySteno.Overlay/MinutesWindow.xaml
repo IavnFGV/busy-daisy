@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:local="clr-namespace:HandySteno.Overlay"
         xmlns:garden="clr-namespace:BusyGarden.Wpf;assembly=BusyGarden.Wpf"
-        Title="{garden:Say 'Протокол — Ромашка', 'Minutes — Busy Daisy'}" Width="1080" Height="720" MinWidth="660" MinHeight="460"
+        Title="{garden:Text minutes.minutes-busy-daisy}" Width="1080" Height="720" MinWidth="660" MinHeight="460"
         Background="{DynamicResource Raised}" FontFamily="{DynamicResource TextFont}" FontSize="{DynamicResource TextSize}"
         Foreground="{DynamicResource Ink}" UseLayoutRounding="True" PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
@@ -19,29 +19,29 @@
                                 WindowChrome.IsHitTestVisibleInChrome="True" KeyboardNavigation.TabIndex="1">
                         <Button x:Name="LiveCallButton" MinHeight="36" Click="ShowLiveCall" Style="{StaticResource Primary}"
                                 Background="{DynamicResource Record}" Foreground="{DynamicResource Surface}"
-                                Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="{garden:Say 'Показать окно звонка', 'Show the call window'}">
+                                Padding="14,0" Margin="0,0,4,0" Visibility="Collapsed" ToolTip="{garden:Text minutes.show-the-call-window}">
                             <StackPanel Orientation="Horizontal">
                                 <Ellipse Width="8" Height="8" Fill="{DynamicResource Surface}" Margin="0,0,8,0" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="LiveCallText" VerticalAlignment="Center" Typography.NumeralAlignment="Tabular"/>
                             </StackPanel>
                         </Button>
                         <Button x:Name="MarkButton" Click="Mark" Style="{StaticResource Quiet}"/>
-                        <Button x:Name="ProjectButton" Content="{garden:Say 'Весь проект ▾', 'Whole project ▾'}" Click="ProjectMenu" Visibility="Collapsed"/>
+                        <Button x:Name="ProjectButton" Content="{garden:Text minutes.whole-project}" Click="ProjectMenu" Visibility="Collapsed"/>
                         <Button x:Name="CallsButton" Click="SwitchPage"/>
                         <!-- The same item as in the tray menu: an icon of rays and the words. -->
                         <Button x:Name="NewCallButton" Click="NewCall" Visibility="Collapsed">
                             <StackPanel Orientation="Horizontal">
                                 <garden:MenuIconView x:Name="NewCallIcon" Icon="record" Width="20" Height="20" Margin="0,0,6,0"/>
-                                <TextBlock x:Name="NewCallText" Text="{garden:Say 'Начать стенограмму', 'Start a transcript'}" VerticalAlignment="Center"/>
+                                <TextBlock x:Name="NewCallText" Text="{garden:Text common.start-a-transcript}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="OpenFileButton" Click="PickFile" Visibility="Collapsed" AutomationProperties.Name="{garden:Say 'Добавить файлы', 'Add files'}">
+                        <Button x:Name="OpenFileButton" Click="PickFile" Visibility="Collapsed" AutomationProperties.Name="{garden:Text common.add-files}">
                             <StackPanel Orientation="Horizontal">
                                 <garden:MenuIconView Icon="open-file" Width="20" Height="20" Margin="0,0,6,0"/>
-                                <TextBlock Text="{garden:Say 'Добавить файлы', 'Add files'}" VerticalAlignment="Center"/>
+                                <TextBlock Text="{garden:Text common.add-files}" VerticalAlignment="Center"/>
                             </StackPanel>
                         </Button>
-                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="{garden:Say 'Настройки', 'Settings'}" AutomationProperties.Name="{garden:Say 'Настройки', 'Settings'}" Visibility="Collapsed">
+                        <Button x:Name="SettingsButton" Click="OpenSettings" ToolTip="{garden:Text common.settings}" AutomationProperties.Name="{garden:Text common.settings}" Visibility="Collapsed">
                             <Grid Width="24" Height="24">
                             <garden:MenuIconView x:Name="SettingsIcon" Icon="settings" Width="24" Height="24"/>
                             <Ellipse x:Name="NewDot" Width="8" Height="8" Margin="0,-1,-5,0" HorizontalAlignment="Right"
@@ -49,41 +49,41 @@
                         </Grid>
                         </Button>
                         <Button x:Name="TalkButton" Click="SwitchTalk"/>
-                        <Button x:Name="CopyButton" MinHeight="36" Click="CopyMinutes" Content="{garden:Say 'Скопировать протокол', 'Copy the minutes'}"/>
+                        <Button x:Name="CopyButton" MinHeight="36" Click="CopyMinutes" Content="{garden:Text common.copy-the-minutes}"/>
                         <!-- The same «⋯» as in the rows of the list: just the dots. -->
                         <Button x:Name="MoreButton" Click="MoreMenu" Style="{StaticResource Bare}" Margin="0,0,4,0" Visibility="Collapsed"
-                                ToolTip="{garden:Say 'Ещё', 'More'}" AutomationProperties.Name="{garden:Say 'Ещё', 'More'}">
+                                ToolTip="{garden:Text common.more}" AutomationProperties.Name="{garden:Text common.more}">
                             <garden:MenuIconView Icon="more" Width="32" Height="32"/>
                         </Button>
-                        <Button Click="MinimizeWindow" ToolTip="{garden:Say 'Свернуть', 'Minimize'}" AutomationProperties.Name="{garden:Say 'Свернуть', 'Minimize'}">
+                        <Button Click="MinimizeWindow" ToolTip="{garden:Text common.minimize}" AutomationProperties.Name="{garden:Text common.minimize}">
                             <Path Style="{StaticResource Icon}" Data="M0,1 L11,1"/>
                         </Button>
                         <Button x:Name="SizeButton" Click="SwitchSize">
                             <Path x:Name="SizeIcon" Style="{StaticResource Icon}"/>
                         </Button>
-                        <Button Click="CloseWindow" ToolTip="{garden:Say 'Закрыть', 'Close'}" AutomationProperties.Name="{garden:Say 'Закрыть', 'Close'}">
+                        <Button Click="CloseWindow" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}">
                             <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
                         </Button>
                     </StackPanel>
                     <!-- Back to the list in place of the daisy: an arrow of rays that gathers into the daisy under the mouse.
                          Alt+Left and the back button of a mouse do the same, as in Explorer. -->
                     <Button x:Name="BackButton" Click="SwitchPage" Margin="8,0,0,0" Visibility="Collapsed" WindowChrome.IsHitTestVisibleInChrome="True"
-                            ToolTip="{garden:Say 'К записям (Alt+←)', 'To recordings (Alt+←)'}" AutomationProperties.Name="{garden:Say 'К записям', 'To recordings'}">
+                            ToolTip="{garden:Text minutes.to-recordings-alt}" AutomationProperties.Name="{garden:Text minutes.to-recordings}">
                         <garden:MenuIconView Icon="back" Width="34" Height="34"/>
                     </Button>
                     <garden:FlowerSign x:Name="LibrarySign" BloomOnHover="True" WindowChrome.IsHitTestVisibleInChrome="True" Visibility="Collapsed" Width="34" Height="34" Margin="14,0,0,0"/>
                     <local:RaySign x:Name="DetachedSign" Width="34" Height="34" Margin="16,0,0,0" Visibility="Collapsed"
-                                   AutomationProperties.Name="{garden:Say 'Запись открыта в своём окне', 'The recording is open in its own window'}"/>
+                                   AutomationProperties.Name="{garden:Text minutes.the-recording-is-open}"/>
                     <Ellipse x:Name="RecordDot" Width="10" Height="10" Margin="18,0,-8,0" Fill="{DynamicResource Record}" VerticalAlignment="Center"
-                             AutomationProperties.Name="{garden:Say 'Идёт запись', 'Recording in progress'}"/>
+                             AutomationProperties.Name="{garden:Text common.recording-in-progress}"/>
                     <TextBlock x:Name="TitleText" FontWeight="SemiBold" VerticalAlignment="Center" Margin="18,0,10,0"/>
                     <Button x:Name="TitleButton" Click="StartRename" Margin="8,0,4,0" Padding="10,0" FontWeight="SemiBold" MaxWidth="460"
-                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{garden:Say 'Переименовать запись (F2)', 'Rename the recording (F2)'}" Visibility="Collapsed"
+                            WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="{garden:Text minutes.rename-the-recording-f2}" Visibility="Collapsed"
                             KeyboardNavigation.TabIndex="0">
                         <TextBlock x:Name="TitleButtonText" TextTrimming="CharacterEllipsis"/>
                     </Button>
                     <TextBox x:Name="TitleEdit" Width="360" Height="36" Margin="8,0,8,0" MaxLength="500" Visibility="Collapsed"
-                             WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="{garden:Say 'Название записи', 'Recording name'}"
+                             WindowChrome.IsHitTestVisibleInChrome="True" AutomationProperties.Name="{garden:Text common.recording-name}"
                              KeyDown="TitleKey" LostKeyboardFocus="TitleLost" KeyboardNavigation.TabIndex="0"/>
                     <TextBlock x:Name="WhenText" Foreground="{DynamicResource Muted}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Typography.NumeralAlignment="Tabular"/>
@@ -97,17 +97,17 @@
             </Border>
             <Border x:Name="ReadOnlyNote" DockPanel.Dock="Top" Background="{DynamicResource Tint}" Padding="18,2,8,2" Visibility="Collapsed">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Click="ShowProgress" Content="{garden:Say 'Ход распознавания', 'Transcribing progress'}" Style="{StaticResource Quiet}"/>
+                    <Button DockPanel.Dock="Right" Click="ShowProgress" Content="{garden:Text minutes.transcribing-progress}" Style="{StaticResource Quiet}"/>
                     <TextBlock x:Name="ReadOnlyText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"
-                               Text="{garden:Say 'Распознавание ещё идёт. Текст доступен только для чтения: собеседников можно будет поправить, когда файл распознается целиком.', 'Transcribing is still going on. The text is read-only: you can correct the speakers when the whole file is done.'}"/>
+                               Text="{garden:Text minutes.transcribing-is-still-going}"/>
                 </DockPanel>
             </Border>
             <Border x:Name="RecoveredNote" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9"
                     Margin="18,4,18,4" Padding="14,4,4,4" Visibility="Collapsed">
                 <DockPanel>
-                    <Button DockPanel.Dock="Right" Content="{garden:Say 'Скрыть', 'Hide'}" Click="DismissRecovered" Style="{StaticResource Quiet}"
-                            ToolTip="{garden:Say 'Убрать строку о восстановленном звонке', 'Remove the line about the restored call'}"/>
-                    <Button DockPanel.Dock="Right" Content="{garden:Say 'Открыть', 'Open'}" Click="OpenRecovered" Style="{StaticResource Quiet}"
+                    <Button DockPanel.Dock="Right" Content="{garden:Text common.hide}" Click="DismissRecovered" Style="{StaticResource Quiet}"
+                            ToolTip="{garden:Text minutes.remove-the-line-about}"/>
+                    <Button DockPanel.Dock="Right" Content="{garden:Text common.open}" Click="OpenRecovered" Style="{StaticResource Quiet}"
                             Foreground="{DynamicResource AccentText}" FontWeight="SemiBold" Margin="8,0,0,0" Padding="8,0"/>
                     <TextBlock x:Name="RecoveredText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                AutomationProperties.LiveSetting="Polite"/>
@@ -117,20 +117,20 @@
             <local:FileBar x:Name="FileStrip" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <local:PlayerBar x:Name="Player" DockPanel.Dock="Bottom" Visibility="Collapsed"/>
             <StackPanel x:Name="PaneTabs" DockPanel.Dock="Top" Orientation="Horizontal" Margin="14,6,14,0" Visibility="Collapsed">
-                <Button x:Name="ConversationTab" Content="{garden:Say 'Разговор', 'Conversation'}" Click="ChooseConversation"/>
+                <Button x:Name="ConversationTab" Content="{garden:Text common.conversation}" Click="ChooseConversation"/>
                 <TextBlock Text="·" VerticalAlignment="Center" Margin="4,0" Foreground="{DynamicResource Muted}"/>
-                <Button x:Name="ProtocolTab" Content="{garden:Say 'Протокол', 'Minutes'}" Click="ChooseProtocol"/>
-                <Button x:Name="NarrowCopyProtocol" Content="{garden:Say 'Скопировать протокол', 'Copy the minutes'}" Click="CopyMinutes" Style="{StaticResource Quiet}" Margin="14,0,0,0" Visibility="Collapsed"/>
+                <Button x:Name="ProtocolTab" Content="{garden:Text common.minutes}" Click="ChooseProtocol"/>
+                <Button x:Name="NarrowCopyProtocol" Content="{garden:Text common.copy-the-minutes}" Click="CopyMinutes" Style="{StaticResource Quiet}" Margin="14,0,0,0" Visibility="Collapsed"/>
             </StackPanel>
             <DockPanel x:Name="SearchBar" DockPanel.Dock="Top" Margin="14,6,14,6" Visibility="Collapsed">
-                <Button DockPanel.Dock="Right" Content="{garden:Say 'Закрыть', 'Close'}" Click="CloseSearch" ToolTip="Esc" Style="{StaticResource Quiet}"
+                <Button DockPanel.Dock="Right" Content="{garden:Text common.close}" Click="CloseSearch" ToolTip="Esc" Style="{StaticResource Quiet}"
                         KeyboardNavigation.TabIndex="3"/>
-                <Button DockPanel.Dock="Right" Content="↓" Click="NextMatch" AutomationProperties.Name="{garden:Say 'Следующее совпадение', 'Next match'}"
+                <Button DockPanel.Dock="Right" Content="↓" Click="NextMatch" AutomationProperties.Name="{garden:Text minutes.next-match}"
                         KeyboardNavigation.TabIndex="2"/>
-                <Button DockPanel.Dock="Right" Content="↑" Click="PreviousMatch" AutomationProperties.Name="{garden:Say 'Предыдущее совпадение', 'Previous match'}" ToolTip="Shift+Enter"
+                <Button DockPanel.Dock="Right" Content="↑" Click="PreviousMatch" AutomationProperties.Name="{garden:Text minutes.previous-match}" ToolTip="Shift+Enter"
                         KeyboardNavigation.TabIndex="1"/>
                 <TextBlock x:Name="SearchCount" DockPanel.Dock="Right" Margin="8,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" AutomationProperties.LiveSetting="Polite"/>
-                <TextBox x:Name="SearchBox" MinWidth="80" Height="34" TextChanged="SearchTextChanged" AutomationProperties.Name="{garden:Say 'Найти в разговоре', 'Find in the conversation'}" ToolTip="{garden:Say 'Enter — перейти к найденной фразе', 'Enter goes to the found phrase'}"
+                <TextBox x:Name="SearchBox" MinWidth="80" Height="34" TextChanged="SearchTextChanged" AutomationProperties.Name="{garden:Text minutes.find-in-the-conversation}" ToolTip="{garden:Text minutes.enter-goes-to-the-found}"
                          KeyboardNavigation.TabIndex="0"/>
             </DockPanel>
             <Grid>
@@ -144,12 +144,12 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
                     <DockPanel x:Name="ProtocolNotice" Grid.ColumnSpan="2" Margin="18,4,8,4" Visibility="Collapsed">
-                        <Button x:Name="ReturnProtocolButton" DockPanel.Dock="Right" Content="{garden:Say 'Вернуть', 'Bring back'}" Click="ReturnProtocolWindow" Style="{StaticResource Quiet}"/>
-                        <TextBlock Text="{garden:Say 'Протокол открыт в отдельном окне', 'The minutes are open in their own window'}" VerticalAlignment="Center" TextWrapping="Wrap"/>
+                        <Button x:Name="ReturnProtocolButton" DockPanel.Dock="Right" Content="{garden:Text minutes.bring-back}" Click="ReturnProtocolWindow" Style="{StaticResource Quiet}"/>
+                        <TextBlock Text="{garden:Text minutes.the-minutes-are-open}" VerticalAlignment="Center" TextWrapping="Wrap"/>
                     </DockPanel>
                     <DockPanel x:Name="ProtocolHost" Grid.Row="1">
                         <Button x:Name="OpenProtocolButton" DockPanel.Dock="Top" HorizontalAlignment="Right"
-                                Content="{garden:Say 'В отдельное окно', 'Own window'}" ToolTip="{garden:Say 'Открыть протокол в отдельном окне', 'Open the minutes in their own window'}"
+                                Content="{garden:Text minutes.own-window}" ToolTip="{garden:Text minutes.open-the-minutes-in-their}"
                                 Click="OpenProtocolWindow" Style="{StaticResource Quiet}" FontSize="{DynamicResource NoteSize}" Margin="8,4,8,0"/>
                         <Grid x:Name="ProtocolContent">
                             <local:MinutesView x:Name="MinutesList"/>
@@ -159,34 +159,34 @@
                         <DockPanel>
                             <DockPanel DockPanel.Dock="Top" Margin="14,10,8,0" MinHeight="36">
                                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                                    <Button x:Name="UndoButton" Click="Undo" Content="{garden:Say 'Отменить', 'Undo'}" ToolTip="Ctrl+Z" Style="{StaticResource Quiet}"/>
-                                    <Button x:Name="FolderButton" Click="OpenFolder" Content="{garden:Say 'Папка', 'Folder'}" Style="{StaticResource Quiet}"/>
-                                    <Button x:Name="CopyTalkButton" Click="OpenCopyMenu" Content="{garden:Say 'Скопировать', 'Copy'}" Style="{StaticResource Quiet}"/>
+                                    <Button x:Name="UndoButton" Click="Undo" Content="{garden:Text common.undo}" ToolTip="Ctrl+Z" Style="{StaticResource Quiet}"/>
+                                    <Button x:Name="FolderButton" Click="OpenFolder" Content="{garden:Text common.folder}" Style="{StaticResource Quiet}"/>
+                                    <Button x:Name="CopyTalkButton" Click="OpenCopyMenu" Content="{garden:Text common.copy}" Style="{StaticResource Quiet}"/>
                                     <Popup x:Name="CopyChoices" StaysOpen="False" AllowsTransparency="True" Placement="Bottom"
                                            PlacementTarget="{Binding ElementName=CopyTalkButton}" KeyDown="CopyMenuKey">
                                         <Border Width="300" Padding="8" CornerRadius="14" Background="{DynamicResource Raised}"
                                                 BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">
                                             <StackPanel>
                                                 <Button x:Name="CopyForAiButton" Click="CopyForAi" HorizontalContentAlignment="Left" Padding="10,8"
-                                                        AutomationProperties.Name="{garden:Say 'Скопировать для Claude или ChatGPT', 'Copy for Claude or ChatGPT'}">
+                                                        AutomationProperties.Name="{garden:Text minutes.copy-for-claude-or-chatgpt}">
                                                     <StackPanel>
-                                                        <TextBlock Text="{garden:Say 'Для Claude или ChatGPT', 'For Claude or ChatGPT'}"/>
-                                                        <TextBlock Text="{garden:Say 'Разговор, протокол и пояснения к ним. Программа ничего не отправляет, вставите сами', 'The conversation, the minutes and notes on them. The program sends nothing, you paste it yourself'}"
+                                                        <TextBlock Text="{garden:Text minutes.for-claude-or-chatgpt}"/>
+                                                        <TextBlock Text="{garden:Text minutes.the-conversation-the-minutes}"
                                                                    FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"/>
                                                     </StackPanel>
                                                 </Button>
                                                 <Button Click="CopyTalk" HorizontalContentAlignment="Left" Padding="10,8"
-                                                        AutomationProperties.Name="{garden:Say 'Скопировать только разговор', 'Copy the conversation only'}">
+                                                        AutomationProperties.Name="{garden:Text minutes.copy-the-conversation-only}">
                                                     <StackPanel>
-                                                        <TextBlock Text="{garden:Say 'Только разговор', 'Conversation only'}"/>
-                                                        <TextBlock Text="{garden:Say 'Время, имя и слова', 'Time, name and words'}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"/>
+                                                        <TextBlock Text="{garden:Text minutes.conversation-only}"/>
+                                                        <TextBlock Text="{garden:Text minutes.time-name-and-words}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"/>
                                                     </StackPanel>
                                                 </Button>
                                             </StackPanel>
                                         </Border>
                                     </Popup>
                                 </StackPanel>
-                                <TextBlock Text="{garden:Say 'Разговор', 'Conversation'}" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" VerticalAlignment="Center"
+                                <TextBlock Text="{garden:Text common.conversation}" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" VerticalAlignment="Center"
                                            TextTrimming="CharacterEllipsis"/>
                             </DockPanel>
                             <local:FeedView x:Name="Feed"/>
@@ -203,8 +203,8 @@
                 BorderBrush="{DynamicResource Line}" BorderThickness="1" Visibility="Collapsed" Panel.ZIndex="2"
                 AutomationProperties.LiveSetting="Polite">
             <StackPanel Orientation="Horizontal">
-                <TextBlock Text="{garden:Say 'Звонок сохранён', 'The call is saved'}" VerticalAlignment="Center"/>
-                <Button Content="{garden:Say 'Открыть', 'Open'}" Click="OpenSavedCall" Style="{StaticResource Quiet}"
+                <TextBlock Text="{garden:Text minutes.the-call-is-saved}" VerticalAlignment="Center"/>
+                <Button Content="{garden:Text common.open}" Click="OpenSavedCall" Style="{StaticResource Quiet}"
                         Foreground="{DynamicResource AccentText}" FontWeight="SemiBold" Margin="8,0,0,0" Padding="8,0"/>
             </StackPanel>
         </Border>
@@ -213,12 +213,12 @@
           <Border Background="{DynamicResource Raised}" BorderBrush="{DynamicResource Line}" BorderThickness="1" Margin="24">
             <DockPanel Margin="18">
                 <DockPanel DockPanel.Dock="Top">
-                    <Button DockPanel.Dock="Right" Content="{garden:Say 'Готово', 'Done'}" Click="CloseProjectSheet"/>
-                    <TextBlock Text="{garden:Say 'Порядок и состав', 'Order and contents'}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                    <Button DockPanel.Dock="Right" Content="{garden:Text common.done}" Click="CloseProjectSheet"/>
+                    <TextBlock Text="{garden:Text minutes.order-and-contents}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold" VerticalAlignment="Center"/>
                 </DockPanel>
                 <WrapPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                    <Button Content="{garden:Say 'Добавить запись', 'Add a recording'}" Click="AddProjectRecording"/>
-                    <Button Content="{garden:Say 'Разобрать проект', 'Take the project apart'}" Click="DissolveProject"/>
+                    <Button Content="{garden:Text minutes.add-a-recording}" Click="AddProjectRecording"/>
+                    <Button Content="{garden:Text minutes.take-the-project-apart}" Click="DissolveProject"/>
                 </WrapPanel>
                 <ScrollViewer VerticalScrollBarVisibility="Auto"><StackPanel x:Name="ProjectRows"/></ScrollViewer>
             </DockPanel>

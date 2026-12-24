@@ -72,7 +72,7 @@ public partial class MinutesWindow : Window
         listening.SpeakerFeed = Feed;
         Feed.SearchChanged += (index, count) =>
         {
-            SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? Speech.Of("Не найдено", "Not found") : Speech.Of($"{index + 1} из {count}", $"{index + 1} of {count}");
+            SearchCount.Text = SearchBox.Text.Length == 0 ? "" : count == 0 ? Speech.Text("minutes.not-found") : Speech.Text("common.of", index + 1, count);
             Announce.Changed(SearchCount, SearchCount.Text, ref searchTold);
         };
         SizeChanged += (_, _) => DrawReadingLayout();
@@ -442,7 +442,7 @@ public partial class MinutesWindow : Window
 
     private string RecoveredTitle(RecoveredCall recovered) =>
         recovered.Title is { Length: > 0 } title ? title
-        : client.Calls?.FirstOrDefault(call => call.Id == recovered.Id) is { } saved ? Shelf.Title(saved) : Speech.Of("Звонок", "Call");
+        : client.Calls?.FirstOrDefault(call => call.Id == recovered.Id) is { } saved ? Shelf.Title(saved) : Speech.Text("common.call");
 
     // #103 transitions 57, 58: plain line and buttons, no animation.
     private void OpenRecovered(object sender, RoutedEventArgs e)
@@ -453,15 +453,15 @@ public partial class MinutesWindow : Window
     private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
 
     private string RecordTitle() => client.Title is { Length: > 0 } title ? title
-        : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : Speech.Of("Запись из файла", "Recording from a file")
-        : client.Started is { } started ? Speech.Of("Звонок, ", "Call, ") + CallsText.Lower(CallsText.Title(started, DateTime.Now)) : Speech.Of("Звонок", "Call");
+        : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : Speech.Text("common.recording-from-a-file")
+        : client.Started is { } started ? Speech.Text("minutes.call") + CallsText.Lower(CallsText.Title(started, DateTime.Now)) : Speech.Text("common.call");
 
-    private string RecordKind() => client.Marked ? Speech.Of("Звонок", "Call") : client.Kind switch
+    private string RecordKind() => client.Marked ? Speech.Text("common.call") : client.Kind switch
     {
-        Kinds.Project => Speech.Of("Проект", "Project"),
-        Kinds.Video => Speech.Of("Видео", "Video"),
-        Kinds.Audio => Speech.Of("Звук", "Audio"),
-        _ => client.File != null ? Speech.Of("Запись", "Recording") : Speech.Of("Звонок", "Call"),
+        Kinds.Project => Speech.Text("common.project"),
+        Kinds.Video => Speech.Text("common.video"),
+        Kinds.Audio => Speech.Text("common.audio"),
+        _ => client.File != null ? Speech.Text("common.recording") : Speech.Text("common.call"),
     };
 
     /// <summary>The text of this file is not final yet.</summary>
@@ -617,12 +617,12 @@ public partial class MinutesWindow : Window
         if (savedCall != null && client.Id == savedCall) HideSavedNotice();
         var named = !calls && client.Past && client.Id != null;
         // A saved call is a record like any other: its own title, not a generic word.
-        var heading = calls ? Speech.Of("Записи", "Recordings") : client.Busy || client.Id == null ? Speech.Of("Протокол", "Minutes")
-            : client.Title is { Length: > 0 } || client.File != null ? RecordTitle() : Speech.Of("Звонок", "Call");
+        var heading = calls ? Speech.Text("minutes.recordings") : client.Busy || client.Id == null ? Speech.Text("common.minutes")
+            : client.Title is { Length: > 0 } || client.File != null ? RecordTitle() : Speech.Text("common.call");
         TitleText.Text = heading;
-        Title = Speech.Of($"{heading} — Ромашка", $"{heading} — Busy Daisy");
+        Title = Speech.Text("minutes.busy-daisy", heading);
         Show(NewCallButton, calls && PrepareCall != null && !LiveCallUi.ShowsButton(client.Phase, calls));
-        NewCallText.Text = client.Busy ? Speech.Of("Показать звонок", "Show the call") : Speech.Of("Начать стенограмму", "Start a transcript");
+        NewCallText.Text = client.Busy ? Speech.Text("minutes.show-the-call") : Speech.Text("common.start-a-transcript");
         NewCallIcon.Icon = client.Busy ? "show-call" : "record";
         System.Windows.Automation.AutomationProperties.SetName(NewCallButton, NewCallText.Text);
         Show(OpenFileButton, calls && PrepareCall != null);
@@ -631,7 +631,7 @@ public partial class MinutesWindow : Window
         Show(TitleText, !named);
         var title = RecordTitle();
         TitleButtonText.Text = title;
-        AutomationProperties.SetName(TitleButton, Speech.Of($"{title}. Переименовать", $"{title}. Rename"));
+        AutomationProperties.SetName(TitleButton, Speech.Text("minutes.rename", title));
         Show(TitleButton, named && !TitleEdit.IsVisible);
         if (!named && TitleEdit.IsVisible) TitleEdit.Visibility = Visibility.Collapsed;
         // A file still being recognised knows its whole length from the start.
@@ -640,15 +640,15 @@ public partial class MinutesWindow : Window
             : named ? RecordKind() + (length == "" ? "" : ", " + length)
             : (client.Started is { } started ? CallsText.Title(started, DateTime.Now) + ", " : "") + CallsText.Length((int)client.Elapsed.TotalSeconds);
         Show(WhenText, !calls);
-        MarkButton.Content = client.Marked ? Speech.Of("Это не звонок", "Not a call") : Speech.Of("Это звонок", "This is a call");
-        MarkButton.ToolTip = client.Marked ? Speech.Of("Убрать из звонков", "Remove from calls") : Speech.Of("Показывать среди звонков", "Show among calls");
+        MarkButton.Content = client.Marked ? Speech.Text("minutes.not-a-call") : Speech.Text("minutes.this-is-a-call");
+        MarkButton.ToolTip = client.Marked ? Speech.Text("minutes.remove-from-calls") : Speech.Text("minutes.show-among-calls");
         Show(MarkButton, named && client.File != null && client.Kind != Kinds.Call);
-        CallsButton.Content = calls ? client.Project ? Speech.Of("Вернуться к проекту", "Back to the project") : client.File == null && client.Busy ? Speech.Of("Вернуться к звонку", "Back to the call") : Speech.Of("Вернуться к записи", "Back to the recording") : Speech.Of("Все записи", "All recordings");
+        CallsButton.Content = calls ? client.Project ? Speech.Text("minutes.back-to-the-project") : client.File == null && client.Busy ? Speech.Text("minutes.back-to-the-call") : Speech.Text("minutes.back-to-the-recording") : Speech.Text("common.all-recordings");
         // In the main window a record goes back by the arrow on the left; a separate window keeps «Все записи», it opens another window.
         var back = !calls && !client.Detached && client.Recordings != null;
         Show(BackButton, back);
         Show(CallsButton, !back && (client.Detached || (calls ? present && !(PrepareCall != null && client.Busy) : client.Recordings != null)));
-        TalkButton.Content = talk ? Speech.Of("Скрыть разговор", "Hide the conversation") : Speech.Of("Показать разговор", "Show the conversation");
+        TalkButton.Content = talk ? Speech.Text("minutes.hide-the-conversation") : Speech.Text("minutes.show-the-conversation");
         Show(TalkButton, !calls && !intake && !client.Project);
         Show(CopyButton, !calls && !intake && client.MinuteItems.Count > 0);
         Show(MoreButton, !calls && !intake && RecordDelete.Offered(client.Past, client.Id, client.Project, client.Busy, client.File?.Active == true));
@@ -662,14 +662,14 @@ public partial class MinutesWindow : Window
         var recovered = calls ? client.Recovered.FirstOrDefault() : null;
         Show(RecoveredNote, recovered != null);
         if (recovered != null)
-            RecoveredText.Text = Speech.Of("Звонок восстановлен после сбоя: ", "The call was restored after a failure: ") + RecoveredTitle(recovered);
+            RecoveredText.Text = Speech.Text("minutes.the-call-was-restored-after") + RecoveredTitle(recovered);
         Announce.Changed(RecoveredText, recovered != null ? RecoveredText.Text : "", ref recoveredTold);
         Show(Strip, !client.Detached && !calls && !intake && present && !client.Project);
         // While a call is recorded the player is not there at all: nothing may sound then.
         Show(Player, !calls && !intake && client.Phase == Phase.Done);
         Player.Draw();
         Show(ProjectButton, !client.Detached && !calls && OwnerProject != null);
-        ProjectButton.Content = client.Project ? Speech.Of("Весь проект ▾", "Whole project ▾") : Speech.Of("Запись проекта ▾", "Recording of the project ▾");
+        ProjectButton.Content = client.Project ? Speech.Text("minutes.whole-project") : Speech.Text("minutes.recording-of-the-project");
         DrawReadingLayout();
         Show(UndoButton, client.CanUndo && !partial);
         Show(FolderButton, client.Phase == Phase.Done && client.Folder != null);
@@ -680,7 +680,7 @@ public partial class MinutesWindow : Window
         FileStrip.Draw(!calls && !intake);
         if (calls) CallsPage.Draw();
         var problem = failure != "" ? failure
-            : client.CoreLost && !ending ? Speech.Of("Обработка остановилась. Перезапустите программу.", "Processing has stopped. Restart the program.")
+            : client.CoreLost && !ending ? Speech.Text("common.processing-has-stopped-restart")
             : string.Join("\n", client.Past ? client.Notices.Select(notice => notice.Message) : []);
         ProblemText.Text = problem;
         Show(Problems, problem != "");
@@ -702,7 +702,7 @@ public partial class MinutesWindow : Window
         // Windows puts the edge of a maximized window outside the screen.
         Frame.Margin = large ? Native.HiddenEdge(this) : default;
         SizeIcon.Data = Geometry.Parse(large ? "M0,3 H7 V10 H0 Z M3,3 V0 H10 V7 H7" : "M0,0 H10 V10 H0 Z");
-        SizeButton.ToolTip = large ? Speech.Of("Вернуть размер", "Restore the size") : Speech.Of("Развернуть", "Maximize");
+        SizeButton.ToolTip = large ? Speech.Text("minutes.restore-the-size") : Speech.Text("minutes.maximize");
         AutomationProperties.SetName(SizeButton, (string)SizeButton.ToolTip);
     }
 
@@ -788,7 +788,7 @@ public partial class MinutesWindow : Window
         if (client.Id is { } id && !client.Busy)
         {
             // The core walks the voices of the ready recording; pieces come to the garden of the player.
-            var speakers = new MenuItem { Header = Speech.Of("Разобрать, кто говорит", "Work out who speaks") };
+            var speakers = new MenuItem { Header = Speech.Text("common.work-out-who-speaks") };
             speakers.Click += (_, _) => Run(() => client.FindSpeakersAsync(id));
             menu.Items.Add(speakers);
             if (RecordMinutes.Offered(client))
@@ -803,7 +803,7 @@ public partial class MinutesWindow : Window
                 menu.Items.Add(minutes);
             }
         }
-        var remove = new MenuItem { Header = Speech.Of("Удалить запись", "Delete the recording") };
+        var remove = new MenuItem { Header = Speech.Text("minutes.delete-the-recording") };
         remove.Click += (_, _) => Run(DeleteRecord);
         menu.Items.Add(remove);
         menu.IsOpen = true;
@@ -888,10 +888,10 @@ public partial class MinutesWindow : Window
     {
         if (Directory.Exists(client.Folder))
             Process.Start(new ProcessStartInfo(client.Folder) { UseShellExecute = true })?.Dispose();
-        else Fail(Speech.Of("Папка записи не найдена.", "The folder of the recording was not found."));
+        else Fail(Speech.Text("common.the-folder-of-the-recording"));
     }
 
-    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems, MinutesList.ByFlow), (Button)sender, Speech.Of("Скопировать протокол", "Copy the minutes"));
+    private void CopyMinutes(object sender, RoutedEventArgs e) => Copy(MinutesText.Copy(client.MinuteItems, MinutesList.ByFlow), (Button)sender, Speech.Text("common.copy-the-minutes"));
 
     private void OpenCopyMenu(object sender, RoutedEventArgs e)
     {
@@ -915,7 +915,7 @@ public partial class MinutesWindow : Window
     private void CopyFromMenu(string text)
     {
         CopyChoices.IsOpen = false;
-        Copy(text, CopyTalkButton, Speech.Of("Скопировать", "Copy"));
+        Copy(text, CopyTalkButton, Speech.Text("common.copy"));
     }
 
     internal static async void Copy(string text, Button button, string name)
@@ -923,9 +923,9 @@ public partial class MinutesWindow : Window
         try
         {
             Clipboard.SetText(text);
-            button.Content = Speech.Of("Скопировано", "Copied");
+            button.Content = Speech.Text("minutes.copied");
         }
-        catch (ExternalException) { button.Content = Speech.Of("Не удалось", "Failed"); }
+        catch (ExternalException) { button.Content = Speech.Text("common.failed"); }
         await Task.Delay(1500);
         button.Content = name;
     }
