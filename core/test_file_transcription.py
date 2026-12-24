@@ -28,6 +28,7 @@ from session import load_utterances, recording_lock, write_transcript
 from settings import Recordings
 from test_service import Mirror
 from test_session import workspace_temp
+import words
 
 
 class Speech:
@@ -2135,6 +2136,44 @@ os._exit(ft.run_worker())
         self.assertIsNone(workers.parked)
         self.assertIsNotNone(worker.wait(timeout=5))
 
+    def test_language_reaches_a_worker_in_the_middle_of_a_file(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        script = self.folder / 'speaking_worker.py'
+        script.write_text(
+            "import os\nfrom pathlib import Path\nimport time\nimport file_transcription as ft\nimport words\n"
+            "def transcribe(*_, **__):\n"
+            "    log = Path(__file__).with_suffix('.log')\n"
+            "    before = words.language\n"
+            "    log.with_suffix('.ready').touch()\n"
+            "    until = time.monotonic() + 10\n"
+            "    while words.language == before and time.monotonic() < until:\n"
+            "        time.sleep(.01)\n"
+            "    log.write_text(f'{before} {words.language}')\n"
+            "    return 0\n"
+            "ft.serve_files.__defaults__ = transcribe, None\n"
+            "os._exit(ft.run_worker())\n", encoding='utf-8')
+        folder = self.folder / 'no-recording'
+        folder.mkdir()
+        workers = Workers()
+        workers.spawn = lambda folder, settings: Worker(folder, settings, script)
+        job = workers(folder, {})
+        try:
+            job.send()
+            deadline = time.monotonic() + 20
+            while not script.with_suffix('.ready').exists() and time.monotonic() < deadline:
+                time.sleep(.02)
+            job.speak()
+            words.choose('en')
+            job.speak()
+            job.speak()
+            while job.poll() is None and time.monotonic() < deadline:
+                time.sleep(.02)
+            self.assertEqual((0, 'ru en'), (job.poll(), script.with_suffix('.log').read_text()))
+        finally:
+            job.worker.close()
+            job.worker.wait(timeout=5)
+
 class FakeWorker:
     def __init__(self, folder, settings):
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
@@ -2152,6 +2191,9 @@ class FakeWorker:
         return self.exit
 
     def send(self, request):
+        pass
+
+    def speak(self):
         pass
 
     def wait(self, timeout=None):

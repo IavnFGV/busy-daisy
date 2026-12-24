@@ -20,7 +20,7 @@ import psutil
 
 from audio import BLOCK, Clock, LABEL, NotChosen, RETRY_S, TRACKS, WasapiInput, capture
 from pipes import private_stdin, private_stdout, write_all
-from words import say
+from words import packed, say, unpacked
 
 
 COMMAND = [sys.executable, '-B', str(Path(__file__).resolve())]
@@ -54,7 +54,7 @@ class Outbox:
     def put(self, item):
         kind, value = item
         if kind not in TRACKS:
-            self.send(EVENT, TRACKS[0], json.dumps(item).encode())
+            self.send(EVENT, TRACKS[0], json.dumps(packed(item)).encode())
         elif value is None:
             self.send(END, kind, json.dumps(self.stats[kind]).encode())
             self.frames.put(None)
@@ -208,7 +208,7 @@ class Recorder:
                 if track == 'system' and self.diar_feed is not None:
                     self.diar_feed(block)
             elif kind == EVENT:
-                name, item = json.loads(data)
+                name, item = unpacked(json.loads(data))
                 self.events.put((name, tuple(item) if isinstance(item, list) else item))
             else:
                 self.end(track, json.loads(data))

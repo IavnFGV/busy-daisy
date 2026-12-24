@@ -18,6 +18,7 @@ import recorder
 from recorder import Recorder
 from segment import RATE
 from test_session import wave_data, workspace_temp
+import words
 
 
 # Every sample tells its own position, so a lost or repeated piece is visible.
@@ -164,6 +165,19 @@ class RecorderTests(unittest.TestCase):
             self.assertEqual([self.audio.get(), self.audio.get()], [('mic', None), ('system', None)])
             self.assertEqual(self.seen()[-1][0], 'error')
             self.assertEqual(self.stats['mic']['samples'], 0)
+
+    def test_the_child_sends_keys_and_the_parent_tells_the_phrase(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        with workspace_temp() as folder, patch.object(recorder, 'COMMAND', COMMAND):
+            words.os.environ['HANDY_STENO_LANG'] = 'ru'  # The child was started before the change.
+            words.language = 'en'
+            worker = self.run_recorder(folder, dict(DEVICES, system=None))
+            self.until(lambda: self.events.qsize())
+            self.assertEqual(('device', ('system', words.phrases('en')['core.audio.not-chosen'])), self.events.get())
+            self.clock.stop()
+            worker.join(15)
+            self.assertFalse(worker.is_alive())
 
     def test_never_records_alone(self):
         with workspace_temp() as folder:

@@ -23,7 +23,7 @@ from recognition import GigaVAD, Parakeet
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
 from text_versions import FRESH, write_json
-from words import say
+from words import choose, say
 
 
 DATABASE = 'file-import.sqlite3'
@@ -963,7 +963,10 @@ def run_worker():
     def watch_parent():
         # EOF means the core closed us or died.
         for line in parent:
-            requests.put(line)
+            message = json.loads(line)
+            choose(message['language'])
+            if 'id' in message:  # Otherwise only the language has changed.
+                requests.put(line)
         os._exit(1)
 
     threading.Thread(target=watch_parent, daemon=True).start()

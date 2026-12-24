@@ -24,7 +24,7 @@ from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Parakeet
 from segment import OVERLAP, RATE, Piece, Segmenter, stitch
-from words import say
+from words import joined, say
 
 
 MODEL_IDLE_S = 30
@@ -1228,7 +1228,7 @@ class Session:
 
     def failure(self, message, error, kind='error'):
         self.errors += 1
-        self.events.put((kind, f'{message} ({type(error).__name__})'))
+        self.events.put((kind, joined(message, f' ({type(error).__name__})')))
 
     def get_models(self):
         calls = ModelCalls(self.clock, MODEL_LOAD_S)
