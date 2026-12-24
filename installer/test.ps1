@@ -25,7 +25,8 @@ $python = "$app\runtime\python\python.exe"
 function Check($condition, $what) { if (-not $condition) { throw "FAILED: $what" }; Write-Host "ok  $what" }
 function Run($file, $arguments) { (Start-Process $file -ArgumentList $arguments -PassThru -Wait).ExitCode }
 function Install-Previous {
-    Run $PreviousSetup @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOICONS',
+    # Russian on any Windows: the update must keep the language, and with it the name of the shortcut.
+    Run $PreviousSetup @('/LANG=ru', '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/SP-', '/NOICONS',
         "/LOG=`"$work\setup.log`"", "/DIR=`"$app`"")
 }
 function Guard([string[]]$more = @()) {
