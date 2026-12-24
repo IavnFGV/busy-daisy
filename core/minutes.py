@@ -470,7 +470,8 @@ class Minutes:
         return result
 
 
-TITLES = (('topic', say('Темы', 'Topics')), ('point', say('Основные моменты', 'Main points')), ('question', say('Вопросы', 'Questions')), ('decision', say('Решения', 'Decisions')), ('action', say('Поручения', 'Tasks')))
+TITLES = (('topic', 'core.minutes.topics'), ('point', 'core.minutes.points'), ('question', 'core.minutes.questions'),
+          ('decision', 'core.minutes.decisions'), ('action', 'core.minutes.actions'))
 
 
 def as_text(view, start):
@@ -484,12 +485,12 @@ def as_text(view, start):
             at = int(start(x['utterance'], x['offset']))
             row = f"- [{at // 60:02}:{at % 60:02}] {x['text']}"
             if kind == 'question':
-                row += f" — {x['answer']['text']}" if x['answer'] else say(' — ответа нет', ' — no answer')
+                row += f" — {x['answer']['text']}" if x['answer'] else say('core.minutes.no-answer')
             if x['owner']:
                 row += f" — {x['owner']['label']}"
             if x['due']:
-                row += say(f", срок: {x['due']}", f', due: {x["due"]}')
-            rows.append(row + (say(' (отменено)', ' (cancelled)') if x['cancelled'] else '') + (f"\n  {x['summary']}" if x['summary'] else ''))
+                row += say('core.minutes.due', due=x['due'])
+            rows.append(row + (say('core.minutes.cancelled') if x['cancelled'] else '') + (f"\n  {x['summary']}" if x['summary'] else ''))
         if rows:
-            blocks.append(f'{title}\n' + '\n'.join(rows) + '\n')
-    return '\n'.join(blocks) or say('Протокол пуст.\n', 'The minutes are empty.\n')
+            blocks.append(f'{say(title)}\n' + '\n'.join(rows) + '\n')
+    return '\n'.join(blocks) or say('core.minutes.empty')

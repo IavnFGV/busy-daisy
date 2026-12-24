@@ -49,9 +49,9 @@ def serve(service, output, lines):
             except CommandError as error:
                 reply = dict(ok=False, error=dict(code=error.code, message=str(error)))
             except (ValueError, KeyError, TypeError):
-                reply = dict(ok=False, error=dict(code='bad_request', message=say('Неверный запрос.', 'Wrong request.')))
+                reply = dict(ok=False, error=dict(code='bad_request', message=say('core.command.wrong-request')))
             except Exception as error:
-                reply = dict(ok=False, error=dict(code='internal', message=say(f'Внутренняя ошибка ({type(error).__name__}).', f'Internal error ({type(error).__name__}).')))
+                reply = dict(ok=False, error=dict(code='internal', message=say('core.command.internal-error', error=type(error).__name__)))
             output(dict(type='reply', id=number, **reply))
     finally:
         service.close()

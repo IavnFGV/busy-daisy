@@ -89,13 +89,13 @@ def source_of(path):
     except MediaError as error:
         if error.code != 'offline':
             # Kept as it was: "Указать файл" finds it later.
-            return dict(path=str(path), size=None, mtime_ns=None), say('Исходный файл не найден: послушать можно будет, когда он будет указан.', 'The original file was not found: you can listen once you locate it.')
+            return dict(path=str(path), size=None, mtime_ns=None), say('core.vd.original-not-found')
     try:
         info = os.lstat(path)  # Attributes only: this does not download the file.
     except OSError:
-        return dict(path=str(path), size=None, mtime_ns=None), say('Исходный файл не найден.', 'The original file was not found.')
+        return dict(path=str(path), size=None, mtime_ns=None), say('core.vd.original-gone')
     if getattr(info, 'st_file_attributes', 0) & AWAY:
-        note = say('Исходный файл только в облаке: послушать можно будет, когда он скачается.', 'The original file is only in the cloud: you can listen once it is downloaded.')
+        note = say('core.vd.original-in-cloud')
     else:
         note = None
     return dict(path=str(path), size=info.st_size, mtime_ns=info.st_mtime_ns), note
@@ -188,7 +188,7 @@ def write_record(root, record, data):
 def run(workspace, root, on_moved=None):
     """Moves what has not been moved yet. One unreadable record never stops the rest."""
     if overlap(workspace, root):
-        raise ValueError(say('Папка записей совпадает с папкой Video Descriptor. Выберите другую папку записей.', 'The recordings folder is the Video Descriptor folder. Choose another recordings folder.'))
+        raise ValueError(say('core.vd.same-folder'))
     os.scandir(Path(workspace) / 'output').close()  # An unreachable folder is an error, not an empty one.
     root.mkdir(parents=True, exist_ok=True)
     (root / LOCK).mkdir(exist_ok=True)
@@ -219,10 +219,10 @@ def moving(workspace, root, on_moved=None):
             output = Path(workspace) / 'output' / key
             ready = (output / 'speech.json').is_file() or (output / 'transcript.json').is_file()
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
-            report['failed'].append(dict(title=name, reason=say(f'Не удалось прочитать ({type(error).__name__}).', f'Could not read it ({type(error).__name__}).')))
+            report['failed'].append(dict(title=name, reason=say('core.vd.unreadable', error=type(error).__name__)))
             continue
         if not ready:
-            report['failed'].append(dict(title=name, reason=say('Расшифровки ещё нет.', 'There is no transcript yet.')))
+            report['failed'].append(dict(title=name, reason=say('core.vd.no-transcript')))
             continue
         if data.get('error'):
             # A part missing, such as the edits, would give a wrong text: better not to move it now.
@@ -231,7 +231,7 @@ def moving(workspace, root, on_moved=None):
         try:
             folder, note = write_record(root, record, data)
         except (OSError, sqlite3.Error, ValueError, TypeError) as error:
-            report['failed'].append(dict(title=name, reason=say(f'Не удалось сохранить ({type(error).__name__}).', f'Could not save it ({type(error).__name__}).')))
+            report['failed'].append(dict(title=name, reason=say('core.vd.not-saved', error=type(error).__name__)))
             continue
         ledger['records'][key] = folder.name
         write_ledger(root, ledger)
@@ -252,12 +252,12 @@ def move_projects(workspace, root, ledger, report):
         key, title = project.get('id'), project.get('title')
         if project.get('error') or not isinstance(key, str) or key in ledger['projects']:
             if project.get('error'):
-                report['failed'].append(dict(title=title or say('Проект', 'Project'), reason=project['error']))
+                report['failed'].append(dict(title=title or say('core.vd.project'), reason=project['error']))
             continue
         known = [part for part in project['parts'] if part is not None]
         if any(part not in ledger['records'] for part in known):
             # Waits for all its records, so that it is not moved without some of them for good.
-            report['failed'].append(dict(title=title or say('Проект', 'Project'), reason=say('Проект перенесётся вместе с последней своей записью.', 'The project will move with its last recording.')))
+            report['failed'].append(dict(title=title or say('core.vd.project'), reason=say('core.vd.project-later')))
             continue
         calls = [ledger['records'][part] for part in known]
         calls = [call for call in calls if NAME.fullmatch(call) and (root / call).is_dir()]
@@ -272,7 +272,7 @@ def move_projects(workspace, root, ledger, report):
                 made = projects.create(data, calls, title if isinstance(title, str) and title.strip() else None)
                 made['calls'] = calls  # The order of Video Descriptor, not by the numbers in the names.
         except (ProjectError, Busy, OSError, sqlite3.Error, ValueError, KeyError, TypeError) as error:
-            report['failed'].append(dict(title=title or say('Проект', 'Project'), reason=say(f'Проект не перенесён ({type(error).__name__}).', f'The project was not moved ({type(error).__name__}).')))
+            report['failed'].append(dict(title=title or say('core.vd.project'), reason=say('core.vd.project-failed', error=type(error).__name__)))
             continue
         ledger['projects'][key] = made['id']
         moved += 1
