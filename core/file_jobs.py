@@ -265,7 +265,10 @@ class FileJobs:
                 return
             if result is not None:
                 self.reap(slot, result)
-            elif not slot.stopping and not self.live:
+                return
+            if isinstance(process, Job) and not slot.stopping:
+                process.speak()
+            if not slot.stopping and not self.live:
                 data = imported(slot.folder)
                 with self.lock:
                     if not slot.stopping and not self.live:
