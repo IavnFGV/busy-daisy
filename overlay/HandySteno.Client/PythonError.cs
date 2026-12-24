@@ -1,6 +1,7 @@
 using System.Text.RegularExpressions;
+using BusyGarden.Support;
 
-namespace AppSupport;
+namespace HandySteno.Client;
 
 /// <summary>
 /// Takes the last Python traceback out of an error output and keeps only the kind of the error and places in the code.

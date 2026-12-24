@@ -72,6 +72,8 @@ jobs:
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
+        with:
+          submodules: true # Busy Garden, the shared look and support.
       - uses: actions/setup-python@v7
         with:
           python-version: "3.12"

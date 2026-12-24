@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
-using AppSupport;
+using BusyGarden.Support;
 
 namespace HandySteno.Client;
 

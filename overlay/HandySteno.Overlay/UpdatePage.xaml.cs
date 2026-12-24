@@ -1,7 +1,7 @@
 using System.Diagnostics;
 using System.Windows;
 using System.Windows.Controls;
-using AppSupport;
+using BusyGarden.Support;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;

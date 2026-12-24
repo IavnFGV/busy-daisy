@@ -2,7 +2,8 @@ using System.IO.Compression;
 using System.Net;
 using System.Text;
 using System.Text.Json;
-using AppSupport;
+using BusyGarden.Support;
+using HandySteno.Client;
 using Xunit;
 
 public sealed class SupportTests : IDisposable
@@ -73,7 +74,7 @@ public sealed class SupportTests : IDisposable
         journal.Add(new JournalEvent("a", "failed", "speech", new EventError("ValueError", "плохо", "Traceback")));
         HttpRequestMessage? sent = null;
         byte[]? body = null;
-        var feedback = new Feedback(App(), journal, Settings(), new Fake(request =>
+        var feedback = new Feedback(App() with { ReportSettings = Settings() }, journal, new Fake(request =>
         {
             (sent, body) = (request, request.Content!.ReadAsByteArrayAsync().Result);
             return new(HttpStatusCode.Created);
@@ -103,7 +104,7 @@ public sealed class SupportTests : IDisposable
     [Fact]
     public void PicturesKeepTheirOrderAndNeedNoText()
     {
-        var report = new Feedback(App(), new Journal(App()), Settings()).Build(true, "", null, [Jpeg, Png, WebP]);
+        var report = new Feedback(App() with { ReportSettings = Settings() }, new Journal(App())).Build(true, "", null, [Jpeg, Png, WebP]);
         using var zip = new ZipArchive(new MemoryStream(report));
         Assert.Equal(["report-hub/screenshots/01.jpg", "report-hub/screenshots/02.png", "report-hub/screenshots/03.webp"],
             zip.Entries.Skip(2).Select(entry => entry.FullName));
@@ -117,7 +118,7 @@ public sealed class SupportTests : IDisposable
     [Fact]
     public void PicturesTheHubWouldSkipAreRefused()
     {
-        var feedback = new Feedback(App(), new Journal(App()), Settings());
+        var feedback = new Feedback(App() with { ReportSettings = Settings() }, new Journal(App()));
         Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, [.. Enumerable.Repeat(Png, Feedback.MaxPictures + 1)]));
         Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, [[.. Png, .. new byte[Feedback.MaxPicture]]]));
         Assert.Throws<ArgumentException>(() => feedback.Build(true, "x", null, ["GIF89a"u8.ToArray()]));
@@ -135,7 +136,7 @@ public sealed class SupportTests : IDisposable
     [InlineData(HttpStatusCode.Found, "302")]
     public async Task AnswersOfTheHubAreExplained(HttpStatusCode code, string? expected)
     {
-        var feedback = new Feedback(App(), new Journal(App()), Settings(), new Fake(_ => new(code)));
+        var feedback = new Feedback(App() with { ReportSettings = Settings() }, new Journal(App()), new Fake(_ => new(code)));
         var error = await Record.ExceptionAsync(() => feedback.SendAsync([1]));
         if (expected == null) Assert.Null(error);
         else Assert.Contains(expected, Assert.IsType<SendException>(error).Message);
@@ -144,12 +145,12 @@ public sealed class SupportTests : IDisposable
     [Fact]
     public void WithoutASafeAddressTheReportCanOnlyBeSaved()
     {
-        Assert.False(new Feedback(App(), new Journal(App()), null).CanSend);
-        Assert.False(new Feedback(App(), new Journal(App()), Settings("http://hub.example/v1/reports")).CanSend);
-        Assert.True(new Feedback(App(), new Journal(App()), Settings()).CanSend);
-        Assert.True(new Feedback(App(), new Journal(App()), Settings("http://127.0.0.1:8000/v1/reports")).CanSend);
+        Assert.False(new Feedback(App() with { ReportSettings = null }, new Journal(App())).CanSend);
+        Assert.False(new Feedback(App() with { ReportSettings = Settings("http://hub.example/v1/reports") }, new Journal(App())).CanSend);
+        Assert.True(new Feedback(App() with { ReportSettings = Settings() }, new Journal(App())).CanSend);
+        Assert.True(new Feedback(App() with { ReportSettings = Settings("http://127.0.0.1:8000/v1/reports") }, new Journal(App())).CanSend);
         File.WriteAllText(Path.Combine(folder, "report-hub.json"), "{\"url\": null}");
-        Assert.False(new Feedback(App(), new Journal(App()), Path.Combine(folder, "report-hub.json")).CanSend);
+        Assert.False(new Feedback(App() with { ReportSettings = Path.Combine(folder, "report-hub.json") }, new Journal(App())).CanSend);
     }
 
     [Fact]

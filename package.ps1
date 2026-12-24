@@ -3,6 +3,7 @@
 param([int]$Build = 0, [switch]$Trial, [int]$PreviousBuild = -1)
 $ErrorActionPreference = 'Stop'
 Set-Location $PSScriptRoot
+if (-not (Test-Path busy-garden/src)) { git submodule update --init busy-garden; if ($LASTEXITCODE) { throw 'Busy Garden failed' } }
 $version = ([xml](Get-Content overlay/Directory.Build.props)).Project.PropertyGroup.VersionPrefix
 $full = '{0}-build.{1:0000}' -f $version, $Build
 $folder = 'dist/HandySteno'

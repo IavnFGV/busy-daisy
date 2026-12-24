@@ -158,7 +158,7 @@ public partial class OverlayWindow
         using var memory = new MemoryStream();
         png.Save(memory);
         var large = Screenshot.FromBytes(memory.ToArray());
-        if (large.Picture.PixelWidth > 2560 || large.Data.Length > AppSupport.Feedback.MaxPicture || AppSupport.Feedback.PictureType(large.Data) != "jpg")
+        if (large.Picture.PixelWidth > 2560 || large.Data.Length > BusyGarden.Support.Feedback.MaxPicture || BusyGarden.Support.Feedback.PictureType(large.Data) != "jpg")
             throw new InvalidOperationException("Большая картинка не уменьшилась.");
         CheckPhoto();
         var size = (settings.Width, settings.Height);
