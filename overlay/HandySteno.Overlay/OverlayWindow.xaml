@@ -70,7 +70,7 @@
                     </StackPanel>
                     <local:MicMark x:Name="BarMicMark" DockPanel.Dock="Left" Width="32" Height="32" Compact="True"
                                    Margin="0,0,8,0" VerticalAlignment="Center" Visibility="Collapsed"/>
-                    <TextBlock x:Name="LastText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                    <TextBlock x:Name="LastText" Margin="0,0,8,0" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
                                Foreground="{DynamicResource Muted}"/>
                 </DockPanel>
 
