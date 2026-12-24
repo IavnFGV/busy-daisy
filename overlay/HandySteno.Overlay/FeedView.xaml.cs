@@ -348,7 +348,7 @@ public partial class FeedView : UserControl
         {
             var name = new TextBox
             {
-                Text = current.Name, MaxLength = 100, Height = 38 ,
+                Text = current.Name, MaxLength = 100, Height = 38,
             }.Sized("TextSize");
             AutomationProperties.SetName(name, Speech.Of("Имя собеседника", "Speaker’s name"));
             name.KeyDown += (_, key) =>
