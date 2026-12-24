@@ -19,7 +19,7 @@ internal sealed class LoadingPanel : StackPanel
     }.Sized("PageSize");
     private readonly StackPanel rows = new();
     private readonly TextBlock hint = new() { TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 10, 0, 0) };
-    private IReadOnlyList<Stage>? drawn;
+    private (IReadOnlyList<Stage> Stages, bool Russian)? drawn;
 
     public LoadingPanel()
     {
@@ -78,8 +78,8 @@ internal sealed class LoadingPanel : StackPanel
     /// <summary>One row for each model, the ring follows their sizes. The same list is not drawn twice.</summary>
     public void Draw(IReadOnlyList<Stage> stages)
     {
-        if (ReferenceEquals(drawn, stages)) return;
-        drawn = stages;
+        if (drawn is { } last && ReferenceEquals(last.Stages, stages) && last.Russian == Speech.Russian) return;
+        drawn = (stages, Speech.Russian);
         rows.Children.Clear();
         double done = 0, total = 0;
         foreach (var stage in stages)

@@ -163,8 +163,7 @@ public partial class OverlayWindow : Window
             if (loaded) return;
             loaded = true;
             if (!Native.OnScreen(Card.PointToScreen(new Point(Card.ActualWidth / 2, 26)))) PlaceInCorner();
-            if (Native.OnHotkey(this, preferences.Hotkey, ToggleHidden))
-                HideButton.ToolTip = Speech.Text("call.hide-or-show", preferences.Hotkey);
+            if (hotkey = Native.OnHotkey(this, preferences.Hotkey, ToggleHidden)) NameHide();
             else
                 Fail(Speech.Text("call.is-taken-by-another-program", preferences.Hotkey));
             // A build made by hand asks only when the update screen is opened.
@@ -194,6 +193,39 @@ public partial class OverlayWindow : Window
         tray.OpenAsked += () => app.Guard(OpenFromTray);
         Draw();
     }
+
+    private bool hotkey;
+    private void NameHide() => HideButton.ToolTip = Speech.Text("call.hide-or-show", app.Options.Hotkey);
+
+    /// <summary>The language of the program has changed. Other windows hear of it themselves.</summary>
+    internal void ChangeLanguage()
+    {
+        if (hotkey) NameHide();
+        NameFold();
+        trayMenu?.Dismiss();
+        (trayMenu, menuShown) = (null, null);
+        NameNothing();
+        Run(client.ChangeLanguageAsync);
+    }
+
+    /// <summary>The lists keep the choice, only the line «do not record» and «no minutes» get their new words.</summary>
+    private void NameNothing()
+    {
+        foreach (var box in new[] { MicBox, SystemBox })
+        {
+            var (at, devices) = (box.SelectedIndex, box.Tag as IReadOnlyList<Device>);
+            if (devices == null) continue;
+            box.ItemsSource = Lines(devices);
+            box.SelectedIndex = at;
+        }
+        var keeper = MinutesBox.SelectedIndex;
+        if (MinutesBox.ItemsSource is not IEnumerable<Keeper> keepers) return;
+        MinutesBox.ItemsSource = keepers.Select(item => new Keeper(item.Model)).ToList();
+        MinutesBox.SelectedIndex = keeper;
+    }
+
+    private static List<Device> Lines(IReadOnlyList<Device> devices) =>
+        [.. devices, new Device("", devices.Count > 0 ? Speech.Text("call.do-not-record") : Speech.Text("call.no-devices-available"))];
 
     private async Task Listen()
     {
@@ -638,7 +670,7 @@ public partial class OverlayWindow : Window
     {
         if (ReferenceEquals(box.Tag, devices)) return;
         var old = box.SelectedItem as Device;
-        var items = devices.Append(new Device("", devices.Count > 0 ? Speech.Text("call.do-not-record") : Speech.Text("call.no-devices-available"))).ToList();
+        var items = Lines(devices);
         var known = box.Tag is IReadOnlyList<Device> { Count: > 0 };
         box.Tag = devices;
         box.ItemsSource = items;
@@ -1169,6 +1201,13 @@ public partial class OverlayWindow : Window
 
     private void ToggleBar(object sender, RoutedEventArgs e) => SetBar(!bar);
 
+    private void NameFold()
+    {
+        var label = bar ? Speech.Text("call.expand") : Speech.Text("call.fold-into-a-bar");
+        FoldButton.ToolTip = label;
+        AutomationProperties.SetName(FoldButton, label);
+    }
+
     private void SetBar(bool value)
     {
         if (bar == value) return;
@@ -1198,9 +1237,7 @@ public partial class OverlayWindow : Window
         else (Left, Top) = (panelPosition.X, panelPosition.Y);
         Card.CornerRadius = Shadow.CornerRadius = new CornerRadius(bar ? 26 : 14);
         FoldIcon.RenderTransform = new RotateTransform(bar ? 180 : 0);
-        var label = bar ? Speech.Text("call.expand") : Speech.Text("call.fold-into-a-bar");
-        FoldButton.ToolTip = label;
-        AutomationProperties.SetName(FoldButton, label);
+        NameFold();
         Draw();
         Feed.Resized(still: bar);
         if (sameMonitor && IsVisible && WindowState == WindowState.Normal && RayMotion.Current.Allows(RayRole.Morph))

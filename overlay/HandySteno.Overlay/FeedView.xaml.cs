@@ -58,6 +58,7 @@ public partial class FeedView : UserControl
             heard = -1; // The row is brought into view even if it is the same.
         };
         ((App)Application.Current).ThemeChanged += FeedList.Items.Refresh;
+        this.FollowLanguage(FeedList.Items.Refresh);
     }
 
     internal void CloseMenu() => SpeakerPopup.IsOpen = false;

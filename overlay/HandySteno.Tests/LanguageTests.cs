@@ -73,6 +73,20 @@ public partial class LanguageTests
         }
     }
 
+    [Fact]
+    public void ANameFollowsTheLanguageAfterItCame()
+    {
+        var speaker = System.Text.Json.JsonSerializer.Deserialize<Speaker>("""{"Id":2,"Name":"Собеседник 2","Count":1}""")!;
+        Assert.Equal("Собеседник 2", speaker.Name);
+        try
+        {
+            CultureInfo.DefaultThreadCurrentUICulture = new CultureInfo("en-US");
+            Assert.Equal("Speaker 2", speaker.Name);
+        }
+        finally { RussianTexts.Choose(); }
+        Assert.Equal("Собеседник 2", speaker.Name);
+    }
+
     [Theory]
     [InlineData("ru-RU", 1, "1 запись")]
     [InlineData("ru-RU", 3, "3 записи")]

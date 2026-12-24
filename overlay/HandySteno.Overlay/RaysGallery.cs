@@ -33,10 +33,10 @@ internal sealed class RaysGallery : Window
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
         FontFamily = BusyGarden.Wpf.Fonts.Text;
-        FontSize = 15;
+        this.Sized("TextSize");
 
         var page = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
-        page.Children.Add(new TextBlock { Text = "Знаки из лучей", FontSize = 20, FontWeight = FontWeights.SemiBold });
+        page.Children.Add(new TextBlock { Text = "Знаки из лучей", FontWeight = FontWeights.SemiBold }.Sized("PageSize"));
         page.Children.Add(Small("Выдуманные говорящие. Движется только то, что работает или звучит: на паузе знак не рисуется."));
 
         var list = Row("Список записей");
@@ -141,13 +141,13 @@ internal sealed class RaysGallery : Window
 
     private static TextBlock Small(string text) => new TextBlock
     {
-        Text = text, FontSize = 13, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
-    }.Muted();
+        Text = text, TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 4, 0, 0),
+    }.Sized("NoteSize").Muted();
 
     private static WrapPanel Row(string title)
     {
         var row = new WrapPanel { Margin = new Thickness(0, 18, 0, 0) };
-        row.Children.Add(new TextBlock { Text = title, FontSize = 17, FontWeight = FontWeights.SemiBold, Width = 940, Margin = new Thickness(0, 0, 0, 6) });
+        row.Children.Add(new TextBlock { Text = title, FontWeight = FontWeights.SemiBold, Width = 940, Margin = new Thickness(0, 0, 0, 6) }.Sized("SectionSize"));
         return row;
     }
 
@@ -156,7 +156,7 @@ internal sealed class RaysGallery : Window
         var sign = new RaySign { Width = size, Height = size, State = state, HorizontalAlignment = HorizontalAlignment.Center };
         var cell = new StackPanel { Width = Math.Max(size, 96) + 12, Margin = new Thickness(0, 0, 8, 8) };
         cell.Children.Add(sign);
-        cell.Children.Add(new TextBlock { Text = name, FontSize = 13, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap }.Muted());
+        cell.Children.Add(new TextBlock { Text = name, TextAlignment = TextAlignment.Center, TextWrapping = TextWrapping.Wrap }.Sized("NoteSize").Muted());
         row.Children.Add(cell);
         if (state.Working) working.Add((sign, state));
         return sign;

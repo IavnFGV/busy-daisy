@@ -16,6 +16,7 @@ from minutes_models import ModelError, Own, Stopped
 from service import CallService, CommandError
 from test_service import Mirror
 from test_session import workspace_temp
+import words
 
 
 ROOT = Path(__file__).resolve().parent
@@ -590,6 +591,66 @@ class ServiceMinutesTests(unittest.TestCase):
 
     def minutes(self, check):
         self.wait(lambda session: session['minutes'] and check(session['minutes']))
+
+    def test_language_changes_without_stopping_the_call(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        service = self.service(DemoConnections(0.02))
+        about = service.connections.describe('ollama')
+        service.connections.checks['ollama'] = (about['address'], about['model']), dict(
+            state='failed', message=ModelError('limit', words.say('core.model.limit', who='Ollama')).message, seconds=None)
+        service.publish_models()
+        service.command('start', dict(mic='1', system='2'))
+        self.wait(lambda s: len(s['utterances']) > 2)
+        session, pump = service.session, service.pump_thread
+        service.handle(session, 'lost', ('system', words.say('core.audio.disconnected')))
+        service.handle(session, 'speaker_error', words.joined(words.say('core.session.speakers-stopped', error='OSError'), ' (1)'))
+        service.publish_utterance(1000, [{**session.transcript_rows()[0], 'utterance_id': 1000, 'overlap': True, 'speaker_reason': None}])
+
+        def seen():
+            state = self.mirror.state
+            return ({n['code']: n['message'] for n in state['notices']},
+                    next(m for m in state['minutes_models'] if m['id'] == 'ollama')['check']['message'],
+                    state['session']['utterances'][1000]['parts'][0]['reason'])
+
+        def expected():
+            return (words.say('core.track.device-lost-retrying', track=words.say('core.track.system'), why=words.say('core.audio.disconnected')),
+                    words.say('core.session.speakers-stopped', error='OSError') + ' (1)', words.say('core.model.limit', who='Ollama'),
+                    words.say('core.voice.overlap'))
+
+        def flat():
+            notices, check, reason = seen()
+            return notices['device_system'], notices['speaker_error'], check, reason
+
+        before = flat()
+        self.assertEqual(expected(), before)
+        for wrong in ('de', None, ['en'], ''):
+            self.refuse('bad_request', service, 'language', language=wrong)
+        self.assertEqual(before, flat())
+        self.assertTrue(service.command('language', dict(language='en')))
+        self.assertEqual(expected(), flat())
+        self.assertNotRegex(' '.join(flat()), '[А-Яа-яЁё]')
+        with patch.object(service, 'send', side_effect=AssertionError), service.lock:
+            self.assertFalse(service.command('language', dict(language='en')))
+        self.assertIs(session, service.session)
+        self.assertIs(pump, service.pump_thread)
+        self.wait(lambda s: s['phase'] == 'live' and len(s['utterances']) == 12)
+        service.command('stop', {})
+        self.wait(lambda s: s['phase'] == 'done')
+
+    def test_language_changes_the_state_of_the_minutes(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        service = self.service(DemoConnections(0.02))
+        with patch('demo.DemoModel.ask', side_effect=lambda *_: (_ for _ in ()).throw(
+                ModelError('refused', words.say('core.model.claude-declined'), retry=False))):
+            service.command('start', dict(mic='1', system='2', minutes=dict(provider='ollama')))
+            self.minutes(lambda m: m['error'] and m['error']['message'] == words.say('core.model.claude-declined'))
+            keeper = service.keeper
+            service.command('language', dict(language='en'))
+            self.assertEqual(words.say('core.model.claude-declined'), self.mirror.state['session']['minutes']['error']['message'])
+            self.assertIs(keeper, service.keeper)
+            self.assertTrue(keeper.thread.is_alive())
 
     def test_off_by_default(self):
         with patch.object(DemoConnections, 'open', side_effect=AssertionError):

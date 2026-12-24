@@ -125,6 +125,12 @@ public partial class MinutesWindow : Window
         client.PropertyChanged += (_, _) => app.Guard(Draw);
         client.WorkChanged += OnStageWork;
         app.ThemeChanged += Draw;
+        this.FollowLanguage(() =>
+        {
+            DrawSize();
+            DrawProjectSheet();
+            if (client.Detached) Run(client.ChangeLanguageAsync); // The call window tells the shared client.
+        });
         Closed += (_, _) => { client.WorkChanged -= OnStageWork; app.ThemeChanged -= Draw; files.Changed -= Draw; failureTimer.Stop(); hintTimer.Stop(); finishTimer.Stop(); };
         IsVisibleChanged += (_, _) => { RefreshArchive(); VisibilityChanged?.Invoke(); };
         StateChanged += (_, _) =>
@@ -923,11 +929,11 @@ public partial class MinutesWindow : Window
         try
         {
             Clipboard.SetText(text);
-            button.Content = Speech.Text("minutes.copied");
+            button.SetCurrentValue(ContentProperty, Speech.Text("minutes.copied")); // The text from XAML goes on following the language.
         }
-        catch (ExternalException) { button.Content = Speech.Text("common.failed"); }
+        catch (ExternalException) { button.SetCurrentValue(ContentProperty, Speech.Text("common.failed")); }
         await Task.Delay(1500);
-        button.Content = name;
+        button.SetCurrentValue(ContentProperty, name);
     }
 
     // Window

@@ -46,12 +46,10 @@ public partial class App : Application
         Preferences.TakeOldFolder();
         (Options, loss) = Preferences.Load(Preferences.File);
         if (loss == SettingsLoss.Broken) Preferences.SetAside(Preferences.File);
+        // The first to hear of a new language: windows write numbers and dates by the culture.
+        Garden.Speech.Changed += () => CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CallsText.Local;
         // Before the first text. HANDY_STENO_LANG=ru or en is for checks; ProcessChannel tells the core.
-        Garden.Speech.Choose((Environment.GetEnvironmentVariable("HANDY_STENO_LANG") is { Length: > 0 } named ? named : Options.Language) switch
-        {
-            "ru" => Garden.LanguageChoice.Russian, "en" => Garden.LanguageChoice.English, _ => Garden.LanguageChoice.System,
-        });
-        CultureInfo.CurrentCulture = CultureInfo.DefaultThreadCurrentCulture = CallsText.Local;
+        SpeakLanguage(Environment.GetEnvironmentVariable("HANDY_STENO_LANG") is { Length: > 0 } named ? named : Options.Language);
         EventManager.RegisterClassHandler(typeof(Window), FrameworkElement.LoadedEvent, new RoutedEventHandler((window, _) => ((Window)window).Icon = picture));
         privacy.Set(Options.HideFromCapture);
         RayMotion.Current.User = Options.Animation;
@@ -304,8 +302,25 @@ public partial class App : Application
         if (on != Options.Animation) SaveOptions(Options with { Animation = on });
     }
 
-    /// <summary>For the next start: this one has made its texts already.</summary>
-    internal void KeepLanguage(string? language) => SaveOptions(Options with { Language = language });
+    internal void ChooseLanguage(string? language)
+    {
+        SaveOptions(Options with { Language = language });
+        ShowLanguage();
+    }
+
+    private void ShowLanguage()
+    {
+        var before = Speech.Russian;
+        SpeakLanguage(Options.Language);
+        if (before == Speech.Russian) return;
+        if (!Demo) Guard(() => SetTaskbarMenu(false));
+        window?.ChangeLanguage();
+    }
+
+    private static void SpeakLanguage(string? language) => Garden.Speech.Choose(language switch
+    {
+        "ru" => Garden.LanguageChoice.Russian, "en" => Garden.LanguageChoice.English, _ => Garden.LanguageChoice.System,
+    });
 
     internal void KeepUpdates(bool on) => SaveOptions(Options with { CheckUpdates = on });
 
@@ -318,6 +333,7 @@ public partial class App : Application
         theme!.ChoosePair(Palette.Id);
         theme.Choose(WantedTheme);
         ScaleZoomChanged?.Invoke();
+        ShowLanguage();
         WindowsStart.Set(false);
     }
 

@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import re
 from string import Formatter
+from copy import deepcopy
 import subprocess
 import sys
 import tempfile
@@ -75,6 +76,25 @@ class WordsTests(unittest.TestCase):
         self.assertEqual(words.phrases('ru')['core.gap.seconds'].format(seconds=2.25), '2.2 с')
         self.assertIn('{who}', words.say('core.model.not-found', who='{who}'))
         self.assertEqual('core.no.such', words.say('core.no.such'))
+
+    def test_a_kept_phrase_is_told_in_the_language_of_now(self):
+        self.addCleanup(words.choose, words.language)
+        words.choose('ru')
+        why = words.say('core.track.device-lost', track=words.say('core.track.mic'), why=str(OSError(words.say('core.audio.not-chosen'))))
+        kept = dict(notices=[deepcopy(why)], pair=(words.joined(why, ' (OSError)'), 'Собеседник 2'), seconds=2)
+        russian = json.dumps(kept, ensure_ascii=False)
+        self.assertTrue(words.has_phrase(kept))
+        self.assertTrue(words.choose('en'))
+        self.assertFalse(words.choose('en'))
+        self.assertEqual('en', os.environ['HANDY_STENO_LANG'])
+        expected = words.say('core.track.device-lost', track=words.say('core.track.mic'), why=words.say('core.audio.not-chosen'))
+        self.assertNotRegex(expected, '[А-Яа-яЁё]')
+        for now in (words.told(kept), words.unpacked(json.loads(json.dumps(words.packed(kept))))):
+            self.assertEqual([expected], now['notices'])
+            self.assertEqual([f'{expected} (OSError)', 'Собеседник 2'], list(now['pair']))
+        self.assertEqual(russian, json.dumps(kept, ensure_ascii=False))  # What has been written does not change.
+        with self.assertRaises(ValueError):
+            words.choose('de')
 
     def test_the_window_chooses_the_language(self):
         code = f"import sys; sys.path.insert(0, {str(HERE)!r}); from audio import shown; print(shown('mic'), shown('system'))"

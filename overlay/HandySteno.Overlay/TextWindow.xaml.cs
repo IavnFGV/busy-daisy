@@ -29,6 +29,7 @@ public partial class TextWindow : Window
         (this.client, this.listening, this.run, this.show, this.title, call) = (client, listening, run, show, title, client.Id);
         Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        this.FollowLanguage(() => { drawn = null; Draw(); });
         Draw();
     }
 
@@ -118,11 +119,11 @@ public partial class TextWindow : Window
         {
             // With a mark, so that old editors read Russian too.
             await File.WriteAllTextAsync(path, MinutesText.Copy(client.Feed) + Environment.NewLine, new UTF8Encoding(true));
-            SaveButton.Content = Speech.Text("text.saved");
+            SaveButton.SetCurrentValue(ContentProperty, Speech.Text("text.saved"));
         }
-        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.Content = Speech.Text("common.failed"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException) { SaveButton.SetCurrentValue(ContentProperty, Speech.Text("common.failed")); }
         await Task.Delay(1500);
-        SaveButton.Content = Speech.Text("text.save-to-a-file");
+        SaveButton.SetCurrentValue(ContentProperty, Speech.Text("text.save-to-a-file"));
     }
 
     private void Again(object sender, RoutedEventArgs e)

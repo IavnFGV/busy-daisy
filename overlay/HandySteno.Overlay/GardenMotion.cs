@@ -1,4 +1,5 @@
 // Names of Busy Garden's motion that need no windows: the tests take this file too.
+global using Breeze = BusyGarden.Motion.Breeze;
 global using FlightBox = BusyGarden.Motion.FlightBox;
 global using FlightFrame = BusyGarden.Motion.FlightFrame;
 global using FlightMotion = BusyGarden.Motion.FlightMotion;

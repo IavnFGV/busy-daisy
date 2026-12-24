@@ -24,6 +24,7 @@ public partial class SpeakersWindow : Window
         (this.client, this.listening, this.run, call) = (client, listening, run, client.Id);
         Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
         PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
+        this.FollowLanguage(Draw);
         Draw();
     }
 
@@ -40,7 +41,7 @@ public partial class SpeakersWindow : Window
         Bottom.Visibility = UndoButton.IsVisible || UndoButton.Visibility == Visibility.Visible || AgainButton.Visibility == Visibility.Visible
             ? Visibility.Visible : Visibility.Collapsed;
         // A name being typed stays: rows are built again only when people change.
-        var now = string.Join("\n", lines.Select(line => $"{line.Id}|{line.Name}|{line.Longest}")) + editable + client.File?.State;
+        var now = string.Join("\n", lines.Select(line => $"{line.Id}|{line.Name}|{line.Longest}")) + editable + client.File?.State + Speech.Russian;
         if (now != drawn)
         {
             drawn = now;

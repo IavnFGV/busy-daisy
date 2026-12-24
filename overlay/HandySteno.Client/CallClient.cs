@@ -205,6 +205,14 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> AnswerMicCheckAsync(bool lamp) => Command("answer_mic_check", new { lamp });
     /// <summary>Stops the check or puts its result away.</summary>
     public Task<bool> CancelMicCheckAsync() => Command("cancel_mic_check", new { });
+    /// <summary>The language of the process has changed: everything is drawn again at once, then the core says its own phrases anew.</summary>
+    public async Task ChangeLanguageAsync()
+    {
+        PropertyChanged?.Invoke(this, Everything);
+        if (parent != null) await RefreshReadCallAsync();
+        else if (Connected) await Command("language", new { language = Speech.Russian ? "ru" : "en" });
+    }
+
     public Task<bool> RefreshDevicesAsync() => Command("refresh_devices", new { });
     public Task<bool> RenameAsync(int speaker, string name) => Command("rename_speaker", new { speaker, name });
     public Task<bool> MergeAsync(int speaker, int into) => Command("merge_speakers", new { speaker, into });

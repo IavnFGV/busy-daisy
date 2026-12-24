@@ -13,6 +13,7 @@ from queue import SimpleQueue
 import time
 
 from pipes import write_all
+import words
 
 
 class BasicLimits(ctypes.Structure):
@@ -95,7 +96,8 @@ class Worker(subprocess.Popen):
         repeat = {name: settings.pop(name) for name in REPEATS if name in settings}
         self.settings = json.dumps(settings, default=os.fspath, sort_keys=True)
         self.next_id += 1
-        return self.next_id, json.dumps(dict(id=self.next_id, folder=folder, settings=settings, **repeat),
+        self.language = words.language
+        return self.next_id, json.dumps(dict(id=self.next_id, language=self.language, folder=folder, settings=settings, **repeat),
                                         default=os.fspath).encode() + b'\n'
 
     def read(self):
@@ -132,6 +134,13 @@ class Worker(subprocess.Popen):
         write_all(self.stdin, self.gate + (request or self.request)[1])
         self.gate = b''
 
+    def speak(self):
+        """Only from the thread that sends requests: two writers would mix their lines."""
+        if self.language != words.language and not self.gate:
+            self.language = words.language
+            with suppress(OSError):  # A dead worker is noticed elsewhere.
+                write_all(self.stdin, json.dumps(dict(language=self.language)).encode() + b'\n')
+
     def close(self):
         if self.close_job is not None:
             self.close_job()
@@ -158,6 +167,9 @@ class Job:
 
     def send(self):
         self.worker.send(self.request)
+
+    def speak(self):
+        self.worker.speak()
 
     def poll(self):
         if self.closed:
