@@ -30,7 +30,14 @@ public partial class SettingsPage : UserControl
         IsVisibleChanged += (_, _) => { if (IsVisible) DrawStartup(); }; // Windows has a switch of its own.
         DrawStartup();
         Draw();
-        this.FollowLanguage(() => DrawStartup());
+        this.FollowLanguage(() =>
+        {
+            drawing = true;
+            DaysBox.Items.Clear(); // DrawSound makes them again.
+            drawing = false;
+            DrawStartup();
+            Draw();
+        });
     }
 
     private void SwitchStartup(object sender, RoutedEventArgs e) => DrawStartup(refused: !WindowsStart.Set(StartupBox.IsChecked == true));

@@ -53,14 +53,22 @@ public partial class OverlayWindow
                 await Task.Delay(1500);
             }
             if (bar) SetBar(false);
+            OpenMinutes(calls: true);
+            await Until(() => Minutes().IsVisible && !DesktopFlight.Flying, "Записи не открылись.");
             OpenSettings(SettingsButton, SettingsSection.Appearance);
             await Until(() => settings.IsVisible && !DesktopFlight.Flying, "Настройки не открылись.");
             var (first, second) = (Speech.Russian ? "ru" : "en", Speech.Russian ? "en" : "ru");
             foreach (var (from, to) in new[] { (first, second), (second, first) })
             {
                 app.ChooseLanguage(to);
-                await Task.Delay(1500);
-                if (Left(from, to) is { Length: > 0 } old) throw new InvalidOperationException($"После смены языка на {to} остались: {string.Join(" | ", old)}");
+                var old = new List<string>();
+                foreach (var section in Enum.GetValues<SettingsSection>())
+                {
+                    settings.Navigation.SelectedIndex = (int)section;
+                    await Task.Delay(700);
+                    old.AddRange(Left(from, to).Select(text => $"{section}: {text}"));
+                }
+                if (old.Count > 0) throw new InvalidOperationException($"После смены языка на {to} остались:\n{string.Join("\n", old)}");
             }
             if (failure != "" || !Recording) throw new InvalidOperationException("Смена языка помешала звонку. " + failure);
             File.WriteAllText(report, $"Нажатий: {pressed}, реплик: {client.Feed.Count}. Окно отвечает, язык в открытых окнах меняется.");
@@ -91,7 +99,8 @@ public partial class OverlayWindow
             var (waiting, seen) = (new Stack<DependencyObject>([root]), new HashSet<DependencyObject>());
             while (waiting.TryPop(out var part))
             {
-                if (!seen.Add(part)) continue;
+                // What is hidden is drawn when it is shown.
+                if (!seen.Add(part) || part is UIElement { IsVisible: false }) continue;
                 object?[] said = [(part as TextBlock)?.Text, (part as ContentControl)?.Content, (part as FrameworkElement)?.ToolTip, (part as Window)?.Title, AutomationProperties.GetName(part)];
                 foreach (var text in said.OfType<string>()) yield return text;
                 foreach (var child in LogicalTreeHelper.GetChildren(part).OfType<DependencyObject>()) waiting.Push(child);
