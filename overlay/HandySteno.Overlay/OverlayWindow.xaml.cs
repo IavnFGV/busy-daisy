@@ -571,8 +571,8 @@ public partial class OverlayWindow : Window
             Phase.Saving when client.SpeakersState == "refining" => Speech.Of("Уточняем собеседников…", "Refining the speakers…"),
             Phase.Live when client.SpeakersState == "failed" => Speech.Of("Собеседники не различаются, запись идёт", "Speakers are not told apart, recording goes on"),
             Phase.Live when client.Lag >= 3 => Speech.Of($"Текст отстаёт на {client.Lag:0} с", $"The text is {client.Lag:0} s behind"),
-            _ when here && client.Minutes is { On: true, Cloud: true } => Speech.Of("Звук остаётся на компьютере", "The sound stays on the computer"),
-            _ => here ? Speech.Of("Всё считается на компьютере", "Everything runs on the computer") : Speech.Of("Звук и текст обрабатываются на сервере", "The sound and the text are processed on the server"),
+            _ when here && client.Minutes is { On: true, Cloud: true } => Speech.Of("Звук остаётся на компьютере", "Sound stays here"),
+            _ => here ? Speech.Of("Всё считается на компьютере", "All on this computer") : Speech.Of("Звук и текст обрабатываются на сервере", "Processed on the server"),
         };
     }
 
