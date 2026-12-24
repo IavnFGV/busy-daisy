@@ -49,6 +49,9 @@
                     <TextBlock x:Name="Gap" Text="{garden:Text feed.part-of-the-phrase-was-not}" FontSize="{DynamicResource NoteSize}" FontStyle="Italic"
                                Foreground="{DynamicResource Muted}"
                                Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>
+                    <!-- A text of its own: in a Setter it would keep the first language. -->
+                    <TextBlock x:Name="Unheard" Text="{garden:Text feed.not-recognized}" FontSize="{DynamicResource NoteSize}" FontStyle="Italic"
+                               Foreground="{DynamicResource Muted}" Visibility="Collapsed"/>
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
@@ -56,8 +59,8 @@
                     <Setter TargetName="Words" Property="FontStyle" Value="Italic"/>
                     <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Muted}"/>
                     <Setter TargetName="Words" Property="Visibility" Value="Collapsed"/>
-                    <Setter TargetName="Gap" Property="Text" Value="{garden:Text feed.not-recognized}"/>
-                    <Setter TargetName="Gap" Property="Visibility" Value="Visible"/>
+                    <Setter TargetName="Gap" Property="Visibility" Value="Collapsed"/>
+                    <Setter TargetName="Unheard" Property="Visibility" Value="Visible"/>
                 </DataTrigger>
                 <DataTrigger Binding="{Binding Part.Certainty}" Value="certain">
                     <Setter TargetName="Unsure" Property="Visibility" Value="Collapsed"/>
