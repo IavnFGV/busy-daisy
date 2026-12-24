@@ -4346,6 +4346,159 @@ window.MOTION = {
     }
    ],
    "part": "window"
+  },
+  {
+   "id": "CL",
+   "name": "Цвета темы",
+   "group": "Деловой сад",
+   "job": null,
+   "home": "все окна",
+   "about": "Общая тема Делового сада: цвета всех окон перетекают в новые.",
+   "states": [
+    {
+     "id": "дома",
+     "text": "цвета стоят",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Theme.cs Flow"
+    },
+    {
+     "id": "превращается",
+     "text": "старые цвета перетекают в новые",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Theme.cs Flow"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "CL-1",
+     "from": "дома",
+     "to": "превращается",
+     "cause": {
+      "kind": "W",
+      "event": "colors.changed",
+      "text": "сменилась тема, палитра или тема Windows"
+     },
+     "time": "sign-colours",
+     "off": "сразу",
+     "status": "есть"
+    },
+    {
+     "id": "CL-2",
+     "from": "превращается",
+     "to": "дома",
+     "cause": {
+      "kind": "S",
+      "event": "motion.end",
+      "text": "движение закончилось"
+     },
+     "time": "sign-colours",
+     "off": "сразу",
+     "status": "есть"
+    }
+   ],
+   "part": "window"
+  },
+  {
+   "id": "CK",
+   "name": "Галочка",
+   "group": "Деловой сад",
+   "job": null,
+   "home": "флажок или строка выбора",
+   "about": "Общий флажок: заливка и галочка прорисовываются.",
+   "states": [
+    {
+     "id": "дома",
+     "text": "галочка стоит",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Moves.cs"
+    },
+    {
+     "id": "превращается",
+     "text": "галочка прорисовывается или уходит",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Moves.cs"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "CK-1",
+     "from": "дома",
+     "to": "превращается",
+     "cause": {
+      "kind": "U",
+      "event": "check.clicked",
+      "text": "щелчок по флажку"
+     },
+     "time": "chevron",
+     "off": "сразу",
+     "status": "есть"
+    },
+    {
+     "id": "CK-2",
+     "from": "превращается",
+     "to": "дома",
+     "cause": {
+      "kind": "S",
+      "event": "motion.end",
+      "text": "движение закончилось"
+     },
+     "time": "chevron",
+     "off": "сразу",
+     "status": "есть"
+    }
+   ],
+   "part": "window"
+  },
+  {
+   "id": "CH",
+   "name": "Рамка выбора",
+   "group": "Деловой сад",
+   "job": null,
+   "home": "плашка выбора",
+   "about": "Общий выбор из нескольких: рамка переезжает к выбранному.",
+   "states": [
+    {
+     "id": "дома",
+     "text": "рамка на выбранном",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Moves.cs"
+    },
+    {
+     "id": "превращается",
+     "text": "рамка переезжает",
+     "ref": "busy-garden/data/motion.json",
+     "code": "busy-garden/src/BusyGarden.Wpf/Moves.cs"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "CH-1",
+     "from": "дома",
+     "to": "превращается",
+     "cause": {
+      "kind": "U",
+      "event": "choice.clicked",
+      "text": "выбран другой вариант"
+     },
+     "time": "bar",
+     "off": "сразу",
+     "status": "есть"
+    },
+    {
+     "id": "CH-2",
+     "from": "превращается",
+     "to": "дома",
+     "cause": {
+      "kind": "S",
+      "event": "motion.end",
+      "text": "движение закончилось"
+     },
+     "time": "bar",
+     "off": "сразу",
+     "status": "есть"
+    }
+   ],
+   "part": "window"
   }
  ],
  "invariants": [

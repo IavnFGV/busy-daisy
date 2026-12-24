@@ -65,7 +65,7 @@ public sealed partial class GardenStrip
     private void Text(DrawingContext dc, string text, double x, double y, double size, Brush? brush = null)
     {
         var label = new FormattedText(text, CultureInfo.GetCultureInfo("ru-RU"), FlowDirection.LeftToRight,
-            new Typeface("Segoe UI"), size, brush ?? Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip)
+            new Typeface(BusyGarden.Wpf.Fonts.Text, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), size, brush ?? Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip)
         { MaxTextWidth = Math.Max(1, ActualWidth - x - 5) };
         dc.DrawText(label, new Point(x, y));
     }
@@ -210,7 +210,7 @@ public sealed partial class GardenStrip
         if (!Embedded && final && !failed && model.Received > 0)
             dc.DrawRoundedRectangle(Accent, null, new Rect(Left - 3, Ground - 3, 6, 32), 3, 3);
         string message = status.Length > 0 ? status : scene.Message ?? "";
-        if (!Embedded && message.Length > 0) Text(dc, message, Left, 2, 11);
+        if (!Embedded && message.Length > 0) Text(dc, message, Left, 2, 13);
     }
 
     /// <summary>What one picture of the whole scale needs, taken from the scene once.</summary>

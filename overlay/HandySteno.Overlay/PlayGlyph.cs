@@ -101,7 +101,7 @@ internal sealed class PlayGlyph : FrameworkElement
         var gone = away && RayMotion.Current.Allows(RayRole.Morph);
         if (!claimed && share is { } part && (gone || !RayMotion.Current.Allows(RayRole.Morph)))
         {
-            var others = (Brush)FindResource("SoundOthers");
+            var others = (Brush)FindResource("Others");
             WhoGlyph.DrawShare(context, new(ActualWidth / 2, ActualHeight / 2), 10.5, part, i => WhoGlyph.Between(Fill, others, i / 24.0), Fill, (Brush)FindResource("Line"));
             return;
         }

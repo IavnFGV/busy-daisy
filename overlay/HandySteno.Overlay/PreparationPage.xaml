@@ -11,9 +11,9 @@
         <Button x:Name="MainButton" DockPanel.Dock="Bottom" Click="Press" Style="{StaticResource Primary}" MinHeight="44" Margin="0,12,0,0"/>
         <Button x:Name="PauseButton" DockPanel.Dock="Bottom" Click="Press" Content="Приостановить" MinHeight="44" Margin="0,12,0,0"/>
         <Grid Margin="0,12,0,0" MaxHeight="250">
-            <local:VoiceRing x:Name="WorkRing" From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
+            <local:VoiceRing x:Name="WorkRing" From="{DynamicResource Accent}" To="{DynamicResource Others}" Rest="{DynamicResource Muted}"/>
             <local:DownloadRing x:Name="Ring" Visibility="Collapsed"
-                                From="{DynamicResource Accent}" To="{DynamicResource SoundOthers}" Rest="{DynamicResource Muted}"/>
+                                From="{DynamicResource Accent}" To="{DynamicResource Others}" Rest="{DynamicResource Muted}"/>
         </Grid>
     </DockPanel>
 </UserControl>

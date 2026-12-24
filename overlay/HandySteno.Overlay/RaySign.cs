@@ -14,7 +14,7 @@ public sealed class RaySign : FrameworkElement
 {
     private const double FrameSeconds = 1.0 / 30;
     private static readonly Stopwatch Clock = Stopwatch.StartNew();
-    private static readonly string[] Keys = ["Surface", "Muted", "Accent", "SoundOthers", "Ink",
+    private static readonly string[] Keys = ["Surface", "Muted", "Accent", "Others", "Ink",
         "Speaker1", "Speaker2", "Speaker3", "Speaker4", "Speaker5", "Speaker6"];
     private readonly RayTicker ticker;
     private readonly RayMotion policy;
@@ -188,7 +188,7 @@ public sealed class RaySign : FrameworkElement
         if (palette != null) return palette;
         var contrast = Application.Current is App { Contrast: true };
         var gray = SystemColors.GrayTextColor;
-        return palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("SoundOthers"), Argb("Ink"),
+        return palette = RayPalette.Make(Argb("Surface"), Argb("Muted"), Argb("Accent"), Argb("Others"), Argb("Ink"),
             Enumerable.Range(1, 6).Select(i => Argb($"Speaker{i}")).ToArray(),
             // High contrast has few colors: rays not reached yet take the gray of disabled text.
             contrast ? 0xff000000u | (uint)gray.R << 16 | (uint)gray.G << 8 | gray.B : null);
@@ -256,7 +256,7 @@ public sealed class RaySign : FrameworkElement
         if (number is { } n && fade > 0)
         {
             var text = new FormattedText(n.ToString(CultureInfo.CurrentCulture), CultureInfo.CurrentCulture, FlowDirection.LeftToRight,
-                new Typeface(new FontFamily("Segoe UI Variable Text, Segoe UI"), FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
+                new Typeface(BusyGarden.Wpf.Fonts.Text, FontStyles.Normal, FontWeights.SemiBold, FontStretches.Normal),
                 Math.Max(9, radius * .74), new SolidColorBrush(Color(colors.Unknown)), VisualTreeHelper.GetDpi(this).PixelsPerDip);
             context.PushOpacity(fade);
             context.DrawText(text, center - new Vector(text.Width / 2, text.Height / 2));

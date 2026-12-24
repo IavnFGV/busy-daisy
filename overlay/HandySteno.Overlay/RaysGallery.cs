@@ -32,7 +32,7 @@ internal sealed class RaysGallery : Window
         if (shots != null) SizeToContent = SizeToContent.Height; // The whole page in one picture.
         SetResourceReference(BackgroundProperty, "Surface");
         SetResourceReference(ForegroundProperty, "Ink");
-        FontFamily = new FontFamily("Segoe UI Variable Text, Segoe UI");
+        FontFamily = BusyGarden.Wpf.Fonts.Text;
         FontSize = 15;
 
         var page = new StackPanel { Margin = new Thickness(22, 18, 22, 18) };
@@ -86,13 +86,13 @@ internal sealed class RaysGallery : Window
 
         var icons = Row("Значок программы на тёмной и светлой панели задач: все цвета, 16, 24 и 32 px");
         foreach (var dark in new[] { true, false })
-        foreach (var colors in Palettes.Choices.Select(palette => palette.Icon(dark)))
+        foreach (var colors in Palettes.Choices.Select(pair => dark ? (pair.Icon.First, pair.Icon.Second) : pair.Sign(dark: false)))
         {
             var bar = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(10, 0, 0, 10), Background = App.Brush(dark ? 0xff202020 : 0xffeeeeee) };
             foreach (var size in new[] { 16, 24, 32 })
             {
                 var drawing = new DrawingVisual();
-                using (var canvas = drawing.RenderOpen()) AppIcon.Draw(canvas, size, App.Brush(colors.First).Color, App.Brush(colors.Second).Color);
+                using (var canvas = drawing.RenderOpen()) AppIcon.Draw(canvas, size, BusyGarden.Wpf.Theme.Color(colors.Item1), BusyGarden.Wpf.Theme.Color(colors.Item2));
                 var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(size, size, 96, 96, PixelFormats.Pbgra32);
                 bitmap.Render(drawing);
                 bar.Children.Add(new Image { Source = bitmap, Width = size, Height = size, Margin = new Thickness(10) });

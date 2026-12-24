@@ -4,7 +4,7 @@
         xmlns:local="clr-namespace:HandySteno.Overlay"
         Title="Видео — Стенограф" Width="720" Height="500" MinWidth="420" MinHeight="300"
         Background="{DynamicResource Surface}" Foreground="{DynamicResource Ink}"
-        FontFamily="Segoe UI Variable Text, Segoe UI" FontSize="15" UseLayoutRounding="True"
+        FontFamily="{DynamicResource TextFont}" FontSize="15" UseLayoutRounding="True"
         PreviewKeyDown="Shortcut">
     <WindowChrome.WindowChrome>
         <WindowChrome CaptionHeight="52" ResizeBorderThickness="6" GlassFrameThickness="0,0,0,1" CornerRadius="0" UseAeroCaptionButtons="False"/>

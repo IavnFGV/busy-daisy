@@ -111,9 +111,9 @@
                 Foreground="{DynamicResource Raised}" FontSize="13"
                 Visibility="Collapsed"/>
         <Button x:Name="StopButton" Click="StopSound" VerticalAlignment="Bottom" HorizontalAlignment="Center"
-                Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" Visibility="Collapsed"/>
+                Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" MinHeight="36" Visibility="Collapsed"/>
         <Button x:Name="BackButton" Click="BackToSound" Content="К текущему месту" VerticalAlignment="Bottom"
-                HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13"
+                HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="13" MinHeight="36"
                 Visibility="Collapsed"/>
         <StackPanel Grid.Row="1" Margin="14,4,14,10">
             <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
