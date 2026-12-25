@@ -2965,7 +2965,7 @@
      "id": "летит",
      "text": "значок становится знаком и летит в заголовок окна",
      "ref": "two-windows-plan.md §6 №5–8, 33",
-     "code": "DesktopFlight.cs:329 MenuMorph"
+     "code": "busy-garden: FlightPicture.cs"
     }
    ],
    "transitions": [
@@ -3125,7 +3125,7 @@
      "id": "летит.сохранение",
      "text": "кольца собираются в кольцо сохранения",
      "ref": "two-windows-plan.md §6 №16, 47, 48",
-     "code": "DesktopFlight.cs:146 Gather"
+     "code": "DesktopFlight.cs Gather"
     },
     {
      "id": "итог",

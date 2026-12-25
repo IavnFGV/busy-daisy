@@ -50,7 +50,7 @@ public partial class OverlayWindow
             if (Minutes().IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала список раньше полёта.");
             Press(Item(menu, 1));
             if (animated && !DesktopFlight.Flying) throw new InvalidOperationException("Значок списка не полетел.");
-            await WaitFor(() => Minutes().IsVisible && Minutes().Opacity == 1 && !DesktopFlight.Flying, "Список не открылся.");
+            await WaitFor(() => Minutes().IsVisible && !Native.Cloaked(Minutes()) && !DesktopFlight.Flying, "Список не открылся.");
             DemoSnapshot.Save(Minutes(), Path.Combine(folder, $"list-menu-{theme}.png"));
             var gear = Minutes().SettingsIcon;
             if (Minutes().NewDot.Visibility != Visibility.Visible)
@@ -92,8 +92,8 @@ public partial class OverlayWindow
             Item(menu, 2).Focus();
             if (settings.IsVisible || DesktopFlight.Flying) throw new InvalidOperationException("Подготовка показала настройки раньше полёта.");
             Press(Item(menu, 2));
-            if (animated && settings is { IsVisible: true, Opacity: 1 }) throw new InvalidOperationException("Настройки показались раньше полёта.");
-            await WaitFor(() => settings.IsVisible && settings.Opacity == 1, "Настройки не открылись.");
+            if (animated && settings.IsVisible && !Native.Cloaked(settings)) throw new InvalidOperationException("Настройки показались раньше полёта.");
+            await WaitFor(() => settings.IsVisible && !Native.Cloaked(settings), "Настройки не открылись.");
             settings.Navigation.SelectedIndex = (int)SettingsSection.Update;
             settings.UpdateLayout();
             DemoSnapshot.Save(settings, Path.Combine(folder, $"update-ready-{theme}.png"));
@@ -116,7 +116,7 @@ public partial class OverlayWindow
             // Every flight closes its layer: a hidden layer left open would keep the program alive.
             if (DesktopFlight.Layers > 0) throw new InvalidOperationException($"Слоёв полёта не закрыто: {DesktopFlight.Layers}.");
             settings.RestartDemo();
-            await WaitFor(() => !settings.IsVisible || settings.Opacity == 0, "Настройки не улетели при перезапуске.");
+            await WaitFor(() => !settings.IsVisible || Native.Cloaked(settings), "Настройки не улетели при перезапуске.");
             File.WriteAllText(Path.Combine(folder, "menu.txt"),
                 $"Меню, подготовка, список, настройки и перезапуск: да. Прямоугольник трея: {(trayFound ? "Windows" : "демо")}. Анимация Windows: {animated}.");
         }

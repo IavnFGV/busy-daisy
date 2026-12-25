@@ -3,7 +3,6 @@ global using Breeze = BusyGarden.Motion.Breeze;
 global using FlightBox = BusyGarden.Motion.FlightBox;
 global using FlightFrame = BusyGarden.Motion.FlightFrame;
 global using FlightMotion = BusyGarden.Motion.FlightMotion;
-global using FlightPreparation = BusyGarden.Motion.FlightPreparation;
 global using RayLoad = BusyGarden.Motion.RayLoad;
 global using RayMotion = BusyGarden.Motion.RayMotion;
 global using RayRole = BusyGarden.Motion.RayRole;

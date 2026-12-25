@@ -140,12 +140,10 @@ public partial class OverlayWindow : Window
         faultTimer.Tick += (_, _) => ForgetFault();
         app.Privacy.Changed += Draw;
         app.ThemeChanged += Draw;
-        app.ThemeChanged += DesktopFlight.ClearPrepared;
         RayMotion.Current.Changed += () =>
         {
             if (!RayMotion.Current.Allows(RayRole.Morph))
             {
-                DesktopFlight.ClearPrepared();
                 meeting?.FinishMotion();
                 FinishBarMotion();
                 if (client.Phase == Phase.Saving) Draw();
@@ -266,7 +264,6 @@ public partial class OverlayWindow : Window
     private void Draw()
     {
         DrawUpdateDots();
-        DesktopFlight.ClearPrepared();
         DrawTray();
         sound.Follow();
         if (client.Busy && !client.Past) hadCall = true;
@@ -756,13 +753,13 @@ public partial class OverlayWindow : Window
                 {
                     ShowFromTray();
                     PrepareAgain(this, new RoutedEventArgs());
-                }, refreshPreview: !Idle || bar);
+                });
                 break;
             case TrayAction.Records:
                 var library = Minutes();
                 var newLibrary = !library.IsVisible || library.WindowState == WindowState.Minimized;
                 await DesktopFlight.Arrive(library, library.LibrarySign, newLibrary ? from : null, "records", sign,
-                    () => OpenMinutes(calls: true), refreshPreview: !library.ShowingCalls);
+                    () => OpenMinutes(calls: true));
                 break;
             case TrayAction.Start:
                 ShowFromTray();
@@ -795,10 +792,6 @@ public partial class OverlayWindow : Window
         if (trayMenu is null)
         {
             trayMenu = new TrayMenu(Speech.Text("common.busy-daisy")) { Sign = new FlowerSign() };
-            trayMenu.Near += item => app.Guard(() => PrepareTray(item.Icon switch
-            {
-                "settings" => TrayAction.Settings, "records" => TrayAction.Records, "record" => TrayAction.Prepare, _ => TrayAction.None,
-            }, trayMenu.Place.Item, trayMenu.Place.Icon));
         }
         DrawTrayMenu();
         trayMenu.Toggle(tray?.Bounds() ?? demoTrayPlace);
@@ -835,21 +828,6 @@ public partial class OverlayWindow : Window
             if (bar) SetBar(false);
         }
         else FromTray(TrayAction.Records, DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace), null);
-    }
-
-    private void PrepareTray(TrayAction action, Rect? from, Rect? sign)
-    {
-        if (closing || client.Installing || !RayMotion.Current.Allows(RayRole.Morph)) return;
-        switch (action)
-        {
-            case TrayAction.Records:
-                var library = Minutes();
-                DesktopFlight.Prepare(library, library.LibrarySign, library.Show, from, sign);
-                break;
-            case TrayAction.Prepare when !client.Busy:
-                DesktopFlight.Prepare(this, HeaderSign, Show, from, sign);
-                break;
-        }
     }
 
     private void OpenSettingsFromTray(Rect item)
@@ -1367,7 +1345,6 @@ public partial class OverlayWindow : Window
         app.Guard(sound.Stop);
         app.Guard(settings.CloseWithOwner);
         app.Guard(() => trayMenu?.CloseForGood());
-        app.Guard(DesktopFlight.ClearPrepared); // A hidden prepared layer would keep the program alive.
         app.Guard(() => minutes?.CloseForGood());
         app.Guard(() => meeting?.CloseForGood());
         app.Guard(SavePlace);
