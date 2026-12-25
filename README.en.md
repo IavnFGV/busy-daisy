@@ -47,7 +47,7 @@ Until version 0.20 the program was called “Стенограф” (Handy Steno)
 Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, about 2 GB after that. It works best on Intel Core Ultra: the NPU recognizes speech, and without an NPU the processor does. A suitable built-in Intel graphics card helps to tell the voices in files apart, without it the processor does the work.
 
 ## Install
-1. Download the installer `…-setup.exe` from the [releases page](https://github.com/IavnFGV/handy-steno/releases) and run it. Administrator rights are not needed. The file is not signed, so Windows may warn you: “More info”, then “Run anyway”.
+1. Download the installer `…-setup.exe` from the [releases page](https://github.com/IavnFGV/busy-daisy/releases) and run it. Administrator rights are not needed. The file is not signed, so Windows may warn you: “More info”, then “Run anyway”.
 2. Start the program and press “Download”. It loads the models once, 2.6 GB. You can pause or close the window, and the download goes on from the same place. After that recognition needs no internet.
 3. To tell speakers apart, open Settings → “Speakers”. The model is free, but its authors ask you to sign in to Hugging Face and accept the terms.
 
@@ -72,8 +72,8 @@ Settings → “Recording” → “Move the recordings”. The videos are neith
 You need [.NET SDK 10](https://dotnet.microsoft.com/download/dotnet/10.0). `setup.cmd` brings its own Python.
 
 ```
-git clone --recurse-submodules https://github.com/IavnFGV/handy-steno
-cd handy-steno
+git clone --recurse-submodules https://github.com/IavnFGV/busy-daisy
+cd busy-daisy
 setup.cmd
 handy-steno.cmd
 ```

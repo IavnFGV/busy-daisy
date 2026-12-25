@@ -1,6 +1,6 @@
 # Переход на Деловой сад: опись
 
-Задача [#230](https://github.com/IavnFGV/handy-steno/issues/230). Сверено 24 декабря 2026 года: наш `master` 1a59ff7 и [busy-garden](https://github.com/IavnFGV/busy-garden) 4f4cf5f (после v0.4.0, ещё не выпущено). Макет – [design/daisy.html](../design/daisy.html).
+Задача [#230](https://github.com/IavnFGV/busy-daisy/issues/230). Сверено 24 декабря 2026 года: наш `master` 1a59ff7 и [busy-garden](https://github.com/IavnFGV/busy-garden) 4f4cf5f (после v0.4.0, ещё не выпущено). Макет – [design/daisy.html](../design/daisy.html).
 
 ## Решения автора, 24 декабря 2026 года
 Макет и все семь предложений приняты.
