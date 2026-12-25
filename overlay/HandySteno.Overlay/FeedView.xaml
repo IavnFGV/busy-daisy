@@ -7,11 +7,13 @@
         <local:SpeakerBrush x:Key="SpeakerBrush"/>
         <local:CallTime x:Key="CallTime"/>
         <local:RowName x:Key="RowName"/>
+        <local:HeardWords x:Key="HeardWords"/>
         <BooleanToVisibilityConverter x:Key="Visible"/>
         <local:Hidden x:Key="Hidden"/>
 
         <DataTemplate x:Key="FeedRow">
-            <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9">
+            <Border x:Name="Bubble" DataContextChanged="RowChanged" HorizontalAlignment="Left" Margin="0,0,36,6" Padding="8,4" Background="Transparent" CornerRadius="9"
+                    ContextMenuOpening="OpenRowMenu" MouseLeftButtonDown="FixByMouse">
                 <StackPanel>
                     <TextBlock Text="{Binding Heading}" FontSize="{DynamicResource SectionSize}" FontWeight="SemiBold" Margin="0,8,0,6" Foreground="{DynamicResource Ink}">
                         <TextBlock.Style><Style TargetType="TextBlock"><Style.Triggers>
@@ -44,6 +46,9 @@
                         </Button>
                         <TextBlock Text="{garden:Text feed.overlap-small}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"
                                    Visibility="{Binding Part.Overlap, Converter={StaticResource Visible}}"/>
+                        <TextBlock x:Name="Fixed" Text="{garden:Text feed.corrected}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0"
+                                   ToolTip="{Binding Part, Converter={StaticResource HeardWords}}"/>
                     </StackPanel>
                     <TextBlock x:Name="Words" Loaded="SearchWordsLoaded" DataContextChanged="SearchWordsChanged" TextWrapping="Wrap" LineHeight="22"/>
                     <TextBlock x:Name="Gap" Text="{garden:Text feed.part-of-the-phrase-was-not}" FontSize="{DynamicResource NoteSize}" FontStyle="Italic"
@@ -55,6 +60,9 @@
                 </StackPanel>
             </Border>
             <DataTemplate.Triggers>
+                <DataTrigger Binding="{Binding Part.Heard}" Value="{x:Null}">
+                    <Setter TargetName="Fixed" Property="Visibility" Value="Collapsed"/>
+                </DataTrigger>
                 <DataTrigger Binding="{Binding Part.Text}" Value="">
                     <Setter TargetName="Words" Property="FontStyle" Value="Italic"/>
                     <Setter TargetName="Words" Property="Foreground" Value="{DynamicResource Muted}"/>
@@ -125,6 +133,25 @@
             <TextBlock x:Name="MicDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
                        Margin="44,4,0,0" TextAlignment="Right"/>
         </StackPanel>
+        <Popup x:Name="FixPopup" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" PreviewKeyDown="FixKey" Closed="FixClosed">
+            <Border Width="400" Padding="12" CornerRadius="14" Background="{DynamicResource Raised}"
+                    BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">
+                <StackPanel>
+                    <TextBlock x:Name="FixTitle" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,0,0,6"/>
+                    <TextBox x:Name="FixBox" TextWrapping="Wrap" MaxLength="5000" MinHeight="38" MaxHeight="220" Padding="8,6"
+                             VerticalScrollBarVisibility="Auto" FontSize="{DynamicResource TextSize}" SpellCheck.IsEnabled="False"
+                             TextChanged="FixTyped" AutomationProperties.Name="{garden:Text feed.words-of-the-phrase}"/>
+                    <TextBlock x:Name="FixHeard" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" TextWrapping="Wrap"
+                               MaxHeight="88" TextTrimming="CharacterEllipsis" Margin="0,8,0,0"/>
+                    <WrapPanel Margin="0,8,0,0">
+                        <Button x:Name="FixSave" Content="{garden:Text common.save}" Click="SaveFix" Style="{StaticResource Primary}" Margin="0,0,6,0"/>
+                        <Button x:Name="FixListen" Content="{garden:Text common.listen}" Click="ListenToFix" Style="{StaticResource Quiet}"/>
+                        <Button x:Name="FixReturn" Content="{garden:Text feed.as-it-was-heard}" Click="ReturnHeard" Style="{StaticResource Quiet}"
+                                ToolTip="{garden:Text feed.brings-back-the-words}"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
+        </Popup>
         <Popup x:Name="SpeakerPopup" StaysOpen="False" AllowsTransparency="True" Placement="Bottom" KeyDown="PopupKey">
             <Border Width="270" Padding="8" CornerRadius="14" Background="{DynamicResource Raised}"
                     BorderBrush="{DynamicResource Line}" BorderThickness="1" TextElement.Foreground="{DynamicResource Ink}">

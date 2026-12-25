@@ -518,7 +518,7 @@ def diarizer_for(settings):
 
 def unheard(rows):
     """Replies the model has left without a word."""
-    return [index for index, row in enumerate(rows) if not row['text'] and not row['words']]
+    return [index for index, row in enumerate(rows) if not row['text'] and not row['words'] and not row.get('fixed')]
 
 
 def fill_gap(model, row, before, after, sound, origin):

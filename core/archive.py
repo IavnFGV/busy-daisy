@@ -15,6 +15,7 @@ import threading
 import time
 
 from audio import TRACKS
+from corrections import bare, taken
 from diarization import SpeakerTimeline
 from file_audio import AWAY
 from file_transcription import DATABASE, has_import, imported, rows_of, source_view, state_of, status, store
@@ -323,6 +324,7 @@ class PastSession(Session):
             self.timeline.names[0] = 'Я'
         self.labels, self.part_ends, self.assignments, self.pins = {}, {}, {}, {}
         self.named_spans = {}
+        self.fixes = {}
         self.pending_labels = {}
         self.speaker_history = []
         self.results = []
@@ -331,6 +333,9 @@ class PastSession(Session):
             # The oldest recordings had no numbers.
             self.groups.setdefault(row.setdefault('utterance_id', number), []).append({**row, 'speaker_pending': False})
         for key, parts in self.groups.items():
+            if fixes := taken(parts):
+                self.fixes[key] = fixes
+                parts[:] = map(bare, parts)
             self.results.append(parts[0])
             if parts[0]['track'] == 'system':
                 self.take_speakers(key, parts)
@@ -357,6 +362,9 @@ class PastSession(Session):
             offset = end
         self.remember_part_ends(key, parts)
 
+    def spoken_parts(self, key):
+        return self.groups[key]
+
     def rows(self):
         """Every utterance as it is shown: its number and its parts."""
-        return [(key, self.speaker_parts(key) if key in self.labels else parts) for key, parts in self.groups.items()]
+        return [(key, self.shown_parts(key)) for key in self.groups]

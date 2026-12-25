@@ -238,9 +238,10 @@ public sealed record FileError(string Code, string Message);
 
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
+/// <param name="Heard">What the model wrote here, when a person has corrected the text. Otherwise null.</param>
 public sealed record Part(
     int Offset, double Start, double? End, string Text, int? Speaker, string Label, string? Certainty,
-    string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete)
+    string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete, string? Heard = null)
 {
     public string Label { get => NameOnWire.Shown(field)!; init; } = Label;
 }

@@ -18,6 +18,8 @@ import psutil
 
 from archive import Busy, PastSession, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled
 from audio import TRACKS, shown
+from corrections import is_fixed, shown_text
+from export import KINDS, export
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
 from file_transcription import has_import
@@ -32,7 +34,7 @@ from recording_media import read_media, refresh_parts
 from media_jobs import MediaJobs
 from work import Work
 from projects import Projects, ProjectError, ProjectSession
-from session import recording_lock, recover_recordings
+from session import load_utterances, recording_lock, recover_recordings
 from text_versions import FRESH, PREVIOUS, exchange, move_references, numbered, previous, read_json
 import vd_import
 from words import LANGUAGES, choose, has_phrase, joined, say, told
@@ -43,6 +45,7 @@ BUSY = ('loading', 'live', 'saving', 'save_failed')
 METER_S = 0.1
 MIC_LOG_LIMIT, CHECK_LOG_LIMIT = 40, 10
 DAY, RETRY_TIDY = 24 * 3600, 600
+FIX_MAX = 5000  # Letters in one corrected phrase.
 
 
 class CommandError(Exception):
@@ -52,7 +55,8 @@ class CommandError(Exception):
 
 
 def wire_part(row):
-    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=row['text'],
+    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown_text(row),
+                heard=row['text'] if is_fixed(row) else None,
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
                 reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),
                 overlap=row['overlap'], manual=row['speaker_manual'], pending=row['speaker_pending'],
@@ -153,7 +157,8 @@ class CallService:
                              keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
-                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, mute_mic=self.mute_mic,
+                             assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
+                             fix_text=self.fix_text, export_text=self.export_text, mute_mic=self.mute_mic,
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
                              start_mic_check=self.start_mic_check, answer_mic_check=self.answer_mic_check,
                              cancel_mic_check=self.cancel_mic_check,
@@ -811,7 +816,7 @@ class CallService:
         if self.session is not None and self.session.folder == folder and not self.active:
             shown = self.session
             for name in ('groups', 'results', 'labels', 'timeline', 'pins', 'assignments', 'part_ends',
-                         'named_spans', 'pending_labels', 'speaker_history', 'first_manual_id', 'next_manual_id', 'diar_state', 'file'):
+                         'named_spans', 'fixes', 'pending_labels', 'speaker_history', 'first_manual_id', 'next_manual_id', 'diar_state', 'file'):
                 setattr(shown, name, getattr(latest, name))
             for key, parts in shown.rows():
                 self.publish_utterance(key, parts)
@@ -1191,7 +1196,7 @@ class CallService:
         if folder not in self.reading_calls:
             raise CommandError('unknown_call', say('core.record.window-closed'))
         allowed = dict(rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
-                       assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
+                       assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, fix_text=self.fix_text,
                        mark_file_me=self.mark_file_me, edit_minutes=self.edit_minutes)
         command = allowed.get(action) if isinstance(action, str) else None
         if command is None or not isinstance(arguments, dict) or 'session' in arguments:
@@ -2011,7 +2016,10 @@ class CallService:
 
     def edit_session(self, session, change):
         try:
-            changed = session.edit_speaker(**change) if change else session.undo_speaker()
+            if 'fix' in change:
+                changed = session.fix_text(*change['fix'])
+            else:
+                changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
             raise CommandError('storage', say('core.record.edit-not-saved', error=type(error).__name__)) from error
         if changed:
@@ -2054,6 +2062,33 @@ class CallService:
         if not whole(utterance) or not whole(offset) or not isinstance(new, bool):
             raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         return self.edit(session, anchor=(utterance, offset), into=None if into is None else self.known(into, session), new=new)
+
+    def fix_text(self, utterance, offset, text=None, session=None):
+        """A person corrects what was recognized. None brings back the words of the model."""
+        if not whole(utterance) or not whole(offset) or not (text is None or isinstance(text, str)):
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
+        text = None if text is None else ' '.join(text.split())
+        if text is not None and not 0 < len(text) <= FIX_MAX:
+            raise CommandError('bad_text', say('core.text.need-words', most=FIX_MAX))
+        if self.active_for(self.session if session is None else session):
+            raise CommandError('busy', say('core.record.finish-first'))
+        return self.edit(session, fix=(utterance, offset, text))
+
+    def export_text(self, call, kind):
+        """The saved text for another program. The window writes the file: the core may be on another computer."""
+        if kind not in KINDS:
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
+        folder = self.call_folder(call)
+        with self.lock:
+            if self.active and self.session.folder == folder:
+                raise CommandError('busy', say('core.record.finish-first'))
+        try:
+            title = read_info(folder).get('title') or time.strftime('%d.%m.%Y %H:%M', time.strptime(folder.name[:15], '%Y%m%d-%H%M%S'))
+            return dict(changed=False, text=export(load_utterances(folder / 'session.json'), kind, title))
+        except FileNotFoundError as error:
+            raise CommandError('unavailable', say('core.export.not-ready')) from error
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
+            raise CommandError('storage', say('core.record.unreadable-this')) from error
 
     def undo_speaker(self, session=None):
         return self.edit(session)
