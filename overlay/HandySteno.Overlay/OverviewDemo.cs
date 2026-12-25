@@ -44,11 +44,16 @@ internal sealed partial class RecordingsDemo
         CheckReading(Math.Abs(Seen(5400) - 13) < 1 && Math.Abs(Seen(7200) - (player.Room.ActualWidth - 13)) < 1, "Шкала показывает выбранную часть от края до края");
         CheckReading(garden.SignCount > signs * 2, $"Знаки собеседников расходятся: было {signs}, стало {garden.SignCount}");
         Shot("part");
-        garden.ShowZoomForShot(5430, 60);
-        await Task.Delay(200);
+        garden.ShowZoomForShot(5430, 60); // The real pointer may take it away, so the picture is made at once.
         var loupe = garden.LoupeForShot;
         CheckReading(garden.TranslatePoint(loupe.TopLeft, player.Room).X >= 0 && garden.TranslatePoint(loupe.BottomRight, player.Room).X <= player.Room.ActualWidth, "Лупа у края части остаётся в окне");
-        Shot("loupe");
+        // The loupe lies in the layer of the window, not in its content.
+        window.UpdateLayout();
+        var root = (FrameworkElement)System.Windows.Media.VisualTreeHelper.GetChild(window, 0);
+        var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)root.ActualWidth, (int)root.ActualHeight, 96, 96, System.Windows.Media.PixelFormats.Pbgra32);
+        picture.Render(root);
+        var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+        using (var file = File.Create(Path.Combine(shots!, "loupe.png"))) png.Save(file);
         garden.ResetZoom();
         player.Seek.Value = 0;
         strip.Position = 7199.95;
