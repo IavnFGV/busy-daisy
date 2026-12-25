@@ -78,6 +78,7 @@ public sealed partial class GardenStrip : FrameworkElement
     private bool Animate => scene.Animate;
     private double X(double seconds) => Left + Span * (model.Duration > 0 ? Math.Clamp(seconds / model.Duration, 0, 1) : 0);
     public event Action<WorkSpeakerPiece, int?>? SpeakerPicked;
+    internal event Action<double>? SignChosen;
     internal bool IsMoving => ticking;
 
     public GardenStrip()
@@ -117,6 +118,7 @@ public sealed partial class GardenStrip : FrameworkElement
             if (e.Key is Key.Left or Key.Up or Key.Right or Key.Down)
             {
                 selectedSign = Math.Clamp(selectedSign + (e.Key is Key.Left or Key.Up ? -1 : 1), 0, hits.Count - 1);
+                SignChosen?.Invoke(hits[selectedSign].Mark.Start);
                 InvalidateVisual();
                 e.Handled = true;
             }

@@ -28,6 +28,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Calls, audio and video are listed by day. A recording can be renamed, corrected, copied or moved to the Recycle Bin; the last deletion can be undone.
 - Transcribes MP4, MKV, MP3, M4A and other files. Drop several files or a whole folder: they go one after another, and the text can be read while it is being made.
 - Ctrl+F searches a conversation. The player below shows loudness and the colors of the speakers, plays up to 2× and follows the text. Video opens in its own window.
+- A recording of an hour and longer has a strip of the whole recording above the player: drag along it, and the scale shows that part closer.
 - Double-click a phrase to correct its words. What the model heard is kept beside it and can be brought back.
 - The text can be saved as plain text, Markdown, or SRT and VTT subtitles.
 - “Who speaks” sorts the voices again, “Text” shows the places that were not recognized and tries them once more.

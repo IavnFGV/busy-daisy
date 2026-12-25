@@ -55,6 +55,11 @@ public partial class PlayerBar : UserControl
         Garden.HomeChanged += Glyph.ShowHome;
         Garden.PlayerChanged += UpdateGardenState;
         Seek.Loaded += (_, _) => UpdateKnob();
+        Seek.SizeChanged += (_, _) => UpdateKnob();
+        Room.SizeChanged += (_, _) => Widen();
+        Overview.Changed += Widen;
+        Garden.Room = () => (-shifted, -shifted + Room.ActualWidth);
+        Garden.SignChosen += time => { if (Overview.IsVisible && Overview.View.Reveal(time)) Overview.Tell(); };
         Seams.SizeChanged += (_, _) => DrawSeams();
         Seek.PreviewMouseMove += (_, e) => ToolTipService.SetIsEnabled(Seek, Garden.LabelAt(e.GetPosition(Garden)) == null);
         Seek.MouseLeave += (_, _) => ToolTipService.SetIsEnabled(Seek, true);
@@ -102,6 +107,48 @@ public partial class PlayerBar : UserControl
         listening.Moved += Place;
         if (IsLoaded) SubscribeWork(true);
         this.FollowLanguage(() => { TellZoom(); Draw(); });
+    }
+
+    private double shifted;
+
+    /// <summary>The scale is as many times wider than its room as the shown part is shorter than the recording.</summary>
+    private void Widen()
+    {
+        const double side = 13; // The margins of the grass inside the strip.
+        var view = Overview.View;
+        bool whole = view.Whole || !Overview.IsVisible;
+        double room = Room.ActualWidth, span = Math.Max(1, room - side * 2) * (whole ? 1 : view.Scale);
+        double width = whole ? room : span + side * 2;
+        shifted = whole ? 0 : -span * view.From / view.Duration;
+        if (Wide.Width != width) { Garden.ResetZoom(); Wide.Width = width; }
+        Canvas.SetLeft(Wide, shifted);
+        // Heroes fly to the buttons above, so only the sides are cut.
+        Room.Clip = whole ? null : new RectangleGeometry(new Rect(0, -400, room, 800));
+        Garden.RefreshZoomPosition();
+        Garden.RefreshKeyboardFrame();
+    }
+
+    private void DrawOverview()
+    {
+        var view = Overview.View;
+        if (view.Duration != listening.Length || overviewCall != client.Id) { view.Use(listening.Length); overviewCall = client.Id; Overview.InvalidateVisual(); }
+        bool shown = view.Offered && client.Loudness is { Count: > 0 };
+        if (shown) Overview.Peaks = client.Loudness!;
+        if (shown == (Overview.Visibility == Visibility.Visible)) { Widen(); return; }
+        if (!shown) view.ShowWhole();
+        Overview.Visibility = shown ? Visibility.Visible : Visibility.Collapsed;
+        Widen();
+    }
+
+    private string? overviewCall;
+
+    // With Ctrl the wheel belongs to the loupe.
+    private void Shift(object sender, MouseWheelEventArgs e)
+    {
+        if (!Overview.IsVisible || Overview.View.Whole || (Keyboard.Modifiers & ModifierKeys.Control) != 0) return;
+        Overview.View.MoveTo(Overview.View.From - Overview.View.Length * e.Delta / 120.0 / 8);
+        Overview.Tell();
+        e.Handled = true;
     }
 
     private void TellZoom()
@@ -167,6 +214,7 @@ public partial class PlayerBar : UserControl
         PlayButton.ToolTip = choice.Message ?? Speech.Text("common.space");
         ToolTipService.SetShowOnDisabled(PlayButton, true);
         DrawWho();
+        DrawOverview();
         DrawSeams();
         DrawGarden();
         Garden.UseFrames(listening.HasVideo && !client.Project ? client.Frames : null, client.Folder);
@@ -370,6 +418,7 @@ public partial class PlayerBar : UserControl
         if (!IsVisible) return;
         var position = listening.Position;
         Garden.PlaybackTime = dragging ? Seek.Value : position;
+        if (Overview.IsVisible && !dragging) Overview.Position = position;
         Garden.Rustle();
         Garden.RefreshZoomPosition();
         if (client.Project && ProjectTimeline.At(client.Items, position) is { } item)

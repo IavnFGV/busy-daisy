@@ -734,6 +734,8 @@
   "player.listen": "Listen",
   "player.only-this-phrase": "Only this phrase",
   "player.open-the-video": "Open the video",
+  "player.overview": "Overview of the whole recording",
+  "player.overview-help": "Drag along the strip to pick a part of the recording. The wheel zooms, the frame can be moved and stretched, a double click shows the whole recording.",
   "player.place-in-the-recording": "Place in the recording",
   "player.speed": "Speed",
   "player.speed-title": "Speed ",
