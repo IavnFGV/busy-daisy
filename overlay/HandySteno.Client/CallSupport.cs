@@ -18,7 +18,7 @@ public sealed partial class CallSupport
     /// <param name="data">Folder for the journal, outside the folder with calls.</param>
     public CallSupport(Assembly program, string data, string? settings)
     {
-        App = AppInfo.From(program, "handy-steno", "IavnFGV/handy-steno", "HandySteno", data, "{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}") with
+        App = AppInfo.From(program, "handy-steno", "IavnFGV/busy-daisy", "HandySteno", data, "{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}") with
         {
             ReportSettings = settings,
             UpdateEnvironmentPrefix = "STENO_UPDATE_",
