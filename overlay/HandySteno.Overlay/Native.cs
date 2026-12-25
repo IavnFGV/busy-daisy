@@ -68,6 +68,12 @@ internal static class Native
         return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
     }
 
+    /// <summary>Shown for the program, but not for the user: it is still on the way.</summary>
+    internal static bool Cloaked(Window window) => DwmGetWindowAttribute(new WindowInteropHelper(window).Handle, 14, out var value, sizeof(int)) == 0 && value != 0;
+
+    [DllImport("dwmapi.dll")]
+    private static extern int DwmGetWindowAttribute(IntPtr hwnd, int attribute, out int value, int size);
+
     [DllImport("dwmapi.dll")]
     private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attribute, ref int value, int size);
 

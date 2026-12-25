@@ -19,12 +19,9 @@ internal sealed class DesktopFlight : Window
 
     private void DisplayChanged() => displayChanged = true;
     private static DesktopFlight? active;
-    private static readonly Dictionary<Window, PreparedFlight> prepared = new();
-    // Only the window's picture and place: a layer made ahead was never closed by WPF and kept the program alive.
-    private sealed record PreparedFlight(Rect Bounds, Rect? Sign, ImageSource? Preview, long PreparedAt, DispatcherTimer Expiry, DependencyPropertyChangedEventHandler Visibility,
-        EventHandler Closed, DpiChangedEventHandler Dpi);
+    private static int windows;
 
-    internal static bool Flying => active != null;
+    internal static bool Flying => active != null || windows > 0;
     /// <summary>Layers not closed yet, for the demo: each one is a hidden window.</summary>
     internal static int Layers { get; private set; }
     private readonly FlightSign menuIcon = new();
@@ -268,102 +265,23 @@ internal sealed class DesktopFlight : Window
     internal static Rect? TrayBounds(System.Drawing.Rectangle? rect) => rect is { Width: > 0, Height: > 0 } r
         ? new Rect(r.X, r.Y, r.Width, r.Height) : null;
 
-    internal static void ClearPrepared()
+    /// <summary>The window grows out of the button, the menu item or the icon near the clock. Busy Garden draws it, the same in every program of the family.</summary>
+    /// <param name="open">Shows the window; nobody sees it on its place before the end of the flight.</param>
+    internal static Task Arrive(Window window, FrameworkElement sign, Rect? from, string? icon = null, Rect? sourceSign = null, Action? open = null)
     {
-        foreach (var window in prepared.Keys.ToArray()) DropPrepared(window);
+        if (from != null) return Count(() => BusyGarden.Wpf.FrameFlight.Open(window, sign, () => from, icon, sourceSign, open));
+        open?.Invoke();
+        return Task.CompletedTask;
     }
 
-    private static PreparedFlight? TakePrepared(Window window)
+    internal static Task Depart(Window window, FrameworkElement sign, Rect? to) => Count(() => BusyGarden.Wpf.FrameFlight.Hide(window, sign, () => to));
+
+    private static async Task Count(Func<Task> flight)
     {
-        if (!prepared.Remove(window, out var ready)) return null;
-        ready.Expiry.Stop();
-        window.IsVisibleChanged -= ready.Visibility;
-        window.Closed -= ready.Closed;
-        window.DpiChanged -= ready.Dpi;
-        return ready;
+        windows++;
+        try { await flight(); }
+        finally { windows--; }
     }
-
-    private static void DropPrepared(Window window) => TakePrepared(window);
-
-    internal static void Prepare(Window window, FrameworkElement sign, Action open, Rect? from = null, Rect? sourceSign = null)
-    {
-        if (window.IsVisible || from == null || !RayMotion.Current.Allows(RayRole.Morph)) return;
-        if (prepared.TryGetValue(window, out var previous) &&
-            FlightPreparation.IsFresh(previous.PreparedAt, Environment.TickCount64)) return;
-        DropPrepared(window);
-        var activated = window.ShowActivated;
-        if (!Native.Cloak(window, true)) return;
-        try
-        {
-            window.ShowActivated = false;
-            open();
-            window.UpdateLayout();
-            if (ScreenBounds(window) is not { } bounds) return;
-            var target = ScreenBounds(sign);
-            var preview = Capture(window, sign);
-            var timer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(FlightPreparation.LifetimeMilliseconds) };
-            DependencyPropertyChangedEventHandler visibility = (_, _) => DropPrepared(window);
-            EventHandler closed = (_, _) => DropPrepared(window);
-            DpiChangedEventHandler dpi = (_, _) => DropPrepared(window);
-            timer.Tick += (_, _) => DropPrepared(window);
-            window.Hide();
-            prepared.Add(window, new(bounds, target, preview, Environment.TickCount64, timer, visibility, closed, dpi));
-            window.IsVisibleChanged += visibility;
-            window.Closed += closed;
-            window.DpiChanged += dpi;
-            timer.Start();
-        }
-        finally
-        {
-            if (window.IsVisible) window.Hide();
-            Native.Cloak(window, false);
-            window.ShowActivated = activated;
-        }
-    }
-
-    internal static async Task Arrive(Window window, FrameworkElement sign, Rect? from, string? icon = null,
-        Rect? sourceSign = null, Action? open = null, bool refreshPreview = true)
-    {
-        var ready = TakePrepared(window);
-        if (ready != null && !FlightPreparation.IsFresh(ready.PreparedAt, Environment.TickCount64)) ready = null;
-        if (from == null || !RayMotion.Current.Allows(RayRole.Morph) || !Native.Cloak(window, true))
-        {
-            open?.Invoke();
-            return;
-        }
-        var revealed = false;
-        void Reveal()
-        {
-            if (revealed) return;
-            revealed = true;
-            Native.Cloak(window, false);
-            if (window.IsVisible) window.Activate();
-        }
-        try
-        {
-            open?.Invoke();
-            window.UpdateLayout();
-            var bounds = ScreenBounds(window);
-            var target = ScreenBounds(sign);
-            var preview = !refreshPreview && ready is { } cached &&
-                cached.Bounds == bounds && cached.Sign == target ? cached.Preview : Capture(window, sign);
-            if (bounds == null) return;
-            await PlayCore(from, bounds, target, preview, icon: icon ?? TitleIcon(sign), sourceSign: sourceSign, reveal: Reveal, landing: TitleIcon(sign));
-        }
-        finally { Reveal(); }
-    }
-
-    internal static async Task Depart(Window window, FrameworkElement sign, Rect? to)
-    {
-        if (to == null || !RayMotion.Current.Allows(RayRole.Morph)) { window.Hide(); return; }
-        var bounds = ScreenBounds(window);
-        var target = ScreenBounds(sign);
-        var preview = Capture(window, sign);
-        window.Hide();
-        await Play(to, bounds, target, preview, reverse: true, icon: TitleIcon(sign), landing: TitleIcon(sign));
-    }
-
-    private static string? TitleIcon(FrameworkElement sign) => (sign as MenuIconView)?.Icon;
 
     private void Draw(Rect from, Rect to, Rect target, Rect origin, double progress)
     {
