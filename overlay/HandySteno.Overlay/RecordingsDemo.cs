@@ -94,6 +94,7 @@ internal sealed partial class RecordingsDemo
             else if (Environment.GetCommandLineArgs().Contains("--speakers-check")) await CheckSpeakers();
             else if (Environment.GetCommandLineArgs().Contains("--new-file-check")) await CheckNewFile();
             else if (Environment.GetCommandLineArgs().Contains("--text-check")) await CheckText();
+            else if (Environment.GetCommandLineArgs().Contains("--overview-check")) await CheckOverview();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -489,6 +490,7 @@ internal sealed partial class RecordingsDemo
         Add("20000000-zvuk", today.AddDays(-6).AddHours(12), "Лекция 3, только звук", Kinds.Audio, 95, parts: [[1, .7], [2, .3]]);
         Add("20000000-zametka", today.AddDays(-8).AddHours(19), "Голосовая заметка", Kinds.Audio, 240, job: gardenDemo ? null : ("failed", "speech", 30));
         Add("20000000-staroe", today.AddDays(-40).AddHours(10), null, Kinds.Call, 3960, topic: "Итоги квартала", parts: [[0, .3], [1, .7]]);
+        if (Environment.GetCommandLineArgs().Contains("--overview-check")) Add(LongCall, today.AddDays(-3), "Четыре часа на складе", Kinds.Call, 14400);
         if (gardenDemo)
         {
             Add(GardenDemoStream.Silence, today.AddDays(-2), "Запись без звука", Kinds.Call, 60);
@@ -627,6 +629,7 @@ internal sealed partial class RecordingsDemo
         var unsplit = id == Unsplit && !split;
         var lines = id == GardenDemoStream.Silence ? [] : partial ? Lines.Take(4).ToArray() : Lines;
         var names = new[] { "Я", "Ведущий", "Собеседник 2", "Собеседник 3" };
+        if (id == LongCall) lines = LongLines();
         var utterances = lines.Select((line, i) => new
         {
             id = i,

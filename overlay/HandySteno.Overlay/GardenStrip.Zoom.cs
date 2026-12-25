@@ -35,7 +35,12 @@ public sealed partial class GardenStrip
             MowTo(X(value));
         }
     }
-    private bool Fish => (Application.Current as App)?.Options.ScaleZoomMode == "fisheye";
+    /// <summary>The part of the strip that is seen when a long recording is wider than the window (#149).</summary>
+    internal Func<(double From, double To)>? Room { get; set; }
+    private (double From, double To) Seen => Room?.Invoke() is { } room && room.To > room.From ? (Math.Max(0, room.From), Math.Min(ActualWidth, room.To)) : (0, ActualWidth);
+    private bool Widened => Seen is var seen && seen.To - seen.From < ActualWidth - 1;
+    // The scale that spreads apart would push the wanted place out of the window.
+    private bool Fish => !Widened && (Application.Current as App)?.Options.ScaleZoomMode == "fisheye";
     private ScaleZoom? CurrentZoom => zoomCenter is double center && model.Duration > 0 ? new(model.Duration, center, zoomWindow, zoomMotion) : null;
     internal bool Measured => model.Duration > 0;
     internal bool FishActive => Fish && CurrentZoom != null;
@@ -53,15 +58,18 @@ public sealed partial class GardenStrip
         RefreshZoom();
     }
 
+    internal Rect LoupeForShot => LoupeBounds;
+    internal int SignCount => hits.Count;
     private Rect LoupeBounds
     {
         get
         {
-            double width = Math.Min(340, Span);
+            var (from, to) = Seen;
+            double width = Math.Min(340, Math.Max(1, to - from - Left * 2));
             double x = Left + Span * (zoomCenter ?? 0) / Math.Max(double.Epsilon, model.Duration);
             double top = Embedded ? -182 : -156;
             if (zoomOwner != null) top = Math.Max(top, -TranslatePoint(new Point(), zoomOwner).Y + 4);
-            return new Rect(Math.Clamp(x - width / 2, Left, Left + Span - width), top, width, 130);
+            return new Rect(Math.Clamp(x - width / 2, from + Left, Math.Max(from + Left, to - Left - width)), top, width, 130);
         }
     }
 
@@ -127,7 +135,7 @@ public sealed partial class GardenStrip
         signTip.IsOpen = true;
     }
 
-    private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= 0 && p.X <= ActualWidth && p.Y >= 0 && p.Y <= ActualHeight;
+    private bool OnScale(Point p) => IsVisible && model.Duration > 0 && p.X >= Seen.From && p.X <= Seen.To && p.Y >= 0 && p.Y <= ActualHeight;
     private bool OnLoupe(Point p) => !Fish && CurrentZoom != null && LoupeBounds.Contains(p);
     private bool Ctrl => (Keyboard.Modifiers & ModifierKeys.Control) != 0;
     private GardenMark? SignAt(Point p) => OnLoupe(p) ? loupeHits.LastOrDefault(h => h.Bounds.Contains(p)).Mark : Hit(p);

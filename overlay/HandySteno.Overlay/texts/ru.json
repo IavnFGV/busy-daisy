@@ -734,6 +734,8 @@
   "player.listen": "Слушать",
   "player.only-this-phrase": "Только эта реплика",
   "player.open-the-video": "Открыть видео",
+  "player.overview": "Обзор всей записи",
+  "player.overview-help": "Потяните по полоске, чтобы выбрать часть записи. Колесо – крупнее или мельче, рамку можно двигать и растягивать, двойной щелчок – вся запись.",
   "player.place-in-the-recording": "Место записи",
   "player.speed": "Скорость",
   "player.speed-title": "Скорость ",

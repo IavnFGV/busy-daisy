@@ -120,14 +120,19 @@
                                VerticalAlignment="Center" Typography.NumeralAlignment="Tabular" AutomationProperties.Name="{garden:Text player.length-of-the-recording}"/>
                 </DockPanel>
             </DockPanel>
+            <!-- Only for a recording of an hour and longer (#149). -->
+            <local:TimelineOverview x:Name="Overview" Visibility="Collapsed" Margin="0,6,0,0" ToolTip="{garden:Text player.overview-help}"/>
+            <!-- A long recording is wider than its room: the whole scale moves under it, so the grass, the signs and the loupe stay as they are. -->
+            <Canvas x:Name="Room" Height="132" PreviewMouseWheel="Shift">
             <!-- Ground + 13 - 10 = 99: the middle of a full grass blade. -->
-            <Grid Height="132">
+            <Grid x:Name="Wide" Height="132">
                 <local:GardenStrip x:Name="GardenView" Focusable="True"/>
                 <Slider x:Name="Seek" Height="44" VerticalAlignment="Top" Margin="0,77,0,0"
                         Style="{StaticResource Seek}" AutomationProperties.Name="{garden:Text player.place-in-the-recording}"
                         ValueChanged="Moved" ToolTip="{garden:Text player.arrows-move-5-seconds}"/>
                 <Canvas x:Name="Seams" Height="44" VerticalAlignment="Top" Margin="0,77,0,0" IsHitTestVisible="False"/>
             </Grid>
+            </Canvas>
             <Grid Margin="13,0,13,4">
                 <TextBlock x:Name="ZoomHintSpace" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Visibility="Hidden"/>
                 <TextBlock x:Name="ZoomHintText" TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"/>

@@ -212,7 +212,7 @@ jobs:
           HANDY_STENO_THEME: ${{ matrix.theme }}
         run: |
           $failed = @()
-          foreach ($check in '', '--bulk-delete-check', '--minutes-queue-check', '--speakers-check', '--new-file-check', '--text-check', '--garden-stream-check') {
+          foreach ($check in '', '--bulk-delete-check', '--minutes-queue-check', '--speakers-check', '--new-file-check', '--text-check', '--overview-check', '--garden-stream-check') {
             $name = if ($check) { $check.Trim('-') } else { 'recordings' }
             $folder = "$env:RUNNER_TEMP/demo/$name"
             $clock = [Diagnostics.Stopwatch]::StartNew()
