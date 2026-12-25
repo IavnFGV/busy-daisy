@@ -20,6 +20,7 @@ git submodule update --init       Деловой сад, один раз пос�
 dotnet test overlay/HandySteno.Tests
 python -B scripts/minutes_check.py ollama   качество протокола на выдуманном звонке
 runtime\python\python.exe -B scripts\load_test.py <папка> --limit 5   нагрузочный прогон, отчёт без путей и текстов
+runtime\python\python.exe -X utf8 -B scripts\compare_asr.py   две версии модели распознавания на одном звуке: ошибки на синтезе, расхождение на звонках, только числа
 runtime\python\python.exe -B scripts\work_watch.py   поток фоновой работы демо-ядра (work, #157): по строке на сообщение, разрывы seq и частота
 runtime\python\python.exe -X utf8 -B scripts/new_user_check.py   новый пользователь с нуля: качает 2,5 ГБ, обрыв, продолжение, запуск модели
 powershell -File package.ps1     пробный установщик в dist/
