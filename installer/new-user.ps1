@@ -54,7 +54,12 @@ function Press($process, $name) {
     Check $button "the button «$name» is in the window"
     $button.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
 }
-function Get-Loaded { [long](Get-ChildItem $models -Recurse -File -ErrorAction SilentlyContinue | Measure-Object Length -Sum).Sum }
+# The list of a folder shows the old size of a file that is still being written, often 0. An open file knows the real one.
+function Get-Size($file) {
+    try { $open = [IO.File]::Open($file.FullName, 'Open', 'Read', 'ReadWrite, Delete') } catch { return $file.Length }
+    try { $open.Length } finally { $open.Dispose() }
+}
+function Get-Loaded { [long](Get-ChildItem $models -Recurse -File -ErrorAction SilentlyContinue | ForEach-Object { Get-Size $_ } | Measure-Object -Sum).Sum }
 function Exit-Program($process) {
     $exit = [Threading.EventWaitHandle]::OpenExisting('Local\HandySteno-exit'); [void]$exit.Set(); $exit.Dispose()
     Check ($process.WaitForExit(60000)) 'the program exits'
@@ -107,7 +112,8 @@ try {
         # «Continue» instead of «Pause» means that the preparation stopped with an error.
         if ((Find-Button $window 'Продолжить') -and (Wait-For { -not (Find-Button $window 'Продолжить') } 10) -eq $null -and
             -not (Test-Path "$models\ready")) { throw "FAILED: the preparation stopped: $((Read-Names $window) -join ' | ')" }
-        Check ((Get-Loaded) -ge $kept -or (Test-Path "$models\parakeet\encoder-int8.xml")) 'what was downloaded is kept' 6>$null
+        # A file gets its final name between two looks, so one short look is not enough.
+        Check (Wait-For { (Get-Loaded) -ge $kept -or (Test-Path "$models\parakeet\encoder-int8.xml") } 10) 'what was downloaded is kept' 6>$null
         $step = @(Read-Names $window | Where-Object { $_ -match '^(Скачиваем|Сжимаем|Проверяем)' })[0]
         if ($step -and $step -ne $told) { Say "    $step"; $told = $step }
         Start-Sleep -Seconds 3
