@@ -11,6 +11,9 @@ internal sealed partial class RecordingsDemo
 {
     private bool? gaps;
     private string? previousText;
+    private readonly Dictionary<int, string> fixes = [];
+
+    private string Said(int row, string text) => gaps == true && row == 1 ? "" : gaps == false && text == "" ? "Там осыпь." : text;
 
     private async Task CheckText()
     {
@@ -131,5 +134,78 @@ internal sealed partial class RecordingsDemo
         await Task.Delay(250);
         Shot("narrow");
         CheckReading(player.SpeedButton.TranslatePoint(new(player.SpeedButton.ActualWidth, 0), player).X <= player.ActualWidth + .5, "Три кнопки помещаются в узком окне");
+        window.Width = 900;
+        await CheckFix();
+
+        async Task CheckFix()
+        {
+            var feed = window.Feed;
+            FeedRow Row(int id) => client.Feed.First(row => row.Utterance == id);
+            void ShotFix(string name)
+            {
+                window.UpdateLayout();
+                DemoSnapshot.Save(window, Path.Combine(shots!, $"{name}.png"));
+                if (feed.FixPopup is not { IsOpen: true, Child: FrameworkElement card }) return;
+                var picture = new System.Windows.Media.Imaging.RenderTargetBitmap((int)card.ActualWidth * 2, (int)card.ActualHeight * 2, 192, 192, PixelFormats.Pbgra32);
+                picture.Render(card);
+                var png = new System.Windows.Media.Imaging.PngBitmapEncoder { Frames = { System.Windows.Media.Imaging.BitmapFrame.Create(picture) } };
+                using var file = File.Create(Path.Combine(shots!, $"{name}-field.png"));
+                png.Save(file);
+            }
+            gaps = true;
+            core.Say(new { type = "session_started", session = Session(Unsplit) });
+            await Until(() => Row(1).Part.Text == "");
+            feed.ShowRow(Row(0));
+            await Task.Delay(400);
+            var heard = Row(0).Part.Text;
+            FrameworkElement Bubble() => (FrameworkElement)feed.FeedList.ItemContainerGenerator.ContainerFromItem(Row(0));
+            var menu = feed.RowMenu(Bubble(), Row(0), keyboard: true);
+            CheckReading(menu.Items.Count == 2, "В меню реплики – исправить и скопировать");
+            commands.Clear();
+            feed.OpenFix(Row(0));
+            await Until(() => feed.FixPopup.IsOpen && feed.FixBox.Text != "");
+            CheckReading(feed.FixBox.Text == heard && !feed.FixReturn.IsVisible && commands.Count == 0, "Поле открылось с текстом реплики");
+            feed.FixBox.Text = " ";
+            CheckReading(!feed.FixSave.IsEnabled, "Пустой текст сохранить нельзя");
+            feed.FixBox.Text = "Недописанное";
+            ShotFix("fix-open");
+            feed.CloseMenu();
+            await Until(() => !feed.FixPopup.IsOpen);
+            feed.OpenFix(Row(0));
+            await Until(() => feed.FixPopup.IsOpen);
+            CheckReading(feed.FixBox.Text == "Недописанное" && commands.Count == 0, "Щелчок мимо поля не теряет набранное");
+            feed.FixBox.Text = "Исправленные слова этой реплики.";
+            Click(feed.FixSave);
+            await Until(() => Row(0).Part.Heard != null);
+            CheckReading(Row(0).Part.Text == "Исправленные слова этой реплики." && Row(0).Part.Heard == heard, "Исправленное видно, слова модели сохранены");
+            await Task.Delay(300);
+            CheckReading(All<TextBlock>(feed.FeedList).Count(text => text.Name == "Fixed" && text.IsVisible) == 1, "Отметка «исправлено» только у этой реплики");
+            CheckReading(feed.RowMenu(Bubble(), Row(0), keyboard: true).Items.Count == 3, "В меню появилось «Как расслышала модель»");
+            feed.OpenFix(Row(0));
+            await Until(() => feed.FixPopup.IsOpen);
+            await Task.Delay(200);
+            CheckReading(feed.FixReturn.IsVisible && feed.FixHeard.Text == Speech.Text("feed.heard", heard), "В поле видно, что расслышала модель");
+            ShotFix("fix-again");
+            Click(feed.FixReturn);
+            await Until(() => Row(0).Part.Heard == null);
+            CheckReading(Row(0).Part.Text == heard, "Слова модели вернулись");
+            feed.OpenFix(Row(1));
+            await Until(() => feed.FixPopup.IsOpen);
+            feed.FixBox.Text = "Вписано вручную.";
+            Click(feed.FixSave);
+            await Until(() => Row(1).Part.Text != "");
+            CheckReading(Row(1).Part.Heard == "" && TextPlan.Gaps(client.Feed).All(gap => gap.Row.Utterance != 1), "Непонятое место заполнено вручную");
+            await Task.Delay(300);
+            ShotFix("fix-gap");
+            Click(player.TextButton);
+            await Until(() => player.Words != null);
+            commands.Clear();
+            var subtitles = Path.Combine(shots!, "saved.srt");
+            player.Words!.SaveTo(subtitles);
+            await Until(() => File.Exists(subtitles) && new FileInfo(subtitles).Length > 0);
+            CheckReading(commands.Single().Contains("\"srt\"") && File.ReadAllText(subtitles).Contains("-->"), "Субтитры сохранены");
+            Click(player.TextButton);
+            fixes.Clear();
+        }
     }
 }

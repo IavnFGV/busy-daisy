@@ -40,7 +40,7 @@ public partial class FeedView : UserControl
         private set => SetValue(PlayableProperty, value);
     }
 
-    internal bool MenuOpen => SpeakerPopup.IsOpen;
+    internal bool MenuOpen => SpeakerPopup.IsOpen || FixPopup.IsOpen;
 
     /// <summary>The window has its own player: a time only moves the place, and there is no button to stop.</summary>
     internal bool HasBar { get; set; }
@@ -61,7 +61,7 @@ public partial class FeedView : UserControl
         this.FollowLanguage(FeedList.Items.Refresh);
     }
 
-    internal void CloseMenu() => SpeakerPopup.IsOpen = false;
+    internal void CloseMenu() => SpeakerPopup.IsOpen = FixPopup.IsOpen = false;
 
     /// <summary>Another call is shown. A saved one is read from its beginning.</summary>
     internal void Reset(bool fromStart)
@@ -456,7 +456,7 @@ public partial class FeedView : UserControl
     /// <summary>Ctrl+Z takes back a correction, a digit names the speaker of the row under the mouse.</summary>
     internal void Shortcut(KeyEventArgs e)
     {
-        if (SpeakerPopup.IsOpen || client.ReadOnly || client.File is { State: not "done" }) return;
+        if (MenuOpen || client.ReadOnly || client.File is { State: not "done" }) return;
         if (e.Key == Key.Z && Keyboard.Modifiers == ModifierKeys.Control)
         {
             run(client.UndoAsync);

@@ -635,7 +635,7 @@ internal sealed partial class RecordingsDemo
             {
                 new
                 {
-                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = gaps == true && i == 1 ? "" : gaps == false && line.Text == "" ? "Там осыпь." : line.Text,
+                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = fixes.GetValueOrDefault(i) ?? Said(i, line.Text), heard = fixes.ContainsKey(i) ? Said(i, line.Text) : null,
                     speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
                     label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",
@@ -808,6 +808,17 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "stop_minutes":
                     demo.StopComposing();
+                    break;
+                case "fix_text":
+                    demo.commands.Add(line);
+                    var fixedRow = args.GetProperty("utterance").GetInt32();
+                    if (args.GetProperty("text").GetString() is { } fixedText) demo.fixes[fixedRow] = fixedText;
+                    else demo.fixes.Remove(fixedRow);
+                    Say(new { type = "session_started", session = demo.Session(demo.client.Id!) });
+                    break;
+                case "export_text":
+                    demo.commands.Add(line);
+                    reply = new { type = "reply", id, ok = true, changed = false, text = "1\n00:00:00,000 --> 00:00:02,000\nДобрый день.\n" };
                     break;
                 case "find_speakers" when demo.slowVoices:
                     demo.listened = args.GetProperty("call").GetString()!;

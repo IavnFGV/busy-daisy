@@ -369,6 +369,14 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
         Command("assign_speaker", new Dictionary<string, object>
             { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["new"] = true });
 
+    /// <summary>Corrects the words of one row. Null brings back what the model wrote; it is always kept.</summary>
+    public Task<bool> FixAsync(FeedRow row, string? text) =>
+        Command("fix_text", new Dictionary<string, object?> { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["text"] = text });
+
+    /// <param name="kind">srt, vtt or md.</param>
+    public async Task<string> ExportAsync(string call, string kind) =>
+        (await Request("export_text", new { call, kind })).GetProperty("text").GetString()!;
+
     private async Task<bool> Command(string command, object args, string? snapshotCall = null) =>
         (await Request(command, args, snapshotCall)).GetProperty("changed").GetBoolean();
 
@@ -382,9 +390,9 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 if (readClosed) throw new CoreException(Speech.Text("client.the-recording-window-is-already"));
                 JsonElement result;
                 if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file"
-                    or "find_text" or "recognize_again" or "restore_text")
+                    or "find_text" or "recognize_again" or "restore_text" or "export_text")
                     result = await parent.Request(command, args);
-                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "mark_file_me" or "edit_minutes")
+                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "fix_text" or "mark_file_me" or "edit_minutes")
                     result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
                 else throw new CoreException(Speech.Text("client.this-command-works"));
                 if (!readClosed) await RefreshReader();

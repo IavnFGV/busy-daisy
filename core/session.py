@@ -20,6 +20,7 @@ import numpy as np
 import psutil
 
 from audio import BLOCK, Clock, EMPTY_PCM, TRACKS, WaveOutput, capture, shown
+from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Parakeet
@@ -533,7 +534,7 @@ def write_transcript(folder, rows):
             'session.json': json.dumps({'sample_rate': RATE, 'utterances': rows}, ensure_ascii=False, indent=2),
             'session.txt': ''.join(
                 f"[{r['start']:08.2f}] {r['speaker']}{' (наложение)' if r['overlap'] else ''}: "
-                f"{r['text'] or 'не распознано'}\n" for r in rows),
+                f"{shown_text(r) or 'не распознано'}\n" for r in rows),
         }
         for name, value in payloads.items():
             with (stage / name).open('w', encoding='utf-8') as file:
@@ -607,6 +608,7 @@ class Session:
         self.assignments = {}
         self.pins = {}
         self.named_spans = {}
+        self.fixes = {}  # {utterance: {index of a word: what a person has written instead}}
         self.first_manual_id = self.next_manual_id = -1
         self.speaker_history = []
         self.pending_labels = {}
@@ -865,15 +867,22 @@ class Session:
                 else:
                     parts.append(part)
                 previous_edit = (manual, raw)
-        return parts
+        return applied(parts, self.fixes.get(key))
+
+    def spoken_parts(self, key):
+        """The parts of an utterance nobody divides between speakers, as the model gave them."""
+        return [default_speaker(row) for row in self.results if row['utterance_id'] == key]
+
+    def shown_parts(self, key):
+        return self.speaker_parts(key) if key in self.labels else applied(self.spoken_parts(key), self.fixes.get(key))
 
     def speaker_state(self):
         return (self.timeline.names.copy(), self.timeline.aliases.copy(), self.timeline.manual.copy(),
-                self.assignments.copy(), self.pins.copy(), self.named_spans.copy(), self.next_manual_id)
+                self.assignments.copy(), self.pins.copy(), self.named_spans.copy(), self.next_manual_id, self.fixes)
 
     def restore_speakers(self, state):
         (self.timeline.names, self.timeline.aliases, self.timeline.manual,
-         self.assignments, self.pins, self.named_spans, self.next_manual_id) = state
+         self.assignments, self.pins, self.named_spans, self.next_manual_id, self.fixes) = state
 
     def pin_speakers(self, previous, speakers):
         for key, parts in previous.items():
@@ -889,7 +898,7 @@ class Session:
                 self.pins[key] = pinned
 
     def commit_speakers(self, before, previous):
-        updates = {key: parts for key, old in previous.items() if (parts := self.speaker_parts(key)) != old}
+        updates = {key: parts for key, old in previous.items() if (parts := self.shown_parts(key)) != old}
         try:
             with ExitStack() as locks:
                 if not self.recording and not locks.enter_context(recording_lock(self.folder)):
@@ -953,13 +962,43 @@ class Session:
             self.speaker_history.append((before, automatic))
             return True
 
+    def fix_text(self, key, index, text):
+        """Show `text` in the part that has this word. None returns what the model heard."""
+        with self.lock:
+            parts, offset = self.shown_parts(key), 0
+            for part in parts:
+                size = max(1, len(part['words']))
+                if offset <= index < offset + size:
+                    break
+                offset += size
+            else:
+                return False
+            # The person may see a shorter part than there is now.
+            end = min(offset + size, self.part_ends.get(key, {}).get(index, offset + size))
+            heard = part['words'][index - offset:end - offset]
+            if text is None:
+                fresh = {}
+            elif heard:
+                fresh = {index + place: value for place, value in corrections(heard, text).items()}
+            else:
+                fresh = {} if text == part['text'] else {index: text}
+            present = self.fixes.get(key, {})
+            wanted = {place: value for place, value in present.items() if not index <= place < end} | fresh
+            if wanted == present:
+                return False
+            before = self.speaker_state()
+            self.fixes = {**self.fixes, key: wanted}
+            self.commit_speakers(before, {key: parts})
+            self.speaker_history.append((before, {}))
+            return True
+
     def undo_speaker(self):
         with self.lock:
             if not self.speaker_history:
                 return False
             before = self.speaker_state()
-            previous = {key: self.speaker_parts(key) for key in self.labels}
             state, automatic = self.speaker_history[-1]
+            previous = {key: self.shown_parts(key) for key in dict.fromkeys([*self.labels, *self.fixes, *state[-1]])}
             current = {key: self.labels[key] for key in automatic}
             self.restore_speakers(state)
             self.labels.update(automatic)
@@ -1362,7 +1401,7 @@ class Session:
     def transcript_rows(self):
         rows = [part for row in sorted(self.results, key=lambda r: (r['start'], r['track']))
                 for part in (self.speaker_parts(row['utterance_id']) if row['track'] == 'system'
-                             else [default_speaker(row)])]
+                             else applied([default_speaker(row)], self.fixes.get(row['utterance_id'])))]
         # Merge the lanes by time while preserving each ASR phrase's word order.
         return merge_lanes(rows)
 

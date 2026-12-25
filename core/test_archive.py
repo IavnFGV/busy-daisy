@@ -8,6 +8,7 @@ import wave
 
 import archive
 from archive import PastSession, describe, erase, find_call, list_calls, recycle
+from corrections import shown_text
 from demo import DEVICES, DemoConnections, DemoSession
 from segment import RATE
 from service import CallService, CommandError
@@ -35,6 +36,58 @@ class ArchiveTests(unittest.TestCase):
         self.refuse('busy', 'delete_call', call=first)
         self.service.close_read_call(first)
         self.assertTrue(self.service.delete_call(first))
+
+    def words_of(self, call):
+        rows = self.service.read_call(call)['session']['utterances']
+        return {(row['id'], part['offset']): part for row in rows for part in row['parts']}
+
+    def test_words_are_corrected_saved_undone_and_exported(self):
+        call = self.call(minutes=False)
+        for source in ('shown', 'saved'):  # Right after the call, and opened from the disk.
+            if source == 'saved':
+                self.service.leave()
+                self.service.open_call(call)
+            for track in ('mic', 'system'):
+                with self.subTest(source=source, track=track):
+                    row = next(row for row in self.mirror.state['session']['utterances'].values()
+                               if row['track'] == track and len(row['parts'][0]['text'].split()) > 2)
+                    offset, heard = row['parts'][0]['offset'], row['parts'][0]['text']
+                    wanted = 'Совсем ' + heard.rsplit(' ', 1)[0]
+                    path = self.recordings.folder / call / 'session.json'
+                    before = json.loads(path.read_text(encoding='utf-8'))
+                    self.assertTrue(self.service.command('fix_text', dict(utterance=row['id'], offset=offset, text=f'  {wanted}\n')))
+                    self.assertFalse(self.service.command('fix_text', dict(utterance=row['id'], offset=offset, text=wanted)))
+                    shown = self.mirror.state['session']['utterances'][row['id']]['parts'][0]
+                    self.assertEqual((shown['text'], shown['heard']), (wanted, heard))
+                    self.assertIn(wanted, (path.parent / 'session.txt').read_text(encoding='utf-8'))
+                    self.assertIn(wanted, self.service.command('export_text', dict(call=call, kind='md'))['text'])
+                    opened = PastSession(path.parent).rows()
+                    self.assertIn(wanted, [shown_text(part) for _, parts in opened for part in parts])
+                    self.assertTrue(self.session['can_undo'])
+                    self.assertTrue(self.service.command('undo_speaker', {}))
+                    self.assertEqual(json.loads(path.read_text(encoding='utf-8')), before)
+                    self.assertIsNone(self.mirror.state['session']['utterances'][row['id']]['parts'][0]['heard'])
+
+    def test_a_correction_survives_another_speaker_and_returns_to_the_model(self):
+        call = self.call(minutes=False)
+        self.service.read_call(call)
+        key, part = next((key, part) for key, part in self.words_of(call).items() if part['speaker'] is not None and ' ' in part['text'])
+        place = dict(utterance=key[0], offset=key[1])
+        self.assertTrue(self.service.edit_read_call(call, 'fix_text', dict(place, text='Новые слова')))
+        self.assertTrue(self.service.edit_read_call(call, 'assign_speaker', dict(place, new=True)))
+        self.assertEqual(self.words_of(call)[key]['text'], 'Новые слова')
+        self.assertTrue(self.service.edit_read_call(call, 'fix_text', dict(place, text=None)))
+        after = self.words_of(call)[key]
+        self.assertEqual((after['text'], after['heard'], after['manual']), (part['text'], None, True))
+        for text in ('', '   ', 'я' * 5001):
+            self.refuse('bad_text', 'fix_text', **place, text=text)
+        self.refuse('bad_arguments', 'export_text', call=call, kind='pdf')
+
+    def test_words_wait_for_the_end_of_the_call(self):
+        self.service.start(mic='1', system='2')
+        self.assertTrue(self.mirror.wait(lambda m: len(m.state['session']['utterances']) > 1))
+        self.refuse('busy', 'fix_text', utterance=0, offset=0, text='слова')
+        self.refuse('busy', 'export_text', call=self.session['id'], kind='srt')
 
     def test_separate_recording_can_be_edited_during_a_live_call(self):
         first = self.call()
