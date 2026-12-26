@@ -857,6 +857,11 @@ class SecondHearingTests(unittest.TestCase):
         self.assertEqual(len(holes(self.piece((0, 1), (3, 4), (6, 7)), self.words(0, .4))), 2)
         self.assertEqual(len(holes(self.piece((0, 1), (3, 3.5), (3.7, 4.2)), self.words(0, .4))), 1)
 
+    def test_a_number_takes_long_to_say(self):
+        piece = self.piece((0, 3))
+        self.assertEqual(holes(piece, self.words(0, text='1889')), [])
+        self.assertEqual(len(holes(piece, self.words(0, text='году'))), 1)
+
     def test_only_the_hole_is_heard_again_and_the_words_stay(self):
         first, asked = self.words(5, 5.8, 6.6, 7.4), []
 
@@ -873,6 +878,7 @@ class SecondHearingTests(unittest.TestCase):
     def test_a_silent_hole_is_counted_and_an_empty_piece_is_not_heard_twice(self):
         first = self.words(0)
         self.assertEqual(hear_holes(lambda sound, origin: [], self.piece((0, 9)), first), (first, 1))
+        self.assertEqual(hear_holes(lambda sound, origin: self.words(4, text='э'), self.piece((0, 9)), first), (first, 1))
         self.assertEqual(hear_holes(lambda sound, origin: self.fail('again'), self.piece((0, 9)), []), ([], 0))
 
     def test_the_segmenter_tells_where_it_heard_speech(self):

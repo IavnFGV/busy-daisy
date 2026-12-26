@@ -18,10 +18,8 @@ LEFT = 12_800
 RIGHT = 3_840
 DRAFT_EVERY = 25_600
 DRAFT_WINDOW = 64_000
-# A word is heard a little before its start and for a while after it: the models give no exact ends.
 BEFORE_WORD = 4_800
-AFTER_WORD = 9_600
-HOLE = 11_200  # Speech without words shorter than this is a breath or a long vowel.
+HOLE = RATE  # Speech without words shorter than this is a breath or a long vowel.
 HOLE_PAUSE = 8_000  # A longer silence divides two holes.
 
 
@@ -85,10 +83,16 @@ def stitch(left, right, seam, *, edge_slack=0):
     return sorted((word for word in left + right if word is not None), key=lambda word: word.start)
 
 
+def spoken_until(word):
+    """The models give no exact ends. A number is short in the text and long in speech: 1889."""
+    digits = sum(letter.isdigit() for letter in word.text)
+    return word.start + round(max(0.6, 0.08 * len(word.text), 0.7 * digits) * RATE)
+
+
 def holes(piece, words):
     """Spans of a piece where somebody speaks and the model has left no word."""
     result, start, last, heard = [], None, None, 0
-    covered = sorted((word.start - BEFORE_WORD, word.start + AFTER_WORD) for word in words)
+    covered = sorted((word.start - BEFORE_WORD, spoken_until(word)) for word in words)
     for begin, end in piece.speech:
         free = [(begin, end)]
         for a, b in covered:
@@ -109,7 +113,8 @@ def holes(piece, words):
 
 def hear_holes(decode, piece, words):
     """The words with what a second hearing gives, and how many holes are still silent. When the language changes inside
-    a piece, a model may skip a whole phrase; alone the same phrase is heard well. The words already there stay."""
+    a piece, a model may skip a whole phrase; alone the same phrase is heard well. The words already there stay. A single new word is mostly a sigh or a laugh:
+    it is not added, the hole counts as silent."""
     if not words:  # The same sound again gives the same nothing.
         return words, 0
     end, added, silent = piece.origin + len(piece.samples), [], 0
@@ -117,8 +122,10 @@ def hear_holes(decode, piece, words):
         lo, hi = max(piece.origin, start - PAD), min(end, stop + PAD)
         more = [word for word in decode(piece.samples[lo - piece.origin:hi - piece.origin], lo)
                 if start - PAD <= word.start < stop + PAD]
-        added += more
-        silent += not more
+        if len(more) > 1:
+            added += more
+        else:
+            silent += 1
     return (sorted([*words, *added], key=lambda word: word.start) if added else words), silent
 
 
