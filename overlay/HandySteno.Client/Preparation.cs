@@ -18,8 +18,8 @@ public sealed class Preparation(string root)
     public bool Ready { get; private set; } = true;
     /// <summary>The model that tells the speakers apart. It is prepared on request.</summary>
     public bool Speakers { get; private set; } = true;
-    /// <summary>The second speech model: Russian and English with fewer mistakes. It is prepared on request.</summary>
-    public bool Precise { get; private set; }
+    /// <summary>GigaAM, which writes while Parakeet checks. Missing only where the program was installed before it.</summary>
+    public bool Precise { get; private set; } = true;
     public long PreciseSize { get; private set; }
     /// <summary>What is being prepared or was the last time: --models, --speakers or --gigaam.</summary>
     public string Goal { get; private set; } = Main;
