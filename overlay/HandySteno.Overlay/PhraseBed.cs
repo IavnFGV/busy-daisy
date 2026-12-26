@@ -50,6 +50,9 @@ internal sealed class PhraseBed(double readyAt, string text)
     public void Pick(double place, double now) => picks.Add((place, now));
     public void Unpick(double place) => picks.RemoveAll(pick => pick.Place == place);
 
+    /// <summary>A daisy long gone is forgotten: when the choice is undone, it stands there again.</summary>
+    public void Forget(double now) => picks.RemoveAll(pick => now >= pick.At + PickTime + Fade);
+
     public bool Running(double now) => RunAt != null && now < End;
     public double Grown(double now) => Ease(Unit((now - readyAt) / Grow));
     /// <summary>How much of the bed is mown, 0..1.</summary>

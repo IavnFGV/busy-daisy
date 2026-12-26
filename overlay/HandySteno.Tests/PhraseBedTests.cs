@@ -82,6 +82,18 @@ public sealed class PhraseBedTests
     }
 
     [Fact]
+    public void DaisyComesBackWhenTheChoiceIsUndone()
+    {
+        var bed = PhraseBed.Settled(Long);
+        bed.Pick(.5, 100);
+        bed.Forget(100.3); // The answer of the core comes while it still flies.
+        Assert.Single(bed.Picks);
+        bed.Forget(102);
+        Assert.Empty(bed.Picks);
+        Assert.Equal(1, bed.Stays(1, 102));
+    }
+
+    [Fact]
     public void GrassOfADraftStartsWithALongPhraseAndNeverShrinks()
     {
         var bed = new DraftBed();

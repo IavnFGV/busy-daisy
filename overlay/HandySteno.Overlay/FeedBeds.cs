@@ -46,6 +46,7 @@ public partial class FeedView
     private void Observe(FeedRow row)
     {
         var bed = BedOf(row);
+        bed?.Forget(Now);
         if (row.Part.Checking)
         {
             if (bed == null) beds[PlaceOf(row)] = new(Animated ? Now : double.NegativeInfinity, row.Part.Text);
