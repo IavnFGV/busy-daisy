@@ -4,7 +4,7 @@
 AppId={{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}
 AppName={cm:Program}
 AppVersion={#Version}
-AppVerName={cm:Program} {#Version}
+AppVerName={cm:Title}, {#Version}
 AppPublisher=IavnFGV
 VersionInfoDescription=HandySteno {#Version}
 DefaultDirName={localappdata}\Programs\HandySteno
@@ -29,7 +29,7 @@ WizardStyle=modern
 ShowLanguageDialog=no
 SetupIconFile={#Payload}\app\app.ico
 UninstallDisplayIcon={app}\app\HandySteno.exe
-UninstallDisplayName={cm:Program}
+UninstallDisplayName={cm:Title}
 SetupLogging=yes
 ; Windows' own "close the applications" would also offer to close an editor or a browser.
 CloseApplications=no
@@ -42,6 +42,8 @@ Name: "en"; MessagesFile: "compiler:Default.isl"
 [CustomMessages]
 ru.Program=Ромашка
 en.Program=Busy Daisy
+ru.Title=Ромашка – превращает звонки в текст
+en.Title=Busy Daisy – turns calls into text
 ru.Desktop=Ярлык на рабочем столе
 en.Desktop=Desktop shortcut
 ru.Demo=Ромашка, показ на выдуманном звонке

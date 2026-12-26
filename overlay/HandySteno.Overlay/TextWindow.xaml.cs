@@ -4,13 +4,14 @@ using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
+using BusyGarden.Wpf;
 using HandySteno.Client;
 using Microsoft.Win32;
 
 namespace HandySteno.Overlay;
 
 /// <summary>The text of the shown recording, beside it: how much is ready, what has not been understood, copy and save.</summary>
-public partial class TextWindow : Window
+public partial class TextWindow : BusyGardenWindow
 {
     private readonly CallClient client;
     private readonly Listening listening;
@@ -27,8 +28,6 @@ public partial class TextWindow : Window
     {
         InitializeComponent();
         (this.client, this.listening, this.run, this.show, this.title, call) = (client, listening, run, show, title, client.Id);
-        Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         this.FollowLanguage(() => { drawn = null; Draw(); });
         Draw();
     }
@@ -41,7 +40,7 @@ public partial class TextWindow : Window
         var gaps = TextPlan.Gaps(client.Feed);
         var empty = !client.Feed.Any(row => row.Utterance >= 0);
         var stopped = progress == null && client.File is { State: "paused" or "failed" };
-        Sign.Share = waits ? null : progress;
+        Glyph.Share = waits ? null : progress;
         StopButton.ToolTip = client.File is { State: "done" } ? Speech.Text("text.stop-listening-the-text") : Speech.Text("text.stop-transcribing-the-text");
         StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         ShareText.Text = waits ? Speech.Text("common.waits-in-the-queue") : $"{Math.Round((progress ?? 0) * 100)} %";
@@ -153,5 +152,4 @@ public partial class TextWindow : Window
     }
 
     private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }
-    private void Dismiss(object sender, RoutedEventArgs e) => Close();
 }

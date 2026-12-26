@@ -1,3 +1,5 @@
+using HandySteno.Motion;
+
 namespace HandySteno.Overlay;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace HandySteno.Overlay;
 internal static class DanceShape
 {
     /// <summary>There and back again.</summary>
-    public const double Seconds = 4.2;
+    public static readonly double Seconds = MotionTimings.Seconds("dance");
     private const int Petals = 8, Body = 36;
     private const double Width = .088, Pause = .025, Ground = .93;
     public const int Count = Petals + Body + 1;
@@ -23,7 +25,7 @@ internal static class DanceShape
     public static RayStroke[] Frame(double time, bool think = false)
     {
         var t = (time % Seconds + Seconds) % Seconds;
-        const double half = Seconds / 2;
+        var half = Seconds / 2;
         var tt = t % half;
         var giver = t < half ? -1 : 1;
         double Step(double a, double b) => RaySignShape.Smooth((tt - a) / (b - a));

@@ -1,3 +1,5 @@
+using HandySteno.Motion;
+
 namespace HandySteno.Overlay;
 
 /// <summary>A color in linear light, so mixes look even, as in the mock-ups.</summary>
@@ -106,7 +108,8 @@ internal readonly record struct SignRay(RayStroke Stroke, RayColor Color);
 /// </summary>
 internal sealed class RaySignMotion
 {
-    public const double Morph = .9, Known = .4, GatherWait = .12, GatherTime = .3;
+    public const double GatherWait = .12;
+    public static readonly double Morph = MotionTimings.Seconds("morph"), Known = MotionTimings.Seconds("sign-colours"), GatherTime = MotionTimings.Seconds("sign-gather");
     private readonly RayMotion policy;
     private RaySignState state;
     private SignRay[]? from;
