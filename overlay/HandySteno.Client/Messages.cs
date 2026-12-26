@@ -57,6 +57,10 @@ public sealed record MinutesModel(
     public bool Ready => Key != "none" && Address != "";
 }
 
+/// <summary>For the journal: a request of the core. Outcome: ok, stopped, waiting while there is still no answer, or the code of the error.</summary>
+/// <param name="Size">Letters in the request.</param>
+public sealed record Outside(string Operation, string Who, string Outcome, long Ms, int? Size = null);
+
 /// <summary>State: checking, ok or failed. Message says what went wrong.</summary>
 public sealed record MinutesCheck(string State, string? Message, double? Seconds);
 

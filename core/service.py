@@ -28,6 +28,7 @@ from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
+from outside import told as watched
 from second import marks
 from segment import RATE
 from recording_info import read_info, write_info
@@ -1576,7 +1577,7 @@ class CallService:
             raise CommandError('no_consent', say('core.consent.needed'))
         if about['key'] == 'none':
             raise CommandError('no_key', say('core.model.no-key', name=about['name']))
-        connection = self.connections.open(provider, model)
+        connection = self.connect(provider, model)
         if getattr(connection, 'address', about['address']) != about['address']:  # Changed just now by another copy.
             raise self.outdated('address_changed', say('core.consent.address-changed'))
         return connection, dict(provider=provider, model=model, place=place, address=about['address'])
@@ -1624,8 +1625,19 @@ class CallService:
             return self.publish_read('minutes_models', self.connections.state())
 
     def learn_models(self):
-        if self.connections.learn() and not self.closed:
+        began = time.monotonic()
+        changed = self.connections.learn()
+        if not self.closed and (outcome := getattr(self.connections, 'learned', None)):
+            self.outside_log('codex_models', 'codex', outcome, round((time.monotonic() - began) * 1000))
+        if changed and not self.closed:
             self.publish_models()
+
+    def connect(self, provider, model):
+        return watched(self.connections.open(provider, model), provider, lambda *how: self.outside_log('minutes_request', *how))
+
+    def outside_log(self, operation, who, outcome, ms, size=None):
+        """For the journal of the interface: who was asked, how it ended and how long it took. Nothing of the request itself."""
+        self.send(type='outside_log', operation=operation, who=who, outcome=outcome, ms=ms, size=size)
 
     def publish_read(self, name, value):
         with self.lock:
@@ -1692,7 +1704,7 @@ class CallService:
         changed = self.publish_models()
         if not target['address']:
             return changed
-        connection = self.connections.open(provider, model)
+        connection = self.connect(provider, model)
         # Another copy may have changed the address once more.
         target['address'] = getattr(connection, 'address', target['address'])
         with self.lock:
@@ -1736,7 +1748,7 @@ class CallService:
             raise CommandError('no_address', say('core.server.set-address'))
         if about['key'] == 'none':
             raise CommandError('no_key', say('core.model.no-key', name=about['name']))
-        model, what = self.connections.open(provider, about['model']), (about['address'], about['model'])
+        model, what = self.connect(provider, about['model']), (about['address'], about['model'])
         with self.lock:
             if self.closed or provider in self.checking and self.connections.checks[provider][0] == what:
                 return False

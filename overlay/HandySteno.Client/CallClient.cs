@@ -28,6 +28,8 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public event Action<FileWork>? FileLinked;
     public event Action? UpdateWorkChanged;
     public event Action<string, JsonElement>? MicrophoneLogged;
+    /// <summary>Another program or service has answered the core, or has not for a long time.</summary>
+    public event Action<Outside>? OutsideLogged;
     /// <summary>Raised for every work message with the whole work and just the pieces it added.</summary>
     public event EventHandler<WorkUpdate>? WorkChanged;
 
@@ -486,6 +488,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                     message.TryGetProperty("details", out var details) && details.ValueKind == JsonValueKind.Object)
                     MicrophoneLogged?.Invoke(name.GetString()!, details.Clone());
                 return;
+            case "outside_log": OutsideLogged?.Invoke(message.Deserialize<Outside>(Json)!); return;
             case "minutes_queue": SetMinutesQueue(Read<MinutesQueueItem[]>(message, "minutes_queue")); break;
             case "minutes_models": MinutesModels = Read<MinutesModel[]>(message, "minutes_models"); break;
             case "minutes_options": MinutesOptions = Read<MinutesOptions>(message, "minutes_options"); break;
