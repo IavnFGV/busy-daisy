@@ -5,9 +5,11 @@ from pathlib import Path
 import re
 import sys
 import threading
+import time
 
 import numpy as np
 
+from outside import stand
 from segment import RATE, Word
 
 
@@ -250,4 +252,8 @@ class GigaAM(Recognizer):
 
 
 def load_recognizer(settings, progress=lambda done, total: None):
+    if invented := stand('speech_model'):
+        time.sleep(invented.get('ms', 0) / 1000)
+        if invented.get('outcome', 'ok') != 'ok':
+            raise OSError
     return (GigaAM if settings.get('speech_model') == 'gigaam' else Parakeet)(settings, progress)

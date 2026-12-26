@@ -30,6 +30,7 @@ class Mirror:
         self.replies = {}
         self.meters = []
         self.microphone_logs = []
+        self.outside_logs = []
         self.call_updates = []
         self.work_updates = []
 
@@ -51,6 +52,8 @@ class Mirror:
                 self.state['session']['drafts'][message['track']] = message['text']
             elif kind == 'meter':
                 self.meters.append(message['levels'])
+            elif kind == 'outside_log':
+                self.outside_logs.append(message)
             elif kind == 'microphone_log':
                 self.microphone_logs.append(message)
             elif kind == 'work':

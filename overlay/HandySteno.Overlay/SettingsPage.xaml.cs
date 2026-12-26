@@ -43,7 +43,11 @@ public partial class SettingsPage : UserControl
         });
     }
 
-    private void SwitchStartup(object sender, RoutedEventArgs e) => DrawStartup(refused: !WindowsStart.Set(StartupBox.IsChecked == true));
+    private void SwitchStartup(object sender, RoutedEventArgs e)
+    {
+        DrawStartup(refused: !WindowsStart.Set(StartupBox.IsChecked == true));
+        (Application.Current as App)?.TellState();
+    }
 
     private void DrawStartup(bool refused = false)
     {

@@ -1293,6 +1293,7 @@ public partial class OverlayWindow : Window
 
     private async Task RestartAfterUpdate()
     {
+        app.Leaving("update");
         try
         {
             var target = DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace);
@@ -1313,6 +1314,7 @@ public partial class OverlayWindow : Window
     internal void ExitForInstaller()
     {
         exitConfirmed = true;
+        app.Leaving("installer");
         ExitProgram();
     }
 

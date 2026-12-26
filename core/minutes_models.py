@@ -655,6 +655,7 @@ class Connections:
         self.keys = keys or Keys()
         self.options = options or Options(self.keys.path and self.keys.path.with_name('minutes.json'))
         self.codex_models = tuple(Codex.prices)
+        self.learned = None  # How the last question to Codex about its models ended, for the journal.
         self.checks = {}  # By provider: what was checked, (address, model), and the result to show.
 
     def find_codex(self):
@@ -667,8 +668,10 @@ class Connections:
             return False
         try:
             found = tuple(name for name in Codex.models(program) if self.valid_model(name))
-        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError):
+        except (OSError, ValueError, KeyError, TypeError, AttributeError, subprocess.SubprocessError) as error:
+            self.learned = type(error).__name__
             return False
+        self.learned = 'ok' if found else 'empty'
         changed, self.codex_models = found and found != self.codex_models, found or self.codex_models
         return bool(changed)
 

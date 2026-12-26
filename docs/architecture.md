@@ -259,8 +259,66 @@ Ctrl+F открывает поиск по всему открытому разг
 - Помощник `busy-garden/installer/update.ps1`, общий для всех программ сада, повторно проверяет SHA-256, держит установщик открытым без права записи и удаления и ждёт выхода именно той копии, которая его запустила. После выхода запускает установщик с `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /RELAUNCH=1` и текущей папкой установки. Окна установщика не видно: ход он пишет в файл (`busy-garden/installer/progress.iss`), а проценты и ромашку показывает окошко сада, `InstallPicture`. Установщик отказывает, если из этой папки всё ещё что-то запущено.
 - Ключ `/RELAUNCH=1` открывает новую версию. При сбое помощник пробует запустить оставшуюся копию. Она один раз показывает результат, а при сбое открывает «Обновление»: там можно повторить, скачать в браузере или отправить отчёт с кодом и журналом установщика без путей и имён. В журнал попадают исходы скачивания, проверки и установки и виды ошибок. Пути и имена в этих событиях отсутствуют.
 - Отчёт: архив по формату Report Hub (`docs/report-format.md` в `IavnFGV/report-hub`): слова пользователя, контакт по желанию, версии, случайный номер установки, `events.jsonl` и до пяти картинок `report-hub/screenshots/01.png`, `02.jpg`, … Картинки добавляет только пользователь; `Screenshot` в окне перерисовывает каждую (длинная сторона до 2560, до 5 МБ), поэтому EXIF и имена файлов не уходят. Весь отчёт до 20 МБ, иначе программа просит убрать снимок. Уходит только по кнопке; до этого виден целиком. Если не ушёл, сохраняется в `%LOCALAPPDATA%\HandySteno\support\reports`.
-- Журнал хранит исходы звонков и сбоев, модель гарнитуры и сведения о её кнопке. События гарнитуры записываются с операцией `microphone`, имя события и поля `details` лежат в `attributes`. В журнал не попадают слова звонка, имена людей, названия устройств из Windows и папки. Из ошибок Python остаются вид и места в коде, сообщения отбрасываются: в них могут быть слова звонка.
+- Журнал хранит, что программа делала: таблица ниже (`RunLog`, `CallSupport`). Есть исходы звонков и сбоев, модель гарнитуры и сведения о её кнопке. События гарнитуры записываются с операцией `microphone`, имя события и поля `details` лежат в `attributes`. В журнал не попадают слова звонка, имена людей, названия устройств из Windows и папки. Из ошибок Python остаются вид и места в коде, сообщения отбрасываются: в них могут быть слова звонка.
+- `--demo` пишет в тот же журнал, что и обычный запуск, с полем `demo`: отчёт из примера рассказывает и о настоящей работе. Снимки, проверки и галереи пишут в `support-demo`.
 - Адрес и ключ Report Hub кладёт в `app/report-hub.json` сборка выпуска из секрета `REPORT_HUB_UPLOAD_TOKEN`. Без файла отчёт только сохраняется.
+
+### Что в журнале
+`%LOCALAPPDATA%\HandySteno\support\events.jsonl`, последние 500 строк. У строк программы есть `run`, номер запуска. У строк Делового сада (`crash`, `update_download`, `update_install`) его нет: они принадлежат запуску, который начался выше.
+
+| `operation` | Когда | Поля |
+| --- | --- | --- |
+| `start`, `ready`, `exit` | Запуск, окно на месте, выход | `mode`: `usual`, `updated`, `demo`, `rescue`. `by`: `person`, `windows`, `taskbar`, `update`, `crash`. `why`: `person`, `update`, `installer`, `windows`, `second_copy`, `not_started`, `crash`. `ms` от запуска |
+| `state` | При запуске и после изменения | `part`: `window` (настройки окна), `core` (запись и протокол), `models` (что скачано), `screens`. Введённое человеком – только `usual` или `own` |
+| `place` | Раз за запуск | Windows, язык, экраны с масштабом, тема, видеокарта, память, место на диске, `codex` и `ollama`: версия, `found` или `none` |
+| `core_ready` | Ядро ответило | `ms` |
+| `call_phase`, `call_stage` | Звонок перешёл дальше, модель загружена | `phase`, `after_ms`; `who` – что загружалось |
+| `file` | Файл перешёл дальше | `state`, `stage`, `after_ms` |
+| `models_step`, `models_ready` | Скачивание моделей | `goal`, `step`, `ms` |
+| `minutes_request`, `codex_models` | Ядро спросило модель протокола | `who`, `outcome`: `ok`, `stopped`, `waiting` (10 секунд нет ответа) или код отказа, `ms`, `size` – знаков в запросе |
+| `update_check`, `update_request`, `report_send` | Программа спросила GitHub или Report Hub | `outcome`: код ответа или вид ошибки, `ms` |
+| `power` | Компьютер уснул или проснулся | `what` |
+| `other_copy` | Работающая копия не ответила | |
+
+Одинаковые ответы подряд пишутся один раз: следующая строка появится, когда ответ другой или стал втрое дольше и дольше секунды. Новое поле перечисляется в коде поимённо, настройки целиком не пишутся.
+
+### Повторить сбой по отчёту
+Проба не трогает настоящую программу: у неё своя папка данных, свой замок «уже запущена», свой автозапуск.
+
+1. Поставьте или соберите сборку из отчёта.
+2. Папка данных – `HANDY_STENO_DATA`. В ней `HandySteno\overlay.json`, туда переносятся поля `state` с `part=window`:
+
+   | Поле | Настройка в `overlay.json` |
+   | --- | --- |
+   | `theme`, `language`, `palette` | `Theme`, `Language`, `Palette`; `windows` – не писать |
+   | `animation`, `check_updates`, `hide_from_capture` | `Animation`, `CheckUpdates`, `HideFromCapture` |
+   | `scale_zoom`, `bar`, `size` | `ScaleZoomMode`, `Bar`, `Width` и `Height` |
+   | `minutes`, `minutes_by_kind` | `Minutes`, `MinutesByKind` |
+   | `hotkey`: `own` | `Hotkey`: любое другое сочетание |
+   | `settings`: `broken` | Испортить файл: `{` |
+
+   Поля `part=core` – в `HandySteno\settings.json` (`speech_model`, `sound_days`) и `HandySteno\minutes.json` (`every_s`, `detail`, `limit_usd`), проще выбрать их в настройках пробы. Модели можно не скачивать заново: скопируйте `HandySteno\models`.
+3. Чужие ответы – файл `HANDY_STENO_STAND`. `ms` берётся из журнала, `outcome` – отказ, `answer` – сам ответ. Кого в файле нет, тот отвечает по-настоящему. Без `HANDY_STENO_DATA` файл не читается.
+
+   ```json
+   {
+     "gemini": {"ms": 9000, "outcome": "limit"},
+     "ollama": {"ms": 40000, "answer": {"topics": [], "questions": [], "decisions": [], "actions": []}},
+     "speech_model": {"ms": 60000},
+     "github": {"ms": 20000, "outcome": "Timeout"},
+     "report_hub": {"outcome": 503}
+   }
+   ```
+
+   Имена: `gemini`, `claude`, `chatgpt`, `codex`, `ollama`, `own`, `speech_model`, `github`, `github_files`, `report_hub`. `outcome` моделей протокола – коды `ModelError` из `core/minutes_models.py`, `github` и `report_hub` – код HTTP или `Timeout`.
+4. Запуск:
+
+   ```powershell
+   $env:HANDY_STENO_DATA = 'D:\check'; $env:HANDY_STENO_STAND = 'D:\check\stand.json'
+   .\HandySteno.exe          # или с --demo: выдуманный звонок без микрофона
+   ```
+
+   Гарнитуру подменяет `--demo --mic-trouble`. Повторилось – сначала тест, который падает, потом исправление.
 
 ## Установка
 `package.ps1` собирает установщик: окно с .NET, ядро, свой Python и библиотеки. `installer/handy-steno.iss` ставит всё в папку пользователя, без прав администратора. Модели скачивает сама программа: `PreparationPage` и страница настроек запускают `core/setup.py --models`, `--speakers` или `--gigaam` с `--json` и показывают ход. `--models` готовит сразу обе модели речи, `--gigaam` добавляет вторую тем, у кого её не было. Разработчику то же самое делает `setup.cmd`.
@@ -319,6 +377,7 @@ Ctrl+F открывает поиск по всему открытому разг
 | `recordings` | `recordings`: `{folder, default, cloud, sound_days, speech_model}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive. `sound_days` — сколько дней хранить звук, `null` — всегда. `speech_model` — выбранная модель речи, `parakeet` или `gigaam` |
 | `microphone` | `microphone`: `{muted, left_off, doubt, unreliable, ask, check}`. `muted` — выключен ли микрофон звонка, `null` — состояние неизвестно или выключать нечего. `left_off` — программа выключила микрофон, который в звонке сейчас не участвует. `doubt` — значок соврал: `heard` (сейчас слышно), `unknown` или `null`. При сомнении `muted` — `null`, но кольцо «Я» работает. `unreliable` — гарнитуре больше не верим. `ask` — вопрос человеку: `first`, `again` или `null`. `check` — проверка кнопки, см. ниже, или `null` |
 | `microphone_log` | `event`: имя события гарнитуры, `details`: объект с полями события |
+| `outside_log` | `operation`, `who`, `outcome`, `ms`, `size`: модель протокола ответила ядру или молчит дольше 10 секунд. Только для журнала окна |
 | `notices` | `notices`: полный список `{code, level, message}` |
 | `minutes_models` | `minutes_models`: подключения для протокола, см. ниже |
 | `minutes_options` | `minutes_options`: как вести протокол и расходы, см. ниже |

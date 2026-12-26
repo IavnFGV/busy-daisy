@@ -185,7 +185,10 @@ public sealed class CallSupportTests : IDisposable
     private static string Notices(string code, string message) => JsonSerializer.Serialize(
         new { type = "notices", notices = new[] { new { code, level = "error", message } } });
 
-    private async Task<List<JsonElement>> Events(EventError? failure, params string[] lines)
+    /// <summary>What has happened to the call, without the lines about the run itself.</summary>
+    private Task<List<JsonElement>> Events(EventError? failure, params string[] lines) => Events(failure, false, lines);
+
+    private async Task<List<JsonElement>> Events(EventError? failure, bool all, params string[] lines)
     {
         var support = new HandySteno.Client.CallSupport(typeof(CallSupportTests).Assembly, folder, null);
         var channel = new Script(failure, lines);
@@ -194,7 +197,8 @@ public sealed class CallSupportTests : IDisposable
         await client.RunAsync();
         await support.CoreEndedAsync(channel);
         var file = Path.Combine(folder, "events.jsonl");
-        return File.Exists(file) ? File.ReadAllLines(file).Select(line => JsonDocument.Parse(line).RootElement).ToList() : [];
+        return File.Exists(file) ? File.ReadAllLines(file).Select(line => JsonDocument.Parse(line).RootElement)
+            .Where(item => all || item.GetProperty("operation").GetString() is not ("core_ready" or "state" or "call_phase" or "call_stage")).ToList() : [];
     }
 
     [Fact]
