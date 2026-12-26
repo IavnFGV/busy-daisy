@@ -29,6 +29,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Transcribes MP4, MKV, MP3, M4A and other files. Drop several files or a whole folder: they go one after another, and the text can be read while it is being made.
 - Ctrl+F searches a conversation. The player below shows loudness and the colors of the speakers, plays up to 2× and follows the text. Video opens in its own window.
 - A recording of an hour and longer has a strip of the whole recording above the player: drag along it, and the scale shows that part closer.
+- A second model checks every phrase in Russian, English and Ukrainian. Where the models heard different words, the word is underlined and a daisy grows beside the name: click it and choose the right one, even during a call.
 - Double-click a phrase to correct its words. What the model heard is kept beside it and can be brought back.
 - The text can be saved as plain text, Markdown, or SRT and VTT subtitles.
 - “Who speaks” sorts the voices again, “Text” shows the places that were not recognized and tries them once more.
@@ -53,7 +54,7 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 1. Download the installer `…-setup.exe` from the [releases page](https://github.com/IavnFGV/busy-daisy/releases) and run it. Administrator rights are not needed. The file is not signed, so Windows may warn you: “More info”, then “Run anyway”.
 2. Start the program and press “Download”. It loads the models once, 3.0 GB. You can pause or close the window, and the download goes on from the same place. After that recognition needs no internet.
 3. To tell speakers apart, open Settings → “Speakers”. The model is free, but its authors ask you to sign in to Hugging Face and accept the terms.
-4. If people in your calls speak only Russian and English, choose that in Settings → “Recording”. The program downloads 0.5 GB more and makes fewer mistakes in words. English text gets fewer periods and commas. This model does not know Ukrainian or other languages, keep the first option for them.
+4. If people in your calls speak another language than Russian, English or Ukrainian, for example German or Polish, choose “Other languages” in Settings → “Recording”.
 
 ## Update
 The program asks GitHub once a day whether there is a new version, and you can turn that off in Settings → “Update”. It downloads and installs only when you press the button. A call, a transcription or minutes in progress are finished first. Recordings stay.

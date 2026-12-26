@@ -106,19 +106,20 @@ try {
     Press $window 'Продолжить'
     $deadline = (Get-Date).AddMinutes(30)
     $told = ''
-    while (-not (Test-Path "$models\ready")) {
+    # The second speech model is prepared last.
+    while (-not (Test-Path "$models\gigaam-text\ready")) {
         if ($window.HasExited) { throw 'FAILED: the program has closed' }
         if ((Get-Date) -gt $deadline) { throw "FAILED: the models are not ready in time: $((Read-Names $window) -join ' | ')" }
         # «Continue» instead of «Pause» means that the preparation stopped with an error.
         if ((Find-Button $window 'Продолжить') -and (Wait-For { -not (Find-Button $window 'Продолжить') } 10) -eq $null -and
-            -not (Test-Path "$models\ready")) { throw "FAILED: the preparation stopped: $((Read-Names $window) -join ' | ')" }
+            -not (Test-Path "$models\gigaam-text\ready")) { throw "FAILED: the preparation stopped: $((Read-Names $window) -join ' | ')" }
         # A file gets its final name between two looks, so one short look is not enough.
         Check (Wait-For { (Get-Loaded) -ge $kept -or (Test-Path "$models\parakeet\encoder-int8.xml") } 10) 'what was downloaded is kept' 6>$null
         $step = @(Read-Names $window | Where-Object { $_ -match '^(Скачиваем|Сжимаем|Проверяем)' })[0]
         if ($step -and $step -ne $told) { Say "    $step"; $told = $step }
         Start-Sleep -Seconds 3
     }
-    Say 'ok  the models are ready'
+    Check (Test-Path "$models\ready") 'both speech models are ready'
     Check (Wait-For { -not (Find-Button $window 'Приостановить') -and -not (Find-Button $window 'Продолжить') -and
         @(Read-Names $window | Where-Object { $_ -like 'Записи*' }).Count } 90) 'the download gives way to «Записи»'
     Exit-Program $window
@@ -129,7 +130,7 @@ try {
     $size = Get-Loaded
     [void](Start-Process "$app\unins000.exe" -PassThru -Wait -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
     Check (Wait-For { -not (Test-Path "$app\app") } 60) 'the program is removed'
-    Check (Test-Path "$models\ready") 'the models stay'
+    Check ((Test-Path "$models\ready") -and (Test-Path "$models\gigaam-text\ready")) 'the models stay'
     Check ((Install $previous) -eq 0) 'the previous version installs'
     Check ((Install $setup) -eq 0) 'and is updated'
     $window = Start-Process $exe -PassThru
