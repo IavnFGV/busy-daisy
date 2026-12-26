@@ -1,0 +1,134 @@
+import json
+import threading
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from audio import BLOCK
+from corrections import applied, shown_text
+from second import SecondListener, marks, ukrainian, variants
+from segment import RATE, Piece, Word
+import session as session_module
+from session import Session
+from test_session import Signal, TestVAD, workspace_temp
+
+
+
+class VariantTests(unittest.TestCase):
+    def check(self, mine, theirs, expected):
+        self.assertEqual(variants(mine.split(), theirs.split()), expected)
+
+    def test_another_word_is_a_variant(self):
+        self.check('пришёл ворнинг утром', 'пришёл warning утром', {1: (1, 'warning')})
+        self.check('наш пул реквест готов', 'наш pull request готов', {1: (1, 'pull'), 2: (1, 'request')})
+        self.check('это код ревью завтра', 'это codereview завтра', {1: (2, 'codereview')})
+
+    def test_looks_are_not_a_variant(self):
+        self.check("Да, ещё 2 don't.", 'да еще two dont', {})
+        self.check('code review', 'codereview', {})
+
+    def test_a_word_only_one_model_heard_is_not_a_variant(self):
+        self.check('ну вот так', 'вот так', {})
+        self.check('вот так', 'ну вот так', {})
+
+    def test_ukrainian_is_known_by_its_letters(self):
+        self.assertTrue(ukrainian('Привіт, як її справи'.split()))
+        self.assertFalse(ukrainian('Привет как дела'.split()))
+        self.assertFalse(ukrainian('One і letter'.split()))
+        self.assertFalse(ukrainian([]))
+
+
+class MarkTests(unittest.TestCase):
+    def row(self, *words):
+        words = [dict(text=word) if isinstance(word, str) else word for word in words]
+        return dict(text=' '.join(word['text'] for word in words), words=words)
+
+    def test_place_in_the_shown_text(self):
+        row = self.row('наш', dict(text='код', other=[2, 'code review']), 'ревью', 'готов')
+        self.assertEqual(marks(row, shown_text(row)), [dict(at=4, length=9, text='code review')])
+
+    def test_a_corrected_word_is_not_doubtful_and_the_next_one_moves(self):
+        row = self.row(dict(text='ворнинг', other=[1, 'warning']), dict(text='ту', other=[1, 'тут']))
+        fixed, = applied([row], {0: 'a warning'})
+        self.assertEqual(marks(fixed, shown_text(fixed)), [dict(at=10, length=2, text='тут')])
+
+    def test_a_variant_cut_by_another_speaker_is_not_shown(self):
+        row = self.row('да', dict(text='код', other=[2, 'code review']))
+        self.assertEqual(marks(row, shown_text(row)), [])
+        self.assertEqual(marks(dict(text='', words=[]), ''), [])
+
+
+class ListenerTests(unittest.TestCase):
+    piece = Piece('final', 0, np.ones(RATE, np.int16), 0, RATE, None)
+
+    def test_what_is_left_is_heard_at_the_end(self):
+        said, ready = [], threading.Event()
+
+        def load(progress):
+            ready.wait(5)
+            return SimpleNamespace(decode=lambda sound, origin: [Word('да', origin, None)])
+
+        listener = SecondListener(load, lambda key, words: said.append((key, [word.text for word in words])))
+        listener.put(1, [self.piece])
+        listener.put(2, [self.piece])
+        ready.set()
+        listener.finish(5, poll=.01)
+        self.assertEqual(said, [(1, ['да']), (2, ['да'])])
+        self.assertFalse(listener.failed)
+
+    def test_a_broken_or_silent_model_is_left_behind(self):
+        def broken(progress):
+            raise OSError('no file')
+
+        listener = SecondListener(broken, self.fail)
+        listener.finish(5, poll=.01)
+        self.assertTrue(listener.failed)
+        stuck = threading.Event()
+        listener = SecondListener(lambda progress: stuck.wait(20), self.fail)
+        listener.finish(.05, poll=.01)
+        self.assertTrue(listener.failed)
+        stuck.set()
+
+
+class SessionTests(unittest.TestCase):
+    def call(self, first, second, memory=8e9, track='mic'):
+        """A short call where one model writes and another one checks. The saved rows and the events."""
+        def model(said):
+            return SimpleNamespace(device='CPU', decode=lambda sound, origin: [
+                Word(word, origin + n * RATE // 10, origin + (n + 1) * RATE // 10) for n, word in enumerate(said.split())])
+
+        with workspace_temp() as folder, patch.object(session_module, 'load_recognizer', lambda settings, progress: model(second)), \
+                patch.object(session_module.psutil, 'virtual_memory', lambda: SimpleNamespace(available=memory, total=16e9, percent=50, used=8e9)):
+            session = Session(dict(recordings=folder, second_model='parakeet'),
+                              {name: lambda _, on=name == track: Signal(int(on)) for name in ('mic', 'system')},
+                              duration=6 * BLOCK, models=(TestVAD(), model(first)))
+            session.worker.join(20)
+            self.assertFalse(session.worker.is_alive())
+            events = []
+            while not session.events.empty():
+                events.append(session.events.get())
+            return json.loads((session.folder / 'session.json').read_text(encoding='utf-8'))['utterances'], events
+
+    def test_the_words_stay_and_the_variant_lies_beside(self):
+        for track in ('mic', 'system'):
+            (row,), events = self.call('пришёл ворнинг', 'пришёл warning', track=track)
+            self.assertEqual(row['text'], 'пришёл ворнинг')
+            self.assertEqual([word.get('other') for word in row['words']], [None, [1, 'warning']])
+            kinds = [kind for kind, _ in events]
+            self.assertLess(kinds.index('final'), kinds.index('speaker_update'))
+
+    def test_a_ukrainian_phrase_comes_from_the_second_model(self):
+        for track in ('mic', 'system'):
+            (row,), _ = self.call('правит як справы', 'привіт як її справи', track=track)
+            self.assertEqual((row['text'], len(row['words'])), ('привіт як її справи', 4))
+
+    def test_little_memory_leaves_one_model(self):
+        (row,), events = self.call('пришёл ворнинг', 'пришёл warning', memory=1e9)
+        self.assertNotIn('other', row['words'][1])
+        self.assertNotIn('speaker_update', [kind for kind, _ in events])
+
+
+if __name__ == '__main__':
+    unittest.main()

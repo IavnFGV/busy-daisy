@@ -24,11 +24,13 @@ from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Recognizer, load_recognizer
+from second import SecondListener, ukrainian, variants
 from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
 from words import joined, say
 
 
 MODEL_IDLE_S = 30
+SECOND_MODEL_BYTES = 2_500_000_000  # Free memory without which the second model is not started.
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
@@ -580,6 +582,7 @@ class Session:
         self.recorder = recorder
         self.duration = duration
         self.models = models
+        self.second = None
         self.events = SimpleQueue()
         self.audio = BoundedAudio()
         self.jobs = Jobs()
@@ -1101,6 +1104,7 @@ class Session:
         failed = dict.fromkeys(TRACKS, 0)
         empty = dict.fromkeys(TRACKS, 0)
         silent = dict.fromkeys(TRACKS, 0)
+        spoken = {track: [] for track in TRACKS}
         pending = deque()
         while True:
             if pending:
@@ -1181,6 +1185,8 @@ class Session:
             if current and piece.kind in ('split', 'final'):
                 current, missed, model = self.hear_again(model, calls, piece, current)
                 silent[track] += missed
+            if self.second is not None and piece.kind in ('split', 'final'):
+                spoken[track].append(piece)
             recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
@@ -1244,6 +1250,9 @@ class Session:
                             self.revise(final, measured=True)
                         else:
                             self.pending_labels[key] = final
+                if self.second is not None and spoken[track] and final['words']:
+                    self.second.put(key, spoken[track])
+                spoken[track] = []
                 previous[track] = []
                 preview[track] = []
                 bounds[track] = None
@@ -1252,6 +1261,35 @@ class Session:
                 silent[track] = 0
             if owns_job:
                 self.jobs.done()
+
+    def start_second(self):
+        """Another model checks the words of the first one, when there is one and the memory allows it."""
+        if self.settings.get('second_model') and psutil.virtual_memory().available >= SECOND_MODEL_BYTES:
+            settings = {**self.settings, 'speech_model': self.settings['second_model']}
+            self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare)
+
+    def compare(self, key, heard):
+        with self.lock:
+            row = next(row for row in reversed(self.results) if row['utterance_id'] == key)
+            touched = key in self.assignments or key in self.pins or key in self.fixes
+            if ukrainian([word.text for word in heard]) and not touched:
+                self.replace_words(row, heard)
+            else:
+                found = variants([word['text'] for word in row['words']], [word.text for word in heard])
+                if not found:
+                    return
+                for index, other in found.items():  # The parts of the phrase share these words.
+                    row['words'][index]['other'] = list(other)
+            self.emit_utterance('speaker_update', key, self.shown_parts(key))
+
+    def replace_words(self, row, heard):
+        key = row['utterance_id']
+        row.update(words=[seconds(word) for word in heard], text=text(heard), start=heard[0].start / RATE,
+                   end=heard[-1].end / RATE if heard[-1].end is not None else None)
+        self.part_ends.pop(key, None)
+        if key in self.labels:
+            self.labels[key] = ([default_speaker(row)] if key in self.pending_labels or self.diar_state in ('off', 'failed')
+                                else self.timeline.partition(row, raw=True))
 
     def hear_again(self, model, calls, piece, words):
         """The words, the holes that stay silent and the model. A failure here keeps what is already heard."""
@@ -1365,6 +1403,8 @@ class Session:
                 vad, model = self.models
             self.device = getattr(model, 'device', None)
             self.events.put(('models', vad is not None and model is not None))
+            if model is not None:
+                self.start_second()
             analysis = threading.Thread(target=self.process_audio, name='vad', args=(
                 self.analyze, vad, say('core.session.detector-thread-stopped'), self.jobs.finish))
             decoder = threading.Thread(target=self.process_audio, name='asr', args=(
@@ -1403,6 +1443,8 @@ class Session:
                         self.stage('speakers', 'failed')
                         self.clear_diar_audio()
                         break
+        if self.second is not None:
+            self.second.finish(MODEL_IDLE_S)
         if self.jobs.waits:
             self.max_backlog = max(self.max_backlog, max(self.jobs.waits))
         with self.lock:

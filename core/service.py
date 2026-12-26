@@ -28,6 +28,7 @@ from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
+from second import marks
 from segment import RATE
 from recording_info import read_info, write_info
 from recording_media import read_media, refresh_parts
@@ -55,7 +56,8 @@ class CommandError(Exception):
 
 
 def wire_part(row):
-    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown_text(row),
+    shown = shown_text(row)
+    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown, doubts=marks(row, shown),
                 heard=row['text'] if is_fixed(row) else None,
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
                 reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),
