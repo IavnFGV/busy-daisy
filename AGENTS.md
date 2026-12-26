@@ -25,7 +25,7 @@ runtime\python\python.exe -X utf8 -B scripts\word_doubt.py   знает ли м�
 runtime\python\python.exe -X utf8 -B scripts\two_models.py   несколько моделей на живой речи: ошибки, отметки сомнительных слов, слияние (#257), данные в `D:\projects\asr-lab`
 runtime\python\python.exe -X utf8 -B scripts\two_models_live.py   имитация звонка с одной и двумя моделями: память, задержка, когда видно слово
 runtime\python\python.exe -B scripts\work_watch.py   поток фоновой работы демо-ядра (work, #157): по строке на сообщение, разрывы seq и частота
-runtime\python\python.exe -X utf8 -B scripts/new_user_check.py   новый пользователь с нуля: качает 3,1 ГБ, обрыв, продолжение, запуск модели
+runtime\python\python.exe -X utf8 -B scripts/new_user_check.py   новый пользователь с нуля: качает 3,0 ГБ, обрыв, продолжение, запуск модели
 powershell -File package.ps1     пробный установщик в dist/
 powershell -File scripts\install-local.ps1   текущее окно и ядро поверх установленной Ромашки, меньше минуты
 powershell -File scripts\install-local.ps1 -Full   то же через пробный установщик (библиотеки, модели, установщик)
