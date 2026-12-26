@@ -15,17 +15,23 @@ public sealed partial class CallSupport
     private readonly HashSet<string> seen = [];
     private Phase phase;
 
+    /// <summary>The journal alone: it is needed before the phrases and the settings, or a failure in them would leave no trace.</summary>
     /// <param name="data">Folder for the journal, outside the folder with calls.</param>
-    public CallSupport(Assembly program, string data, string? settings)
+    public static Journal OpenJournal(Assembly program, string data) => new(Identify(program, data));
+
+    private static AppInfo Identify(Assembly program, string data) =>
+        AppInfo.From(program, "handy-steno", "IavnFGV/busy-daisy", "HandySteno", data, "{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}");
+
+    /// <param name="data">Folder for the journal, outside the folder with calls.</param>
+    public CallSupport(Assembly program, string data, string? settings, Journal? journal = null)
     {
-        App = AppInfo.From(program, "handy-steno", "IavnFGV/busy-daisy", "HandySteno", data, "{6E0B7A52-3C1D-4B0E-9B57-5A0C6C1E7D41}") with
+        App = Identify(program, data) with
         {
             ReportSettings = settings,
-            UpdateEnvironmentPrefix = "STENO_UPDATE_",
             OtherCopyMessage = Speech.Text("support.another-copy-of-busy-daisy"),
             WindowExitMessage = Speech.Text("support.busy-daisy-did-not-close"),
         };
-        Journal = new Journal(App);
+        Journal = journal ?? new Journal(App);
         Feedback = new Feedback(App, Journal);
         Updates = new UpdateChecker(App);
         Download = new UpdateDownload(App, Journal);
@@ -81,12 +87,14 @@ public sealed partial class CallSupport
     }
 
     /// <summary>Called for an error in the design itself.</summary>
-    public void DesignFailed(Exception error)
-    {
-        var place = error.StackTrace?.Split('\n').Select(line => OwnFrame().Match(line))
-            .FirstOrDefault(match => match.Success)?.Groups[1].Value;
-        Add("failed", "window", new EventError(error.GetType().Name, place, null));
-    }
+    public void DesignFailed(Exception error) => Add("failed", "window", Crash.Describe(error));
+
+    /// <summary>The core could not be started: there is no window yet.</summary>
+    public void StartFailed(Exception error) => Add("failed", "start", Crash.Describe(error));
+
+    /// <summary>Another copy runs and does not answer.</summary>
+    public static void Hung(Journal journal) =>
+        journal.Add(new JournalEvent(Guid.NewGuid().ToString(), "failed", "start", new EventError("NotResponding", null, null)));
 
     /// <summary>Core notices look like "what happened (KindOfError)". Anything else in the brackets is dropped.</summary>
     private static EventError Describe(Notice notice)
@@ -102,7 +110,4 @@ public sealed partial class CallSupport
 
     [GeneratedRegex(@"\(([A-Za-z_]*(?:Error|Exception|Exit|Interrupt|Timeout|Empty|Full))\)\.?$")]
     private static partial Regex NoticeKind();
-
-    [GeneratedRegex(@"(HandySteno\.[\w.<>`]+)\(")]
-    private static partial Regex OwnFrame();
 }

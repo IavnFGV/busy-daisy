@@ -96,6 +96,12 @@ public partial class SettingsWindow : BusyGardenWindow
         {
             Download = support.Download, Install = installer, Busy = busy, Freeze = freeze, Unfreeze = unfreeze, Close = close,
             Daily = () => app.Options.CheckUpdates, DailyChosen = app.KeepUpdates, LaterText = Speech.Text("settings.install-after-the-call"),
+            Installing = InstallPicture.Movie(),
+            Report = words =>
+            {
+                FeedbackScreen.Problem(words);
+                Navigation.SelectedIndex = (int)SettingsSection.Feedback;
+            },
         });
         // Our flower fills with the download instead of a bar.
         var ring = new DownloadRing { Width = 96, Height = 96, HorizontalAlignment = HorizontalAlignment.Center };
@@ -121,6 +127,9 @@ public partial class SettingsWindow : BusyGardenWindow
                 closed: () => Dispatcher.BeginInvoke(() => asking = false));
         };
     }
+
+    /// <summary>The last installation has failed; the page offers a report about it.</summary>
+    internal void UpdateFailed(string message) => UpdateScreen.Failed(message);
 
     /// <summary>Demo: the way the windows go after an update, without one.</summary>
     internal void RestartDemo()

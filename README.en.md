@@ -57,7 +57,9 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 4. If people in your calls speak another language than Russian, English or Ukrainian, for example German or Polish, choose “Other languages” in Settings → “Recording”.
 
 ## Update
-The program asks GitHub once a day whether there is a new version, and you can turn that off in Settings → “Update”. It downloads and installs only when you press the button. A call, a transcription or minutes in progress are finished first. Recordings stay.
+The program asks GitHub once a day whether there is a new version, and you can turn that off in Settings → “Update”. It downloads and installs only when you press the button. A call, a transcription or minutes in progress are finished first. While the new version is being installed, a daisy grows on the screen and shows the percents. If the installation fails, the previous version opens and offers to send a report. Recordings stay.
+
+If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved.
 
 ## What goes to the network
 - GitHub: once a day a question about a new version; the installer when you press the button. Nothing about you or your recordings is sent.

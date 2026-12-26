@@ -19,7 +19,7 @@ Copy-Item overlay/HandySteno.Overlay/app.ico "$folder/app"
 New-Item -ItemType Directory "$folder/core", "$folder/installer" | Out-Null
 git ls-files --cached --others --exclude-standard 'core/*.py' | Where-Object { $_ -notmatch '/test_' } | Copy-Item -Destination "$folder/core"
 Copy-Item core/texts "$folder/core" -Recurse
-Copy-Item installer/processes.ps1, installer/update.ps1 "$folder/installer"
+Copy-Item installer/processes.ps1, busy-garden/installer/update.ps1 "$folder/installer"
 Copy-Item settings.json, requirements.txt, LICENSE, THIRD-PARTY.md $folder
 Copy-Item licenses $folder -Recurse
 # The same Python and libraries as for development, without what is only needed to build other programs.

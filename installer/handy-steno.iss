@@ -173,3 +173,6 @@ begin
   if DirExists(Models) and (MsgBox(CustomMessage('Models'), mbConfirmation, MB_YESNO or MB_DEFBUTTON2) = IDYES) then
     DelTree(Models, True, True, True);
 end;
+
+{ The window of the garden shows how much is done while Setup itself is not seen. }
+#include "..\busy-garden\installer\progress.iss"

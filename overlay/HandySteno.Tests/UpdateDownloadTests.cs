@@ -209,14 +209,14 @@ public sealed class UpdateDownloadTests : IDisposable
             foreach (var arg in new[] { "-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass",
                          "-File", Path.Combine(AppContext.BaseDirectory, "update.ps1") })
                 start.ArgumentList.Add(arg);
-            start.Environment["STENO_UPDATE_FILE"] = Setup;
-            start.Environment["STENO_UPDATE_HASH"] = Hash;
-            start.Environment["STENO_UPDATE_ROOT"] = folder;
-            start.Environment["STENO_UPDATE_PARENT"] = Environment.ProcessId.ToString();
-            start.Environment["STENO_UPDATE_PARENT_EXE"] = Environment.ProcessPath!;
+            start.Environment["APP_UPDATE_FILE"] = Setup;
+            start.Environment["APP_UPDATE_HASH"] = Hash;
+            start.Environment["APP_UPDATE_ROOT"] = folder;
+            start.Environment["APP_UPDATE_PARENT"] = Environment.ProcessId.ToString();
+            start.Environment["APP_UPDATE_PARENT_EXE"] = Environment.ProcessPath!;
             var receipt = Path.Combine(folder, "receipt.txt");
-            start.Environment["STENO_UPDATE_RECEIPT"] = receipt;
-            start.Environment["STENO_UPDATE_TAG"] = Target.Tag;
+            start.Environment["APP_UPDATE_RECEIPT"] = receipt;
+            start.Environment["APP_UPDATE_TAG"] = Target.Tag;
             using var process = Process.Start(start)!;
             var errors = process.StandardError.ReadToEndAsync();
             try

@@ -29,7 +29,7 @@
     <Compile Include="..\HandySteno.Overlay\RecordMinutes.cs" Link="RecordMinutes.cs" />
     <Compile Include="..\HandySteno.Overlay\SilenceDots.cs" Link="SilenceDots.cs" />
     <Compile Include="..\HandySteno.Overlay\DownloadShape*.cs" Link="%(Filename)%(Extension)" />
-    <None Include="..\..\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\busy-garden\installer\update.ps1" Link="update.ps1" CopyToOutputDirectory="PreserveNewest" />
     <None Include="..\..\design\motion\model.json" Link="motion-model.json" CopyToOutputDirectory="PreserveNewest" />
     <None Update="download-frames.json" CopyToOutputDirectory="PreserveNewest" />
     <Compile Include="..\HandySteno.Overlay\MicText.cs" Link="MicText.cs" />

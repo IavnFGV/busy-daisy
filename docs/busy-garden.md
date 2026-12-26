@@ -31,7 +31,7 @@
 
 - По правилам сада (`style/rules.md`): проверка новой версии раз в сутки, запуск вместе с Windows, «Вернуть как было», рассказ о сети в «О программе», `README.en.md`, размеры букв и время анимаций по именам. Исключения – в [garden.md](garden.md).
 
-Submodule стоит на выпуске v0.8.3. Фразы лежат в словарях, язык меняется в открытых окнах. Проверка: `python -X utf8 busy-garden/scripts/conform.py .`
+Submodule стоит на выпуске v0.12.0. Фразы лежат в словарях, язык меняется в открытых окнах. Проверка: `python -X utf8 busy-garden/scripts/conform.py .`
 
 ## Опора: берём библиотечную
 | Наш файл | Чем отличается библиотека | Что сделать |
@@ -39,7 +39,7 @@ Submodule стоит на выпуске v0.8.3. Фразы лежат в сло
 | `Journal`, `UpdateChecker` | Только пространство имён | Заменить |
 | `UpdateDownload` | Тексты на двух языках | Заменить |
 | `Feedback` | Два языка; путь к ключу и адрес берутся из `AppInfo` | Заменить, путь к `report-hub.json` прежний |
-| `UpdateInstall`, `AppInfo` | Имя exe, AppId, префикс переменных и тексты передаёт программа | Передать `HandySteno.exe`, прежний AppId, `STENO_UPDATE_`, свои `OtherCopyMessage` и `WindowExitMessage` |
+| `UpdateInstall`, `AppInfo` | Имя exe, AppId, префикс переменных и тексты передаёт программа | Передать `HandySteno.exe`, прежний AppId, свои `OtherCopyMessage` и `WindowExitMessage` |
 
 `PythonError.cs` в библиотеке нет, он остаётся у нас.
 
