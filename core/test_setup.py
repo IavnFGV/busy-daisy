@@ -32,6 +32,29 @@ class Site(BaseHTTPRequestHandler):
         pass
 
 
+class PrepareTests(unittest.TestCase):
+    def prepared(self, goal, pair=True, ready=False):
+        """What one start asks for: files downloaded with the first models, then what is prepared."""
+        with workspace_temp() as folder:
+            args = Mock(models=False, speakers=False, gigaam=False, libraries=False, **{})
+            setattr(args, goal, True)
+            with patch.object(setup, 'models') as models, patch.object(setup, 'gigaam') as gigaam, \
+                    patch.object(setup, 'speakers'), patch.object(setup, 'gigaam_ready', return_value=ready):
+                setup.prepare(args, folder, Mock(), pair)
+                return len(models.call_args.args[2]), gigaam.called
+
+    def test_new_user_gets_both_speech_models_in_one_download(self):
+        self.assertEqual(self.prepared('models'), (len(setup.GIGAAM_TEXT), True))
+        self.assertEqual(self.prepared('models', ready=True), (0, True))
+
+    def test_other_languages_need_one_model(self):
+        self.assertEqual(self.prepared('models', pair=False), (0, False))
+        self.assertEqual(self.prepared('gigaam', pair=False), (len(setup.GIGAAM_TEXT), True))
+
+    def test_speakers_bring_no_other_download(self):
+        self.assertEqual(self.prepared('speakers'), (0, False))
+
+
 class DownloadTests(unittest.TestCase):
     def setUp(self):
         self.folder = self.enterContext(workspace_temp())

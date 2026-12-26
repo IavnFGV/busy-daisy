@@ -58,7 +58,7 @@ public partial class SettingsPage : UserControl
         DrawStartup();
         wantsPrecise = false;
         if (client!.Recordings is not { SoundDays: null }) await SaveDays(null);
-        if (client.Recordings is not { SpeechModel: "parakeet" }) await SaveModel("parakeet");
+        if (client.Recordings is not { SpeechModel: "gigaam" }) await SaveModel("gigaam");
         return failure == "" && modelFailure == "" && !client.CoreLost;
     }
 
@@ -187,7 +187,7 @@ public partial class SettingsPage : UserControl
     }
 
     /// <summary>The question about the download is on the page.</summary>
-    private bool Offers => wantsPrecise && preparation is { Precise: false, Busy: false };
+    private bool Offers => (wantsPrecise || client?.Recordings is { SpeechModel: "gigaam" }) && preparation is { Ready: true, Precise: false, Busy: false };
 
     private bool Preparing => preparation is { Busy: true, Goal: Preparation.ForPrecise };
 
@@ -195,7 +195,7 @@ public partial class SettingsPage : UserControl
     {
         ModelPanel.Visibility = folder != null ? Visibility.Visible : Visibility.Collapsed;
         if (folder == null) return;
-        var precise = folder.SpeechModel == "gigaam" && preparation is not { Precise: false }; // The core does the same without the files.
+        var precise = folder.SpeechModel == "gigaam";
         var problem = modelFailure != "" ? modelFailure : preparation is { Goal: Preparation.ForPrecise, Precise: false } ? preparation.Error : null;
         ModelBox.IsEnabled = !client!.CoreLost && !Preparing && preparation is not { Ready: false };
         ModelQuestion.Visibility = Offers ? Visibility.Visible : Visibility.Collapsed;
@@ -208,16 +208,16 @@ public partial class SettingsPage : UserControl
                 _ => Speech.Text("settings.starting"),
             }
             : problem ?? (Offers ? Speech.Text("settings.the-model-is-downloaded-once", PreparationPage.Size(preparation!.PreciseSize))
-            : precise ? Speech.Text("settings.other-languages-come-out-wrong") : Speech.Text("settings.if-only-russian-and-english"));
+            : precise ? Speech.Text("settings.two-models-check-each-other") : Speech.Text("settings.one-model-for-other-languages"));
         ModelText.SetResourceReference(TextBlock.ForegroundProperty, !Preparing && problem != null ? "Warning" : "Ink");
         if (ModelBox.IsDropDownOpen) return;
         drawing = true;
         if (ModelBox.Items.Count == 0)
         {
-            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.russian-english-ukrainian-and-others"), Tag = "parakeet" });
-            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.only-russian-and-english"), Tag = "gigaam" });
+            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.russian-english-ukrainian"), Tag = "gigaam" });
+            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.other-languages"), Tag = "parakeet" });
         }
-        ModelBox.SelectedIndex = precise || wantsPrecise || Preparing ? 1 : 0;
+        ModelBox.SelectedIndex = folder.SpeechModel == "gigaam" || wantsPrecise || Preparing ? 0 : 1;
         drawing = false;
     }
 
@@ -241,10 +241,11 @@ public partial class SettingsPage : UserControl
 
     private void StopModel(object sender, RoutedEventArgs e) => preparation!.Stop();
 
-    private void ForgetModel(object sender, RoutedEventArgs e)
+    /// <summary>The model that was there stays, and nothing is asked again.</summary>
+    private async void ForgetModel(object sender, RoutedEventArgs e)
     {
-        (wantsPrecise, modelFailure) = (false, "");
-        Draw();
+        wantsPrecise = false;
+        await SaveModel("parakeet");
     }
 
     private async Task SaveModel(string model)

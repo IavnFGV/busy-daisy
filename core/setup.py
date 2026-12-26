@@ -19,7 +19,7 @@ import time
 import urllib.error
 import urllib.request
 
-from settings import load_settings, personal_settings
+from settings import Recordings, load_settings, personal_settings
 from words import say
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -214,7 +214,8 @@ def speakers_ready(folder):
     return (folder / 'speakers' / 'community1.json').exists()
 
 
-def models(folder, report):
+def models(folder, report, more=()):
+    """`more` is downloaded together with them, so that a person sees one download."""
     if models_ready(folder):
         return
     encoder = folder / 'parakeet' / 'encoder-int8.xml'
@@ -223,10 +224,10 @@ def models(folder, report):
     if not encoder.exists():
         wanted += [(PARAKEET, name, folder / 'parakeet' / name, *file) for name, file in ENCODER.items()]
         here = sum(path.stat().st_size for path in folder.glob('parakeet/encoder-model*'))
-        need = sum(size for size, _ in ENCODER.values()) + SPARE - here
+        need = sum(size for size, _ in ENCODER.values()) + sum(item[3] for item in more) + SPARE - here
         if shutil.disk_usage(folder).free < need:
             raise SetupError(say('core.setup.need-space', disk=folder.drive, size=need / (1 << 30)))
-    download_all(wanted, report)
+    download_all(wanted + list(more), report)
     if not encoder.exists():
         report('compress')
         run(own(Path(__file__), '--compress'), say('core.setup.compress-failed'))
@@ -248,6 +249,10 @@ def gigaam_ready(folder):
         return False
 
 
+def gigaam_files(folder):
+    return [(GIGAAM, name, folder / 'gigaam-source' / name, *file) for name, file in GIGAAM_TEXT.items()]
+
+
 def gigaam(folder, report):
     if gigaam_ready(folder):
         return
@@ -256,7 +261,7 @@ def gigaam(folder, report):
     need = sum(size for size, _ in GIGAAM_TEXT.values()) + (1 << 30) - here
     if shutil.disk_usage(folder).free < need:
         raise SetupError(say('core.setup.need-space-more', disk=folder.drive, size=need / (1 << 30)))
-    download_all([(GIGAAM, name, source / name, *file) for name, file in GIGAAM_TEXT.items()], report)
+    download_all(gigaam_files(folder), report)
     report('compress')
     shutil.rmtree(made, ignore_errors=True)
     made.mkdir()
@@ -379,7 +384,7 @@ def speakers(folder, report):
     shutil.rmtree(source, ignore_errors=True)
 
 
-def prepare(args, folder, report):
+def prepare(args, folder, report, pair=True):
     if not args.models and not args.speakers and not args.gigaam:
         libraries(report)
     if args.libraries:
@@ -393,10 +398,12 @@ def prepare(args, folder, report):
             msvcrt.locking(lock.fileno(), msvcrt.LK_NBLCK, 1)
         except OSError:
             raise SetupError(say('core.setup.busy-elsewhere')) from None
-        models(folder, report)
+        # Both speech models at once, unless a person has chosen other languages.
+        both = args.gigaam or pair and not args.speakers
+        models(folder, report, gigaam_files(folder) if both and not gigaam_ready(folder) else ())
         if args.speakers:
             speakers(folder, report)
-        if args.gigaam:
+        if both:
             gigaam(folder, report)
 
 
@@ -407,7 +414,7 @@ def main():
     modes.add_argument('--libraries', action='store_true', help='только библиотеки')
     modes.add_argument('--models', action='store_true', help='только модели')
     modes.add_argument('--speakers', action='store_true', help='модели и та, что различает собеседников')
-    modes.add_argument('--gigaam', action='store_true', help='модели и вторая модель распознавания: русский и английский')
+    modes.add_argument('--gigaam', action='store_true', help='модели, если до этого была только Parakeet: добавить GigaAM')
     modes.add_argument('--convert-gigaam', action='store_true', help=argparse.SUPPRESS)
     modes.add_argument('--test-gigaam', action='store_true', help=argparse.SUPPRESS)
     modes.add_argument('--compress', action='store_true', help=argparse.SUPPRESS)
@@ -416,11 +423,13 @@ def main():
     args = parser.parse_args()
     settings = load_settings(ROOT / 'settings.json', personal_settings())
     folder = settings['models']
+    pair = Recordings(settings['recordings'], personal_settings()).speech_model == 'gigaam'
     if args.state:
-        size = sum(size for _, files in (*FILES.values(), (None, ENCODER)) for size, _ in files.values())
+        more = sum(size for size, _ in GIGAAM_TEXT.values())
+        size = (more if pair else 0) + sum(size for _, files in (*FILES.values(), (None, ENCODER)) for size, _ in files.values())
         print(json.dumps(dict(models=models_ready(folder),
                               speakers=settings['diarization_models'] is not None, size=size,
-                              gigaam=gigaam_ready(folder), gigaam_size=sum(size for size, _ in GIGAAM_TEXT.values()))))
+                              gigaam=gigaam_ready(folder), gigaam_size=more)))
         return 0
     if args.convert_gigaam or args.test_gigaam:
         convert_gigaam(folder) if args.convert_gigaam else test_gigaam(settings)
@@ -430,7 +439,7 @@ def main():
         return 0
     report = Report(args.json)
     try:
-        prepare(args, folder, report)
+        prepare(args, folder, report, pair)
     except SetupError as error:
         report.end(str(error))
         return 1
