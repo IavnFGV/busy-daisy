@@ -68,6 +68,15 @@ internal static class Native
         return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
     }
 
+    /// <summary>Shows a window that was hidden before only when its picture is ready: an ordinary window would be empty for a moment. A flight reveals the window itself.</summary>
+    internal static void ShowDrawn(Window window)
+    {
+        var ours = !window.IsVisible && !Cloaked(window) && Cloak(window, true);
+        window.Show();
+        // Input goes after Render.
+        if (ours) window.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => Cloak(window, false));
+    }
+
     /// <summary>Shown for the program, but not for the user: it is still on the way.</summary>
     internal static bool Cloaked(Window window) => DwmGetWindowAttribute(new WindowInteropHelper(window).Handle, 14, out var value, sizeof(int)) == 0 && value != 0;
 

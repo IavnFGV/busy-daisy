@@ -139,8 +139,8 @@ public partial class OverlayWindow
             troubles.Add($"{where}: Tab does not reach {Tell(button)}{(button.IsTabStop ? "" : ", no tab stop")}");
     }
 
-    // The frame is an adorner; a field changes its own edge.
-    private static bool Framed(FrameworkElement element) => element is TextBoxBase or PasswordBox
+    // The frame is an adorner; a field and the scale of the player change their own edge.
+    private static bool Framed(FrameworkElement element) => element is TextBoxBase or PasswordBox or Slider
         ? Parts<Border>(element).Any(border => border.BorderBrush == element.FindResource("Accent"))
         : AdornerLayer.GetAdornerLayer(element)?.GetAdorners(element)?.Any(adorner => adorner.GetType().Name == "FocusVisualAdorner") == true;
 
