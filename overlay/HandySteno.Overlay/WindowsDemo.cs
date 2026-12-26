@@ -56,7 +56,7 @@ public partial class OverlayWindow
         await WaitFor(() => client.Id == file.Id && library.Player.IsVisible, "The recording has not opened.");
         await Settle(600);
         await Around(library, "a recording", library.Player.TextButton);
-        await Card(library, library.Player.TextButton, () => library.Player.Words, "the window of the text");
+        await Small(library, library.Player.TextButton, () => library.Player.Words, "the window of the text");
 
         OpenSettings(library.SettingsButton, SettingsSection.Recording);
         await WaitFor(() => settings.IsVisible, "The settings have not opened.");
@@ -70,11 +70,11 @@ public partial class OverlayWindow
         settings.Navigation.SelectedIndex = (int)SettingsSection.Appearance;
         await Settle();
         settings.ResetButton.Focus();
-        await Key(System.Windows.Input.Key.Enter);
+        await PressKey(Key.Enter);
         if (Keyboard.FocusedElement != settings.ResetNo) troubles.Add("the question about the settings does not begin with Cancel");
-        await Key(System.Windows.Input.Key.Enter);
+        await PressKey(Key.Enter);
         if (Keyboard.FocusedElement != settings.ResetButton) troubles.Add("Cancel does not return the focus");
-        await Key(System.Windows.Input.Key.Escape);
+        await PressKey(Key.Escape);
         await Settle(400);
         if (settings.IsVisible) troubles.Add("Esc does not close the settings");
         library.Hide();
@@ -89,22 +89,22 @@ public partial class OverlayWindow
         await WaitFor(() => trayMenu?.Ready == true, "The menu has not opened.");
         await Active(trayMenu!);
         await Around(trayMenu!, "the menu near the clock", Item(trayMenu!, 0));
-        await Key(System.Windows.Input.Key.Escape);
+        await PressKey(Key.Escape);
         await Settle(400);
         if (trayMenu!.IsVisible) troubles.Add("Esc does not close the menu");
     }
 
     /// <summary>A small window opened by a button with Enter: Esc closes it and the button has the focus again.</summary>
-    private async Task Card(Window owner, Button button, Func<Window?> card, string where)
+    private async Task Small(Window owner, Button button, Func<Window?> card, string where)
     {
         await Active(owner);
         button.Focus();
-        await Key(System.Windows.Input.Key.Enter);
+        await PressKey(Key.Enter);
         await WaitFor(() => card() is { IsVisible: true }, $"{where} has not opened.");
         await Settle(300);
         var window = card()!;
         await Around(window, where, null);
-        await Key(System.Windows.Input.Key.Escape);
+        await PressKey(Key.Escape);
         await Settle(300);
         if (card() is { IsVisible: true }) troubles.Add($"{where}: Esc does not close it");
         else if (Keyboard.FocusedElement != button) troubles.Add($"{where}: the focus goes to {Tell(Keyboard.FocusedElement)} and not to its button");
@@ -116,7 +116,7 @@ public partial class OverlayWindow
         await Active(window);
         if (from != null) from.Focus();
         else window.MoveFocus(new TraversalRequest(FocusNavigationDirection.First));
-        await Key(System.Windows.Input.Key.Tab); // The frame comes only to what was reached with a key.
+        await PressKey(Key.Tab); // The frame comes only to what was reached with a key.
         List<FrameworkElement> seen = [];
         while (seen.Count < 90)
         {
@@ -132,7 +132,7 @@ public partial class OverlayWindow
                 if (string.IsNullOrWhiteSpace(UIElementAutomationPeer.CreatePeerForElement(now)?.GetName())) troubles.Add($"{where}: no name, {Tell(now)}");
                 if (!Framed(now)) troubles.Add($"{where}: no frame, {Tell(now)}");
             }
-            await Key(System.Windows.Input.Key.Tab);
+            await PressKey(Key.Tab);
         }
         walked.AppendLine($"{where}: {seen.Count} stops");
         foreach (var button in Parts<ButtonBase>(window).Where(one => one is { IsVisible: true, IsEnabled: true } && one.TemplatedParent is null or Window && !seen.Contains(one)))
@@ -171,7 +171,7 @@ public partial class OverlayWindow
         if (!window.IsActive) throw new InvalidOperationException($"{window.Title} is not active.");
     }
 
-    private static async Task Key(Key key)
+    private static async Task PressKey(Key key)
     {
         if (GetWindowThreadProcessId(GetForegroundWindow(), out var owner) == 0 || owner != Environment.ProcessId)
             throw new InvalidOperationException($"Another program has the keyboard before {key}.");
