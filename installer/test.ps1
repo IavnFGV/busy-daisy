@@ -63,19 +63,20 @@ function Start-Updater($old, [string]$receipt) {
     Copy-Item -LiteralPath $setup -Destination $file
     $start = New-Object Diagnostics.ProcessStartInfo
     $start.FileName = "$env:WINDIR\System32\WindowsPowerShell\v1.0\powershell.exe"
-    $start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$PSScriptRoot\update.ps1`""
+    $start.Arguments = "-NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -File `"$root\busy-garden\installer\update.ps1`""
     $start.UseShellExecute = $false
     $start.CreateNoWindow = $true
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
-    $start.EnvironmentVariables['STENO_UPDATE_FILE'] = $file
-    $start.EnvironmentVariables['STENO_UPDATE_HASH'] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
-    $start.EnvironmentVariables['STENO_UPDATE_ROOT'] = $app
-    $start.EnvironmentVariables['STENO_UPDATE_PARENT'] = "$($old.Id)"
-    $start.EnvironmentVariables['STENO_UPDATE_PARENT_EXE'] = $exe
-    $start.EnvironmentVariables['STENO_UPDATE_RECEIPT'] = $receipt
-    $start.EnvironmentVariables['STENO_UPDATE_TAG'] = $target
-    $start.EnvironmentVariables['STENO_UPDATE_DEMO'] = '1'
+    $start.EnvironmentVariables['APP_UPDATE_FILE'] = $file
+    $start.EnvironmentVariables['APP_UPDATE_HASH'] = (Get-FileHash -LiteralPath $file -Algorithm SHA256).Hash
+    $start.EnvironmentVariables['APP_UPDATE_ROOT'] = $app
+    $start.EnvironmentVariables['APP_UPDATE_PARENT'] = "$($old.Id)"
+    $start.EnvironmentVariables['APP_UPDATE_PARENT_EXE'] = $exe
+    $start.EnvironmentVariables['APP_UPDATE_RECEIPT'] = $receipt
+    $start.EnvironmentVariables['APP_UPDATE_TAG'] = $target
+    $start.EnvironmentVariables['APP_UPDATE_DEMO'] = '1'
+    $start.EnvironmentVariables['APP_UPDATE_EXTRA'] = "/PROGRESS=`"$work\progress.txt`" /LOG=`"$work\setup.log`""
     [Diagnostics.Process]::Start($start)
 }
 
@@ -138,6 +139,7 @@ try {
     Check ($window.WaitForExit(30000)) 'the old window exits'
     Check ($window.ExitCode -eq 0) "the old window exits cleanly (code $($window.ExitCode))"
     Check ($worker.WaitForExit(300000)) 'silent installation finishes'
+    Check ([int](Get-Content "$work\progress.txt") -ge 90) 'the installer has told how much is done'
     $deadline = (Get-Date).AddSeconds(40)
     do {
         Start-Sleep -Milliseconds 300

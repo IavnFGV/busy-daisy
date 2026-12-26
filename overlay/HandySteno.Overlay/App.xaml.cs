@@ -19,7 +19,9 @@ public partial class App : Application
     private Garden.Theme? theme;
     private ResourceDictionary? own;
     private SettingsLoss loss;
+    private static readonly TimeSpan AnswerTime = TimeSpan.FromSeconds(15);
     private SingleInstance? instance;
+    private Journal? journal;
     private CallSupport? support;
     private OverlayWindow? window;
     internal Preferences Options { get; private set; } = new();
@@ -40,10 +42,22 @@ public partial class App : Application
     protected override void OnStartup(StartupEventArgs e)
     {
         base.OnStartup(e);
+        Preferences.TakeOldFolder(); // First: the journal would make the new folder itself.
+        var demo = Demo = e.Args.Contains("--demo");
+        var sample = demo || new[] { "--garden", "--rays", "--player", "--recordings" }.Any(e.Args.Contains);
+        var rescue = e.Args.Contains(Crash.Argument);
+        var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, sample ? "support-demo" : "support");
+        journal = CallSupport.OpenJournal(typeof(App).Assembly, data);
+        Crash.Watch(journal, sample || rescue ? null : Crash.Restart);
         // The windows read the phrases through Busy Garden, the code through the client.
         Garden.Speech.Load(typeof(App).Assembly);
         foreach (var project in new[] { typeof(App), typeof(Motion.GardenScene) }) Speech.Load(project.Assembly);
-        Preferences.TakeOldFolder();
+        if (rescue)
+        {
+            Garden.Theme.Attach(this, "daisy");
+            Rescue(data, hung: false);
+            return;
+        }
         (Options, loss) = Preferences.Load(Preferences.File);
         if (loss == SettingsLoss.Broken) Preferences.SetAside(Preferences.File);
         // The first to hear of a new language: windows write numbers and dates by the culture.
@@ -54,6 +68,12 @@ public partial class App : Application
         privacy.Set(Options.HideFromCapture);
         RayMotion.Current.User = Options.Animation;
         AttachTheme();
+        if (demo && e.Args.Contains("--install-picture") && Array.IndexOf(e.Args, "--shots") is var place and >= 0 && place + 1 < e.Args.Length)
+        {
+            InstallPicture.Shots(e.Args[place + 1], $"install-{(Contrast ? "contrast" : Dark ? "dark" : "light")}.png");
+            Shutdown();
+            return;
+        }
         // The page that checks the signs of rays needs neither the core nor a call.
         if (e.Args.Contains("--garden"))
         {
@@ -84,7 +104,6 @@ public partial class App : Application
             return;
         }
         // An invented call must not get into the journal of real ones.
-        var demo = Demo = e.Args.Contains("--demo");
         if (demo) WindowsStart.RunKey = @"Software\HandySteno-demo";
         // Before the first window: later Windows does not take it.
         if (demo) Native.UseTaskbarId(TaskbarIdentity.Demo);
@@ -99,28 +118,32 @@ public partial class App : Application
             : e.Args.Contains("--taskbar-recent") ? LaunchAction.Recent : LaunchAction.Show;
         var instanceName = menuShots != null ? @"Local\HandySteno-menu-shots" : (barCheck ?? headerCheck) != null ? @"Local\HandySteno-bar-check" : demo ? @"Local\HandySteno-demo" : @"Local\HandySteno";
         instance = SingleInstance.Take(instanceName,
-            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch);
+            e.Args.Contains("--updated") ? TimeSpan.FromSeconds(30) : TimeSpan.Zero, launch, AnswerTime, out var hung);
         if (instance == null)
         {
-            Shutdown(0);
+            if (hung) CallSupport.Hung(journal);
+            // Nobody asked for the program when Windows starts it, and nobody looks at a check.
+            if (hung && !quiet && menuShots == null && (barCheck ?? headerCheck) == null) Rescue(data, hung: true);
+            else Shutdown(0);
             return;
         }
+        var held = instance;
         // A plain second launch raises what is there; a taskbar task goes where it points.
-        instance.OnSecondCopy(action => Dispatcher.BeginInvoke(() => Guard(() =>
+        instance.OnSecondCopy(action => Dispatcher.BeginInvoke(() =>
         {
-            if (action == LaunchAction.Exit) window?.ExitForInstaller();
-            else if (action == LaunchAction.Show) window?.RaiseFromSecondCopy();
-            else window?.FromTaskbar(action);
-        })));
-        var data = Path.Combine(Path.GetDirectoryName(Preferences.File)!, demo ? "support-demo" : "support");
-        support = new CallSupport(typeof(App).Assembly, data, Path.Combine(AppContext.BaseDirectory, "report-hub.json"));
+            Guard(() =>
+            {
+                if (action == LaunchAction.Exit) window?.ExitForInstaller();
+                else if (action == LaunchAction.Show) window?.RaiseFromSecondCopy();
+                else window?.FromTaskbar(action);
+            });
+            held.Answer();
+        }));
+        support = new CallSupport(typeof(App).Assembly, data, ReportKey, journal);
         if (demo) support.Updates.UseDemoRelease();
         if (menuShots == null) Guard(() => SetTaskbarMenu(demo));
-        AppDomain.CurrentDomain.UnhandledException += (_, crash) =>
-        {
-            if (crash.ExceptionObject is Exception fault) support.DesignFailed(fault);
-            window?.RemoveTrayIcon();
-        };
+        // Crash.Watch has already written it down.
+        AppDomain.CurrentDomain.UnhandledException += (_, _) => window?.RemoveTrayIcon();
         DispatcherUnhandledException += (_, crash) =>
         {
             // Without a window there is nothing to save yet. A fatal error ends the program and is written down above.
@@ -136,17 +159,13 @@ public partial class App : Application
         try
         {
             // Arguments such as --demo belong to the core.
-            var folder = new DirectoryInfo(AppContext.BaseDirectory);
-            var root = folder is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
+            var root = Root();
             update = new UpdateInstall(support.App with { InstallRoot = root }, support.Journal, demo);
             if (update.TakeResult(e.Args.Contains("--updated")) is { } result)
                 // After the window: the first visible window must be the program's, not this message.
                 afterShow = () =>
             {
-                if (result.Error is { } message)
-                    Native.Notice(Options.HideFromCapture, message + Speech.Text("app.download-the-installer"), Speech.Text("common.busy-daisy"),
-                        warning: true, yes: () => Dispatcher.BeginInvoke(() => Guard(() =>
-                            System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo(UpdateChecker.DownloadAddress(support.App, result.Version).ToString()) { UseShellExecute = true })?.Dispose())));
+                if (result.Error is { } message) Guard(() => window?.ShowUpdateFailed(message)); // There it can be downloaded again and reported.
                 else
                     Native.Notice(Options.HideFromCapture, Speech.Text("app.updated-to-version", Garden.Pages.UpdatePage.Title(result.Version)), Speech.Text("common.busy-daisy"));
             };
@@ -157,7 +176,9 @@ public partial class App : Application
         }
         catch (Exception error)
         {
+            support.StartFailed(error);
             MessageBox.Show(Speech.Text("app.could-not-start-processing", error.Message), Speech.Text("common.busy-daisy"));
+            if (!demo) Crash.Restart(); // An update or a message to the developer may help.
             Shutdown(1);
             return;
         }
@@ -172,6 +193,25 @@ public partial class App : Application
         if (barCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.BarCheck(barCheck));
         if (headerCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.HeaderCheck(headerCheck));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);
+    }
+
+    private static string ReportKey => Path.Combine(AppContext.BaseDirectory, "report-hub.json");
+
+    private static string Root() =>
+        new DirectoryInfo(AppContext.BaseDirectory) is { Name: "app", Parent: { } parent } ? parent.FullName : ProcessChannel.FindRoot();
+
+    /// <summary>The program has failed or the copy that runs does not answer: a new version and a message to the developer, nothing of our own.</summary>
+    private void Rescue(string data, bool hung)
+    {
+        var help = new CallSupport(typeof(App).Assembly, data, ReportKey, journal);
+        if (Demo) help.Updates.UseDemoRelease();
+        var source = new Garden.Pages.UpdateSource(help.App, help.Updates)
+        {
+            Download = help.Download, Install = new UpdateInstall(help.App with { InstallRoot = Root() }, help.Journal, Demo), Installing = InstallPicture.Movie(),
+        };
+        var ways = new Garden.RescueWindow(Speech.Text("common.busy-daisy"), source, help.Feedback, Speech.Text("settings.the-journal-may-contain"), hung);
+        ways.Closed += (_, _) => Shutdown();
+        ways.Show();
     }
 
     private void SetTaskbarMenu(bool demo)

@@ -1,7 +1,6 @@
 {
   "app.close-busy-daisy-to-save": "Close Busy Daisy to save the call, then open it again. If the window does not respond, ",
   "app.could-not-start-processing": "Could not start processing the call.\n{0}",
-  "app.download-the-installer": "\n\nDownload the installer in the browser?",
   "app.last-recording": "Last recording",
   "app.right-click-the-icon-near": "right-click the icon near the clock and choose Exit.",
   "app.the-program-window-has-errors": "The program window has errors. If a call was being recorded, the recording goes on.\n\n",

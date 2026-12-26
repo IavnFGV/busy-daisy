@@ -92,7 +92,7 @@ public sealed class SupportTests : IDisposable
         Assert.Equal("Не работает", envelope.GetProperty("description").GetString());
         Assert.Equal("v0.2.0-build.0005", envelope.GetProperty("source").GetProperty("ref").GetString());
         Assert.False(envelope.TryGetProperty("contact", out _));
-        Assert.Equal("ValueError", JsonDocument.Parse(texts[1]).RootElement.GetProperty("error").GetProperty("type").GetString());
+        Assert.Equal("ValueError", JsonDocument.Parse(texts[1].Split('\n')[0]).RootElement.GetProperty("error").GetProperty("type").GetString());
         var again = JsonDocument.Parse(new StreamReader(new ZipArchive(new MemoryStream(feedback.Build(false, "x", null)))
             .Entries[0].Open()).ReadToEnd()).RootElement;
         Assert.Equal(envelope.GetProperty("installation_id").GetString(), again.GetProperty("installation_id").GetString());

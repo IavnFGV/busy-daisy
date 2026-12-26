@@ -830,13 +830,19 @@ public partial class OverlayWindow : Window
         else FromTray(TrayAction.Records, DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace), null);
     }
 
-    private void OpenSettingsFromTray(Rect item)
+    internal void ShowUpdateFailed(string message)
+    {
+        settings.UpdateFailed(message);
+        OpenSettingsFromTray(null, SettingsSection.Update);
+    }
+
+    private void OpenSettingsFromTray(Rect? item, SettingsSection? section = null)
     {
         if (closing || client.Installing) return;
         var owner = minutes is { IsVisible: true, WindowState: not WindowState.Minimized } ? (Window)minutes : this;
         // Out of the menu, which is gone by the time it closes: then back into the icon near the clock.
-        Rect? from = item;
-        settings.Open(owner, support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording, window => window.OpenFrom(() =>
+        var from = item;
+        settings.Open(owner, section ?? (support.Updates.State == UpdateState.Available ? SettingsSection.Update : SettingsSection.Recording), window => window.OpenFrom(() =>
         {
             var place = from ?? DesktopFlight.TrayBounds(tray?.Bounds() ?? demoTrayPlace);
             from = null;
