@@ -21,6 +21,7 @@ from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, load_recognizer
+from second import checked, second_settings
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, hear_holes, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
 from text_versions import FRESH, write_json
@@ -106,8 +107,9 @@ def imported(folder):
 
 
 class Pieces:
-    def __init__(self, model, pending, committed):
+    def __init__(self, model, pending, committed, second=None):
         self.model = model
+        self.second = second and Pieces(second, [], [])  # Hears the same pieces and cuts its words at the same places.
         self.pending = [Word(*word) for word in pending]
         self.committed = committed
         self.rows = []
@@ -154,6 +156,20 @@ class Pieces:
                 status='ok' if combined else 'unrecognized', failed_chunks=0, empty_chunks=empty,
                 incomplete=bool(empty or silent),
             )))
+        self.check(piece, bool(combined))
+
+    def check(self, piece, heard):
+        if self.second is None:
+            return
+        try:
+            self.second(piece)
+        except MediaError:  # The text does not depend on the model that checks it.
+            log.warning('The second model has stopped')
+            self.second = None
+            return
+        if heard and self.second.rows:
+            self.rows[-1] = checked(self.rows[-1], self.second.rows[-1])
+        self.second.rows.clear()
 
 
 def committed_edge(db, seam):
@@ -259,9 +275,9 @@ def ahead(items, size=32, stop=None):
         thread.join()
 
 
-def recognize(db, state, blocks, vad, model, emit=lambda piece: None, committed=None):
+def recognize(db, state, blocks, vad, model, second=None, emit=lambda piece: None, committed=None):
     saved_segment = state['segment'] or {}
-    pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')))
+    pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')), second)
     heard = deque()
     segment = Segmenter(vad, pieces, probabilities=lambda window: heard.popleft())
     position = 0
@@ -510,10 +526,17 @@ def models_for(settings):
         report(name, 'loading')
         model = load_recognizer(settings, lambda done, total: report('text', 'loading', done, total))
         report(name, 'ready')
-        return vad, model
+        return vad, model, second_for(settings)
     except Exception:
         report(name, 'failed')
         raise
+
+
+def second_for(settings):
+    try:
+        return (settings := second_settings(settings)) and load_recognizer(settings)
+    except Exception as error:
+        log.warning('The second model has not loaded: %s', type(error).__name__)
 
 
 def speaker_models(settings):
@@ -572,7 +595,7 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
     starts = [start for start, _ in spoken]
     result = list(rows)
     with hold_source(state['source']):
-        _, model = models(settings)
+        _, model, *_ = models(settings)
         with reader(state['source']['path']) as (_, blocks):
             kept, origin, position = deque(), 0, 0
 

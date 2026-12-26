@@ -11,13 +11,32 @@ from queue import SimpleQueue
 import re
 import threading
 
+import psutil
+
 from segment import hear_holes, stitch
 
 log = logging.getLogger(__name__)
+FREE_BYTES = 2_500_000_000  # Without so much free memory the second model is not started.
+LONGEST = 4  # Words in one variant. Where more differ, it is another phrase, not another word.
+
+
+def second_settings(settings):
+    """How to load the model that checks, or nothing when there is none or the memory is short."""
+    if settings.get('second_model') and psutil.virtual_memory().available >= FREE_BYTES:
+        return {**settings, 'speech_model': settings['second_model']}
 
 
 def bare(text):
     return re.sub(r'[\W_]', '', text.casefold().replace('ё', 'е'))
+
+
+def alike(a, b):
+    """One word heard in two ways: warning and ворнинг have no common letters, so another alphabet counts as alike."""
+    return latin(a) != latin(b) or SequenceMatcher(None, a, b, autojunk=False).ratio() >= 0.4
+
+
+def latin(text):
+    return bool(re.search('[a-z]', text))
 
 
 def variants(words, other):
@@ -27,13 +46,17 @@ def variants(words, other):
     for kind, a, b, c, d in SequenceMatcher(None, mine, theirs, autojunk=False).get_opcodes():
         if kind != 'replace':
             continue
-        here, there = ''.join(mine[a:b]), ''.join(theirs[c:d])
-        # 2 and two, don't and do nt: the same words written in another way.
-        if not here or not there or here == there or any(letter.isdigit() for letter in here + there):
-            continue
-        if b - a == d - c:
-            result.update((a + n, (1, other[c + n])) for n in range(b - a) if mine[a + n] != theirs[c + n])
+        same_size = b - a == d - c
+        if same_size and all(x == y or alike(x, y) for x, y in zip(mine[a:b], theirs[c:d])):
+            groups = [(a + n, a + n + 1, c + n, c + n + 1) for n in range(b - a)]
         else:
+            groups = [(a, b, c, d)]
+        for a, b, c, d in groups:
+            here, there = ''.join(mine[a:b]), ''.join(theirs[c:d])
+            # 2 and two, don't and do nt: the same words written in another way. English in Russian letters helps nobody.
+            if (not here or not there or here == there or any(letter.isdigit() for letter in here + there)
+                    or latin(here) and not latin(there) or max(b - a, d - c) > LONGEST):
+                continue
             result[a] = (b - a, ' '.join(other[c:d]))
     return result
 
@@ -41,6 +64,15 @@ def variants(words, other):
 def ukrainian(words):
     found = sum(bool(re.search('[іїєґ]', word.casefold())) for word in words)
     return found >= 2 and found >= 0.1 * len(words)
+
+
+def checked(row, other):
+    """A saved row after the second model has heard the same sound as the row `other`."""
+    if ukrainian([word['text'] for word in other['words']]):
+        return other
+    for index, found in variants([word['text'] for word in row['words']], [word['text'] for word in other['words']]).items():
+        row['words'][index]['other'] = list(found)
+    return row
 
 
 def marks(row, shown):

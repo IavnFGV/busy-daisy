@@ -24,13 +24,12 @@ from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Recognizer, load_recognizer
-from second import SecondListener, ukrainian, variants
+from second import SecondListener, second_settings, ukrainian, variants
 from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
 from words import joined, say
 
 
 MODEL_IDLE_S = 30
-SECOND_MODEL_BYTES = 2_500_000_000  # Free memory without which the second model is not started.
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
@@ -1264,8 +1263,7 @@ class Session:
 
     def start_second(self):
         """Another model checks the words of the first one, when there is one and the memory allows it."""
-        if self.settings.get('second_model') and psutil.virtual_memory().available >= SECOND_MODEL_BYTES:
-            settings = {**self.settings, 'speech_model': self.settings['second_model']}
+        if settings := second_settings(self.settings):
             self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare)
 
     def compare(self, key, heard):

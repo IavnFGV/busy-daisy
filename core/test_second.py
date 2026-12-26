@@ -8,6 +8,7 @@ import numpy as np
 
 from audio import BLOCK
 from corrections import applied, shown_text
+from file_transcription import Pieces
 from second import SecondListener, marks, ukrainian, variants
 from segment import RATE, Piece, Word
 import session as session_module
@@ -24,6 +25,13 @@ class VariantTests(unittest.TestCase):
         self.check('пришёл ворнинг утром', 'пришёл warning утром', {1: (1, 'warning')})
         self.check('наш пул реквест готов', 'наш pull request готов', {1: (1, 'pull'), 2: (1, 'request')})
         self.check('это код ревью завтра', 'это codereview завтра', {1: (2, 'codereview')})
+
+    def test_words_that_do_not_match_one_by_one_stay_together(self):
+        self.check('у нас ворнинг мониторинг и всё', 'у нас warning в мониторинге всё', {2: (3, 'warning в мониторинге')})
+
+    def test_english_in_russian_letters_and_another_phrase_are_not_variants(self):
+        self.check('we are happy', 'ви а хэппи', {})
+        self.check('а раз два три четыре пять б', 'а совсем другие слова тут стоят б', {})
 
     def test_looks_are_not_a_variant(self):
         self.check("Да, ещё 2 don't.", 'да еще two dont', {})
@@ -90,6 +98,36 @@ class ListenerTests(unittest.TestCase):
         listener.finish(.05, poll=.01)
         self.assertTrue(listener.failed)
         stuck.set()
+
+
+class FileTests(unittest.TestCase):
+    def heard(self, first, second, kinds=('final',)):
+        def model(said):
+            def decode(sound, origin):
+                if said is None:
+                    raise OSError('gone')
+                return [Word(word, origin + n * RATE, origin + n * RATE + RATE // 2) for n, word in enumerate(said.split())]
+            return SimpleNamespace(decode=decode)
+
+        pieces = Pieces(model(first), [], [], model(second))
+        for index, kind in enumerate(kinds):
+            start = 20 * RATE * index
+            size = RATE * len(first.split())
+            pieces(Piece(kind, start, np.ones(size, np.int16), start, start + size, None))
+        return pieces.rows
+
+    def test_a_file_gets_the_same_variants(self):
+        rows = self.heard('пришёл ворнинг', 'пришёл warning', ('final', 'final'))
+        self.assertEqual([[word.get('other') for word in row['words']] for row in rows], [[None, [1, 'warning']]] * 2)
+        self.assertEqual(rows[0]['text'], 'пришёл ворнинг')
+
+    def test_a_ukrainian_phrase_of_a_file(self):
+        row, = self.heard('правит як справы', 'привіт як справи її')
+        self.assertEqual(row['text'], 'привіт як справи її')
+
+    def test_a_broken_second_model_does_not_stop_the_file(self):
+        rows = self.heard('раз два', None, ('final', 'final'))
+        self.assertEqual([row['text'] for row in rows], ['раз два'] * 2)
 
 
 class SessionTests(unittest.TestCase):
