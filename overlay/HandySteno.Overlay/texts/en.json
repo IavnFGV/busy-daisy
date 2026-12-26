@@ -801,7 +801,7 @@
   "settings.leave-as-it-was": "Leave as it was",
   "settings.light": "Light",
   "settings.look": "Look",
-  "settings.motion": "Motion",
+  "settings.motion": "Animation",
   "settings.move-the-recordings": "Move the recordings",
   "settings.now-everyone-but-you": "Now everyone but you is labelled “Others”. The model is free, but its authors ask you to sign in to Hugging Face.",
   "settings.on-speakers-get-numbers": "On. Speakers get numbers, and you can enter their names during a call.",

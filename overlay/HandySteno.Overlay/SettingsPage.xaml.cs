@@ -30,6 +30,7 @@ public partial class SettingsPage : UserControl
         if (preparation != null) preparation.Changed += Draw;
         client.PropertyChanged += (_, _) => ((App)Application.Current).Guard(Draw);
         IsVisibleChanged += (_, _) => { if (IsVisible) DrawStartup(); }; // Windows has a switch of its own.
+        UseWindows();
         DrawStartup();
         Draw();
         this.FollowLanguage(() =>
@@ -38,6 +39,7 @@ public partial class SettingsPage : UserControl
             DaysBox.Items.Clear(); // DrawSound makes them again.
             ModelBox.Items.Clear();
             drawing = false;
+            if (app != null) DrawCapture();
             DrawStartup();
             Draw();
         });
@@ -54,6 +56,62 @@ public partial class SettingsPage : UserControl
         StartupBox.IsChecked = WindowsStart.On;
         StartupText.Text = refused ? Speech.Text("settings.windows-did-not-let")
             : Speech.Text("settings.the-program-goes");
+    }
+
+    /// <summary>The choices of the windows themselves: hidden from screen sharing and the scale of the player. The core does not know them.</summary>
+    private App? app;
+    private bool captureUnsaved, drawn;
+
+    private void UseWindows()
+    {
+        app = Application.Current as App;
+        if (app == null) return;
+        app.ScaleZoomChanged += DrawZoom;
+        app.Privacy.Changed += DrawCapture;
+        DrawWindows();
+        drawn = true;
+    }
+
+    internal void Release()
+    {
+        if (app == null) return;
+        app.ScaleZoomChanged -= DrawZoom;
+        app.Privacy.Changed -= DrawCapture;
+    }
+
+    internal void DrawWindows()
+    {
+        if (app == null) return;
+        CaptureBox.IsChecked = app.Options.HideFromCapture;
+        DrawZoom();
+        DrawCapture();
+    }
+
+    internal void CaptureSaved()
+    {
+        captureUnsaved = app!.OptionsUnsaved;
+        DrawWindows();
+    }
+
+    private void SwitchCapture(object sender, RoutedEventArgs e)
+    {
+        app!.HideFromCapture(CaptureBox.IsChecked == true);
+        CaptureSaved();
+    }
+
+    private void DrawCapture()
+    {
+        CaptureProblem.Text = app!.Privacy.Refused
+            ? Speech.Text("settings.windows-did-not-let-the-windows")
+            : captureUnsaved ? Speech.Text("settings.the-choice-works-now-but") : "";
+        CaptureProblem.Visibility = CaptureProblem.Text != "" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void DrawZoom() => (app!.Options.ScaleZoomMode == "fisheye" ? ZoomFish : ZoomLoupe).IsChecked = true;
+
+    private void ChooseZoom(object sender, RoutedEventArgs e)
+    {
+        if (drawn) app!.ChooseScaleZoom(sender == ZoomFish ? "fisheye" : "loupe");
     }
 
     /// <summary>The choices the core keeps. False when it did not answer.</summary>

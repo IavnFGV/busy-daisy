@@ -575,7 +575,7 @@ internal sealed partial class RecordingsDemo
     private Dictionary<string, object?> Find(string id) => calls.First(call => (string)call["id"]! == id);
 
     // «Составить протокол»: an invented model. In this recording nobody is told apart until the speakers are looked for.
-    private const string Unsplit = "20000000-podryadchik";
+    internal const string Unsplit = "20000000-podryadchik";
     private bool split;
     private readonly HashSet<string> composed = [];
     private readonly Dictionary<string, string> composing = [];

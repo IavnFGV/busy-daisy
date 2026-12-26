@@ -204,7 +204,7 @@ public partial class App : Application
         // The call window closes last, after the call is saved: then the program ends, whatever hidden windows remain.
         first.Closed += (_, _) => Shutdown();
         if (launch != LaunchAction.Show) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.FromTaskbar(launch));
-        if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.MenuShots(menuShots));
+        if (menuShots != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => { if (e.Args.Contains("--windows-check")) first.WindowsCheck(menuShots); else first.MenuShots(menuShots); });
         if (barCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.BarCheck(barCheck));
         if (headerCheck != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => first.HeaderCheck(headerCheck));
         if (afterShow != null) Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, afterShow);

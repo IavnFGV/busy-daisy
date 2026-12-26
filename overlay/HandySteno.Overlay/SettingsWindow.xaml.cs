@@ -16,7 +16,6 @@ public partial class SettingsWindow : BusyGardenWindow
     private readonly App app = (App)Application.Current;
     private readonly CallSupport support;
     private readonly Size minimum;
-    private bool captureUnsaved;
     private Func<bool>? freeze;
     private Func<Task>? restart;
 
@@ -39,7 +38,6 @@ public partial class SettingsWindow : BusyGardenWindow
         {
             ConnectPages();
             DrawUpdate();
-            DrawCapture();
             DrawAnimation();
         });
         UpdateScreen.Checked += DrawUpdate;
@@ -47,21 +45,15 @@ public partial class SettingsWindow : BusyGardenWindow
 
         PaletteChoices.Chosen += app.KeepPalette;
         DrawChoices();
-        DrawZoomChoice();
-        app.ScaleZoomChanged += DrawZoomChoice;
         themesReady = true;
         DrawThemeText();
         app.ThemeChanged += DrawThemeText;
-        CaptureBox.IsChecked = app.Options.HideFromCapture;
-        app.Privacy.Changed += DrawCapture;
-        DrawCapture();
         RayMotion.Current.Changed += DrawAnimation;
         DrawAnimation();
         Closed += (_, _) =>
         {
             app.ThemeChanged -= DrawThemeText;
-            app.ScaleZoomChanged -= DrawZoomChoice;
-            app.Privacy.Changed -= DrawCapture;
+            SettingsScreen.Release();
             RayMotion.Current.Changed -= DrawAnimation;
         };
     }
@@ -141,7 +133,7 @@ public partial class SettingsWindow : BusyGardenWindow
     internal void Open(Window owner, SettingsSection section, Action<SettingsWindow> from, bool problem = false, string? message = null)
     {
         if (!IsVisible && Owner != owner) Owner = owner;
-        CaptureBox.IsChecked = app.Options.HideFromCapture;
+        SettingsScreen.DrawWindows();
         if (problem) FeedbackScreen.Problem(message);
         if (Navigation.SelectedIndex == (int)section && section == SettingsSection.Update) UpdateScreen.Begin();
         Navigation.SelectedIndex = (int)section;
@@ -203,13 +195,6 @@ public partial class SettingsWindow : BusyGardenWindow
         AutomationProperties.SetName(gear, name);
     }
 
-    private void SwitchCapture(object sender, RoutedEventArgs e)
-    {
-        app.HideFromCapture(CaptureBox.IsChecked == true);
-        captureUnsaved = app.OptionsUnsaved;
-        DrawCapture();
-    }
-
     private void SwitchAnimation(object sender, RoutedEventArgs e) => app.ChooseAnimation(AnimationBox.IsChecked == true);
 
     private void DrawAnimation()
@@ -218,21 +203,6 @@ public partial class SettingsWindow : BusyGardenWindow
         var still = Speech.Text("settings.without-animation-the-ray-signs");
         // The setting itself needs no explanation, the other reasons do.
         AnimationText.Text = RayMotion.Current is { User: true, Reason: { } reason } ? $"{reason} {still}" : still;
-    }
-
-    private void DrawCapture()
-    {
-        CaptureProblem.Text = app.Privacy.Refused
-            ? Speech.Text("settings.windows-did-not-let-the-windows")
-            : captureUnsaved ? Speech.Text("settings.the-choice-works-now-but") : "";
-        CaptureProblem.Visibility = CaptureProblem.Text != "" ? Visibility.Visible : Visibility.Collapsed;
-    }
-
-    private void DrawZoomChoice() => (app.Options.ScaleZoomMode == "fisheye" ? ZoomFish : ZoomLoupe).IsChecked = true;
-
-    private void ChooseZoom(object sender, RoutedEventArgs e)
-    {
-        if (themesReady) app.ChooseScaleZoom(sender == ZoomFish ? "fisheye" : "loupe");
     }
 
     private bool themesReady;
@@ -268,9 +238,7 @@ public partial class SettingsWindow : BusyGardenWindow
     {
         app.ResetOptions();
         DrawChoices(); // The options are already the usual ones, so the choices have nothing to keep.
-        CaptureBox.IsChecked = app.Options.HideFromCapture;
-        captureUnsaved = app.OptionsUnsaved;
-        DrawCapture();
+        SettingsScreen.CaptureSaved();
         AskReset(false);
         ResetButton.Focus();
         var kept = await SettingsScreen.ResetAsync();

@@ -224,6 +224,19 @@ jobs:
             if (-not $done -or $window.ExitCode) { $failed += $name }
           }
           if ($failed) { throw "Failed: $failed" }
+      - name: Every window by the keyboard alone, and no flash when it opens
+        if: ${{ !cancelled() }}
+        shell: pwsh
+        env:
+          HANDY_STENO_LANG: ${{ matrix.language }}
+          HANDY_STENO_THEME: ${{ matrix.theme }}
+        run: |
+          $folder = "$env:RUNNER_TEMP/demo/windows"
+          $window = Start-Process "$env:RUNNER_TEMP/app/HandySteno.exe" -ArgumentList '--demo', '--windows-check', '--shots', $folder -PassThru
+          $done = $window.WaitForExit(300000)
+          if (-not $done) { $window.Kill($true) }
+          if (Test-Path "$folder/windows.txt") { Get-Content -Encoding utf8 "$folder/windows.txt" }
+          if (-not $done -or $window.ExitCode) { throw 'A window failed' }
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
