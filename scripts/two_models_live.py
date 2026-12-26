@@ -124,11 +124,13 @@ def load(args):
     import psutil
     from diarization import OnlineDiarization
     from diarization_models import DiarizationModels
-    from recognition import GigaVAD, Parakeet
+    from recognition import GigaVAD, load_recognizer
     from segment import Segmenter
     free = lambda: psutil.virtual_memory().available / 2 ** 30
     own, before, process = settings(args.parakeet), free(), psutil.Process()
-    vad, model = GigaVAD(own['gigaam_vad_assets'], own.get('vad_threads', 2)), Parakeet(own)
+    if args.gigaam:
+        own.update(speech_model='gigaam', gigaam_text_assets=args.gigaam / 'gigaam-text', model_cache=args.gigaam / 'cache')
+    vad, model = GigaVAD(own['gigaam_vad_assets'], own.get('vad_threads', 2)), load_recognizer(own)
     speakers = OnlineDiarization(DiarizationModels(own['diarization_models'], 2))
     model.decode(np.zeros(RATE, np.int16), 0)
     vad.probabilities(np.zeros(RATE, np.int16))
@@ -206,7 +208,7 @@ def load(args):
     worker.join()
     spent = sum(process.cpu_times()[:2]) - spent
     show = lambda values: f'median {np.median(values):.2f} s, p90 {np.quantile(values, .9):.2f} s, worst {max(values):.2f} s' if values else 'none'
-    print('two models,' if second else 'one model,', args.device if second else 'NPU')
+    print(type(model).__name__ + ',', 'two models,' if second else 'one model,', args.device if second else 'NPU')
     print(f'   memory taken: program {before - one:.1f} GB, second model {one - both:.1f} GB; least free {least:.1f} GB; process {process.memory_info().private / 2 ** 30:.1f} GB')
     print(f'   cores busy: {spent / clock():.1f} by this, {system:.0f} % of the whole computer')
     print(f'   ready phrase after its end: {show(delays)} ({len(delays)})')
@@ -220,6 +222,7 @@ def main():
     parser.add_argument('work', type=Path)
     parser.add_argument('--parakeet', type=Path, required=True)
     parser.add_argument('--nemotron', type=Path)
+    parser.add_argument('--gigaam', type=Path, help='a folder of models with gigaam-text: it writes the text instead of Parakeet')
     parser.add_argument('--device', default='GPU')
     parser.add_argument('--tracks', type=int)
     parser.add_argument('--seconds', type=int, default=75)

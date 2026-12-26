@@ -367,6 +367,14 @@ class ArchiveTests(unittest.TestCase):
             (self.folder / 'settings.json').write_text(f'{{"keep_sound_days": {text}}}', encoding='utf-8')
             self.assertIsNone(self.recordings.sound_days, text)
 
+    def test_speech_model_is_a_personal_choice_and_nothing_unknown_is_saved(self):
+        self.assertTrue(self.service.command('choose_model', dict(model='gigaam')))
+        self.assertEqual(self.mirror.state['recordings']['speech_model'], 'gigaam')
+        self.assertEqual(json.loads((self.folder / 'settings.json').read_text(encoding='utf-8')), {'speech_model': 'gigaam'})
+        self.refuse('bad_arguments', 'choose_model', model='whisper')
+        self.assertTrue(self.service.command('choose_model', dict(model='parakeet')))
+        self.assertEqual(self.mirror.state['recordings']['speech_model'], 'parakeet')
+
     def test_list_of_a_missing_folder_is_empty(self):
         self.assertEqual(list_calls(self.folder / 'absent'), [])
         self.assertIsNone(find_call(self.folder / 'absent', '20200101-000000-000000000'))

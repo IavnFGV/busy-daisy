@@ -16,6 +16,8 @@ public partial class SettingsPage : UserControl
     private bool importing;
     private bool drawing;
     private int? asked;
+    private bool wantsPrecise;
+    private string modelFailure = "";
 
     public SettingsPage() => InitializeComponent();
 
@@ -34,6 +36,7 @@ public partial class SettingsPage : UserControl
         {
             drawing = true;
             DaysBox.Items.Clear(); // DrawSound makes them again.
+            ModelBox.Items.Clear();
             drawing = false;
             DrawStartup();
             Draw();
@@ -53,9 +56,10 @@ public partial class SettingsPage : UserControl
     internal async Task<bool> ResetAsync()
     {
         DrawStartup();
-        if (client!.Recordings is { SoundDays: null }) return true;
-        await SaveDays(null);
-        return failure == "" && !client.CoreLost;
+        wantsPrecise = false;
+        if (client!.Recordings is not { SoundDays: null }) await SaveDays(null);
+        if (client.Recordings is not { SpeechModel: "parakeet" }) await SaveModel("parakeet");
+        return failure == "" && modelFailure == "" && !client.CoreLost;
     }
 
     internal void ShowSpeakers(bool speakers)
@@ -77,6 +81,7 @@ public partial class SettingsPage : UserControl
         ChooseButton.IsEnabled = OpenButton.IsEnabled = folder != null && !client.CoreLost;
         ResetButton.Visibility = folder is { Default: false } && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
         DrawSound(folder);
+        DrawModel(folder);
         DrawSpeakers();
         MicPanel.Visibility = client.Microphone != null && !client.CoreLost ? Visibility.Visible : Visibility.Collapsed;
         MicButton.IsEnabled = client.Phase is Phase.Loading or Phase.Live && client.Microphone is { Present: true };
@@ -116,7 +121,7 @@ public partial class SettingsPage : UserControl
         SoundPanel.Visibility = folder != null ? Visibility.Visible : Visibility.Collapsed;
         if (folder == null) return;
         DaysBox.IsEnabled = !client!.CoreLost;
-        ChooseButton.Style = (Style)FindResource(asked == null ? "Primary" : typeof(Button)); // One main button at a time.
+        ChooseButton.Style = (Style)FindResource(asked == null && !Offers ? "Primary" : typeof(Button)); // One main button at a time.
         DaysQuestion.Visibility = asked != null ? Visibility.Visible : Visibility.Collapsed;
         if (DaysBox.IsDropDownOpen) return;
         drawing = true;
@@ -181,6 +186,75 @@ public partial class SettingsPage : UserControl
         Draw();
     }
 
+    /// <summary>The question about the download is on the page.</summary>
+    private bool Offers => wantsPrecise && preparation is { Precise: false, Busy: false };
+
+    private bool Preparing => preparation is { Busy: true, Goal: Preparation.ForPrecise };
+
+    private void DrawModel(RecordingsFolder? folder)
+    {
+        ModelPanel.Visibility = folder != null ? Visibility.Visible : Visibility.Collapsed;
+        if (folder == null) return;
+        var precise = folder.SpeechModel == "gigaam" && preparation is not { Precise: false }; // The core does the same without the files.
+        var problem = modelFailure != "" ? modelFailure : preparation is { Goal: Preparation.ForPrecise, Precise: false } ? preparation.Error : null;
+        ModelBox.IsEnabled = !client!.CoreLost && !Preparing && preparation is not { Ready: false };
+        ModelQuestion.Visibility = Offers ? Visibility.Visible : Visibility.Collapsed;
+        ModelStop.Visibility = Preparing ? Visibility.Visible : Visibility.Collapsed;
+        ModelStop.IsEnabled = preparation is not { Stopping: true };
+        ModelText.Text = Preparing ? preparation!.Step switch
+            {
+                "download" => Speech.Text("settings.downloading-the-model-of", PreparationPage.Size(preparation.Done), PreparationPage.Size(preparation.Total)),
+                "compress" or "check" => Speech.Text("settings.fitting-the-model-to-this"),
+                _ => Speech.Text("settings.starting"),
+            }
+            : problem ?? (Offers ? Speech.Text("settings.the-model-is-downloaded-once", PreparationPage.Size(preparation!.PreciseSize))
+            : precise ? Speech.Text("settings.other-languages-come-out-wrong") : Speech.Text("settings.if-only-russian-and-english"));
+        ModelText.SetResourceReference(TextBlock.ForegroundProperty, !Preparing && problem != null ? "Warning" : "Ink");
+        if (ModelBox.IsDropDownOpen) return;
+        drawing = true;
+        if (ModelBox.Items.Count == 0)
+        {
+            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.russian-english-ukrainian-and-others"), Tag = "parakeet" });
+            ModelBox.Items.Add(new ComboBoxItem { Content = Speech.Text("settings.only-russian-and-english"), Tag = "gigaam" });
+        }
+        ModelBox.SelectedIndex = precise || wantsPrecise || Preparing ? 1 : 0;
+        drawing = false;
+    }
+
+    private async void ChooseModel(object sender, SelectionChangedEventArgs e)
+    {
+        if (drawing || ModelBox.SelectedItem is not ComboBoxItem { Tag: string model }) return;
+        modelFailure = "";
+        wantsPrecise = model == "gigaam" && preparation is { Precise: false };
+        if (wantsPrecise) Draw(); // The download is asked about first.
+        else await SaveModel(model);
+    }
+
+    private async void PrepareModel(object sender, RoutedEventArgs e)
+    {
+        modelFailure = "";
+        await preparation!.RunAsync(Preparation.ForPrecise);
+        if (!preparation.Precise) return; // Paused or failed: the question stays, the download continues from there.
+        wantsPrecise = false;
+        await SaveModel("gigaam");
+    }
+
+    private void StopModel(object sender, RoutedEventArgs e) => preparation!.Stop();
+
+    private void ForgetModel(object sender, RoutedEventArgs e)
+    {
+        (wantsPrecise, modelFailure) = (false, "");
+        Draw();
+    }
+
+    private async Task SaveModel(string model)
+    {
+        modelFailure = "";
+        try { await client!.ChooseModelAsync(model); }
+        catch (CoreException error) { modelFailure = error.Message; }
+        Draw();
+    }
+
     private void DrawSpeakers()
     {
         if (preparation is not { Ready: true })
@@ -189,7 +263,9 @@ public partial class SettingsPage : UserControl
             KeyPanel.Visibility = StopButton.Visibility = Visibility.Collapsed;
             return;
         }
-        var (ready, busy) = (preparation.Speakers, preparation.Busy);
+        var mine = preparation.Goal == Preparation.ForSpeakers;
+        var (ready, busy) = (preparation.Speakers, preparation.Busy && mine);
+        var error = mine ? preparation.Error : null;
         SpeakersText.Text = ready ? Speech.Text("settings.on-speakers-get-numbers")
             : busy ? preparation.Step switch
             {
@@ -198,20 +274,21 @@ public partial class SettingsPage : UserControl
                 "convert" => Speech.Text("settings.preparing-the-model-almost-there"),
                 _ => Speech.Text("settings.starting"),
             }
-            : preparation.Error ?? Speech.Text("settings.now-everyone-but-you");
-        SpeakersText.SetResourceReference(TextBlock.ForegroundProperty, !ready && !busy && preparation.Error != null ? "Warning" : "Ink");
+            : error ?? Speech.Text("settings.now-everyone-but-you");
+        SpeakersText.SetResourceReference(TextBlock.ForegroundProperty, !ready && !busy && error != null ? "Warning" : "Ink");
         KeyPanel.Visibility = ready || busy ? Visibility.Collapsed : Visibility.Visible;
         StopButton.Visibility = !ready && busy ? Visibility.Visible : Visibility.Collapsed;
-        SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "";
+        KeyChanged(this, new());
     }
 
-    private void KeyChanged(object sender, RoutedEventArgs e) => SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "";
+    private void KeyChanged(object sender, RoutedEventArgs e) =>
+        SpeakersButton.IsEnabled = KeyBox.Password.Trim() != "" && preparation is { Busy: false };
 
     private async void PrepareSpeakers(object sender, RoutedEventArgs e)
     {
         var key = KeyBox.Password.Trim();
         KeyBox.Clear();
-        await preparation!.RunAsync(speakers: true, key);
+        await preparation!.RunAsync(Preparation.ForSpeakers, key);
     }
 
     private void StopSpeakers(object sender, RoutedEventArgs e) => preparation!.Stop();

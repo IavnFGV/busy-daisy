@@ -586,7 +586,7 @@ class StreamTests(unittest.TestCase):
             return SimpleNamespace(device='NPU', decode=lambda pcm, origin: [Word('сохранено', origin, None)])
 
         with workspace_temp() as folder, patch('session.MODEL_IDLE_S', .15), patch(
-                'session.GigaVAD', lambda *_: TestVAD()), patch('session.Parakeet', type('Slow', (), {'__new__': slow_model})):
+                'session.GigaVAD', lambda *_: TestVAD()), patch('session.load_recognizer', type('Slow', (), {'__new__': slow_model})):
             settings = {'recordings': folder, 'gigaam_vad_assets': None, 'vad_threads': 1}
             session = Session(settings, {'mic': lambda _: Signal(), 'system': lambda _: Signal(0)}, duration=2 * BLOCK)
             session.worker.join(5)
@@ -835,6 +835,59 @@ class EncoderTests(unittest.TestCase):
                     self.assertEqual(devices, attempts)
                     for model in dynamic:
                         model.reshape.assert_not_called()
+
+
+
+class GigaAMTests(unittest.TestCase):
+    """The decoder without the model: the joint says the next word of a script at its frame."""
+
+    def model(self, script):
+        import recognition
+
+        model = recognition.GigaAM.__new__(recognition.GigaAM)
+        pieces = ['▁he', 'llo', ',', '▁мир', '.']
+        model.blank, model.vocab, said = len(pieces), Mock(), []
+        model.vocab.IdToPiece.side_effect = pieces.__getitem__
+        model.vocab.IsControl.return_value = model.vocab.IsUnknown.return_value = False
+
+        def predict(token, state):
+            if token != model.blank:
+                said.append(token)
+            return None, state
+
+        def infer(inputs):
+            frames = inputs[0][0, 0]
+            scores = np.zeros((1, len(frames), 1, len(pieces) + 1), np.float32)
+            for n, frame in enumerate(frames):
+                due = len(said) < len(script) and script[len(said)][0] <= frame
+                scores[0, n, 0, script[len(said)][1] if due else model.blank] = 1
+            model.joint.get_output_tensor.return_value = SimpleNamespace(data=scores)
+
+        model.predict, model.joint = predict, Mock()
+        model.joint.infer.side_effect = infer
+        return model
+
+    def test_words_get_their_marks_and_time_across_windows(self):
+        encoded = np.arange(30, dtype=np.float32)[None, None]
+        words = self.model([(3, 0), (3, 1), (9, 2), (20, 3), (21, 4)]).decode(np.ones(RATE, np.int16), RATE, encoded=(encoded, 30))
+        self.assertEqual([(word.text, (word.start - RATE) / RATE, (word.end - RATE) / RATE) for word in words],
+                         [('hello,', .12, .4), ('мир.', .8, .88)])
+
+    def test_silence_gives_nothing_and_an_endless_word_ends(self):
+        encoded = np.arange(4, dtype=np.float32)[None, None]
+        self.assertEqual(self.model([]).decode(np.ones(RATE, np.int16), 0, encoded=(encoded, 4)), [])
+        words = self.model([(0, 1)] * 1000).decode(np.ones(RATE, np.int16), 0, encoded=(encoded, 4))
+        self.assertEqual(words[0].text, 'llo' * 40)
+
+    def test_without_its_files_the_first_model_works(self):
+        with workspace_temp() as folder:
+            program, personal = folder / 'settings.json', folder / 'personal.json'
+            program.write_text(json.dumps(dict(models='models', recordings='recordings')), encoding='utf-8')
+            personal.write_text(json.dumps(dict(speech_model='gigaam')), encoding='utf-8')
+            self.assertEqual(load_settings(program, personal)['speech_model'], 'parakeet')
+            (folder / 'models' / 'gigaam-text').mkdir(parents=True)
+            (folder / 'models' / 'gigaam-text' / 'ready').touch()
+            self.assertEqual(load_settings(program, personal)['speech_model'], 'gigaam')
 
 
 if __name__ == '__main__':

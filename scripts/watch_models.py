@@ -48,7 +48,7 @@ def files(repository, revision):
 def used():
     """repository -> (revisions we take it from, names of our files)"""
     result = {}
-    for source, names in (*setup.FILES.values(), (setup.PARAKEET, setup.ENCODER), (setup.COMMUNITY, setup.SPEAKERS)):
+    for source, names in (*setup.FILES.values(), (setup.GIGAAM, setup.GIGAAM_TEXT), (setup.PARAKEET, setup.ENCODER), (setup.COMMUNITY, setup.SPEAKERS)):
         result.setdefault(source[0], (setup.MOVED.get(source, source[1:]), set()))[1].update(names)
     return result
 

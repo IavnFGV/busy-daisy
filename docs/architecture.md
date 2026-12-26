@@ -261,7 +261,7 @@ Ctrl+F открывает поиск по всему открытому разг
 - Адрес и ключ Report Hub кладёт в `app/report-hub.json` сборка выпуска из секрета `REPORT_HUB_UPLOAD_TOKEN`. Без файла отчёт только сохраняется.
 
 ## Установка
-`package.ps1` собирает установщик: окно с .NET, ядро, свой Python и библиотеки. `installer/handy-steno.iss` ставит всё в папку пользователя, без прав администратора. Модели скачивает сама программа: `PreparationPage` и страница настроек запускают `core/setup.py --models` или `--speakers` с `--json` и показывают ход. Разработчику то же самое делает `setup.cmd`.
+`package.ps1` собирает установщик: окно с .NET, ядро, свой Python и библиотеки. `installer/handy-steno.iss` ставит всё в папку пользователя, без прав администратора. Модели скачивает сама программа: `PreparationPage` и страница настроек запускают `core/setup.py --models`, `--speakers` или `--gigaam` с `--json` и показывают ход. Разработчику то же самое делает `setup.cmd`.
 
 | Папка | Что в ней | Обновление | Удаление |
 | --- | --- | --- | --- |
@@ -314,7 +314,7 @@ Ctrl+F открывает поиск по всему открытому разг
 | `draft` | `track`, `text`: черновик текущей фразы, пустой после готового текста |
 | `meter` | `levels`: `{mic, system}`, пик громкости от 0 до 1 за последние 0,1 с |
 | `devices` | `devices`: `{mic: [{id, name}], system: [...]}` |
-| `recordings` | `recordings`: `{folder, default, cloud, sound_days}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive. `sound_days` — сколько дней хранить звук, `null` — всегда |
+| `recordings` | `recordings`: `{folder, default, cloud, sound_days, speech_model}`, куда пойдут следующие записи. `cloud` — папку копирует OneDrive. `sound_days` — сколько дней хранить звук, `null` — всегда. `speech_model` — выбранная модель речи, `parakeet` или `gigaam` |
 | `microphone` | `microphone`: `{muted, left_off, doubt, unreliable, ask, check}`. `muted` — выключен ли микрофон звонка, `null` — состояние неизвестно или выключать нечего. `left_off` — программа выключила микрофон, который в звонке сейчас не участвует. `doubt` — значок соврал: `heard` (сейчас слышно), `unknown` или `null`. При сомнении `muted` — `null`, но кольцо «Я» работает. `unreliable` — гарнитуре больше не верим. `ask` — вопрос человеку: `first`, `again` или `null`. `check` — проверка кнопки, см. ниже, или `null` |
 | `microphone_log` | `event`: имя события гарнитуры, `details`: объект с полями события |
 | `notices` | `notices`: полный список `{code, level, message}` |
@@ -478,6 +478,7 @@ Ctrl+F открывает поиск по всему открытому разг
 | `delete_items` | `calls`: ID записей, `projects`: ID проектов, `keep_calls` (по умолчанию `false`): записи проектов остаются вне проекта. Групповое удаление в корзину, см. ниже |
 | `restore_items` | `undo`: метка из ответа `delete_items`. Возвращает записи, проекты и их состав |
 | `restore_call` | `call`. Возвращает последнюю удалённую в этом сеансе запись из корзины в её исходную папку, если она ещё свободна |
+| `choose_model` | `model`: `parakeet` (русский, английский, украинский и другие) или `gigaam` (только русский и английский, ошибок меньше). Действует со следующего звонка или файла. Нет её файлов — работает `parakeet` |
 | `keep_sound` | `days`: от 1 до 3650 или `null` — всегда. Лишнее убирается сразу |
 | `rename_speaker` | `speaker`, `name` |
 | `merge_speakers` | `speaker`, `into` |

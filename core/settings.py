@@ -15,7 +15,7 @@ def load_settings(path, personal=None):
     settings = json.loads(path.read_text(encoding='utf-8'))
     settings['own_recordings'] = settings['recordings']
     folders = ('models', 'recordings', 'own_recordings', 'encoder', 'parakeet_assets', 'gigaam_vad_assets',
-               'model_cache', 'diarization_models')
+               'gigaam_text_assets', 'model_cache', 'diarization_models')
     base = dict.fromkeys(settings, path.parent)
     if personal and personal.is_file():
         changes = json.loads(personal.read_text(encoding='utf-8-sig'))  # Notepad may add a BOM.
@@ -26,11 +26,15 @@ def load_settings(path, personal=None):
             settings[key] = (base[key] / os.path.expandvars(settings[key])).resolve()
     models = settings['models']
     for key, place in (('encoder', 'parakeet/encoder-int8.xml'), ('parakeet_assets', 'parakeet'),
-                       ('gigaam_vad_assets', 'gigaam'), ('model_cache', 'cache'), ('diarization_models', 'speakers')):
+                       ('gigaam_vad_assets', 'gigaam'), ('gigaam_text_assets', 'gigaam-text'),
+                       ('model_cache', 'cache'), ('diarization_models', 'speakers')):
         settings.setdefault(key, models / place)
     # The model that tells the speakers apart is prepared only on request.
     if settings['diarization_models'] and not (settings['diarization_models'] / 'community1.json').exists():
         settings['diarization_models'] = None
+    # The second speech model is chosen by a person and prepared then; without its files the first one works.
+    if settings.get('speech_model') != 'gigaam' or not (settings['gigaam_text_assets'] / 'ready').exists():
+        settings['speech_model'] = 'parakeet'
     return settings
 
 
@@ -58,6 +62,13 @@ class Recordings:
         """None keeps the sound forever. So does anything unclear in the file: nothing is deleted by mistake."""
         days = self.changes().get('keep_sound_days')
         return days if type(days) is int and days > 0 else None
+
+    @property
+    def speech_model(self):
+        return 'gigaam' if self.changes().get('speech_model') == 'gigaam' else 'parakeet'
+
+    def choose_model(self, name):
+        self.save('speech_model', None if name == 'parakeet' else name)
 
     def choose(self, folder):
         """None returns to the folder next to the program. Recordings made before stay where they are."""
@@ -88,4 +99,5 @@ class Recordings:
         folder = self.folder
         clouds = [Path(os.environ[name]) for name in ('OneDrive', 'OneDriveConsumer', 'OneDriveCommercial') if os.environ.get(name)]
         return dict(folder=str(folder), default=folder == self.default, sound_days=self.sound_days,
+                    speech_model=self.speech_model,
                     cloud=any(folder.is_relative_to(cloud) for cloud in clouds))

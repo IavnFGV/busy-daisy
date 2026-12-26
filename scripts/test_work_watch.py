@@ -80,12 +80,12 @@ class WorkWatchTests(unittest.TestCase):
         self.assertNotIn('meeting.mp4', text)
         self.assertNotIn('secret', text)
         self.assertNotIn('frame-03', text)
-        self.assertIn('0.250 с  2026-12-20_1405  frames  seq=1  working  queue=0  at_s=30.0  loudness=0 frames=1 speakers=0  пауза=-', lines[0])
-        self.assertIn('0.550 с  2026-12-20_1405  frames  seq=2  done  queue=0  at_s=60.0  loudness=0 frames=1 speakers=0  пауза=300 мс', lines[1])
+        self.assertIn('0.250 с  2026-12-20_1405  frames  seq=1  working  queue=0  at_s=30.0  loudness=0 frames=1 text=0 speakers=0  пауза=-', lines[0])
+        self.assertIn('0.550 с  2026-12-20_1405  frames  seq=2  done  queue=0  at_s=60.0  loudness=0 frames=1 text=0 speakers=0  пауза=300 мс', lines[1])
         self.assertIn('skipped(offline)  queue=1  at_s=-', lines[2])
         self.assertIn('failed(?)', lines[3])
-        self.assertIn('2026-12-20_1405  frames  done  сообщений=2  loudness=0 frames=2 speakers=0  предупреждений=0', text)
-        self.assertIn('2026-12-20_1410  loudness  skipped(offline)  сообщений=1  loudness=0 frames=0 speakers=0  предупреждений=0', text)
+        self.assertIn('2026-12-20_1405  frames  done  сообщений=2  loudness=0 frames=2 text=0 speakers=0  предупреждений=0', text)
+        self.assertIn('2026-12-20_1410  loudness  skipped(offline)  сообщений=1  loudness=0 frames=0 text=0 speakers=0  предупреждений=0', text)
 
     def test_detects_seq_gap_and_repeat_per_call_and_job(self):
         out = io.StringIO()
@@ -105,8 +105,8 @@ class WorkWatchTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertIn('разрыв seq', warnings[0])
         self.assertIn('повтор seq', warnings[1])
-        self.assertIn('2026-12-20_1405  speakers  done  сообщений=4  loudness=0 frames=0 speakers=1  предупреждений=2', text)
-        self.assertIn('2026-12-20_1405  frames  done  сообщений=2  loudness=0 frames=0 speakers=0  предупреждений=0', text)
+        self.assertIn('2026-12-20_1405  speakers  done  сообщений=4  loudness=0 frames=0 text=0 speakers=1  предупреждений=2', text)
+        self.assertIn('2026-12-20_1405  frames  done  сообщений=2  loudness=0 frames=0 text=0 speakers=0  предупреждений=0', text)
 
     def test_detects_rate_over_four_messages_per_second(self):
         out = io.StringIO()
@@ -124,8 +124,8 @@ class WorkWatchTests(unittest.TestCase):
         self.assertEqual(len(warnings), 1)
         self.assertIn('call-burst loudness seq=5', warnings[0])
         self.assertIn('частота', warnings[0])
-        self.assertIn('call-steady  loudness  working  сообщений=5  loudness=5 frames=0 speakers=0  предупреждений=0', text)
-        self.assertIn('call-burst  loudness  working  сообщений=5  loudness=5 frames=0 speakers=0  предупреждений=1', text)
+        self.assertIn('call-steady  loudness  working  сообщений=5  loudness=5 frames=0 text=0 speakers=0  предупреждений=0', text)
+        self.assertIn('call-burst  loudness  working  сообщений=5  loudness=5 frames=0 text=0 speakers=0  предупреждений=1', text)
 
     def test_detects_loudness_overlap_and_post_terminal_messages(self):
         out = io.StringIO()
@@ -157,7 +157,7 @@ class WorkWatchTests(unittest.TestCase):
         self.assertEqual(len(warnings), 2)
         self.assertIn('наложение кусков громкости', warnings[0])
         self.assertIn('сообщение после done без нового seq=1', warnings[1])
-        self.assertIn('call-2  loudness  working  сообщений=3  loudness=4 frames=0 speakers=0  предупреждений=0', text)
+        self.assertIn('call-2  loudness  working  сообщений=3  loudness=4 frames=0 text=0 speakers=0  предупреждений=0', text)
 
     def test_file_and_stdin_modes_on_invented_lines(self):
         lines = [
@@ -197,7 +197,7 @@ class WorkWatchTests(unittest.TestCase):
         stdin_out = io.StringIO()
         with patch.object(sys, 'stdin', io.StringIO(payload)):
             self.assertEqual(work_watch.main(['--file', '-'], out=stdin_out), 0)
-        self.assertIn('2026-12-20_1500  loudness  done  сообщений=5  loudness=5 frames=0 speakers=0', stdin_out.getvalue())
+        self.assertIn('2026-12-20_1500  loudness  done  сообщений=5  loudness=5 frames=0 text=0 speakers=0', stdin_out.getvalue())
 
     def test_shows_revise_count_and_warns_outside_done(self):
         out = io.StringIO()
