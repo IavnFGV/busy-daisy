@@ -2,6 +2,7 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Media;
 
 namespace HandySteno.Overlay;
 
@@ -66,6 +67,23 @@ internal static class Native
         var handle = cloak ? new WindowInteropHelper(window).EnsureHandle() : new WindowInteropHelper(window).Handle;
         var value = cloak ? 1 : 0;
         return handle != IntPtr.Zero && DwmSetWindowAttribute(handle, 13, ref value, sizeof(int)) == 0;
+    }
+
+    /// <summary>Shows a window that was hidden before only when its picture is ready: an ordinary window would be empty for a moment. A flight reveals the window itself.</summary>
+    internal static void ShowDrawn(Window window)
+    {
+        var ours = !window.IsVisible && !Cloaked(window) && Cloak(window, true);
+        window.Show();
+        if (!ours) return;
+        // Drawing is one thing and Windows having the picture is another: a busy computer needs a frame or two more.
+        var frames = 0;
+        CompositionTarget.Rendering += Seen;
+        void Seen(object? sender, EventArgs e)
+        {
+            if (++frames < 4) return;
+            CompositionTarget.Rendering -= Seen;
+            Cloak(window, false);
+        }
     }
 
     /// <summary>Shown for the program, but not for the user: it is still on the way.</summary>

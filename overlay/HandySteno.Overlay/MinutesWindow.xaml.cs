@@ -217,7 +217,7 @@ public partial class MinutesWindow : Window
 
     internal void Restore()
     {
-        Show();
+        Native.ShowDrawn(this);
         DrawSize();
         if (WindowState == WindowState.Minimized) SystemCommands.RestoreWindow(this);
         Activate();

@@ -237,6 +237,28 @@ public sealed class RaySignTests
         Assert.Equal(5, changes);
     }
 
+    /// <summary>The animation goes away because of the load or by a choice, and what the sign tells stays.</summary>
+    [Theory]
+    [InlineData(true, RayLoad.NoFlowers)]
+    [InlineData(true, RayLoad.NoWaves)]
+    [InlineData(false, RayLoad.Fine)]
+    public void ProgressIsSeenWithoutAnimation(bool user, RayLoad load)
+    {
+        var policy = new RayMotion();
+        var ring = new RaySignMotion(new RaySignState { Count = 24, Progress = .25, Working = true }, policy);
+        policy.User = user;
+        policy.Load = load;
+        ring.Recheck(0);
+        foreach (var share in new[] { .5, .75 })
+        {
+            ring.Set(ring.State with { Progress = share }, 1, Colors);
+            Settle(ring, 1, 4);
+            var rays = ring.Frame(4, Colors);
+            Same(Colors.Work(RaySignShape.RingAngle(24, (int)(24 * share) - 2)), rays[(int)(24 * share) - 2].Color);
+            Same(Colors.Pale, rays[23].Color);
+        }
+    }
+
     [Fact]
     public void RaysTakeTheColorsOfWorkAndSpeakers()
     {
