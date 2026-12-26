@@ -28,6 +28,7 @@ from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
+from second import marks
 from segment import RATE
 from recording_info import read_info, write_info
 from recording_media import read_media, refresh_parts
@@ -55,7 +56,9 @@ class CommandError(Exception):
 
 
 def wire_part(row):
-    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown_text(row),
+    shown = shown_text(row)
+    return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown, doubts=marks(row, shown),
+                checking=row.get('checking', False),
                 heard=row['text'] if is_fixed(row) else None,
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
                 reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),
@@ -158,7 +161,7 @@ class CallService:
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
-                             fix_text=self.fix_text, export_text=self.export_text, mute_mic=self.mute_mic,
+                             fix_text=self.fix_text, settle_doubt=self.settle_doubt, export_text=self.export_text, mute_mic=self.mute_mic,
                              sync_mic=self.sync_mic, skip_mic_check=self.skip_mic_check,
                              start_mic_check=self.start_mic_check, answer_mic_check=self.answer_mic_check,
                              cancel_mic_check=self.cancel_mic_check,
@@ -549,7 +552,7 @@ class CallService:
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
                                          parts=[], loudness=[], frames=[], no_speech=None,
-                                         speakers_state=session.diar_state, speakers=[], can_undo=False,
+                                         speakers_state=session.diar_state, speakers=[], can_undo=False, second_model=False,
                                          drafts=dict.fromkeys(TRACKS, ''), stages=self.stages(session),
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
@@ -1214,6 +1217,7 @@ class CallService:
             raise CommandError('unknown_call', say('core.record.window-closed'))
         allowed = dict(rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                        assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker, fix_text=self.fix_text,
+                       settle_doubt=self.settle_doubt,
                        mark_file_me=self.mark_file_me, edit_minutes=self.edit_minutes)
         command = allowed.get(action) if isinstance(action, str) else None
         if command is None or not isinstance(arguments, dict) or 'session' in arguments:
@@ -2035,6 +2039,8 @@ class CallService:
         try:
             if 'fix' in change:
                 changed = session.fix_text(*change['fix'])
+            elif 'settle' in change:
+                changed = session.settle_doubt(*change['settle'])
             else:
                 changed = session.edit_speaker(**change) if change else session.undo_speaker()
         except OSError as error:
@@ -2090,6 +2096,12 @@ class CallService:
         if self.active_for(self.session if session is None else session):
             raise CommandError('busy', say('core.record.finish-first'))
         return self.edit(session, fix=(utterance, offset, text))
+
+    def settle_doubt(self, utterance, word, other, session=None):
+        """The word the two models heard differently: `other` takes the variant, otherwise the word is confirmed."""
+        if not whole(utterance) or not whole(word) or not isinstance(other, bool):
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
+        return self.edit(session, settle=(utterance, word, other))
 
     def export_text(self, call, kind):
         """The saved text for another program. The window writes the file: the core may be on another computer."""
@@ -2178,6 +2190,8 @@ class CallService:
         elif kind == 'speaker_update':
             self.publish_utterance(*item)
             return True
+        elif kind == 'second_model':
+            self.update(session, second_model=item)
         elif kind == 'speaker_failure':
             self.update(session, speakers_state='failed')
         elif kind == 'speaker_finalize':

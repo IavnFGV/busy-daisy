@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ромашка — вторая модель проверяет фразу (#275)</title>
+<link rel="stylesheet" href="overlay.css">
+<style>
+body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:15px/1.45 var(--ui)}
+main{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start;max-width:980px;margin:auto;padding:24px 16px}
+.ov{height:640px}.feed{position:relative}
+.side{width:360px;max-width:100%}.side h1{margin:0 0 6px;font-size:20px}.side p{margin:0 0 14px;color:var(--muted)}
+.steps{list-style:none;margin:0 0 16px;padding:0}.steps li{padding:8px 12px;border-radius:9px;color:var(--muted)}.steps li.on{background:var(--tint);color:var(--ink)}.steps b{display:block}
+.bar button{min-height:36px;padding:0 12px;font:inherit;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}.bar button:hover{background:var(--line)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.msg[hidden]{display:none}.msg .who{height:28px;white-space:nowrap}
+/* The bed stands beside the name and takes no line of its own. */
+.bed{flex:1;height:26px;display:block;min-width:0}.msg:not(.long) .bed{display:none}.msg.me:not(.long) .who{display:none}
+/* A reply of one's own has no name: its bed stands on the upper edge of the bubble and leaves no empty line. */
+.msg.me.long{position:relative;margin-top:26px}.msg.me .who{position:absolute;left:8px;right:8px;top:-26px;height:26px}
+.who .name,.who time{transition:opacity .25s}.msg.talk .name,.msg.talk time{opacity:0}
+/* The letters are grey until the phrase is checked. */
+.w{color:var(--muted);opacity:.85;transition:color .3s,opacity .3s}.w.ok{color:var(--ink);opacity:1}
+.w.new{animation:show .5s both}@keyframes show{from{opacity:0}}
+.doubt.ok:not(.picked){cursor:pointer;border-radius:3px;background:linear-gradient(var(--accent),var(--accent)) 0 100%/100% 2px no-repeat}
+.doubt.lit,.doubt.ok:not(.picked):hover{background-color:var(--tint)}
+.ov-menu{position:absolute;width:290px}.ov-menu small{margin-left:auto;color:var(--muted);font-size:13px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+ <section class="ov" data-state="live" data-tab="feed" aria-label="Окно звонка">
+  <header class="ov-head"><i class="rec"></i><span class="clock">12:04</span><span class="last"></span><button class="stop">Остановить</button></header>
+  <div class="ov-body"><div class="feed" id="feed"></div></div>
+ </section>
+ <section class="side">
+  <h1>Фразу проверяет вторая модель</h1>
+  <p>Разговор выдуманный. Когда вырастут ромашки, наведите на них мышь и щёлкните по ромашке или подчёркнутому слову.</p>
+  <ul class="steps" id="steps">
+   <li><b>1. Говорят</b>Буквы серые. Рядом с именем растёт травка: длиннее фраза – длиннее грядка.</li>
+   <li><b>2. Фраза закончена</b>Травка в полный рост, буквы ещё серые.</li>
+   <li><b>3. Проверяется</b>Садовник подстригает грядку, буквы темнеют вместе с ним.</li>
+   <li><b>4. Проверено</b>Ромашка на каждое спорное слово. Спорных нет – грядка исчезает.</li>
+   <li><b>Короткая реплика</b>Без грядки, буквы просто темнеют.</li>
+  </ul>
+  <input type="range" id="at" min="0" step=".01" value="0" aria-label="Время макета">
+  <div class="bar"><button id="play">Пауза</button><button id="again">Сначала</button><button id="slow">Вдвое медленнее</button><button id="theme">Тема</button></div>
+ </section>
+</main>
+<script>
+const ask=new URLSearchParams(location.search),$=id=>document.getElementById(id),TAU=2*Math.PI,still=matchMedia('(prefers-reduced-motion:reduce)').matches;
+const clamp=x=>Math.max(0,Math.min(1,x)),lerp=(a,b,p)=>a+(b-a)*p,ease=p=>p*p*(3-2*p);
+if(ask.get('theme'))document.documentElement.dataset.theme=ask.get('theme');
+// [word|variant] is a doubtful word, {words} were not in the draft, a>b is a Ukrainian word before and after the check.
+const SAY=[
+ {name:'Anna',time:'12:04',c:'--s2',at:.4,text:'We can ship it on [Thursday,|Tuesday,] but the onboarding plan needs one more [review|preview] from the platform team.'},
+ {c:'--s0',me:1,at:7.6,text:'Да, хорошо.'},
+ {c:'--s0',me:1,at:9.6,text:'Тогда я сегодня напишу всем остальным. {Let me check the calendar first.} Созвонимся в среду утром.'},
+ {name:'Олена',time:'12:05',c:'--s3',at:16.4,text:'Добре, я подывлюсь>подивлюся звит>звіт и>і напышу>напишу вам завтра.'}];
+const LONG=6,EVERY=1.6,WORD=.27,STEP=4;       // Words of a long reply, seconds between drafts, seconds of a word, px between blades.
+const READY=.5,FADE=.6;                       // The check itself takes about 0.1 s; the pause here only lets the eye see step 2.
+let picks=new Map(),lit=null,menu;
+for(const m of SAY){
+ m.words=[];let fresh=false;
+ for(const token of m.text.match(/\[[^\]]+\]|\S+/g)){
+  let s=token,w={};if(s.startsWith('{')){fresh=true;s=s.slice(1)}const end=s.endsWith('}');if(end)s=s.slice(0,-1);
+  if(s[0]==='['){[w.say,w.other]=s.slice(1,-1).split('|')}else if(s.includes('>')){[w.say,w.then]=s.split('>')}else w.say=s;
+  w.fresh=fresh;if(end)fresh=false;m.words.push(w)}
+ m.long=m.words.length>=LONG;m.ready=m.at+m.words.length*WORD+.5;m.check=m.ready+(m.long?READY:.15);
+ m.el=document.createElement('article');m.el.className='msg'+(m.me?' me':'')+(m.long?' long':'');m.el.style.setProperty('--c',`var(${m.c})`);
+ m.el.innerHTML=`<div class="who">${m.name?`<span class="name">${m.name}</span><time>${m.time}</time>`:''}<canvas class="bed"></canvas></div><p></p>`;
+ m.bed=m.el.querySelector('.bed');const p=m.el.querySelector('p');
+ m.words.forEach(w=>{w.el=document.createElement('span');w.el.className='w'+(w.other?' doubt':'');w.el.textContent=w.say;p.append(w.el,' ');if(w.other){w.el.tabIndex=-1;w.el.onclick=e=>{if(w.el.classList.contains('ok')&&!picks.has(w)){e.stopPropagation();open(w)}};w.el.onkeydown=e=>{if(e.key==='Enter')w.el.onclick(e)}}});
+ $('feed').append(m.el);
+ const near=e=>{const x=e.clientX-m.bed.getBoundingClientRect().left;return m.words.find(w=>w.other&&!picks.has(w)&&w.x!=null&&Math.abs(w.x-x)<12)};
+ m.bed.onmousemove=e=>{lit=near(e)||null;m.bed.style.cursor=lit?'pointer':''};m.bed.onmouseleave=()=>lit=null;m.bed.onclick=e=>{const w=near(e);if(w){e.stopPropagation();open(w)}};
+}
+const END=SAY.at(-1).check+3;$('at').max=END;
+let t=+ask.get('t')||0,playing=!ask.has('t'),speed=1,last=performance.now();
+
+function colour(name){const b=document.body;b.style.outlineColor=`var(${name})`;return getComputedStyle(b).outlineColor}
+function line(g,x1,y1,x2,y2,ink,alpha=1,width=1.6){if(alpha<=.01)return;g.globalAlpha=alpha;g.strokeStyle=ink;g.lineWidth=width;g.beginPath();g.moveTo(x1,y1);g.lineTo(x2,y2);g.stroke()}
+function path(g,d,ink,alpha){g.globalAlpha=alpha;g.strokeStyle=ink;g.lineWidth=1.6;g.stroke(new Path2D(d))}
+// The approved gardener of plough.html (drawWalker, running), with a hand mower in place of the cart.
+function gardener(g,x,ground,walk,alpha,ink){
+ const step=5,cycle=walk/(2*step),phase=cycle*TAU,bob=-.7*Math.abs(Math.sin(phase));
+ g.save();g.translate(x,ground);
+ for(const offset of [0,.5]){const p=((cycle+offset)%1+1)%1,foot=p<.5?step*(.5-2*p):step*(2*p-1.5),lift=p>=.5?2.8*Math.sin((p-.5)*TAU):0;
+  path(g,`M 0 ${-6+bob} L ${foot*.55+.5} ${-3.5-lift*.5} L ${foot} ${-1-lift} h 1.4`,ink,alpha)}
+ path(g,`M 0 ${-9.5+bob} L 0 ${-6+bob} M -1 ${-9+bob} L 1.5 ${-7+bob} L 5 -7 M 1 ${-9+bob} L 5 -7 L 10 -2.4`,ink,alpha);
+ g.save();g.translate(0,-12.4+bob);g.rotate(.12);
+ path(g,'M 2.6 0 A 2.6 2.6 0 1 1 -2.6 0 A 2.6 2.6 0 1 1 2.6 0 M -2.8 -1.5 Q 0 -4.7 2.8 -1.5 M -2.8 -1.5 H 4.5',ink,alpha);g.restore();
+ for(let i=0;i<3;i++){const a=walk/2.4+i*Math.PI/3;line(g,10-2.2*Math.cos(a),-2.4-2.2*Math.sin(a),10+2.2*Math.cos(a),-2.4+2.2*Math.sin(a),ink,alpha,1.2)}
+ g.restore()}
+function daisy(g,x,ground,grow,pick,ink,big){
+ const alpha=1-pick,y=ground-3-9*ease(grow)-9*ease(pick),r=(big?5.6:4.7)*ease(grow);if(grow<=0||alpha<=0)return;
+ line(g,x,ground,x,y+r*.6,ink,alpha*(pick?0:.8),1);
+ for(let i=0;i<12;i++){const a=TAU*i/12+pick*2;line(g,x+Math.sin(a)*r*.42,y-Math.cos(a)*r*.42,x+Math.sin(a)*r,y-Math.cos(a)*r,ink,alpha,1.3)}}
+
+function drawBed(m,ink){
+ const c=m.bed,W=c.clientWidth,H=c.clientHeight,r=devicePixelRatio||1;if(!W)return;c.width=W*r;c.height=H*r;
+ const g=c.getContext('2d');g.scale(r,r);g.lineCap=g.lineJoin='round';
+ const n=m.words.length,left=6,full=Math.min(W-34,n*13),ground=H-2,run=m.run=Math.max(.35,Math.min(1,full/230));
+ const said=m.words.filter(w=>w.shown).length/n,going=still?+(t>=m.check):clamp((t-m.check)/run),x=left-8+(full+16)*going;
+ m.done=m.check+(still?0:run);
+ const doubts=m.words.filter(w=>w.other),left_=doubts.filter(w=>!picks.has(w)||clock()-picks.get(w)<.5).length;
+ let stay=1;if(t>m.done){if(!doubts.length)stay=1-clamp((t-m.done-.2)/FADE);else if(!left_)stay=1-clamp((clock()-Math.max(...picks.values())-.5)/FADE);if(still&&stay<1)stay=0}
+ for(let bx=left,i=0;bx<=left+full;bx+=STEP,i++){
+  const part=(bx-left)/full,born=m.at+part*n*WORD+.2;if(part>said+.001&&t<m.ready)continue;
+  const up=still?1:ease(clamp((t-Math.min(born,m.ready))/.6)),ready=still?+(t>=m.ready):ease(clamp((t-m.ready)/.3)),high=lerp(5,9,ready)*(.8+.35*Math.sin(i*2.4))*up,cut=x+8>bx&&t>=m.check;
+  const h=cut?2:high,lean=cut?0:.9*Math.sin(t*2.2+i*.7);line(g,bx,ground,bx+lean,ground-h,ink.muted,.6*stay,1.4);
+  // The cut top flies up and back.
+  const since=(t-m.check)-run*clamp((bx-left)/(full+16));if(!still&&cut&&i%2&&since<.16&&since>=0){const p=since/.16;line(g,bx-6*p,ground-5-9*Math.sin(Math.PI*p*.8),bx-6*p+2,ground-7-9*Math.sin(Math.PI*p*.8),ink.muted,.7*(1-p),1.3)}}
+ if(!still&&going>0&&going<1)gardener(g,x,ground,x,Math.min(clamp(going/.08),clamp((1-going)/.08)),ink.text);
+ for(const w of doubts){w.x=null;const place=left+full*(m.words.indexOf(w)+.5)/n,grow=still?+(t>=m.done):clamp((t-m.done-.12*doubts.indexOf(w))/.45),pick=picks.has(w)?(still?1:clamp((clock()-picks.get(w))/.5)):0;
+  if(grow>.5&&!pick)w.x=place;daisy(g,place,ground,grow,pick,ink.accent,lit===w)}
+}
+const clock=()=>performance.now()/1000;
+function draw(){
+ let step=-1;const ink={muted:colour('--muted'),accent:colour('--accent'),text:colour('--ink')};
+ for(const m of SAY){
+  // A draft comes every 1.6 s and brings all the words said by then.
+  const since=t-m.at,drafted=Math.floor(Math.floor(since/(m.long?EVERY:.3))*(m.long?EVERY:.3)/WORD),here=since>=0&&(drafted>0||t>=m.ready);
+  m.el.hidden=!here;m.el.classList.toggle('talk',t<m.ready);if(!here)continue;
+  const n=m.words.length,going=clamp((t-m.check)/(m.long&&!still?(m.run||.6):.01));
+  m.words.forEach((w,i)=>{w.shown=t>=m.ready||(!w.fresh&&i<drafted);w.el.hidden=!w.shown;w.el.style.display=w.shown?'':'none';w.el.classList.toggle('new',w.shown&&w.fresh);
+   const ok=t>=m.check&&going>=(i+.5)/n;w.el.classList.toggle('ok',ok);if(w.then)w.el.textContent=ok?w.then:w.say;
+   w.el.classList.toggle('picked',picks.has(w));w.el.classList.toggle('lit',lit===w);if(w.other)w.el.tabIndex=ok&&!picks.has(w)?0:-1});
+  if(m.long)drawBed(m,ink);
+  step=!m.long?4:t<m.ready?0:t<m.check?1:t<m.done?2:3}
+ [...$('steps').children].forEach((li,n)=>li.classList.toggle('on',n===step));$('at').value=t}
+function reset(){picks.clear();for(const m of SAY)for(const w of m.words)if(w.other)w.el.textContent=w.say;close()}
+function frame(now){if(playing){t+=(now-last)/1000*speed;if(t>=END){t=END;playing=false;$('play').textContent='Пустить'}}last=now;draw();requestAnimationFrame(frame)}
+$('again').onclick=()=>{reset();t=0;playing=true;$('play').textContent='Пауза'};
+$('play').onclick=()=>{if(t>=END)return $('again').onclick();playing=!playing;$('play').textContent=playing?'Пауза':'Пустить'};
+$('slow').onclick=e=>{speed=speed===1?.5:1;e.target.textContent=speed===1?'Вдвое медленнее':'Обычная скорость'};
+$('theme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;d.dataset.theme=dark?'light':'dark'};
+$('at').oninput=e=>{t=+e.target.value;playing=false;$('play').textContent='Пустить'};
+function close(){menu?.remove();menu=null}
+function open(w){close();const f=$('feed'),b=w.el.getBoundingClientRect(),o=f.getBoundingClientRect();menu=document.createElement('div');menu.className='ov-menu';
+ const add=(label,note,act)=>{const x=document.createElement('button');x.textContent=label;if(note){const s=document.createElement('small');s.textContent=note;x.append(s)}x.onclick=()=>{act?.();close()};menu.append(x)};
+ const pick=text=>()=>{w.el.textContent=text;picks.set(w,clock());lit=null};
+ add(w.say,'как сейчас',pick(w.say));add(w.other,'вторая модель',pick(w.other));add('Вписать своё…');add('Послушать это место');
+ menu.style.left=Math.max(4,Math.min(b.left-o.left,f.clientWidth-300))+'px';menu.style.top=b.bottom-o.top+f.scrollTop+6+'px';f.append(menu);menu.firstChild.focus()}
+document.addEventListener('click',e=>{if(menu&&!menu.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+draw();if(ask.has('pick')){const w=SAY[0].words.find(w=>w.other);w.el.textContent=w.other;picks.set(w,clock()-9)}
+if(ask.has('menu'))open(SAY[0].words.findLast(w=>w.other));
+window.onerror=m=>document.title='ERROR '+m;
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>

@@ -24,6 +24,7 @@ from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Recognizer, load_recognizer
+from second import SecondListener, second_settings, ukrainian, variants
 from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
 from words import joined, say
 
@@ -580,6 +581,8 @@ class Session:
         self.recorder = recorder
         self.duration = duration
         self.models = models
+        self.second = None
+        self.checking = set()  # Utterances the second model has not heard yet.
         self.events = SimpleQueue()
         self.audio = BoundedAudio()
         self.jobs = Jobs()
@@ -911,7 +914,7 @@ class Session:
             raise
         for key, parts in updates.items():
             self.remember_part_ends(key, parts)
-            self.events.put(('speaker_update', (key, parts)))
+            self.tell('speaker_update', key, parts)
         self.manual_revisions += 1
         return updates
 
@@ -983,11 +986,31 @@ class Session:
             else:
                 fresh = {} if text == part['text'] else {index: text}
             present = self.fixes.get(key, {})
-            wanted = {place: value for place, value in present.items() if not index <= place < end} | fresh
+            words = {offset + place: word['text'] for place, word in enumerate(part['words'])}
+            wanted = {place: value for place, value in present.items() if not index <= place < end
+                      or text is not None and value == words.get(place)} | fresh  # Confirmed words stay confirmed.
             if wanted == present:
                 return False
             before = self.speaker_state()
             self.fixes = {**self.fixes, key: wanted}
+            self.commit_speakers(before, {key: parts})
+            self.speaker_history.append((before, {}))
+            return True
+
+    def settle_doubt(self, key, index, other):
+        """A person has chosen between the two models: the words stay as they are, or the variant takes their place."""
+        with self.lock:
+            parts = self.shown_parts(key)
+            words = [word for part in parts for word in part['words']]
+            if not 0 <= index < len(words) or 'other' not in words[index] or key in self.checking:
+                return False
+            count, variant = words[index]['other']
+            group = words[index:index + count]
+            if len(group) < count or any('fixed' in word for word in group):
+                return False
+            fresh = {index + n: (variant if not n else '') if other else word['text'] for n, word in enumerate(group)}
+            before = self.speaker_state()
+            self.fixes = {**self.fixes, key: {**self.fixes.get(key, {}), **fresh}}
             self.commit_speakers(before, {key: parts})
             self.speaker_history.append((before, {}))
             return True
@@ -1101,6 +1124,7 @@ class Session:
         failed = dict.fromkeys(TRACKS, 0)
         empty = dict.fromkeys(TRACKS, 0)
         silent = dict.fromkeys(TRACKS, 0)
+        spoken = {track: [] for track in TRACKS}
         pending = deque()
         while True:
             if pending:
@@ -1181,6 +1205,8 @@ class Session:
             if current and piece.kind in ('split', 'final'):
                 current, missed, model = self.hear_again(model, calls, piece, current)
                 silent[track] += missed
+            if self.second is not None and piece.kind in ('split', 'final'):
+                spoken[track].append(piece)
             recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
@@ -1238,12 +1264,18 @@ class Session:
                     if track == 'system':
                         self.labels[key] = [initial]
                         initial = {**initial, 'word_offset': 0}
+                    check = self.second is not None and not self.second.failed and spoken[track] and final['words']
+                    if check:
+                        self.checking.add(key)
                     self.emit_utterance('final', key, [initial])
                     if use_diarization:
                         if self.label_ready(final):
                             self.revise(final, measured=True)
                         else:
                             self.pending_labels[key] = final
+                if check:
+                    self.second.put(key, spoken[track])
+                spoken[track] = []
                 previous[track] = []
                 preview[track] = []
                 bounds[track] = None
@@ -1252,6 +1284,47 @@ class Session:
                 silent[track] = 0
             if owns_job:
                 self.jobs.done()
+
+    def start_second(self):
+        """Another model checks the words of the first one, when there is one and the memory allows it."""
+        if settings := second_settings(self.settings):
+            self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare,
+                                         self.stop_checking)
+            self.events.put(('second_model', True))
+
+    def compare(self, key, heard):
+        with self.lock:
+            if self.text_finalized:
+                return
+            self.checking.discard(key)
+            row = next(row for row in reversed(self.results) if row['utterance_id'] == key)
+            touched = key in self.assignments or key in self.pins or key in self.fixes
+            if ukrainian([word.text for word in heard]) and not touched:
+                self.replace_words(row, heard)
+            else:
+                found = variants([word['text'] for word in row['words']], [word.text for word in heard])
+                if not found:
+                    self.tell('speaker_update', key, self.shown_parts(key))
+                    return
+                for index, other in found.items():  # The parts of the phrase share these words.
+                    row['words'][index]['other'] = list(other)
+            self.emit_utterance('speaker_update', key, self.shown_parts(key))
+
+    def stop_checking(self):
+        with self.lock:
+            left, self.checking = self.checking, set()
+            self.events.put(('second_model', False))
+            for key in left:
+                self.tell('speaker_update', key, self.shown_parts(key))
+
+    def replace_words(self, row, heard):
+        key = row['utterance_id']
+        row.update(words=[seconds(word) for word in heard], text=text(heard), start=heard[0].start / RATE,
+                   end=heard[-1].end / RATE if heard[-1].end is not None else None)
+        self.part_ends.pop(key, None)
+        if key in self.labels:
+            self.labels[key] = ([default_speaker(row)] if key in self.pending_labels or self.diar_state in ('off', 'failed')
+                                else self.timeline.partition(row, raw=True))
 
     def hear_again(self, model, calls, piece, words):
         """The words, the holes that stay silent and the model. A failure here keeps what is already heard."""
@@ -1280,6 +1353,11 @@ class Session:
             self.failure(say('core.session.journal-not-saved'), error, 'journal_error')
         if parts[0]['track'] == 'system':
             self.remember_part_ends(key, parts)
+        self.tell(kind, key, parts)
+
+    def tell(self, kind, key, parts):
+        if key in self.checking:
+            parts = [{**part, 'checking': True} for part in parts]
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
 
     def failure(self, message, error, kind='error'):
@@ -1365,6 +1443,8 @@ class Session:
                 vad, model = self.models
             self.device = getattr(model, 'device', None)
             self.events.put(('models', vad is not None and model is not None))
+            if model is not None:
+                self.start_second()
             analysis = threading.Thread(target=self.process_audio, name='vad', args=(
                 self.analyze, vad, say('core.session.detector-thread-stopped'), self.jobs.finish))
             decoder = threading.Thread(target=self.process_audio, name='asr', args=(
@@ -1403,6 +1483,9 @@ class Session:
                         self.stage('speakers', 'failed')
                         self.clear_diar_audio()
                         break
+        if self.second is not None:
+            self.second.finish(MODEL_IDLE_S)
+            self.stop_checking()
         if self.jobs.waits:
             self.max_backlog = max(self.max_backlog, max(self.jobs.waits))
         with self.lock:

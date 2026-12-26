@@ -18,7 +18,8 @@ def shown_text(row):
 
 
 def is_fixed(row):
-    return 'fixed' in row or any('fixed' in word for word in row.get('words') or ())
+    # A heard word that a person has confirmed carries itself.
+    return 'fixed' in row or any(word.get('fixed', word['text']) != word['text'] for word in row.get('words') or ())
 
 
 def corrections(words, text):

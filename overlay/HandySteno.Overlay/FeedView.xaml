@@ -20,7 +20,7 @@
                             <DataTrigger Binding="{Binding Heading}" Value="{x:Null}"><Setter Property="Visibility" Value="Collapsed"/></DataTrigger>
                         </Style.Triggers></Style></TextBlock.Style>
                     </TextBlock>
-                    <StackPanel Orientation="Horizontal">
+                    <DockPanel LastChildFill="True">
                         <Grid x:Name="Name" Margin="0,0,6,0">
                             <Rectangle x:Name="Unsure" Stroke="{DynamicResource Muted}" StrokeDashArray="3,3" Opacity="0.6"
                                        RadiusX="9" RadiusY="9"/>
@@ -49,8 +49,11 @@
                         <TextBlock x:Name="Fixed" Text="{garden:Text feed.corrected}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"
                                    VerticalAlignment="Center" Margin="4,0,0,0"
                                    ToolTip="{Binding Part, Converter={StaticResource HeardWords}}"/>
-                    </StackPanel>
-                    <TextBlock x:Name="Words" Loaded="SearchWordsLoaded" DataContextChanged="SearchWordsChanged" TextWrapping="Wrap" LineHeight="22"/>
+                        <!-- Drawn over the padding above, so that it adds no height to the line. -->
+                        <local:BedView x:Name="Bed" Height="26" Margin="0,-12,0,0" VerticalAlignment="Bottom"
+                                       Loaded="BedLoaded" Unloaded="BedUnloaded"/>
+                    </DockPanel>
+                    <TextBlock x:Name="Words" Loaded="SearchWordsLoaded" Unloaded="WordsUnloaded" DataContextChanged="SearchWordsChanged" TextWrapping="Wrap" LineHeight="22"/>
                     <TextBlock x:Name="Gap" Text="{garden:Text feed.part-of-the-phrase-was-not}" FontSize="{DynamicResource NoteSize}" FontStyle="Italic"
                                Foreground="{DynamicResource Muted}"
                                Visibility="{Binding Part.Incomplete, Converter={StaticResource Visible}}"/>
@@ -128,8 +131,10 @@
                 HorizontalAlignment="Center" Margin="0,0,0,10" Style="{StaticResource Primary}" FontSize="{DynamicResource NoteSize}" MinHeight="36"
                 Visibility="Collapsed"/>
         <StackPanel Grid.Row="1" Margin="14,4,14,10">
+            <local:BedView x:Name="SystemGrass" Height="9" Margin="0,0,44,1" Visibility="Collapsed"/>
             <TextBlock x:Name="SystemDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
                        Margin="0,0,44,0"/>
+            <local:BedView x:Name="MicGrass" Height="9" Margin="44,3,0,-3" FromRight="True" Visibility="Collapsed"/>
             <TextBlock x:Name="MicDraft" TextWrapping="Wrap" MaxHeight="66" Foreground="{DynamicResource Muted}"
                        Margin="44,4,0,0" TextAlignment="Right"/>
         </StackPanel>

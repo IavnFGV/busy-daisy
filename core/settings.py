@@ -35,6 +35,8 @@ def load_settings(path, personal=None):
     # The second speech model is chosen by a person and prepared then; without its files the first one works.
     if settings.get('speech_model') != 'gigaam' or not (settings['gigaam_text_assets'] / 'ready').exists():
         settings['speech_model'] = 'parakeet'
+    # It checks the words of the first one and knows the languages that one does not.
+    settings['second_model'] = 'parakeet' if settings['speech_model'] == 'gigaam' else None
     return settings
 
 

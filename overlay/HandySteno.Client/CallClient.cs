@@ -84,6 +84,9 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Memory? Memory { get; private set; }
     public string MicDraft { get; private set; } = "";
     public string SystemDraft { get; private set; } = "";
+
+    /// <summary>A second model checks the words of this call.</summary>
+    public bool ChecksWords { get; private set; }
     public IReadOnlyList<Device> Microphones { get; private set; } = [];
     public IReadOnlyList<Device> Outputs { get; private set; } = [];
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
@@ -376,6 +379,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> FixAsync(FeedRow row, string? text) =>
         Command("fix_text", new Dictionary<string, object?> { ["utterance"] = row.Utterance, ["offset"] = row.Part.Offset, ["text"] = text });
 
+    /// <summary>Settles a doubtful word: takes what the second model heard, or keeps the word as it is.</summary>
+    public Task<bool> SettleAsync(FeedRow row, Doubt doubt, bool other) =>
+        Command("settle_doubt", new { utterance = row.Utterance, word = doubt.Word, other });
+
     /// <param name="kind">srt, vtt or md.</param>
     public async Task<string> ExportAsync(string call, string kind) =>
         (await Request("export_text", new { call, kind })).GetProperty("text").GetString()!;
@@ -395,7 +402,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 if (command is "rename_call" or "mark_call" or "relink_file" or "pause_file" or "resume_file"
                     or "find_text" or "recognize_again" or "restore_text" or "export_text")
                     result = await parent.Request(command, args);
-                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "fix_text" or "mark_file_me" or "edit_minutes")
+                else if (command is "rename_speaker" or "merge_speakers" or "assign_speaker" or "undo_speaker" or "fix_text" or "settle_doubt" or "mark_file_me" or "edit_minutes")
                     result = await parent.Request("edit_read_call", new { call = Id, action = command, arguments = args });
                 else throw new CoreException(Speech.Text("client.this-command-works"));
                 if (!readClosed) await RefreshReader();
@@ -559,6 +566,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     {
         FeedChanging?.Invoke();
         Feed.Clear();
+        ChecksWords = false;
         File = null; // Only a recording from a file has it.
         Items = [];
         (Title, Kind, Marked, ReadOnly, Parts, Frames, Loudness) = (null, null, false, false, null, null, null);
@@ -589,6 +597,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     {
         FeedChanging?.Invoke();
         Feed.Clear();
+        ChecksWords = false;
         (Phase, Id, Folder, Past, CanUndo) = (Phase.Idle, null, null, false, false);
         Items = [];
         (Speakers, Minutes, MinuteItems, File) = ([], null, [], null);
@@ -609,6 +618,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 case "phase": Phase = field.Value.GetString() == "save_failed" ? Phase.SaveFailed : Enum.Parse<Phase>(field.Value.GetString()!, ignoreCase: true); break;
                 case "elapsed_s": Elapsed = TimeSpan.FromSeconds(field.Value.GetDouble()); break;
                 case "lag_s": Lag = field.Value.GetDouble(); break;
+                case "second_model": ChecksWords = field.Value.GetBoolean(); break;
                 case "speakers_state": SpeakersState = field.Value.GetString()!; break;
                 case "speakers": Speakers = field.Value.Deserialize<Speaker[]>(Json)!; break;
                 case "stages": Stages = field.Value.Deserialize<Stage[]>(Json)!; break;
@@ -660,7 +670,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             while (at > 0 && Feed[at - 1].Order > order) at--;
         for (var i = 0; i < rows.Count; i++)
             if (i >= old) Feed.Insert(at + i, rows[i]);
-            else if (Feed[at + i] != rows[i]) Feed[at + i] = rows[i];
+            else if (!Feed[at + i].Shows(rows[i])) Feed[at + i] = rows[i];
         for (var i = old - 1; i >= rows.Count; i--) Feed.RemoveAt(at + i);
     }
 
