@@ -6,7 +6,7 @@
     <UserControl.Resources>
         <Style x:Key="Seek" TargetType="Slider">
             <Setter Property="Focusable" Value="True"/>
-            <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
+            <Setter Property="FocusVisualStyle" Value="{DynamicResource Focus}"/>
             <Setter Property="IsMoveToPointEnabled" Value="True"/>
             <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
@@ -36,7 +36,7 @@
                                 </Track.IncreaseRepeatButton>
                                 <Track.Thumb>
                                     <!-- The tail of the sign: the unroll lands it here (design/recording-window.html, dest of the tail). -->
-                                    <Thumb x:Name="Knob" BorderBrush="Transparent" Background="{DynamicResource Accent}">
+                                    <Thumb x:Name="Knob" Background="{DynamicResource Accent}">
                                         <Thumb.Template>
                                             <ControlTemplate TargetType="Thumb">
                                                 <!-- Only the tip shows: a small triangle under the scale; the whole height still grabs. -->
@@ -56,11 +56,6 @@
                                 </Track.Thumb>
                             </Track>
                         </Grid>
-                        <ControlTemplate.Triggers>
-                            <Trigger Property="IsKeyboardFocused" Value="True">
-                                <Setter TargetName="Knob" Property="BorderBrush" Value="{DynamicResource Accent}"/>
-                            </Trigger>
-                        </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
