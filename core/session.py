@@ -23,7 +23,7 @@ from audio import BLOCK, Clock, EMPTY_PCM, TRACKS, WaveOutput, capture, shown
 from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
-from recognition import GigaVAD, Parakeet
+from recognition import GigaVAD, Recognizer, load_recognizer
 from segment import OVERLAP, RATE, Piece, Segmenter, stitch
 from words import joined, say
 
@@ -1120,7 +1120,7 @@ class Session:
                             self.jobs.early_progress(candidate)
 
                         progress()
-                        kwargs = {'progress': progress} if isinstance(model, Parakeet) else {}
+                        kwargs = {'progress': progress} if isinstance(model, Recognizer) else {}
                         candidate.decoding_from = time.perf_counter()
                         words = calls.call(model.decode, piece.samples, piece.origin, speculative=True, **kwargs)
                         candidate.decoding_until = time.perf_counter()
@@ -1159,7 +1159,7 @@ class Session:
                 try:
                     if model is None or piece.kind == 'unavailable':
                         raise RuntimeError(say('core.session.model-not-loaded'))
-                    kwargs = {'progress': calls.progress} if isinstance(model, Parakeet) else {}
+                    kwargs = {'progress': calls.progress} if isinstance(model, Recognizer) else {}
                     current = (candidate.words if candidate is not None and candidate.words is not None else
                                calls.call(model.decode, piece.samples, piece.origin, **kwargs))
                     if piece.kind != 'draft':
@@ -1292,11 +1292,11 @@ class Session:
                 calls.progress()
                 self.stage('text', 'loading', done, total)
 
-            model = calls.call(Parakeet, self.settings, progress)
+            model = calls.call(load_recognizer, self.settings, progress)
             self.stage('text', 'ready')
         except Exception as error:
             self.stage('text', 'failed')
-            self.failure(say('core.session.parakeet-not-loaded'), error)
+            self.failure(say('core.session.text-model-not-loaded'), error)
         return vad, model
 
     def run_recording(self):

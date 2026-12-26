@@ -154,7 +154,7 @@ class CallService:
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
         self.commands = dict(language=self.language, work_snapshot=self.work_snapshot, start=self.start, set_recordings=self.set_recordings,
-                             keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered,
+                             keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered, choose_model=self.choose_model,
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
@@ -434,6 +434,23 @@ class CallService:
             self.send(type='recordings', recordings=state)
             if changed:
                 self.enqueue_missing_media()
+        return changed
+
+    def choose_model(self, model=None):
+        """Which model writes the next calls and files. The words already written stay."""
+        if self.recordings is None:
+            raise CommandError('unavailable', say('core.storage.not-changed-here'))
+        if model not in ('parakeet', 'gigaam'):
+            raise CommandError('bad_arguments', say('core.model.unknown'))
+        try:
+            self.recordings.choose_model(model)
+            state = self.recordings.state()
+        except (OSError, ValueError) as error:
+            raise CommandError('storage', say('core.storage.not-saved', error=type(error).__name__)) from error
+        with self.lock:
+            changed = state != self.state['recordings']
+            self.state['recordings'] = state
+            self.send(type='recordings', recordings=state)
         return changed
 
     def keep_sound(self, days=None):

@@ -39,7 +39,7 @@ def look(item):
 
 
 def main():
-    groups = [*setup.FILES.values(), (setup.PARAKEET, setup.ENCODER), (setup.COMMUNITY, setup.SPEAKERS)]
+    groups = [*setup.FILES.values(), (setup.GIGAAM, setup.GIGAAM_TEXT), (setup.PARAKEET, setup.ENCODER), (setup.COMMUNITY, setup.SPEAKERS)]
     wanted = [(source[0], revision, name, *file) for source, files in groups
               for revision in setup.MOVED.get(source, source[1:]) for name, file in files.items()]
     with ThreadPoolExecutor(6) as pool:

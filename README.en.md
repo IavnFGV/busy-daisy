@@ -53,13 +53,14 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 1. Download the installer `…-setup.exe` from the [releases page](https://github.com/IavnFGV/busy-daisy/releases) and run it. Administrator rights are not needed. The file is not signed, so Windows may warn you: “More info”, then “Run anyway”.
 2. Start the program and press “Download”. It loads the models once, 2.6 GB. You can pause or close the window, and the download goes on from the same place. After that recognition needs no internet.
 3. To tell speakers apart, open Settings → “Speakers”. The model is free, but its authors ask you to sign in to Hugging Face and accept the terms.
+4. If people in your calls speak only Russian and English, choose that in Settings → “Recording”. The program downloads 0.5 GB more and makes fewer mistakes in words. English text gets fewer periods and commas. This model does not know Ukrainian or other languages, keep the first option for them.
 
 ## Update
 The program asks GitHub once a day whether there is a new version, and you can turn that off in Settings → “Update”. It downloads and installs only when you press the button. A call, a transcription or minutes in progress are finished first. Recordings stay.
 
 ## What goes to the network
 - GitHub: once a day a question about a new version; the installer when you press the button. Nothing about you or your recordings is sent.
-- Hugging Face, PyPI and PyTorch: the models and the tool that prepares them, when you press “Download” or turn on speakers.
+- Hugging Face, PyPI and PyTorch: the models and the tool that prepares them, when you press “Download”, turn on speakers or choose the other speech model.
 - The service you chose for minutes: the text of a recording, only if you allowed it for that recording.
 - The developer: your message, when you press “Send”. With the text and the screenshots go the versions of the program and Windows, a random number of this installation and the work log: which actions worked and which did not. The log has no recordings and no text of calls. You can look at all of it before sending.
 

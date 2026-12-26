@@ -17,6 +17,17 @@
                 </WrapPanel>
                 <TextBlock TextWrapping="Wrap" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}" Margin="0,12,0,0"
                            Text="{garden:Text settings.the-next-calls-go-here}"/>
+                <StackPanel x:Name="ModelPanel" Margin="0,24,0,0">
+                    <TextBlock Text="{garden:Text settings.languages-of-the-calls}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold"/>
+                    <ComboBox x:Name="ModelBox" MinHeight="40" MaxWidth="340" HorizontalAlignment="Left" Margin="0,8,0,0"
+                              SelectionChanged="ChooseModel" AutomationProperties.Name="{garden:Text settings.languages-of-the-calls}"/>
+                    <TextBlock x:Name="ModelText" TextWrapping="Wrap" Margin="0,10,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    <StackPanel x:Name="ModelQuestion" Orientation="Horizontal" Margin="0,8,0,0" Visibility="Collapsed">
+                        <Button x:Name="ModelYes" Click="PrepareModel" Content="{garden:Text settings.download-and-turn-on}" Style="{StaticResource Primary}" Padding="14,0"/>
+                        <Button x:Name="ModelNo" Click="ForgetModel" Content="{garden:Text settings.leave-as-it-was}" Margin="6,0,0,0"/>
+                    </StackPanel>
+                    <Button x:Name="ModelStop" Click="StopModel" Content="{garden:Text common.pause-title}" HorizontalAlignment="Left" MinHeight="44" Margin="0,8,0,0" Visibility="Collapsed"/>
+                </StackPanel>
                 <StackPanel x:Name="VdPanel" Margin="0,24,0,0" Visibility="Collapsed">
                     <TextBlock Text="{garden:Text settings.video-descriptor-recordings}" FontSize="{DynamicResource PageSize}" FontWeight="SemiBold"/>
                     <TextBlock TextWrapping="Wrap" Margin="0,6,0,0"

@@ -191,6 +191,9 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>Null returns to the folder next to the program. Calls already saved stay where they are.</summary>
     public Task<bool> SetRecordingsAsync(string? folder) => Command("set_recordings", new { folder });
     /// <param name="days">Null keeps the sound forever. The text and the minutes always stay.</param>
+    /// <param name="model">parakeet or gigaam. Works from the next call or file.</param>
+    public Task<bool> ChooseModelAsync(string model) => Command("choose_model", new { model });
+
     public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
     /// <summary>Puts away the line about calls finished after a crash.</summary>
     public Task<bool> DismissRecoveredAsync() => Command("dismiss_recovered", new { });

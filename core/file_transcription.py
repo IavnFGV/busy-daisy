@@ -19,7 +19,7 @@ from diarization import OnlineDiarization, SpeakerTimeline, default_speaker, rea
 from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
-from recognition import GigaVAD, Parakeet
+from recognition import GigaVAD, load_recognizer
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
 from text_versions import FRESH, write_json
@@ -499,7 +499,7 @@ def models_for(settings):
         report(name, 'ready')
         name = 'text'
         report(name, 'loading')
-        model = Parakeet(settings, lambda done, total: report('text', 'loading', done, total))
+        model = load_recognizer(settings, lambda done, total: report('text', 'loading', done, total))
         report(name, 'ready')
         return vad, model
     except Exception:
@@ -849,7 +849,7 @@ def transcribe(folder, settings, *, reader=open_sound, models=models_for, diariz
 
 def request_of(request):
     settings = request['settings']
-    for name in ('gigaam_vad_assets', 'parakeet_assets', 'encoder', 'model_cache', 'diarization_models'):
+    for name in ('gigaam_vad_assets', 'gigaam_text_assets', 'parakeet_assets', 'encoder', 'model_cache', 'diarization_models'):
         if settings.get(name):
             settings[name] = Path(settings[name])
     if settings.get('model_cache'):

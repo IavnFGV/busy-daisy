@@ -50,6 +50,12 @@ ENCODER = {
 SPEAKERS = {
     'segmentation/pytorch_model.bin': (5906507, '7ad24338d844fb95985486eb1a464e32d229f6d7a03c9abe60f978bacf3f816e'),
     'embedding/pytorch_model.bin': (26646242, '6f10ff60898a1d185fa22e1d11e0bfa8a92efec811f11bca48cb8cafebefd929')}
+# The second speech model, prepared only if a person chooses it. Not in FILES: they are the `ready` mark of every computer.
+GIGAAM_TEXT = {
+    'model.safetensors': (486276070, '2c38690c38edbd9dfc2190f1a2dacdcfbea2a692078457fc145a6034c031840a'),
+    'config.json': (2826, '05bc09964ee47e29c1e926ef01d70978e3d686d102f1ca0324067bead88682ca'),
+    'e2e_tokenizer.model': (14686, 'f547bcb38e071694ef1ddb25d9d40c86b4ab88cd0b16ab9fd52f27dd52c48e39'),
+    'raw_tokenizer.model': (15374, 'dcbe2598d1b374065091832970593a06065d498a43fbb1787de73e180d0556bc')}
 SPARE = 2 << 30  # For compressing, besides what is downloaded.
 
 
@@ -231,6 +237,87 @@ def models(folder, report):
     (folder / 'ready').write_text(models_state())
 
 
+def gigaam_state():
+    return hashlib.sha256(json.dumps([GIGAAM, GIGAAM_TEXT]).encode()).hexdigest()
+
+
+def gigaam_ready(folder):
+    try:
+        return (folder / 'gigaam-text' / 'ready').read_text() == gigaam_state()
+    except OSError:
+        return False
+
+
+def gigaam(folder, report):
+    if gigaam_ready(folder):
+        return
+    source, made, place = folder / 'gigaam-source', folder / 'gigaam-new', folder / 'gigaam-text'
+    here = sum(path.stat().st_size for path in source.glob('*')) if source.exists() else 0
+    need = sum(size for size, _ in GIGAAM_TEXT.values()) + (1 << 30) - here
+    if shutil.disk_usage(folder).free < need:
+        raise SetupError(say('core.setup.need-space-more', disk=folder.drive, size=need / (1 << 30)))
+    download_all([(GIGAAM, name, source / name, *file) for name, file in GIGAAM_TEXT.items()], report)
+    report('compress')
+    shutil.rmtree(made, ignore_errors=True)
+    made.mkdir()
+    # Its own code and the speech detector, already checked by SHA-256 with the first models.
+    for name in FILES['gigaam'][1]:
+        shutil.copyfile(folder / 'gigaam' / name, source / name)
+    run(own(Path(__file__), '--convert-gigaam'), say('core.setup.compress-failed'))
+    shutil.rmtree(place, ignore_errors=True)
+    made.replace(place)
+    for path in place.glob('whole.*'):
+        path.unlink()
+    report('check')
+    run(own(Path(__file__), '--test-gigaam'), say('core.setup.models-not-started'))
+    (place / 'ready').write_text(gigaam_state())
+    shutil.rmtree(source, ignore_errors=True)
+
+
+def convert_gigaam(folder):
+    """PyTorch to OpenVINO: the encoder in INT8 for the NPU, the small decoder as it is."""
+    source, made = folder / 'gigaam-source', folder / 'gigaam-new'
+    os.environ['HF_HUB_OFFLINE'] = '1'  # Everything is here, nothing may be fetched.
+    sys.path.insert(0, str(source))
+    import modeling_gigaam
+    import nncf
+    import numpy as np
+    import openvino as ov
+    import torch
+
+    model = modeling_gigaam.GigaAMModel.from_pretrained(str(source), local_files_only=True).eval().model
+    encoder, head = model.encoder, model.heads['e2e']
+    encoder._onnx_context = None
+
+    class Encoder(torch.nn.Module):
+        def __init__(self):
+            super().__init__()
+            self.encoder = encoder
+
+        def forward(self, features, lengths):
+            return encoder.forward_for_export(features, lengths)
+
+    with torch.no_grad(), encoder.onnx_export_mode():
+        whole = ov.convert_model(Encoder(), example_input=(torch.randn(1, 64, 700), torch.tensor([650])),
+                                 input=[ov.PartialShape([1, 64, -1]), ov.PartialShape([1])])
+        decoder = ov.convert_model(head.decoder, example_input=(
+            torch.zeros(1, 1, dtype=torch.long), torch.zeros(1, 1, 320), torch.zeros(1, 1, 320)))
+        joint = ov.convert_model(head.joint, example_input=(torch.zeros(1, 768, 8), torch.zeros(1, 320, 1)))
+    # Written out first: compressed in memory it shares the weights with PyTorch and comes out different.
+    ov.save_model(whole, made / 'whole.xml')
+    ov.save_model(decoder, made / 'decoder.xml', compress_to_fp16=False)
+    ov.save_model(joint, made / 'joint.xml', compress_to_fp16=False)
+    ov.save_model(nncf.compress_weights(ov.Core().read_model(made / 'whole.xml'), mode=nncf.CompressWeightsMode.INT8_SYM),
+                  made / 'encoder-int8.xml')
+    np.save(made / 'mel.npy', model.preprocessor.featurizer[0].mel_scale.fb.numpy())
+    shutil.copyfile(source / 'e2e_tokenizer.model', made / 'e2e_tokenizer.model')
+    for name in ('whole.xml', 'whole.bin'):
+        try:
+            (made / name).unlink()
+        except OSError:  # Still open in OpenVINO; gigaam() removes it.
+            pass
+
+
 def compress(folder):
     """FP32 to INT8: 2.4 GB become 0.65 GB, and the NPU accepts the model."""
     import nncf
@@ -253,6 +340,16 @@ def self_test(settings):
     GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads']).probabilities(silence)
     model = Parakeet(settings)
     model.decode(silence, 0)
+    print(say('core.setup.runs-on'), model.device)
+
+
+def test_gigaam(settings):
+    import numpy as np
+
+    from recognition import GigaAM
+
+    model = GigaAM(settings)
+    model.decode(np.zeros(16000, dtype=np.int16), 0)
     print(say('core.setup.runs-on'), model.device)
 
 
@@ -283,7 +380,7 @@ def speakers(folder, report):
 
 
 def prepare(args, folder, report):
-    if not args.models and not args.speakers:
+    if not args.models and not args.speakers and not args.gigaam:
         libraries(report)
     if args.libraries:
         return
@@ -299,6 +396,8 @@ def prepare(args, folder, report):
         models(folder, report)
         if args.speakers:
             speakers(folder, report)
+        if args.gigaam:
+            gigaam(folder, report)
 
 
 def main():
@@ -308,6 +407,9 @@ def main():
     modes.add_argument('--libraries', action='store_true', help='только библиотеки')
     modes.add_argument('--models', action='store_true', help='только модели')
     modes.add_argument('--speakers', action='store_true', help='модели и та, что различает собеседников')
+    modes.add_argument('--gigaam', action='store_true', help='модели и вторая модель распознавания: русский и английский')
+    modes.add_argument('--convert-gigaam', action='store_true', help=argparse.SUPPRESS)
+    modes.add_argument('--test-gigaam', action='store_true', help=argparse.SUPPRESS)
     modes.add_argument('--compress', action='store_true', help=argparse.SUPPRESS)
     modes.add_argument('--self-test', action='store_true', help=argparse.SUPPRESS)
     parser.add_argument('--json', action='store_true', help='ход работы строками JSON')
@@ -316,7 +418,12 @@ def main():
     folder = settings['models']
     if args.state:
         size = sum(size for _, files in (*FILES.values(), (None, ENCODER)) for size, _ in files.values())
-        print(json.dumps(dict(models=models_ready(folder), speakers=settings['diarization_models'] is not None, size=size)))
+        print(json.dumps(dict(models=models_ready(folder),
+                              speakers=settings['diarization_models'] is not None, size=size,
+                              gigaam=gigaam_ready(folder), gigaam_size=sum(size for size, _ in GIGAAM_TEXT.values()))))
+        return 0
+    if args.convert_gigaam or args.test_gigaam:
+        convert_gigaam(folder) if args.convert_gigaam else test_gigaam(settings)
         return 0
     if args.compress or args.self_test:
         compress(folder) if args.compress else self_test(settings)

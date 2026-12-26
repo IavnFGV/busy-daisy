@@ -11,7 +11,7 @@ import time
 import numpy as np
 
 from audio import LABEL, TRACKS, WaveInput, wasapi_devices
-from recognition import GigaVAD, Parakeet
+from recognition import GigaVAD, load_recognizer
 from recorder import Recorder
 from segment import RATE
 from session import Session
@@ -26,7 +26,7 @@ def simulate(settings, paths, reference=None):
             stack.callback(source.close)
             sources[track] = source
         vad = GigaVAD(settings['gigaam_vad_assets'], settings['vad_threads'])
-        model = Parakeet(settings)
+        model = load_recognizer(settings)
         warm = np.zeros(RATE, dtype=np.int16)
         vad.probabilities(warm)
         model.decode(warm, 0)

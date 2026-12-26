@@ -23,7 +23,7 @@ public sealed record Stage(string Id, string State, int Done, int Total);
 /// <summary>Bytes of RAM: the core, everything in use on its computer, and all there is.</summary>
 public sealed record Memory(long Core, long Used, long Total);
 /// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive. SoundDays: older sound is thrown away, null is never.</summary>
-public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null);
+public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null, string SpeechModel = "parakeet");
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
 /// <param name="Doubt">The icon was wrong: "heard" while the user can be heard, otherwise "unknown". Null when there is no doubt.</param>
 /// <param name="Unreliable">It went wrong again and again, so the core does not ask any more.</param>
