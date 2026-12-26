@@ -47,6 +47,7 @@
     <Compile Include="..\HandySteno.Overlay\DanceShape.cs" Link="DanceShape.cs" />
     <Compile Include="..\HandySteno.Overlay\VideoPlan.cs" Link="VideoPlan.cs" />
     <Compile Include="..\HandySteno.Overlay\FramePlan.cs" Link="FramePlan.cs" />
+    <Compile Include="..\HandySteno.Overlay\PhraseBed.cs" Link="PhraseBed.cs" />
     <Compile Include="..\HandySteno.Overlay\MediaTransport.cs" Link="MediaTransport.cs" />
     <Compile Include="..\HandySteno.Overlay\SpeechStretch.cs" Link="SpeechStretch.cs" />
     <Compile Include="..\HandySteno.Overlay\PlayedPlace.cs" Link="PlayedPlace.cs" />

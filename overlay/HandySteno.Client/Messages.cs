@@ -238,10 +238,15 @@ public sealed record FileError(string Code, string Message);
 
 public sealed record Utterance(int Id, string Track, Part[] Parts);
 
+/// <summary>A place in the text of a part that the second model heard differently. Word is counted inside the utterance.</summary>
+public sealed record Doubt(int At, int Length, string Text, int Word, double? Start = null);
+
 /// <param name="Heard">What the model wrote here, when a person has corrected the text. Otherwise null.</param>
+/// <param name="Checking">The second model has not heard this phrase yet.</param>
 public sealed record Part(
     int Offset, double Start, double? End, string Text, int? Speaker, string Label, string? Certainty,
-    string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete, string? Heard = null)
+    string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete, string? Heard = null,
+    IReadOnlyList<Doubt>? Doubts = null, bool Checking = false)
 {
     public string Label { get => NameOnWire.Shown(field)!; init; } = Label;
 }
@@ -252,6 +257,10 @@ public sealed record FeedRow(int Utterance, string Track, double Order, Part Par
     public bool Mine => Track == Tracks.Mic;
     public double Start => StartS + Part.Start;
     public double? End => Part.End is { } end ? StartS + end : null;
+
+    /// <summary>The same row to look at. A list inside a record is compared by its place in memory, so it goes apart.</summary>
+    public bool Shows(FeedRow other) => this with { Part = Part with { Doubts = null } } == other with { Part = other.Part with { Doubts = null } }
+        && (Part.Doubts ?? []).SequenceEqual(other.Part.Doubts ?? []);
 }
 
 public static class Tracks

@@ -83,26 +83,38 @@ public partial class FeedView
     {
         if (words.DataContext is not FeedRow row || client == null) return;
         words.Inlines.Clear();
+        if (PaintGrowing(words, row)) return;
         var text = row.Part.Text;
         var rowIndex = client.Feed.IndexOf(row);
+        var hits = searchHits.Where(hit => hit.Row == rowIndex && hit.Offset + hit.Length <= text.Length).ToList();
+        var doubts = (row.Part.Doubts ?? []).Where(doubt => doubt.At + doubt.Length <= text.Length).ToList();
+        // What is searched for is marked over a doubtful word.
+        var marks = hits.Select(hit => (From: hit.Offset, To: hit.Offset + hit.Length, Make: (Func<string, Inline>)(part => HitLink(row, hit, part))))
+            .Concat(doubts.Where(doubt => !hits.Any(hit => hit.Offset < doubt.At + doubt.Length && doubt.At < hit.Offset + hit.Length))
+                .Select(doubt => (From: doubt.At, To: doubt.At + doubt.Length, Make: (Func<string, Inline>)(part => DoubtLink(row, doubt, part)))))
+            .OrderBy(mark => mark.From);
         var from = 0;
-        foreach (var hit in searchHits.Where(h => h.Row == rowIndex))
+        foreach (var mark in marks)
         {
-            if (hit.Offset + hit.Length > text.Length) continue;
-            words.Inlines.Add(new Run(text[from..hit.Offset]));
-            var link = new Hyperlink(new Run(text.Substring(hit.Offset, hit.Length))) { Tag = hit, TextDecorations = null };
-            var active = searchIndex >= 0 && searchHits[searchIndex] == hit;
-            link.SetResourceReference(TextElement.BackgroundProperty, active ? "SearchCurrent" : "SearchMatch");
-            link.SetResourceReference(TextElement.ForegroundProperty, "Ink");
-            link.ToolTip = Speech.Text("feed.go-to-this-place");
-            link.Click += (_, _) =>
-            {
-                SelectSearch(searchHits.ToList().IndexOf(hit));
-                listening.Go(row.Start);
-            };
-            words.Inlines.Add(link);
-            from = hit.Offset + hit.Length;
+            words.Inlines.Add(new Run(text[from..mark.From]));
+            words.Inlines.Add(mark.Make(text[mark.From..mark.To]));
+            from = mark.To;
         }
         words.Inlines.Add(new Run(text[from..]));
+    }
+
+    private Hyperlink HitLink(FeedRow row, SearchHit hit, string text)
+    {
+        var link = new Hyperlink(new Run(text)) { Tag = hit, TextDecorations = null };
+        var active = searchIndex >= 0 && searchHits[searchIndex] == hit;
+        link.SetResourceReference(TextElement.BackgroundProperty, active ? "SearchCurrent" : "SearchMatch");
+        link.SetResourceReference(TextElement.ForegroundProperty, "Ink");
+        link.ToolTip = Speech.Text("feed.go-to-this-place");
+        link.Click += (_, _) =>
+        {
+            SelectSearch(searchHits.ToList().IndexOf(hit));
+            listening.Go(row.Start);
+        };
+        return link;
     }
 }

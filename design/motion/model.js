@@ -4480,6 +4480,191 @@ window.MOTION = {
     }
    ],
    "part": "window"
+  },
+  {
+   "id": "PB",
+   "name": "Грядка реплики",
+   "group": "Грядка",
+   "job": null,
+   "home": null,
+   "about": "Маленькая грядка рядом с именем у реплики от шести слов (#275). Длина – по числу слов. Травка растёт, пока говорят, садовник с косилкой подстригает её, когда вторая модель проверила фразу, на стерне остаются ромашки спорных слов. Садовник тот же, что GD, только меньше и с косилкой вместо ящика. Ромашки одного цвета (Accent): здесь они значат «проверьте слово», а не «кто говорит».",
+   "states": [
+    {
+     "id": "растёт",
+     "text": "под черновиком низкая трава, новые травинки приходят с новыми словами",
+     "ref": "second-listener.html",
+     "code": "PhraseBed.cs, BedView.cs"
+    },
+    {
+     "id": "ждёт",
+     "text": "фраза закончена, трава в полный рост, буквы серые, вторая модель слушает",
+     "ref": "second-listener.html",
+     "code": "PhraseBed.cs, BedView.cs"
+    },
+    {
+     "id": "работает.косит",
+     "text": "садовник бежит слева направо и подстригает, слова темнеют вслед за ним",
+     "ref": "second-listener.html",
+     "code": "BedView.cs Gardener, FeedBeds.cs"
+    },
+    {
+     "id": "работает.цветёт",
+     "text": "на стерне вырастают ромашки, по одной на спорное слово",
+     "ref": "second-listener.html",
+     "code": "BedView.cs Daisy"
+    },
+    {
+     "id": "срывается",
+     "text": "человек выбрал слово: его ромашка улетает вверх и гаснет",
+     "ref": "second-listener.html",
+     "code": "BedView.cs Daisy"
+    },
+    {
+     "id": "уходит",
+     "text": "спорных слов не осталось: стерня гаснет",
+     "ref": "second-listener.html",
+     "code": "BedView.cs"
+    },
+    {
+     "id": "итог",
+     "text": "все буквы обычные; есть спорные слова – стоят стерня и ромашки, нет – грядки нет",
+     "ref": "second-listener.html",
+     "code": "BedView.cs"
+    }
+   ],
+   "transitions": [
+    {
+     "id": "PB-1",
+     "from": "растёт",
+     "to": "ждёт",
+     "cause": {
+      "kind": "W",
+      "event": "utterance, checking = true",
+      "text": "фраза закончена, её слушает вторая модель"
+     },
+     "time": "phrase-grow",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-2",
+     "from": "ждёт",
+     "to": "работает.косит",
+     "cause": {
+      "kind": "W",
+      "event": "utterance, checking = false",
+      "text": "вторая модель закончила; на короткой грядке пробежка короче, до 0,35 с"
+     },
+     "time": "phrase-run",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-3",
+     "from": "работает.косит",
+     "to": "работает.цветёт",
+     "cause": {
+      "kind": "H",
+      "event": "садовник добежал",
+      "text": "есть спорные слова"
+     },
+     "time": "phrase-daisy",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-4",
+     "from": "работает.косит",
+     "to": "уходит",
+     "cause": {
+      "kind": "H",
+      "event": "садовник добежал",
+      "text": "спорных слов нет"
+     },
+     "time": "phrase-fade",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-5",
+     "from": "работает.цветёт",
+     "to": "итог",
+     "cause": {
+      "kind": "H",
+      "event": "ромашки выросли",
+      "text": "ромашки стоят, пока слово не выбрано"
+     },
+     "time": "none",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-6",
+     "from": "итог",
+     "to": "срывается",
+     "cause": {
+      "kind": "U",
+      "event": "выбран вариант",
+      "text": "щелчок по ромашке или подчёркнутому слову, потом выбор в меню"
+     },
+     "time": "phrase-pick",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-7",
+     "from": "срывается",
+     "to": "уходит",
+     "cause": {
+      "kind": "H",
+      "event": "ромашка улетела",
+      "text": "сорвана последняя"
+     },
+     "time": "phrase-fade",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-8",
+     "from": "срывается",
+     "to": "итог",
+     "cause": {
+      "kind": "H",
+      "event": "ромашка улетела",
+      "text": "остались другие спорные слова"
+     },
+     "time": "none",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-9",
+     "from": "уходит",
+     "to": "итог",
+     "cause": {
+      "kind": "H",
+      "event": "стерня погасла",
+      "text": "грядки больше нет"
+     },
+     "time": "none",
+     "off": "итог",
+     "status": "есть"
+    },
+    {
+     "id": "PB-10",
+     "from": "работает.косит",
+     "to": "итог",
+     "cause": {
+      "kind": "S",
+      "event": "началась пробежка у другой реплики",
+      "text": "садовник отстал от разговора: эта реплика сразу становится готовой"
+     },
+     "time": "none",
+     "off": "итог",
+     "status": "есть"
+    }
+   ],
+   "part": "phrase"
   }
  ],
  "invariants": [
@@ -4690,6 +4875,30 @@ window.MOTION = {
     "HB"
    ],
    "part": "window"
+  },
+  {
+   "id": "И-PB1",
+   "text": "Буквы реплики не становятся обычными раньше, чем вторая модель закончила. Без второй модели они обычные сразу.",
+   "heroes": [
+    "PB"
+   ],
+   "part": "phrase"
+  },
+  {
+   "id": "И-PB2",
+   "text": "Одновременно бежит один садовник: новая пробежка сразу заканчивает прежнюю.",
+   "heroes": [
+    "PB"
+   ],
+   "part": "phrase"
+  },
+  {
+   "id": "И-PB3",
+   "text": "Грядка не меняет размеров реплики: строки не прыгают.",
+   "heroes": [
+    "PB"
+   ],
+   "part": "phrase"
   }
  ],
  "timings": [
@@ -5329,6 +5538,48 @@ window.MOTION = {
    "where": "без движения",
    "question": null,
    "part": "window"
+  },
+  {
+   "id": "phrase-grow",
+   "s": 0.3,
+   "where": "PhraseBed.cs",
+   "question": null,
+   "part": "phrase"
+  },
+  {
+   "id": "phrase-run",
+   "s": 1,
+   "where": "PhraseBed.cs: самая длинная грядка",
+   "question": null,
+   "part": "phrase"
+  },
+  {
+   "id": "phrase-run-short",
+   "s": 0.35,
+   "where": "PhraseBed.cs: самая короткая грядка",
+   "question": null,
+   "part": "phrase"
+  },
+  {
+   "id": "phrase-daisy",
+   "s": 0.45,
+   "where": "BedView.cs",
+   "question": null,
+   "part": "phrase"
+  },
+  {
+   "id": "phrase-pick",
+   "s": 0.5,
+   "where": "BedView.cs",
+   "question": null,
+   "part": "phrase"
+  },
+  {
+   "id": "phrase-fade",
+   "s": 0.6,
+   "where": "BedView.cs",
+   "question": null,
+   "part": "phrase"
   }
  ],
  "decisions": [

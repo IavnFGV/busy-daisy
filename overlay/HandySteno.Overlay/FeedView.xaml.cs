@@ -48,6 +48,7 @@ public partial class FeedView : UserControl
     internal void Use(CallClient value, Action<Func<Task>> command, Listening sound)
     {
         (client, run, listening) = (value, command, sound);
+        WatchBeds(); // Before the list: a row is drawn after its bed is known.
         FeedList.ItemsSource = client.Feed;
         client.FeedChanging += () => ((App)Application.Current).Guard(RememberPosition);
         listening.Changed += () => { Mark(); DrawButtons(); };
@@ -80,6 +81,7 @@ public partial class FeedView : UserControl
         MicDraft.Text = client.MicDraft;
         Show(SystemDraft, client.SystemDraft != "");
         Show(MicDraft, client.MicDraft != "");
+        DrawGrass();
         Show(EmptyText, client.Feed.Count == 0 && !loading);
         EmptyText.Text = client.Phase == Phase.Done ? Speech.Text("common.there-is-no-speech") : Speech.Text("feed.listening-the-text-appears");
         // A ready record without speech says so in the empty conversation.
