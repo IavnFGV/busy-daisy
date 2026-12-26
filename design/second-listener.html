@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ромашка — вторая модель проверяет фразу (#275)</title>
+<link rel="stylesheet" href="overlay.css">
+<style>
+body{margin:0;background:light-dark(#e9eaec,#141312);color:var(--ink);font:15px/1.45 var(--ui)}
+main{display:flex;flex-wrap:wrap;gap:28px;justify-content:center;align-items:flex-start;max-width:980px;margin:auto;padding:24px 16px}
+.ov{height:640px}.feed{position:relative}
+.side{width:360px;max-width:100%}.side h1{margin:0 0 6px;font-size:20px}.side p{margin:0 0 14px;color:var(--muted)}
+.steps{list-style:none;margin:0 0 16px;padding:0}.steps li{padding:9px 12px;border-radius:9px;color:var(--muted)}.steps li.on{background:var(--tint);color:var(--ink)}.steps b{display:block}
+.bar button{min-height:36px;padding:0 12px;font:inherit;color:inherit;background:none;border:0;border-radius:9px;cursor:pointer}.bar button:hover{background:var(--line)}
+input[type=range]{width:100%;accent-color:var(--accent)}
+.msg{transition:opacity .2s}.msg[data-s="0"]{display:none}
+.sign{width:22px;height:22px;display:block}.msg.me{position:relative}.msg.me .sign{position:absolute;left:-30px;top:9px}
+.msg p span{transition:color .35s,opacity .45s}
+.msg[data-s="1"] p{color:var(--muted)}
+/* A thin even line, unlike the wavy one of a spelling mistake. */
+.doubt{cursor:pointer;background:linear-gradient(var(--accent),var(--accent)) 0 100%/0 2px no-repeat;transition:background-size .5s;border-radius:2px}
+.msg[data-s="4"] .doubt{background-size:100% 2px}.msg[data-s="4"] .doubt:hover{background-color:var(--tint)}
+/* The found words open their own place, the lines below move once and smoothly. */
+.found{opacity:0;display:none}.msg.has .found{display:inline;animation:show .6s both}@keyframes show{from{opacity:0;background:var(--tint)}to{opacity:1}}
+.swap{display:grid}.swap>*{grid-area:1/1}.msg .swap .a{transition:opacity .25s}.msg .swap .b{opacity:0;transition:opacity .35s .25s}.msg[data-s="4"] .swap .a{opacity:0}.msg[data-s="4"] .swap .b{opacity:1}
+.ov-menu{position:absolute;width:290px}.ov-menu small{margin-left:auto;color:var(--muted);font-size:13px}
+@media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
+</style>
+</head>
+<body>
+<main>
+ <section class="ov" data-state="live" data-tab="feed" aria-label="Окно звонка">
+  <header class="ov-head"><i class="rec"></i><span class="clock">12:04</span><span class="last"></span><button class="stop">Остановить</button></header>
+  <div class="ov-body"><div class="feed" id="feed">
+   <article class="msg" style="--c:var(--s2)"><div class="who"><span class="name">Anna</span>12:04<canvas class="sign"></canvas></div><p>We can ship it on <span class="doubt" data-other="Tuesday" data-now="Thursday">Thursday</span>, but the plan needs one more review.</p></article>
+   <article class="msg me" style="--c:var(--s0)"><div class="who"><canvas class="sign"></canvas></div><p>Хорошо, тогда я сегодня напишу всем остальным. <span class="found">Let me check the calendar first. </span>Созвонимся в среду утром.</p></article>
+   <article class="msg" style="--c:var(--s3)"><div class="who"><span class="name">Олена</span>12:05<canvas class="sign"></canvas></div><p class="swap"><span class="a">Добре, я подывлюсь звит и напышу вам завтра.</span><span class="b">Добре, я подивлюся звіт і напишу вам завтра.</span></p></article>
+  </div></div>
+ </section>
+ <section class="side">
+  <h1>Фразу проверяет вторая модель</h1>
+  <p>Разговор выдуманный. Щёлкните по подчёркнутому слову.</p>
+  <ul class="steps" id="steps">
+   <li><b>Говорят</b>Серый черновик, как сейчас.</li>
+   <li><b>Фраза закончена</b>Обычный текст первой модели. Можно читать.</li>
+   <li><b>Проверяется</b>Крутится маленькая ромашка. Найденные слова проявляются на своём месте.</li>
+   <li><b>Проверено</b>Ромашка уходит, спорное слово подчёркнуто. Украинская фраза заменена.</li>
+  </ul>
+  <input type="range" id="at" min="0" max="13" step=".01" value="0" aria-label="Время макета">
+  <div class="bar"><button id="play">Пауза</button><button id="again">Сначала</button><button id="slow" aria-pressed="false">Вдвое медленнее</button><button id="theme">Тема</button></div>
+ </section>
+</main>
+<script>
+const ask=new URLSearchParams(location.search),$=id=>document.getElementById(id),TAU=2*Math.PI,END=13,msgs=[...document.querySelectorAll('.msg')];
+if(ask.get('theme'))document.documentElement.dataset.theme=ask.get('theme');
+let t=+ask.get('t')||0,playing=!ask.has('t'),speed=1,last=performance.now(),menu;
+// Draft, ready, checking, checked: seconds of every phrase. The check is shown longer here than it takes (about 0.1 s).
+const PLAN=[[.4,2.2,2.5,3.9],[4.2,6,6.3,7.9],[8.2,10,10.3,11.7]];
+const ease=p=>p*p*(3-2*p),clamp=x=>Math.max(0,Math.min(1,x));
+function sign(canvas,seen,time,colour){const r=devicePixelRatio||1,w=22;canvas.width=canvas.height=w*r;const g=canvas.getContext('2d');if(seen<=0)return;
+ g.scale(r,r);g.translate(w/2,w/2);g.rotate(time*1.6);g.lineCap='round';g.strokeStyle=colour;
+ // 24 rays of the program's sign: three crests; they grow from the centre and go back into it.
+ for(let n=0;n<24;n++){const a=TAU*n/24,p=ease(clamp(seen*1.6-.6*n/24)),crest=Math.pow(.5+.5*Math.cos(3*a),1.3),o=9.5*p,i=9.5*(1-(.15+.19*crest))*p;if(p<=.02)continue;
+  g.globalAlpha=p;g.lineWidth=1.5;g.beginPath();g.moveTo(Math.sin(a)*i,-Math.cos(a)*i);g.lineTo(Math.sin(a)*o,-Math.cos(a)*o);g.stroke()}}
+function draw(){let step=-1;msgs.forEach((m,k)=>{const p=PLAN[k],s=p.filter(x=>t>=x).length;if(m.dataset.s!=s)m.dataset.s=s;m.classList.toggle('has',k===1&&t>=p[2]+.8);if(s)step=s-1;
+  sign(m.querySelector('.sign'),Math.min(clamp((t-p[2])/.4),1-clamp((t-p[3])/.4)),t,probe())});
+ [...$('steps').children].forEach((li,n)=>li.classList.toggle('on',n===step));$('at').value=t}
+function probe(){const b=document.body;b.style.outlineColor='var(--accent)';return getComputedStyle(b).outlineColor}
+function frame(now){if(playing){t+=(now-last)/1000*speed;if(t>=END){t=END;playing=false;$('play').textContent='Пустить'}}last=now;draw();requestAnimationFrame(frame)}
+$('play').onclick=()=>{if(t>=END)t=0;playing=!playing;$('play').textContent=playing?'Пауза':'Пустить'};
+$('again').onclick=()=>{t=0;playing=true;$('play').textContent='Пауза';close()};
+$('slow').onclick=e=>{speed=speed===1?.5:1;e.target.setAttribute('aria-pressed',speed!==1);e.target.textContent=speed===1?'Вдвое медленнее':'Обычная скорость'};
+$('theme').onclick=()=>{const d=document.documentElement,dark=d.dataset.theme?d.dataset.theme==='dark':matchMedia('(prefers-color-scheme:dark)').matches;d.dataset.theme=dark?'light':'dark'};
+$('at').oninput=e=>{t=+e.target.value;playing=false;$('play').textContent='Пустить'};
+function close(){menu?.remove();menu=null}
+function open(word){close();const f=$('feed'),b=word.getBoundingClientRect(),o=f.getBoundingClientRect();menu=document.createElement('div');menu.className='ov-menu';
+ const add=(label,note,act)=>{const x=document.createElement('button');x.textContent=label;if(note){const s=document.createElement('small');s.textContent=note;x.append(s)}x.onclick=()=>{act?.();close()};menu.append(x)};
+ add(word.dataset.now,'как сейчас',()=>word.textContent=word.dataset.now);add(word.dataset.other,'вторая модель',()=>word.textContent=word.dataset.other);add('Вписать своё…');add('Послушать это место');
+ menu.style.left=Math.min(b.left-o.left,f.clientWidth-300)+'px';menu.style.top=b.bottom-o.top+f.scrollTop+6+'px';f.append(menu);menu.firstChild.focus()}
+document.querySelector('.doubt').onclick=e=>{if(msgs[0].dataset.s==='4'){e.stopPropagation();open(e.target)}};
+document.addEventListener('click',e=>{if(menu&&!menu.contains(e.target))close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});
+if(ask.has('menu')){draw();open(document.querySelector('.doubt'))}
+requestAnimationFrame(frame);
+</script>
+</body>
+</html>
