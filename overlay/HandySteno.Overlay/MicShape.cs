@@ -1,3 +1,4 @@
+using HandySteno.Motion;
 using System.Numerics;
 
 namespace HandySteno.Overlay;
@@ -8,7 +9,7 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed record MicShape(Vector2 Center, double Angle, double Half, bool Cut)
 {
-    public const double Seconds = 0.9;
+    public static readonly double Seconds = MotionTimings.Seconds("mic");
     private const double TailPlace = 15.0 / 24, Order = 0.35, Flight = 0.55;
 
     public static readonly MicShape[] Large = Build(48), Small = Build(24);

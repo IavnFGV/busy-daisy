@@ -1,9 +1,11 @@
+using HandySteno.Motion;
+
 namespace HandySteno.Overlay;
 
 /// <summary>Shape math for a ring that lost its sound: every ray shrinks to a dot and dims, the tail stays.</summary>
 internal static class SilenceDots
 {
-    public const double Seconds = 0.6;
+    public static readonly double Seconds = MotionTimings.Seconds("dots");
     public const double DotOpacity = 0.45;
 
     /// <summary>Progress towards the dots (1) or back to the ring (0), eased, starting from where it was.</summary>

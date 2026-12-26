@@ -13,7 +13,7 @@ internal sealed class DesktopFlight : Window
 {
     private const int NoActivate = 0x08000000, Transparent = 0x20, ToolWindow = 0x80;
     private const int ExtendedStyle = -20, NoFocus = 0x0010;
-    private const double PlaySeconds = .42, GatherSeconds = .45;
+    private static readonly double PlaySeconds = Timings.Get("flight").Seconds, GatherSeconds = Timings.Get("gather").Seconds;
     private readonly Canvas canvas = new();
     private bool displayChanged;
 

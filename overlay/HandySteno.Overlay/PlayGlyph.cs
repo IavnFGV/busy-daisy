@@ -9,7 +9,7 @@ namespace HandySteno.Overlay;
 /// </summary>
 internal sealed class PlayGlyph : FrameworkElement
 {
-    private const double Seconds = .35;
+    private static readonly double Seconds = MotionTimings.Seconds("glyph");
     private static readonly RayStroke[] Fan = Enumerable.Range(0, 6)
         .Select(i => new RayStroke(13.5 + 3.45 * i, 22, Math.PI / 2, 10.5 - 1.85 * i, 2.45)).ToArray();
     private static readonly RayStroke[] Bars = Enumerable.Range(0, 6)

@@ -3,12 +3,13 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using BusyGarden.Wpf;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
 
 /// <summary>The people of the shown recording, beside it: whose voice it is, their name, one person or two.</summary>
-public partial class SpeakersWindow : Window
+public partial class SpeakersWindow : BusyGardenWindow
 {
     private readonly CallClient client;
     private readonly Listening listening;
@@ -22,8 +23,6 @@ public partial class SpeakersWindow : Window
     {
         InitializeComponent();
         (this.client, this.listening, this.run, call) = (client, listening, run, client.Id);
-        Header.MouseLeftButtonDown += (_, e) => { if (e.ButtonState == MouseButtonState.Pressed) DragMove(); };
-        PreviewKeyDown += (_, e) => { if (e.Key == Key.Escape) { e.Handled = true; Close(); } };
         this.FollowLanguage(Draw);
         Draw();
     }
@@ -74,6 +73,8 @@ public partial class SpeakersWindow : Window
         rows.Clear();
         if (lines.Count == 0) People.Children.Add(Small(Speech.Text("speakers.nobody-has-been-heard-yet"), new(0, 8, 0, 12)));
         foreach (var line in lines) People.Children.Add(Row(line, lines, editable));
+        // The header has a line of its own.
+        if (lines.Count > 0) ((Border)People.Children[0]).BorderThickness = new(0);
     }
 
     private Border Row(SpeakerLine line, IReadOnlyList<SpeakerLine> lines, bool editable)
@@ -159,5 +160,4 @@ public partial class SpeakersWindow : Window
     private void Undo(object sender, RoutedEventArgs e) => run(client.UndoAsync);
     private void Again(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.FindSpeakersAsync(id)); }
     private void Stop(object sender, RoutedEventArgs e) { if (call is { } id) run(() => client.PauseFileAsync(id)); }
-    private void Dismiss(object sender, RoutedEventArgs e) => Close();
 }
