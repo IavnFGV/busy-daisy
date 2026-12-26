@@ -21,7 +21,7 @@ input[type=range]{width:100%;accent-color:var(--accent)}
 .doubt{cursor:pointer;background:linear-gradient(var(--accent),var(--accent)) 0 100%/0 2px no-repeat;transition:background-size .5s;border-radius:2px}
 .msg[data-s="4"] .doubt{background-size:100% 2px}.msg[data-s="4"] .doubt:hover{background-color:var(--tint)}
 /* The found words open their own place, the lines below move once and smoothly. */
-.found{opacity:0;display:none}.msg.has .found{display:inline;animation:show .6s both}@keyframes show{from{opacity:0;background:var(--tint)}to{opacity:1}}
+.found{display:none}.msg.has .found{display:inline;animation:show .6s both}@keyframes show{from{opacity:0;background:var(--tint)}to{opacity:1}}
 .swap{display:grid}.swap>*{grid-area:1/1}.msg .swap .a{transition:opacity .25s}.msg .swap .b{opacity:0;transition:opacity .35s .25s}.msg[data-s="4"] .swap .a{opacity:0}.msg[data-s="4"] .swap .b{opacity:1}
 .ov-menu{position:absolute;width:290px}.ov-menu small{margin-left:auto;color:var(--muted);font-size:13px}
 @media(prefers-reduced-motion:reduce){*{transition:none!important;animation:none!important}}
@@ -42,8 +42,8 @@ input[type=range]{width:100%;accent-color:var(--accent)}
   <p>Разговор выдуманный. Щёлкните по подчёркнутому слову.</p>
   <ul class="steps" id="steps">
    <li><b>Говорят</b>Серый черновик, как сейчас.</li>
-   <li><b>Фраза закончена</b>Обычный текст первой модели. Можно читать.</li>
-   <li><b>Проверяется</b>Крутится маленькая ромашка. Найденные слова проявляются на своём месте.</li>
+   <li><b>Фраза закончена</b>Обычный текст первой модели, можно читать. Слова, которых не было в черновике, проявляются.</li>
+   <li><b>Проверяется</b>Рядом крутится маленькая ромашка. Текст не меняется.</li>
    <li><b>Проверено</b>Ромашка уходит, спорное слово подчёркнуто. Украинская фраза заменена.</li>
   </ul>
   <input type="range" id="at" min="0" max="13" step=".01" value="0" aria-label="Время макета">
@@ -62,7 +62,7 @@ function sign(canvas,seen,time,colour){const r=devicePixelRatio||1,w=22;canvas.w
  // 24 rays of the program's sign: three crests; they grow from the centre and go back into it.
  for(let n=0;n<24;n++){const a=TAU*n/24,p=ease(clamp(seen*1.6-.6*n/24)),crest=Math.pow(.5+.5*Math.cos(3*a),1.3),o=9.5*p,i=9.5*(1-(.15+.19*crest))*p;if(p<=.02)continue;
   g.globalAlpha=p;g.lineWidth=1.5;g.beginPath();g.moveTo(Math.sin(a)*i,-Math.cos(a)*i);g.lineTo(Math.sin(a)*o,-Math.cos(a)*o);g.stroke()}}
-function draw(){let step=-1;msgs.forEach((m,k)=>{const p=PLAN[k],s=p.filter(x=>t>=x).length;if(m.dataset.s!=s)m.dataset.s=s;m.classList.toggle('has',k===1&&t>=p[2]+.8);if(s)step=s-1;
+function draw(){let step=-1;msgs.forEach((m,k)=>{const p=PLAN[k],s=p.filter(x=>t>=x).length;if(m.dataset.s!=s)m.dataset.s=s;m.classList.toggle('has',k===1&&t>=p[1]);if(s)step=s-1;
   sign(m.querySelector('.sign'),Math.min(clamp((t-p[2])/.4),1-clamp((t-p[3])/.4)),t,probe())});
  [...$('steps').children].forEach((li,n)=>li.classList.toggle('on',n===step));$('at').value=t}
 function probe(){const b=document.body;b.style.outlineColor='var(--accent)';return getComputedStyle(b).outlineColor}

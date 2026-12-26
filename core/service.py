@@ -58,6 +58,7 @@ class CommandError(Exception):
 def wire_part(row):
     shown = shown_text(row)
     return dict(offset=row.get('word_offset', 0), start=row['start'], end=row['end'], text=shown, doubts=marks(row, shown),
+                checking=row.get('checking', False),
                 heard=row['text'] if is_fixed(row) else None,
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
                 reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),

@@ -582,6 +582,7 @@ class Session:
         self.duration = duration
         self.models = models
         self.second = None
+        self.checking = set()  # Utterances the second model has not heard yet.
         self.events = SimpleQueue()
         self.audio = BoundedAudio()
         self.jobs = Jobs()
@@ -913,7 +914,7 @@ class Session:
             raise
         for key, parts in updates.items():
             self.remember_part_ends(key, parts)
-            self.events.put(('speaker_update', (key, parts)))
+            self.tell('speaker_update', key, parts)
         self.manual_revisions += 1
         return updates
 
@@ -1243,13 +1244,16 @@ class Session:
                     if track == 'system':
                         self.labels[key] = [initial]
                         initial = {**initial, 'word_offset': 0}
+                    check = self.second is not None and not self.second.failed and spoken[track] and final['words']
+                    if check:
+                        self.checking.add(key)
                     self.emit_utterance('final', key, [initial])
                     if use_diarization:
                         if self.label_ready(final):
                             self.revise(final, measured=True)
                         else:
                             self.pending_labels[key] = final
-                if self.second is not None and spoken[track] and final['words']:
+                if check:
                     self.second.put(key, spoken[track])
                 spoken[track] = []
                 previous[track] = []
@@ -1264,10 +1268,14 @@ class Session:
     def start_second(self):
         """Another model checks the words of the first one, when there is one and the memory allows it."""
         if settings := second_settings(self.settings):
-            self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare)
+            self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare,
+                                         self.stop_checking)
 
     def compare(self, key, heard):
         with self.lock:
+            if self.text_finalized:
+                return
+            self.checking.discard(key)
             row = next(row for row in reversed(self.results) if row['utterance_id'] == key)
             touched = key in self.assignments or key in self.pins or key in self.fixes
             if ukrainian([word.text for word in heard]) and not touched:
@@ -1275,10 +1283,17 @@ class Session:
             else:
                 found = variants([word['text'] for word in row['words']], [word.text for word in heard])
                 if not found:
+                    self.tell('speaker_update', key, self.shown_parts(key))
                     return
                 for index, other in found.items():  # The parts of the phrase share these words.
                     row['words'][index]['other'] = list(other)
             self.emit_utterance('speaker_update', key, self.shown_parts(key))
+
+    def stop_checking(self):
+        with self.lock:
+            left, self.checking = self.checking, set()
+            for key in left:
+                self.tell('speaker_update', key, self.shown_parts(key))
 
     def replace_words(self, row, heard):
         key = row['utterance_id']
@@ -1316,6 +1331,11 @@ class Session:
             self.failure(say('core.session.journal-not-saved'), error, 'journal_error')
         if parts[0]['track'] == 'system':
             self.remember_part_ends(key, parts)
+        self.tell(kind, key, parts)
+
+    def tell(self, kind, key, parts):
+        if key in self.checking:
+            parts = [{**part, 'checking': True} for part in parts]
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
 
     def failure(self, message, error, kind='error'):
@@ -1443,6 +1463,7 @@ class Session:
                         break
         if self.second is not None:
             self.second.finish(MODEL_IDLE_S)
+            self.stop_checking()
         if self.jobs.waits:
             self.max_backlog = max(self.max_backlog, max(self.jobs.waits))
         with self.lock:

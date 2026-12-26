@@ -134,6 +134,8 @@ class SessionTests(unittest.TestCase):
     def call(self, first, second, memory=8e9, track='mic'):
         """A short call where one model writes and another one checks. The saved rows and the events."""
         def model(said):
+            if said is None:
+                raise OSError('no file')
             return SimpleNamespace(device='CPU', decode=lambda sound, origin: [
                 Word(word, origin + n * RATE // 10, origin + (n + 1) * RATE // 10) for n, word in enumerate(said.split())])
 
@@ -156,6 +158,18 @@ class SessionTests(unittest.TestCase):
             self.assertEqual([word.get('other') for word in row['words']], [None, [1, 'warning']])
             kinds = [kind for kind, _ in events]
             self.assertLess(kinds.index('final'), kinds.index('speaker_update'))
+            self.assertEqual(self.checking(events), [True, False])
+            self.assertNotIn('checking', row)
+
+    def checking(self, events):
+        return [part.get('checking', False) for kind, item in events if kind in ('final', 'speaker_update')
+                for part in ([item] if kind == 'final' else item[1])]
+
+    def test_the_check_ends_without_variants_and_with_a_broken_model(self):
+        for second in ('пришёл ворнинг', None):
+            (row,), events = self.call('пришёл ворнинг', second)
+            self.assertEqual(row['text'], 'пришёл ворнинг')
+            self.assertFalse(self.checking(events)[-1])
 
     def test_a_ukrainian_phrase_comes_from_the_second_model(self):
         for track in ('mic', 'system'):

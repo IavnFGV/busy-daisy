@@ -96,8 +96,8 @@ def marks(row, shown):
 class SecondListener:
     """Its own thread: the first text never waits for it. Any trouble leaves the call with one model."""
 
-    def __init__(self, load, done):
-        self.load, self.done = load, done
+    def __init__(self, load, done, stopped=lambda: None):
+        self.load, self.done, self.stopped = load, done, stopped
         self.phrases = SimpleQueue()
         self.beats = 0
         self.failed = False
@@ -121,10 +121,13 @@ class SecondListener:
                     heard, _ = hear_holes(model.decode, piece, model.decode(piece.samples, piece.origin))
                     words = stitch(words, heard, piece.seam)
                     self.progress()
+                if self.failed:
+                    return
                 self.done(key, words)
         except Exception as error:
             self.failed = True
             log.warning('The second model has stopped: %s', type(error).__name__)
+            self.stopped()
 
     def finish(self, idle, poll=0.25):
         """Hears what is left. A silent model is left behind."""
