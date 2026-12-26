@@ -18,6 +18,11 @@ LEFT = 12_800
 RIGHT = 3_840
 DRAFT_EVERY = 25_600
 DRAFT_WINDOW = 64_000
+# A word is heard a little before its start and for a while after it: the models give no exact ends.
+BEFORE_WORD = 4_800
+AFTER_WORD = 9_600
+HOLE = 11_200  # Speech without words shorter than this is a breath or a long vowel.
+HOLE_PAUSE = 8_000  # A longer silence divides two holes.
 
 
 @dataclass(frozen=True)
@@ -36,6 +41,7 @@ class Piece:
     speech_end: int
     seam: int | None
     confirmed_at: float | None = None
+    speech: tuple = ()  # Spans of the sound where the detector heard speech.
 
 
 def overlapping(a, b):
@@ -79,6 +85,43 @@ def stitch(left, right, seam, *, edge_slack=0):
     return sorted((word for word in left + right if word is not None), key=lambda word: word.start)
 
 
+def holes(piece, words):
+    """Spans of a piece where somebody speaks and the model has left no word."""
+    result, start, last, heard = [], None, None, 0
+    covered = sorted((word.start - BEFORE_WORD, word.start + AFTER_WORD) for word in words)
+    for begin, end in piece.speech:
+        free = [(begin, end)]
+        for a, b in covered:
+            free = [part for lo, hi in free for part in ((lo, min(hi, a)), (max(lo, b), hi)) if part[0] < part[1]]
+        for lo, hi in free:
+            if start is not None and lo - last > HOLE_PAUSE:
+                if heard >= HOLE:
+                    result.append((start, last))
+                start = None
+            if start is None:
+                start, heard = lo, 0
+            last = hi
+            heard += hi - lo
+    if start is not None and heard >= HOLE:
+        result.append((start, last))
+    return result
+
+
+def hear_holes(decode, piece, words):
+    """The words with what a second hearing gives, and how many holes are still silent. When the language changes inside
+    a piece, a model may skip a whole phrase; alone the same phrase is heard well. The words already there stay."""
+    if not words:  # The same sound again gives the same nothing.
+        return words, 0
+    end, added, silent = piece.origin + len(piece.samples), [], 0
+    for start, stop in holes(piece, words):
+        lo, hi = max(piece.origin, start - PAD), min(end, stop + PAD)
+        more = [word for word in decode(piece.samples[lo - piece.origin:hi - piece.origin], lo)
+                if start - PAD <= word.start < stop + PAD]
+        added += more
+        silent += not more
+    return (sorted([*words, *added], key=lambda word: word.start) if added else words), silent
+
+
 class Segmenter:
     def __init__(self, vad, emit, probabilities=None, final_clock=None):
         self.emit = emit
@@ -90,6 +133,7 @@ class Segmenter:
         self.speech_start = self.low = None
         self.origin = self.last_draft = 0
         self.seam = None
+        self.speech = []
 
     def push(self, samples, final=False):
         self.audio = np.concatenate((self.audio, samples))
@@ -120,6 +164,7 @@ class Segmenter:
         self.audio = np.empty(0, dtype=np.int16)
         self.offset = self.edge = self.base = self.origin = self.last_draft = end
         self.speech_start = self.low = self.seam = None
+        self.speech = []
 
     def slice(self, begin, end):
         return self.audio[begin - self.offset:end - self.offset]
@@ -133,6 +178,11 @@ class Segmenter:
             self.low = None
         if self.speech_start is None:
             return
+        if prob >= 0.5:
+            if self.speech and self.speech[-1][1] == stamp:
+                self.speech[-1] = (self.speech[-1][0], end)
+            else:
+                self.speech.append((stamp, end))
         if prob < 0.35 and self.low is None:
             self.low = stamp
         if self.low is not None and end - self.low >= PAUSE:
@@ -151,7 +201,10 @@ class Segmenter:
     def send(self, kind, end, speech_end, confirmed_at=None):
         origin = max(self.origin, end - DRAFT_WINDOW) if kind == 'draft' else self.origin
         self.emit(Piece(kind, origin, self.slice(origin, end).copy(),
-                        self.speech_start, speech_end, self.seam, confirmed_at))
+                        self.speech_start, speech_end, self.seam, confirmed_at, self.spoken(origin, end)))
+
+    def spoken(self, origin, end):
+        return tuple((max(origin, a), min(end, b)) for a, b in self.speech if a < end and b > origin)
 
     def candidate(self):
         if self.low is None or self.low - self.speech_start < MIN_SPEECH:
@@ -160,10 +213,11 @@ class Segmenter:
         if end > self.offset + len(self.audio) or end > self.origin + LIMIT:
             return None
         return Piece('final', self.origin, self.slice(self.origin, end).copy(),
-                     self.speech_start, self.low, self.seam)
+                     self.speech_start, self.low, self.seam, speech=self.spoken(self.origin, end))
 
     def finish(self, speech_end, available):
         if speech_end - self.speech_start >= MIN_SPEECH:
             confirmed_at = self.final_clock() if self.final_clock is not None else None
             self.send('final', min(available, speech_end + PAD, self.origin + LIMIT), speech_end, confirmed_at)
         self.speech_start = self.low = self.seam = None
+        self.speech = []
