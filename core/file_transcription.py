@@ -5,6 +5,7 @@ from collections import Counter, deque
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 import json
+import logging
 import os
 from pathlib import Path
 import queue
@@ -20,7 +21,7 @@ from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
 from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, load_recognizer
-from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, stitch
+from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, hear_holes, stitch
 from session import load_utterances, recording_lock, seconds, text, write_transcript
 from text_versions import FRESH, write_json
 from words import choose, say
@@ -28,7 +29,8 @@ from words import choose, say
 
 DATABASE = 'file-import.sqlite3'
 REVISE_EVERY_S = 1.0
-SEGMENT_STATE = ('offset', 'edge', 'speech_start', 'low', 'origin', 'last_draft', 'seam')
+log = logging.getLogger(__name__)
+SEGMENT_STATE = ('offset', 'edge', 'speech_start', 'low', 'origin', 'last_draft', 'seam', 'speech')
 CHECKPOINT = 2 * RATE
 VOICES_REPORT_S = 1
 GAP_PADS_S = (1.0, 0.3, 2.0)  # Other sound around a gap often lets the same model hear it.
@@ -122,6 +124,12 @@ class Pieces:
                 current = self.model.decode(piece.samples, piece.origin)
             except Exception as error:
                 raise MediaError('processing', say('core.file.part-failed')) from error
+        silent = 0
+        try:
+            current, silent = hear_holes(self.model.decode, piece, current)
+        except Exception as error:  # The first hearing is already here and must not be lost.
+            log.warning('Second hearing failed: %s', type(error).__name__)
+            silent = 1
         empty = int(not current and (piece.seam is None or piece.speech_end > piece.seam))
         combined = stitch(self.committed + self.pending, current, piece.seam, edge_slack=SHIFT)
         if self.committed:
@@ -144,7 +152,7 @@ class Pieces:
                 speech_start=start / RATE, speech_end=end / RATE,
                 text=text(combined), words=[seconds(word) for word in combined], delay_s=0,
                 status='ok' if combined else 'unrecognized', failed_chunks=0, empty_chunks=empty,
-                incomplete=bool(empty),
+                incomplete=bool(empty or silent),
             )))
 
 
@@ -169,6 +177,7 @@ class Listener(Segmenter):
         super().__init__(vad, self.prepare)
         for key in SEGMENT_STATE:
             setattr(self, key, getattr(segment, key))
+        self.speech = list(segment.speech)
         self.detect, self.probabilities = self.probabilities, self.remember
         self.encode = encode
         self.heard, self.encoded = [], []

@@ -18,7 +18,7 @@ import numpy as np
 
 from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, PCM, WaveOutput, WasapiInput, capture, prepare_com
 from recognition import Parakeet
-from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, stitch
+from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, hear_holes, holes, stitch
 from session import EarlyCancelled, Jobs, ModelStalled, Session, uncovered
 from settings import Recordings, load_settings
 
@@ -836,6 +836,61 @@ class EncoderTests(unittest.TestCase):
                     for model in dynamic:
                         model.reshape.assert_not_called()
 
+
+
+class SecondHearingTests(unittest.TestCase):
+    def piece(self, *speech, kind='final', origin=0, seconds=12):
+        return Piece(kind, origin, np.ones(seconds * RATE, np.int16), origin, origin + seconds * RATE, None,
+                     speech=tuple((origin + round(a * RATE), origin + round(b * RATE)) for a, b in speech))
+
+    def words(self, *starts, text='да'):
+        return [Word(text, round(start * RATE), None) for start in starts]
+
+    def test_speech_without_words_is_a_hole(self):
+        piece = self.piece((0, 10))
+        self.assertEqual(holes(piece, self.words(0, .8, 1.6, 2.4)), [(3 * RATE, 10 * RATE)])
+        self.assertEqual(holes(piece, self.words(*np.arange(0, 10, .8))), [])
+
+    def test_silence_and_a_breath_are_not_holes(self):
+        self.assertEqual(holes(self.piece((0, 1)), self.words(0, .4)), [])
+        self.assertEqual(holes(self.piece((0, 1), (5, 5.6)), self.words(0, .4)), [])
+        self.assertEqual(len(holes(self.piece((0, 1), (3, 4), (6, 7)), self.words(0, .4))), 2)
+        self.assertEqual(len(holes(self.piece((0, 1), (3, 3.5), (3.7, 4.2)), self.words(0, .4))), 1)
+
+    def test_a_number_takes_long_to_say(self):
+        piece = self.piece((0, 3))
+        self.assertEqual(holes(piece, self.words(0, text='1889')), [])
+        self.assertEqual(len(holes(piece, self.words(0, text='году'))), 1)
+
+    def test_only_the_hole_is_heard_again_and_the_words_stay(self):
+        first, asked = self.words(5, 5.8, 6.6, 7.4), []
+
+        def decode(sound, origin):
+            asked.append((origin / RATE, len(sound) / RATE))
+            return self.words(9.0, 9.6, 14, text='yes')
+
+        got, silent = hear_holes(decode, self.piece((0, 7), origin=5 * RATE), first)
+        self.assertEqual(silent, 0)
+        self.assertEqual([(word.text, word.start / RATE) for word in got],
+                         [('да', 5), ('да', 5.8), ('да', 6.6), ('да', 7.4), ('yes', 9.0), ('yes', 9.6)])
+        self.assertEqual(asked, [(7.8, 4.4)])
+
+    def test_a_silent_hole_is_counted_and_an_empty_piece_is_not_heard_twice(self):
+        first = self.words(0)
+        self.assertEqual(hear_holes(lambda sound, origin: [], self.piece((0, 9)), first), (first, 1))
+        self.assertEqual(hear_holes(lambda sound, origin: self.words(4, text='э'), self.piece((0, 9)), first), (first, 1))
+        self.assertEqual(hear_holes(lambda sound, origin: self.fail('again'), self.piece((0, 9)), []), ([], 0))
+
+    def test_the_segmenter_tells_where_it_heard_speech(self):
+        pieces = []
+        segment = Segmenter(TestVAD(), pieces.append)
+        sound = np.concatenate([np.zeros(RATE), np.ones(2 * RATE), np.zeros(RATE // 5), np.ones(RATE), np.zeros(2 * RATE),
+                                np.ones(RATE), np.zeros(RATE)]).astype(np.int16)
+        for at in range(0, len(sound), 4000):
+            segment.push(sound[at:at + 4000])
+        segment.push(sound[:0], final=True)
+        spans = [[(round(a / RATE, 1), round(b / RATE, 1)) for a, b in piece.speech] for piece in pieces if piece.kind == 'final']
+        self.assertEqual(spans, [[(1.0, 3.0), (3.2, 4.2)], [(6.2, 7.2)]])
 
 
 class GigaAMTests(unittest.TestCase):

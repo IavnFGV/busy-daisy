@@ -24,7 +24,7 @@ from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
 from recognition import GigaVAD, Recognizer, load_recognizer
-from segment import OVERLAP, RATE, Piece, Segmenter, stitch
+from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
 from words import joined, say
 
 
@@ -1100,6 +1100,7 @@ class Session:
         preview = {track: [] for track in TRACKS}
         failed = dict.fromkeys(TRACKS, 0)
         empty = dict.fromkeys(TRACKS, 0)
+        silent = dict.fromkeys(TRACKS, 0)
         pending = deque()
         while True:
             if pending:
@@ -1177,6 +1178,9 @@ class Session:
                         if model is not None and piece.kind != 'unavailable':
                             self.failure(say('core.session.track-transcribing-failed', track=shown(track)), error)
                     current = []
+            if current and piece.kind in ('split', 'final'):
+                current, missed, model = self.hear_again(model, calls, piece, current)
+                silent[track] += missed
             recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
@@ -1205,7 +1209,7 @@ class Session:
                     combined = preview[track]
                 row_failed = 0 if gap else failed[track]
                 row_empty = 0 if gap else empty[track]
-                row_incomplete = True if gap else bool(using_preview or failed[track] or empty[track])
+                row_incomplete = True if gap else bool(using_preview or failed[track] or empty[track] or silent[track])
                 final = dict(track=track, start=(combined[0].start if combined else speech_start) / RATE,
                              end=(combined[-1].end / RATE if combined and combined[-1].end is not None else None),
                              speech_start=speech_start / RATE, speech_end=piece.speech_end / RATE,
@@ -1245,8 +1249,21 @@ class Session:
                 bounds[track] = None
                 failed[track] = 0
                 empty[track] = 0
+                silent[track] = 0
             if owns_job:
                 self.jobs.done()
+
+    def hear_again(self, model, calls, piece, words):
+        """The words, the holes that stay silent and the model. A failure here keeps what is already heard."""
+        kwargs = {'progress': calls.progress} if isinstance(model, Recognizer) else {}
+        try:
+            return *hear_holes(lambda sound, origin: calls.call(model.decode, sound, origin, **kwargs), piece, words), model
+        except ModelStalled:
+            self.events.put(('error', say('core.session.model-silent')))
+            return words, 1, None
+        except Exception as error:
+            log.warning('Second hearing failed: %s', type(error).__name__)
+            return words, 1, model
 
     def remember_part_ends(self, key, parts):
         # An offset alone cannot distinguish a displayed part from a newer, longer one.
