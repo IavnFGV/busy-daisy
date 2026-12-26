@@ -938,11 +938,15 @@ class GigaAMTests(unittest.TestCase):
         with workspace_temp() as folder:
             program, personal = folder / 'settings.json', folder / 'personal.json'
             program.write_text(json.dumps(dict(models='models', recordings='recordings')), encoding='utf-8')
-            personal.write_text(json.dumps(dict(speech_model='gigaam')), encoding='utf-8')
-            self.assertEqual(load_settings(program, personal)['speech_model'], 'parakeet')
+            settings = load_settings(program, personal)
+            self.assertEqual((settings['speech_model'], settings['second_model']), ('parakeet', None))
             (folder / 'models' / 'gigaam-text').mkdir(parents=True)
             (folder / 'models' / 'gigaam-text' / 'ready').touch()
-            self.assertEqual(load_settings(program, personal)['speech_model'], 'gigaam')
+            settings = load_settings(program, personal)
+            self.assertEqual((settings['speech_model'], settings['second_model']), ('gigaam', 'parakeet'))
+            personal.write_text(json.dumps(dict(speech_model='parakeet')), encoding='utf-8')
+            settings = load_settings(program, personal)
+            self.assertEqual((settings['speech_model'], settings['second_model']), ('parakeet', None))
 
 
 if __name__ == '__main__':

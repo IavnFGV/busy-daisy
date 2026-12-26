@@ -32,9 +32,11 @@ def load_settings(path, personal=None):
     # The model that tells the speakers apart is prepared only on request.
     if settings['diarization_models'] and not (settings['diarization_models'] / 'community1.json').exists():
         settings['diarization_models'] = None
-    # The second speech model is chosen by a person and prepared then; without its files the first one works.
-    if settings.get('speech_model') != 'gigaam' or not (settings['gigaam_text_assets'] / 'ready').exists():
+    # GigaAM writes unless a person has chosen other languages. Without its files Parakeet works alone.
+    if settings.get('speech_model') == 'parakeet' or not (settings['gigaam_text_assets'] / 'ready').exists():
         settings['speech_model'] = 'parakeet'
+    else:
+        settings['speech_model'] = 'gigaam'
     # It checks the words of the first one and knows the languages that one does not.
     settings['second_model'] = 'parakeet' if settings['speech_model'] == 'gigaam' else None
     return settings
@@ -67,10 +69,10 @@ class Recordings:
 
     @property
     def speech_model(self):
-        return 'gigaam' if self.changes().get('speech_model') == 'gigaam' else 'parakeet'
+        return 'parakeet' if self.changes().get('speech_model') == 'parakeet' else 'gigaam'
 
     def choose_model(self, name):
-        self.save('speech_model', None if name == 'parakeet' else name)
+        self.save('speech_model', None if name == 'gigaam' else name)
 
     def choose(self, folder):
         """None returns to the folder next to the program. Recordings made before stay where they are."""

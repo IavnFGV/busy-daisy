@@ -51,7 +51,7 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 
 ## Install
 1. Download the installer `…-setup.exe` from the [releases page](https://github.com/IavnFGV/busy-daisy/releases) and run it. Administrator rights are not needed. The file is not signed, so Windows may warn you: “More info”, then “Run anyway”.
-2. Start the program and press “Download”. It loads the models once, 2.6 GB. You can pause or close the window, and the download goes on from the same place. After that recognition needs no internet.
+2. Start the program and press “Download”. It loads the models once, 3.1 GB. You can pause or close the window, and the download goes on from the same place. After that recognition needs no internet.
 3. To tell speakers apart, open Settings → “Speakers”. The model is free, but its authors ask you to sign in to Hugging Face and accept the terms.
 4. If people in your calls speak only Russian and English, choose that in Settings → “Recording”. The program downloads 0.5 GB more and makes fewer mistakes in words. English text gets fewer periods and commas. This model does not know Ukrainian or other languages, keep the first option for them.
 

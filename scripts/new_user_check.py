@@ -63,8 +63,9 @@ def main(folder):
     downloads = [message for message in second if message.get('step') == 'download']
     check(downloads and downloads[0]['done'] >= kept, 'the second start continues from the same place')
     check(second[-1].get('ok') is True, f'the models are downloaded, compressed and run: {second[-1]}')
-    check(state(environment)['models'], 'the program is ready to work')
-    check(not list(models.rglob('*.part')) and not list(models.glob('parakeet/encoder-model*')), 'nothing extra is left on the disk')
+    after = state(environment)
+    check(after['models'] and after['gigaam'], 'the program is ready to work, both speech models')
+    check(not list(models.rglob('*.part')) and not list(models.glob('parakeet/encoder-model*')) and not (models / 'gigaam-source').exists(), 'nothing extra is left on the disk')
     check(prepare(environment) == [dict(ok=True, error=None)], 'the next start downloads nothing')
 
 
