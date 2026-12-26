@@ -83,6 +83,42 @@ class ArchiveTests(unittest.TestCase):
             self.refuse('bad_text', 'fix_text', **place, text=text)
         self.refuse('bad_arguments', 'export_text', call=call, kind='pdf')
 
+    def doubts(self):
+        return [(row['id'], doubt, part) for row in self.mirror.state['session']['utterances'].values()
+                for part in row['parts'] for doubt in part['doubts']]
+
+    def test_a_doubtful_word_is_settled_during_the_call_and_later(self):
+        self.service.start(mic='1', system='2')
+        self.assertTrue(self.mirror.wait(lambda m: m.state['session'] and self.doubts()))
+        self.assertTrue(self.session['second_model'])
+        key, doubt, part = self.doubts()[0]
+        place = dict(utterance=key, word=doubt['word'])
+        self.assertTrue(self.service.command('settle_doubt', dict(place, other=True)))
+        self.assertTrue(self.mirror.wait(lambda m: key not in [item[0] for item in self.doubts()]))
+        shown = self.mirror.state['session']['utterances'][key]['parts'][0]
+        self.assertIn(doubt['text'], shown['text'])
+        self.assertEqual(shown['heard'], part['text'])
+        self.assertFalse(self.service.command('settle_doubt', dict(place, other=True)))
+        self.refuse('bad_arguments', 'settle_doubt', utterance=key, word=0, other='да')
+
+    def test_a_confirmed_word_is_not_doubtful_any_more(self):
+        call = self.call(minutes=False)
+        self.service.leave()
+        self.service.open_call(call)
+        key, doubt, part = self.doubts()[0]
+        self.assertTrue(self.service.command('settle_doubt', dict(utterance=key, word=doubt['word'], other=False)))
+        for _ in range(2):  # Now, and opened from the disk.
+            self.assertNotIn(key, [item[0] for item in self.doubts()])
+            shown = self.mirror.state['session']['utterances'][key]['parts'][0]
+            self.assertEqual((shown['text'], shown['heard']), (part['text'], None))
+            self.service.leave()
+            self.service.open_call(call)
+        self.assertTrue(self.service.command('fix_text', dict(utterance=key, offset=part['offset'], text=part['text'] + ' И ещё.')))
+        self.assertNotIn(key, [item[0] for item in self.doubts()])
+        self.assertTrue(self.service.command('undo_speaker', {}))
+        self.assertTrue(self.service.command('fix_text', dict(utterance=key, offset=part['offset'], text=None)))
+        self.assertIn(key, [item[0] for item in self.doubts()])
+
     def test_words_wait_for_the_end_of_the_call(self):
         self.service.start(mic='1', system='2')
         self.assertTrue(self.mirror.wait(lambda m: len(m.state['session']['utterances']) > 1))

@@ -2,6 +2,7 @@
 
 import re
 import time
+from types import SimpleNamespace
 import wave
 
 import numpy as np
@@ -29,6 +30,9 @@ LINES = (
     (3, 'И про интернет, пожалуйста: в прошлый раз его не было полдня.'),
     (2, 'Тогда каталоги печатаем двести штук, как в том году?'),
 )
+
+# What the second invented model heard in some lines instead of a word.
+HEARD = {0: ('Стенд', 'Тент'), 3: ('каталоги.', 'аналоги.'), 6: ('розеток', 'резеток'), 10: ('двести', 'триста')}
 
 # What an invented model finds in each line.
 FOUND = {
@@ -215,6 +219,7 @@ class DemoSession(Session):
     def run(self):
         self.load()
         self.events.put(('models', True))
+        self.events.put(('second_model', True))
         missing_from = missing_to = None
         for index, (speaker, phrase) in enumerate(LINES):
             if self.demo_errors and index == 1:
@@ -237,7 +242,10 @@ class DemoSession(Session):
                     break
             self.speaking = None
             self.say(speaker, phrase, track, begin)
-            if self.pause(0.8):
+            stopped = self.pause(0.15)
+            word, other = HEARD.get(index, (None, None))
+            self.compare(len(self.results) - 1, [SimpleNamespace(text=other if said == word else said) for said in words])
+            if stopped or self.pause(0.65):
                 break
         while not self.pause(1):
             pass
@@ -290,6 +298,7 @@ class DemoSession(Session):
             first = default_speaker(row, track == 'system')
             if track == 'system':
                 self.labels[key] = [first]
+            self.checking.add(key)
             self.emit_utterance('final', key, [first])
             if track == 'system':
                 self.timeline.extend([Span(round(begin * RATE), round(end * RATE), speaker, 0.8)])

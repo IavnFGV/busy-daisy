@@ -33,6 +33,11 @@ class VariantTests(unittest.TestCase):
         self.check('we are happy', 'ви а хэппи', {})
         self.check('а раз два три четыре пять б', 'а совсем другие слова тут стоят б', {})
 
+    def test_the_punctuation_stays_with_the_first_model(self):
+        self.check('Нажми реквест, потом', 'Нажми Request. потом', {1: (1, 'Request,')})
+        self.check('всё. ворнинг тут', 'всё. Warning тут', {1: (1, 'warning')})
+        self.check('Ворнинг тут', 'warning тут', {0: (1, 'Warning')})
+
     def test_looks_are_not_a_variant(self):
         self.check("Да, ещё 2 don't.", 'да еще two dont', {})
         self.check('code review', 'codereview', {})
@@ -55,12 +60,12 @@ class MarkTests(unittest.TestCase):
 
     def test_place_in_the_shown_text(self):
         row = self.row('наш', dict(text='код', other=[2, 'code review']), 'ревью', 'готов')
-        self.assertEqual(marks(row, shown_text(row)), [dict(at=4, length=9, text='code review')])
+        self.assertEqual(marks(row, shown_text(row)), [dict(at=4, length=9, text='code review', word=1, start=None)])
 
     def test_a_corrected_word_is_not_doubtful_and_the_next_one_moves(self):
         row = self.row(dict(text='ворнинг', other=[1, 'warning']), dict(text='ту', other=[1, 'тут']))
         fixed, = applied([row], {0: 'a warning'})
-        self.assertEqual(marks(fixed, shown_text(fixed)), [dict(at=10, length=2, text='тут')])
+        self.assertEqual(marks(fixed, shown_text(fixed)), [dict(at=10, length=2, text='тут', word=1, start=None)])
 
     def test_a_variant_cut_by_another_speaker_is_not_shown(self):
         row = self.row('да', dict(text='код', other=[2, 'code review']))

@@ -57,8 +57,21 @@ def variants(words, other):
             if (not here or not there or here == there or any(letter.isdigit() for letter in here + there)
                     or latin(here) and not latin(there) or max(b - a, d - c) > LONGEST):
                 continue
-            result[a] = (b - a, ' '.join(other[c:d]))
+            starts = not c or other[c - 1][-1:] in '.!?…'
+            result[a] = (b - a, dressed(' '.join(words[a:b]), ' '.join(other[c:d]), starts))
     return result
+
+
+def dressed(mine, other, starts):
+    """The words of the second model with the punctuation of the first one, which is right more often (#270)."""
+    head, tail = re.match(r'[^\w]*', mine).group(), re.search(r'[^\w]*$', mine).group()
+    core = re.sub(r'^[^\w]+|[^\w]+$', '', other)
+    first = mine[len(head):len(head) + 1]
+    if first.isupper():
+        core = core[:1].upper() + core[1:]
+    elif starts:  # The capital letter only began a sentence of the second model.
+        core = core[:1].lower() + core[1:]
+    return head + core + tail
 
 
 def ukrainian(words):
@@ -76,7 +89,7 @@ def checked(row, other):
 
 
 def marks(row, shown):
-    """Where in the shown text of a part the doubtful words stand: [{at, length, text}]."""
+    """Where in the shown text of a part the doubtful words stand: [{at, length, text, word, start}]."""
     result, at, words = [], 0, row.get('words') or []
     if shown != ' '.join(filter(None, (word.get('fixed', word['text']) for word in words))):
         return result
@@ -87,7 +100,8 @@ def marks(row, shown):
             count, text = word['other']
             group = words[index:index + count]
             if len(group) == count and not any('fixed' in item for item in group):
-                result.append(dict(at=at, length=len(' '.join(item['text'] for item in group)), text=text))
+                result.append(dict(at=at, length=len(' '.join(item['text'] for item in group)), text=text,
+                                   word=row.get('word_offset', 0) + index, start=word.get('start')))
                 until = index + count
         at += len(said) + 1 if said else 0
     return result

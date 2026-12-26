@@ -986,11 +986,31 @@ class Session:
             else:
                 fresh = {} if text == part['text'] else {index: text}
             present = self.fixes.get(key, {})
-            wanted = {place: value for place, value in present.items() if not index <= place < end} | fresh
+            words = {offset + place: word['text'] for place, word in enumerate(part['words'])}
+            wanted = {place: value for place, value in present.items() if not index <= place < end
+                      or text is not None and value == words.get(place)} | fresh  # Confirmed words stay confirmed.
             if wanted == present:
                 return False
             before = self.speaker_state()
             self.fixes = {**self.fixes, key: wanted}
+            self.commit_speakers(before, {key: parts})
+            self.speaker_history.append((before, {}))
+            return True
+
+    def settle_doubt(self, key, index, other):
+        """A person has chosen between the two models: the words stay as they are, or the variant takes their place."""
+        with self.lock:
+            parts = self.shown_parts(key)
+            words = [word for part in parts for word in part['words']]
+            if not 0 <= index < len(words) or 'other' not in words[index] or key in self.checking:
+                return False
+            count, variant = words[index]['other']
+            group = words[index:index + count]
+            if len(group) < count or any('fixed' in word for word in group):
+                return False
+            fresh = {index + n: (variant if not n else '') if other else word['text'] for n, word in enumerate(group)}
+            before = self.speaker_state()
+            self.fixes = {**self.fixes, key: {**self.fixes.get(key, {}), **fresh}}
             self.commit_speakers(before, {key: parts})
             self.speaker_history.append((before, {}))
             return True
@@ -1270,6 +1290,7 @@ class Session:
         if settings := second_settings(self.settings):
             self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare,
                                          self.stop_checking)
+            self.events.put(('second_model', True))
 
     def compare(self, key, heard):
         with self.lock:
@@ -1292,6 +1313,7 @@ class Session:
     def stop_checking(self):
         with self.lock:
             left, self.checking = self.checking, set()
+            self.events.put(('second_model', False))
             for key in left:
                 self.tell('speaker_update', key, self.shown_parts(key))
 
