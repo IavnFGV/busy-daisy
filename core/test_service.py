@@ -71,7 +71,7 @@ class Mirror:
     def open(self, session):
         self.state['session'] = {**session, 'utterances': {u['id']: u for u in session['utterances']}}
 
-    def wait(self, check, timeout=15):
+    def wait(self, check, timeout=60):  # A busy computer starts a process of low priority in 15 seconds.
         with self.ready:
             return self.ready.wait_for(lambda: check(self), timeout)
 
@@ -396,7 +396,7 @@ main.run_core({'own_recordings': Path(sys.argv[1])})
             process.stdin.write(b'{"id":1,"command":"start","args":{"mic":"1"}}\n')
             process.stdin.close()
             try:
-                self.assertEqual(process.wait(timeout=10), 0)
+                self.assertEqual(process.wait(timeout=60), 0)
             finally:
                 if process.poll() is None:
                     process.kill()

@@ -22,7 +22,7 @@ from corrections import is_fixed, shown_text
 from export import KINDS, export
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
-from file_transcription import has_import
+from file_transcription import DATABASE, has_import
 from mic_check import MicCheck
 from minutes import Minutes, Rejected
 from minutes_keeper import Desk, Keeper
@@ -74,6 +74,12 @@ def whole(value):
 HINT = dict(mic='core.hint.mic', system='core.hint.system')
 HINT_AFTER = dict(mic=60, system=30)
 HINT_FOR = 60
+
+
+def stamp(path):
+    with suppress(OSError):
+        info = path.stat()
+        return info.st_mtime_ns, info.st_size
 
 
 class Hearing:
@@ -654,8 +660,9 @@ class CallService:
         with self.lock:
             # Reread the whole transcript only after the worker saved a new checkpoint.
             job = next((job for job in self.state['file_jobs'] if job['call'] == shown.folder.name), None)
-            seen = (shown.folder, job and (job['state'], job['stage'], job['processed_s']))
-            if job is not None and seen == getattr(self, 'refreshed', None):
+            # Nobody here works on a paused file, but another copy may: then only the time and size of the file are asked.
+            seen = (shown.folder, (job['state'], job['stage'], job['processed_s']) if job else stamp(shown.folder / DATABASE))
+            if seen == getattr(self, 'refreshed', None):
                 return
             self.refreshed = seen
         latest = PastSession(shown.folder)
