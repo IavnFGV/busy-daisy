@@ -1,4 +1,5 @@
-﻿using HandySteno.Motion;
+﻿using BusyGarden.Motion;
+using HandySteno.Motion;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;

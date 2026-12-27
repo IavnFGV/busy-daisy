@@ -5,6 +5,7 @@ using System.Windows.Automation.Peers;
 using System.Windows.Input;
 using System.Windows.Media;
 using HandySteno.Client;
+using BusyGarden.Motion;
 using HandySteno.Motion;
 
 namespace HandySteno.Overlay;
