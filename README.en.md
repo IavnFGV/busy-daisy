@@ -59,12 +59,12 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 4. If people in your calls speak another language than Russian, English or Ukrainian, for example German or Polish, choose “Other languages” in Settings → “Recording”.
 
 ## Update
-The program asks GitHub once a day whether there is a new version, and you can turn that off in Settings → “Update”. It downloads and installs only when you press the button, and a broken download can be continued. If a call, a transcription or minutes are in progress, the program asks to restart after they are finished. Versions before 0.8.0 are updated once with the installer from the releases page. While the new version is being installed, a daisy grows on the screen and shows the percents. If the installation fails, the previous version opens and offers to send a report. Recordings stay. When you remove the program, it asks only about the models.
+The program asks GitHub whether there is a new version once a day and when you open Settings → “Update”. The installed version and the new one stand there side by side. The daily check can be turned off. It downloads and installs only when you press the button, and a broken download can be continued. If a call, a transcription or minutes are in progress, the program asks to restart after they are finished. Versions before 0.8.0 are updated once with the installer from the releases page. While the new version is being installed, a daisy grows on the screen and shows the percents. If the installation fails, the previous version opens and offers to send a report. Recordings stay. When you remove the program, it asks only about the models.
 
 If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved.
 
 ## What goes to the network
-- GitHub: once a day a question about a new version; the installer when you press the button. Nothing about you or your recordings is sent.
+- GitHub: a question about a new version once a day and when you open “Update”; the installer when you press the button. Nothing about you or your recordings is sent.
 - Hugging Face, PyPI and PyTorch: the models and the tool that prepares them, when you press “Download”, turn on speakers or choose the other speech model.
 - The service you chose for minutes: the text of a recording, only if you allowed it for that recording.
 - The developer: your message, when you press “Send”. With the text and the screenshots go the versions of the program and Windows, a random number of this installation and the work log: when the program was started, what is chosen in it, what computer it is, what worked and what did not, and how fast the services answered. The log has no recordings, no text of calls, no names and no folders. You can look at all of it before sending.
