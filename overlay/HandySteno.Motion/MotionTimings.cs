@@ -48,7 +48,7 @@ public static class MotionTimings
             ["board"] = 0.25,
             ["grow"] = 0.4,
             ["emotion"] = 0.8,
-            ["settle"] = 0.3,
+            ["tile_settle"] = 0.3,
             ["replant_think"] = 0.6,
             ["sign_cut"] = 0.45,
             ["sign_grow"] = 0.45,

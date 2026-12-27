@@ -1,4 +1,5 @@
 ﻿using System.Text.Json;
+using BusyGarden.Motion;
 using HandySteno.Client;
 using HandySteno.Motion;
 using Xunit;
@@ -43,7 +44,7 @@ public sealed class GardenSceneTests
         stream.Send("queued");
         scene.Advance(10);
         Assert.Equal("В очереди вторая", scene.Message);
-        Assert.Equal(0, Hero(scene, "HM").PositionSeconds);
+        Assert.Equal(0, Hero(scene, "HM").Position);
         Assert.Equal(animate ? "дома.ждёт" : "итог", Home(scene));
         stream.Send("queued", place: 1);
         Assert.Equal("В очереди первая", scene.Message);
@@ -132,8 +133,8 @@ public sealed class GardenSceneTests
         scene.Advance(15);
         Assert.Equal("итог", Tractor(scene));
         Assert.Equal("итог", Home(scene));
-        Assert.Equal(100, Hero(scene, "TR").PositionSeconds);
-        Assert.Equal(0, Hero(scene, "HM").PositionSeconds);
+        Assert.Equal(100, Hero(scene, "TR").Position);
+        Assert.Equal(0, Hero(scene, "HM").Position);
     }
 
     [Fact]
@@ -150,12 +151,12 @@ public sealed class GardenSceneTests
             var tractor = Hero(scene, "TR");
             if (tractor.State == "работает.смотрит")
             {
-                Assert.True(tractor.PositionSeconds >= MotionTimings.Seconds("silence_look"));
+                Assert.True(tractor.Position >= MotionTimings.Seconds("silence_look"));
                 looked = true;
             }
             if (tractor.State == "работает.курит")
             {
-                Assert.True(tractor.PositionSeconds >= MotionTimings.Seconds("silence_smoke"));
+                Assert.True(tractor.Position >= MotionTimings.Seconds("silence_smoke"));
                 smoked = true;
             }
         }
@@ -175,12 +176,12 @@ public sealed class GardenSceneTests
         var stream = new Stream(scene);
         stream.Chunk(0, 500);
         scene.Advance(2.5);
-        var position = Hero(scene, "TR").PositionSeconds;
+        var position = Hero(scene, "TR").Position;
         stream.Send("failed", "error");
         Assert.Equal("итог", Tractor(scene));
         Assert.Equal("возвращается", Home(scene));
         scene.Advance(10);
-        Assert.Equal(position, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(position, Hero(scene, "TR").Position);
         Assert.Equal("итог", Home(scene));
         Assert.Equal("Громкость посчитать не удалось", scene.Message);
     }
@@ -192,16 +193,16 @@ public sealed class GardenSceneTests
         var stream = new Stream(scene);
         stream.Chunk(0, 500);
         scene.Advance(2.5);
-        var position = Hero(scene, "TR").PositionSeconds;
+        var position = Hero(scene, "TR").Position;
         stream.Send("skipped", "busy");
         scene.Advance(10);
         Assert.Equal("ждёт.звонка", Tractor(scene));
-        Assert.Equal(position, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(position, Hero(scene, "TR").Position);
         stream.Send("queued");
         stream.Send("working");
         stream.Chunk(500, 500);
         scene.Advance(12);
-        Assert.True(Hero(scene, "TR").PositionSeconds > position);
+        Assert.True(Hero(scene, "TR").Position > position);
         stream.Send("done");
         scene.Advance(30);
         Assert.Equal("итог", Home(scene));
@@ -217,9 +218,9 @@ public sealed class GardenSceneTests
         scene.Animate = false;
         Assert.Equal("итог", Tractor(scene));
         Assert.Equal("итог", Home(scene));
-        Assert.Equal(30, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(30, Hero(scene, "TR").Position);
         stream.Chunk(300, 200);
-        Assert.Equal(50, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(50, Hero(scene, "TR").Position);
         stream.Send("failed", "error");
         Assert.Equal("Громкость посчитать не удалось", scene.Message);
     }
@@ -232,12 +233,12 @@ public sealed class GardenSceneTests
         stream.Chunk(0, 100);
         stream.Chunk(200, 100);
         scene.Advance(100);
-        Assert.Equal(10, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(10, Hero(scene, "TR").Position);
         Assert.Equal("ждёт.данных", Tractor(scene));
         stream.Chunk(100, 100);
         stream.Chunk(300, 100);
         scene.Advance(200);
-        Assert.Equal(40, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(40, Hero(scene, "TR").Position);
         Assert.All(scene.Heroes, h => Assert.InRange(h.Progress, 0, 1));
     }
 
@@ -248,7 +249,7 @@ public sealed class GardenSceneTests
         var stream = new Stream(scene);
         stream.Chunk(0, 40, 0);
         scene.Advance(100);
-        Assert.Equal(4, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(4, Hero(scene, "TR").Position);
         Assert.Equal("ждёт.данных", Tractor(scene));
         stream.Chunk(40, 200, 0);
         scene.Advance(101);
@@ -277,7 +278,7 @@ public sealed class GardenSceneTests
         var scene = new GardenScene();
         scene.OpenReady(100, Enumerable.Repeat(.5, 1000).ToArray());
         Assert.Equal("итог", Tractor(scene));
-        Assert.Equal(100, Hero(scene, "TR").PositionSeconds);
+        Assert.Equal(100, Hero(scene, "TR").Position);
         scene.ToggleSpeakers();
         Assert.Equal("складывается", Home(scene));
         scene.Advance(MotionTimings.Seconds("fold") / 2);
@@ -372,11 +373,11 @@ public sealed class GardenSceneTests
         Assert.Equal(timings.OrderBy(t => t.Key), MotionTimings.Values.OrderBy(t => t.Key));
     }
 
-    /// <summary>A name in both tables means one time. "settle" is the exception: here a tile settles, there a lantern.</summary>
+    /// <summary>A name in both tables means one time: the engine of Busy Garden takes its own.</summary>
     [Fact]
     public void SharedNamesHaveTheTimeOfBusyGarden()
     {
-        var shared = MotionTimings.Values.Where(t => t.Key != "settle" && BusyGarden.Motion.Data.Timings.All.ContainsKey(t.Key)).ToArray();
+        var shared = MotionTimings.Values.Where(t => BusyGarden.Motion.Data.Timings.All.ContainsKey(t.Key)).ToArray();
         Assert.Contains(shared, t => t.Key == "card");
         Assert.All(shared, t => Assert.Equal(BusyGarden.Motion.Data.Timings.Get(t.Key).Seconds, t.Value));
     }
@@ -387,7 +388,7 @@ public sealed class GardenSceneTests
         var scene = new GardenScene { Animate = false };
         scene.OpenReady(10, new double[WorkJob.LoudnessLength]);
         Assert.All(scene.Heroes, hero => Assert.Equal("итог", hero.State));
-        Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").PositionSeconds);
+        Assert.Equal(10, scene.Heroes.Single(hero => hero.Code == "TR").Position);
     }
     private static void Speakers(GardenScene scene, string state, WorkSpeakerPiece[] added, WorkSpeakerPiece[]? revised = null, string? reason = null)
     {
@@ -404,7 +405,7 @@ public sealed class GardenSceneTests
         for (int i = 1; i <= 200; i++)
         {
             scene.Advance(i * .05);
-            Assert.True(Hero(scene, "GD").PositionSeconds <= Hero(scene, "TR").PositionSeconds);
+            Assert.True(Hero(scene, "GD").Position <= Hero(scene, "TR").Position);
         }
         Assert.Equal("ждёт", Hero(scene, "GD").State);
     }
@@ -423,7 +424,7 @@ public sealed class GardenSceneTests
             for (double time = arrival - .2; time < arrival; time += .05)
             {
                 scene.Advance(time);
-                Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+                Assert.InRange(Hero(scene, "GD").Position, 0, Hero(scene, "TR").Position);
             }
             scene.Advance(arrival);
             stream.Chunk(step * 100, 100);
@@ -432,9 +433,9 @@ public sealed class GardenSceneTests
 
         // He flies out of his own button later than the tractor: give him time to walk.
         scene.Advance(3.4);
-        Assert.True(Hero(scene, "GD").PositionSeconds >= 10);
+        Assert.True(Hero(scene, "GD").Position >= 10);
         Assert.True(scene.Signs.Count(sign => sign.Motion.State == "стоит.у_борозды") >= 2);
-        Assert.InRange(Hero(scene, "GD").PositionSeconds, 0, Hero(scene, "TR").PositionSeconds);
+        Assert.InRange(Hero(scene, "GD").Position, 0, Hero(scene, "TR").Position);
         Assert.NotEqual("итог", Tractor(scene));
     }
 

@@ -1835,7 +1835,7 @@ window.MOTION = {
       "event": "speakers.add пусто",
       "text": "дошёл до конца готовых кусков, следующих ещё нет"
      },
-     "time": "settle",
+     "time": "tile_settle",
      "off": "итог",
      "status": "garden-wpf"
     },
@@ -1848,7 +1848,7 @@ window.MOTION = {
       "event": "speakers.add",
       "text": "пришли новые куски"
      },
-     "time": "settle",
+     "time": "tile_settle",
      "off": "итог",
      "status": "garden-wpf"
     },
@@ -1861,7 +1861,7 @@ window.MOTION = {
       "event": "впереди тот, кто перед ним",
       "text": "дошёл до агронома (сейчас — до трактора) и не обгоняет его"
      },
-     "time": "settle",
+     "time": "tile_settle",
      "off": "итог",
      "status": "garden-wpf",
      "decision": "D-GD-2"
@@ -1875,7 +1875,7 @@ window.MOTION = {
       "event": "впереди ушли дальше",
       "text": "агроном (трактор) ушёл дальше этого куска"
      },
-     "time": "settle",
+     "time": "tile_settle",
      "off": "итог",
      "status": "garden-wpf"
     },
@@ -5254,7 +5254,7 @@ window.MOTION = {
    "part": "gardener"
   },
   {
-   "id": "settle",
+   "id": "tile_settle",
    "s": 0.3,
    "where": "plough.html:1122 (поворот лицом 0,3 с)",
    "question": null,

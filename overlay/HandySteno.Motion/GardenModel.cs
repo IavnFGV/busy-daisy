@@ -1,8 +1,6 @@
+using BusyGarden.Motion;
+
 namespace HandySteno.Motion;
-
-public sealed record MotionTransition(string Id, string From, string To, string Cause, string Event, string? Timing);
-
-public sealed record MotionHeroDefinition(string Code, IReadOnlyList<string> States, IReadOnlyList<MotionTransition> Transitions);
 
 public static class GardenModel
 {
@@ -65,10 +63,10 @@ public static class GardenModel
             new("GD-4", "летит", "превращается", "H", "прилетел", "gardener_morph"),
             new("GD-5", "работает.идёт", "работает.сажает", "W", "speakers.add", "plant"),
             new("GD-6", "работает.сажает", "работает.идёт", "H", "посадил", "emotion"),
-            new("GD-7", "работает.идёт", "работает.думает", "W", "speakers.add пусто", "settle"),
-            new("GD-8", "работает.думает", "работает.идёт", "W", "speakers.add", "settle"),
-            new("GD-9", "работает.идёт", "ждёт", "H", "впереди тот, кто перед ним", "settle"),
-            new("GD-10", "ждёт", "работает.идёт", "H", "впереди ушли дальше", "settle"),
+            new("GD-7", "работает.идёт", "работает.думает", "W", "speakers.add пусто", "tile_settle"),
+            new("GD-8", "работает.думает", "работает.идёт", "W", "speakers.add", "tile_settle"),
+            new("GD-9", "работает.идёт", "ждёт", "H", "впереди тот, кто перед ним", "tile_settle"),
+            new("GD-10", "ждёт", "работает.идёт", "H", "впереди ушли дальше", "tile_settle"),
             new("GD-11", "работает.идёт", "ждёт", "W", "speakers.skipped busy", null),
             new("GD-12", "ждёт", "работает.идёт", "W", "speakers.working", null),
             new("GD-13", "работает.идёт", "работает.пересаживает", "W", "speakers.done+revise", "replant_think"),

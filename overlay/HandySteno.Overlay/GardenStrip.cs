@@ -15,7 +15,7 @@ public sealed partial class GardenStrip : FrameworkElement
     private readonly Stopwatch clock = Stopwatch.StartNew();
     private HeroFrame GardenerFrame => scene.Gardener;
     private HeroFrame RibbonFrame => scene.Ribbon;
-    private double gardener => GardenerFrame.PositionSeconds;
+    private double gardener => GardenerFrame.Position;
     private bool ticking, started, ready, showSpeakers = true, stopped, noSpeech, subscribed;
     private bool busy => model.Busy;
     private bool failed => model.Failed;
@@ -24,7 +24,7 @@ public sealed partial class GardenStrip : FrameworkElement
     private int demoSequence;
     private HeroFrame TractorFrame => scene.Tractor;
     private HeroFrame HomeFrame => scene.Home;
-    private double Position => TractorFrame.PositionSeconds;
+    private double Position => TractorFrame.Position;
     private bool SceneMoving => scene.HeroesMoving
         || scene.GardenerMoving || TractorFrame.State.StartsWith("работает.") && Position < scene.ReadySeconds;
 
