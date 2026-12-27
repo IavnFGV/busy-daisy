@@ -492,6 +492,22 @@ transcribe(Path(sys.argv[1]), {}, models=lambda _: (Speech(), BreakOnSecondPiece
         self.assertTrue(self.events.state['session']['read_only'])
         self.assertTrue(service.command('pause_file', dict(call=folder.name)))
 
+    def test_open_paused_file_is_read_again_only_when_it_has_changed(self):
+        folder = self.make_import()
+        with self.assertRaises(Interrupted):
+            self.work(folder, Words(fail_at=2, interruption=Interrupted()))
+        service, jobs = self.manual_queue()
+        self.assertTrue(service.command('open_call', dict(call=folder.name)))
+        jobs.tick()
+        with patch('service.PastSession', wraps=PastSession) as read:
+            for _ in range(5):
+                jobs.tick()
+            read.assert_not_called()
+            os.utime(folder / DATABASE, (1, 1))  # Another copy of the program has worked on it.
+            jobs.tick()
+            jobs.tick()
+            read.assert_called_once()
+
     def test_subprocess_failure_is_reported_without_models(self):
         service = self.service()
         self.assertTrue(service.command('import_file', dict(path=str(self.path))))

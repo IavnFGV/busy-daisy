@@ -280,7 +280,7 @@ class MediaTests(unittest.TestCase):
         mirror = Mirror()
         service = CallService(Mock(), Mock(), mirror, recordings=Recordings(self.root, self.root / 'settings.json'))
         try:
-            self.assertTrue(mirror.wait(lambda m: m.call_updates, timeout=10))
+            self.assertTrue(mirror.wait(lambda m: m.call_updates))
             self.assertEqual(mirror.call_updates[-1]['call'], self.folder.name)
             self.assertTrue(mirror.call_updates[-1]['frames'])
             self.assertTrue(read_media(self.folder)['loudness'])
