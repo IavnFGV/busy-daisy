@@ -24,7 +24,7 @@ public sealed partial class GardenStrip
         if (Home == null) return;
         var next = GardenHomeMotion.At(HomeFrame);
         if (tripFrame.Place == GardenHomePlace.Home && next.Place != GardenHomePlace.Home)
-            gardenerTrip = scene.Trip && scene.Sweep.State == "скрыт" && GardenerHome?.Invoke() != null;
+            gardenerTrip = scene.Trip && scene.Ribbon.State == "скрыт" && GardenerHome?.Invoke() != null;
         tripFrame = next;
         GardenerHomeChanged?.Invoke(gardenerTrip && next.Place != GardenHomePlace.Home ? next : GardenHomeMotion.Gardener(GardenerFrame));
         if (gardenerTrip) next = default;

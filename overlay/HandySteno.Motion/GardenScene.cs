@@ -1,4 +1,5 @@
-﻿using HandySteno.Client;
+﻿using BusyGarden.Motion;
+using HandySteno.Client;
 
 namespace HandySteno.Motion;
 
@@ -7,7 +8,7 @@ public sealed class GardenScene
 {
     private readonly ButtonHomeMotion home = new();
     private GardenerMotion gardener;
-    private readonly HeroMotion tractor = new(GardenModel.TR, "нет");
+    private readonly BedHero tractor = new(GardenModel.TR, "нет");
     private readonly double?[] peaks = new double?[WorkJob.LoudnessLength];
     private readonly Dictionary<string, string> jobs = new();
     private string? call;
@@ -28,13 +29,11 @@ public sealed class GardenScene
     public void SignsMoved() => gardener.Choose();
 
     public IReadOnlyList<HeroFrame> Heroes => new[] { Home, Tractor, Gardener, Ribbon };
-    // Every call builds a new frame, and the ribbon one for each sign too: take it once for a picture.
+    // Every call builds a new frame, and Signs one for each sign: take them once for a picture.
     public HeroFrame Home => home.Frame(now);
     public HeroFrame Tractor => tractor.Frame(now);
     public HeroFrame Gardener => gardener.Frame;
     public HeroFrame Ribbon => gardener.Ribbon;
-    /// <summary>The ribbon without its signs: cheap enough for every frame.</summary>
-    public HeroFrame Sweep => gardener.Sweep;
     public bool HeroesMoving => home.Progress(now) < 1 || tractor.Progress(now) < 1 || gardener.HeroesMoving;
     public IReadOnlyList<SignFrame> Signs => gardener.Signs;
     public bool GardenerMoving => gardener.Moving;
@@ -322,7 +321,7 @@ public sealed class GardenScene
                 double minimum = tractor.Entered + MotionTimings.Seconds(tractor.State == "работает.смотрит" ? "look_min" : "smoke_min");
                 if (minimum > now) next = Math.Min(next, minimum);
             }
-            bool move = Working && home.State == "работает" && tractor.Complete(now) && !busy && !failed && tractor.Position < ReadySeconds;
+            bool move = Working && home.State == "работает" && tractor.Over(now) && !busy && !failed && tractor.Position < ReadySeconds;
             double speed = duration * NormalSpeed;
             if (ReadySeconds - tractor.Position > speed) speed *= MotionTimings.Seconds("tr_catchup");
             if (move && speed > 0)
@@ -357,7 +356,7 @@ public sealed class GardenScene
             readyDeparture = false;
             home.Return(7, now);
         }
-        if (tractor.State == "в конце" && tractor.Complete(now) && DownstreamFinished)
+        if (tractor.State == "в конце" && tractor.Over(now) && DownstreamFinished)
         {
             tractor.Take(15, now);
             if (home.State == "работает")
@@ -366,7 +365,7 @@ public sealed class GardenScene
                 else home.Return(7, now);
             }
         }
-        if (!Working || !tractor.Complete(now) || busy || failed || home.State != "работает") return;
+        if (!Working || !tractor.Over(now) || busy || failed || home.State != "работает") return;
         if (done && tractor.Position >= ReadySeconds && (received == peaks.Length || noSpeech))
         {
             if (noSpeech) tractor.Take(14, now);

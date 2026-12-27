@@ -426,7 +426,7 @@ public sealed partial class GardenStrip
         double Place(double fraction) => Map(fraction * model.Duration);
         int first = fish ? 0 : Math.Max(0, (int)(zoom.Start / model.Duration * bars));
         int last = fish ? bars - 1 : Math.Min(bars - 1, (int)(zoom.End / model.Duration * bars));
-        Dictionary<double, SignFrame>? signs = ReadyVoice == null ? RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS) : null;
+        Dictionary<double, SignFrame>? signs = ReadyVoice == null ? scene.Signs.ToDictionary(s => s.Piece.StartS) : null;
         for (int bar = first; bar <= last; bar++)
         {
             double room = Place((bar + 1.0) / bars) - Place((double)bar / bars);

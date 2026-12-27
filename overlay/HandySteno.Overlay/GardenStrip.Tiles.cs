@@ -105,7 +105,7 @@ public sealed partial class GardenStrip
         bool trip = tileStrip is { Trip: true };
         if (trip)
         {
-            var sweep = scene.Sweep;
+            var sweep = scene.Ribbon;
             tileStrip = tileStrip! with { Sweep = sweep.Progress, Speakers = sweep.State != "скрыт" };
         }
         foreach (var tile in tiles)

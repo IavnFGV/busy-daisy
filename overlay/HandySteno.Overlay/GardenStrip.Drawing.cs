@@ -1,4 +1,5 @@
-﻿using HandySteno.Motion;
+﻿using BusyGarden.Motion;
+using HandySteno.Motion;
 using System.Diagnostics;
 using System.Globalization;
 using System.Windows;
@@ -82,7 +83,7 @@ public sealed partial class GardenStrip
         if (!IsVisible || ActualWidth <= 0) return null;
         EnsureLayout();
         ReadTheme();
-        var signs = RibbonFrame.Signs.ToDictionary(s => s.Piece.StartS);
+        var signs = scene.Signs.ToDictionary(s => s.Piece.StartS);
         int bars = barPieces.Length;
         var tips = new double[bars];
         var colors = new Color[bars];
@@ -123,12 +124,12 @@ public sealed partial class GardenStrip
         double wave = pulling ? hm.Progress : returningHome ? 1 : 0;
         double pull = pulling ? Ease(hm.Progress) : returningHome ? 1 : 0;
         bool final = ready || !motion && !failed;
-        var ribbon = RibbonFrame;
+        var (ribbon, signs) = (RibbonFrame, scene.Signs);
         double sweep = ribbon.Progress;
         bool leaving = Home?.Invoke() != null && GardenHomeMotion.At(hm).Place == GardenHomePlace.Leaving;
         bool displaySpeakers = ribbon.State != "скрыт";
         var strip = new Strip(final, stopped, wave, sweep, displaySpeakers, final && scene.Trip,
-            model.Duration > 0 ? Position / model.Duration : 0, ribbon.Signs.ToDictionary(s => s.Piece.StartS));
+            model.Duration > 0 ? Position / model.Duration : 0, signs.ToDictionary(s => s.Piece.StartS));
         int bars = barPieces.Length;
         // The ribbon becomes the ground where the grass has risen, so no line crosses the grass.
         for (int i = 0; i < bars; i++)
@@ -140,7 +141,7 @@ public sealed partial class GardenStrip
         DrawGrass(dc, strip, 0, bars);
 
         // A sign that is being taken away has no place among the marks any more.
-        foreach (var gone in ribbon.Signs.Where(s => s is { Gone: true, Previous: not null } && s.Motion.State is ("стоит.на_ленте" or "уходит")))
+        foreach (var gone in signs.Where(s => s is { Gone: true, Previous: not null } && s.Motion.State is ("стоит.на_ленте" or "уходит")))
         {
             if (!displaySpeakers || marks.Any(m => m.Start == gone.Piece.StartS)) continue;
             var old = new GardenMark(0, 0, null, [gone.Previous!]).As(gone.Previous!);
@@ -170,7 +171,7 @@ public sealed partial class GardenStrip
                 double theta = (x - Left) / 8.5;
                 if (returning || merging)
                 {
-                    double tx = X(hm.PositionSeconds);
+                    double tx = X(hm.Position);
                     double fold = merging ? Ease(hm.Progress) : 0;
                     double gy = Mix(Ribbon, Ground, fold);
                     Tractor(dc, tx, gy, theta, -2.5, 1 - fold, true, true);

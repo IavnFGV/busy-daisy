@@ -1,4 +1,5 @@
-﻿using HandySteno.Client;
+﻿using BusyGarden.Motion;
+using HandySteno.Client;
 
 namespace HandySteno.Motion;
 
@@ -9,9 +10,9 @@ public sealed record SignFrame(WorkSpeakerPiece Piece, WorkSpeakerPiece? Previou
 /// <param name="choose">Starts of the pieces that get a sign, out of all pieces of the given duration. Null: every piece.</param>
 internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, double, IReadOnlySet<double>?> choose)
 {
-    private readonly HeroMotion gardener = new(GardenModel.GD, "дома");
-    private readonly HeroMotion ribbon = new(GardenModel.ZN, "итог");
-    private sealed record Sign(WorkSpeakerPiece Piece, HeroMotion Motion)
+    private readonly BedHero gardener = new(GardenModel.GD, "дома");
+    private readonly BedHero ribbon = new(GardenModel.ZN, "итог");
+    private sealed record Sign(WorkSpeakerPiece Piece, BedHero Motion)
     {
         public WorkSpeakerPiece? Previous { get; set; }
         public bool Fresh { get; set; }
@@ -27,11 +28,10 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     private double? activeReplant;
     private IReadOnlySet<double>? stops;
     public HeroFrame Frame => gardener.Frame(now);
-    public HeroFrame Sweep => ribbon.Frame(now);
-    public HeroFrame Ribbon => ribbon.Frame(now) with { Signs = Signs };
+    public HeroFrame Ribbon => ribbon.Frame(now);
     public bool HeroesMoving => gardener.Progress(now) < 1 || ribbon.Progress(now) < 1;
     public IReadOnlyList<SignFrame> Signs => signs.Values.Select(s => new SignFrame(s.Piece, s.Previous, s.Motion.Frame(now), s.Fresh, s.Gone)).ToArray();
-    public bool Moving => gardener.State.StartsWith("работает.") && gardener.State != "работает.думает" || !gardener.Complete(now) || !ribbon.Complete(now) || signs.Values.Any(s => !s.Motion.Complete(now));
+    public bool Moving => gardener.State.StartsWith("работает.") && gardener.State != "работает.думает" || !gardener.Over(now) || !ribbon.Over(now) || signs.Values.Any(s => !s.Motion.Over(now));
     public double NextEnd => signs.Values.Select(s => s.Motion.LastEnd).Append(gardener.LastEnd).Append(ribbon.LastEnd).Where(t => t > now).DefaultIfEmpty(double.PositiveInfinity).Min();
 
     public void OpenReady(IEnumerable<WorkSpeakerPiece> pieces, double length)
@@ -47,7 +47,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     private void Add(WorkSpeakerPiece piece)
     {
         if (signs.ContainsKey(piece.StartS)) return;
-        var motion = new HeroMotion(GardenModel.ZN, "нет") { Position = piece.StartS };
+        var motion = new BedHero(GardenModel.ZN, "нет") { Position = piece.StartS };
         signs.Add(piece.StartS, new Sign(piece, motion));
     }
 
@@ -144,7 +144,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
     }
 
     public bool Visible => visible;
-    public bool SweepDone(double time) => ribbon.Complete(time);
+    public bool SweepDone(double time) => ribbon.Over(time);
 
     public void Toggle(bool show, bool animate)
     {
@@ -202,7 +202,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
         foreach (var sign in signs.Values)
         {
             var m = sign.Motion;
-            if (!m.Complete(now)) continue;
+            if (!m.Over(now)) continue;
             if (m.State == "растёт")
             {
                 if (m.TransitionId == "ZN-6") { m.Reconcile("итог", now); sign.Done(); }
@@ -226,7 +226,7 @@ internal sealed class GardenerMotion(Func<IReadOnlyList<WorkSpeakerPiece>, doubl
                 sign.Motion.Take(3, now);
         }
         // Walking continues while the last planting emotion is held.
-        if (gardener.State != "работает.идёт" && !gardener.Complete(now)) return;
+        if (gardener.State != "работает.идёт" && !gardener.Over(now)) return;
         switch (gardener.State)
         {
             case "превращается": gardener.Take(3, now); return;
