@@ -75,14 +75,21 @@ internal static class Native
         var ours = !window.IsVisible && !Cloaked(window) && Cloak(window, true);
         window.Show();
         if (!ours) return;
-        // Drawing is one thing and Windows having the picture is another: a busy computer needs a frame or two more.
-        var frames = 0;
+        // Drawing is one thing and Windows having the picture is another: it may drop a frame of a cloaked window. With the animation off
+        // nothing would draw a second one, and the window would stay empty. So every frame is a whole new picture, also just after the reveal.
+        var (all, frames) = ((UIElement)window.Content, 0);
         CompositionTarget.Rendering += Seen;
         void Seen(object? sender, EventArgs e)
         {
-            if (++frames < 4) return;
+            frames++;
+            if (frames == 6) Cloak(window, false);
+            if (frames < 10)
+            {
+                all.Opacity = frames % 2 == 1 ? .999 : 1;
+                return;
+            }
             CompositionTarget.Rendering -= Seen;
-            Cloak(window, false);
+            all.Opacity = 1;
         }
     }
 
