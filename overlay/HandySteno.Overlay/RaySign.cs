@@ -144,7 +144,7 @@ public sealed class RaySign : FrameworkElement
 
     protected override void OnRender(DrawingContext context)
     {
-        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / RaySignShape.Reach;
+        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / RecordRays.Reach;
         if (radius <= 0) return;
         var colors = Palette();
         var now = Now;

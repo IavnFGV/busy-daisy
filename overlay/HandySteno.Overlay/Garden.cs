@@ -1,4 +1,4 @@
-// What this program takes from Busy Garden by name. Not the whole namespaces: both have a RaySignShape and a Colors.
+// What this program takes from Busy Garden by name. Not the whole namespaces: both have a Colors. The rays are in Rays.cs.
 global using ContextMenus = BusyGarden.Wpf.ContextMenus;
 global using FlowerSign = BusyGarden.Wpf.FlowerSign;
 global using MenuIconView = BusyGarden.Wpf.MenuIconView;

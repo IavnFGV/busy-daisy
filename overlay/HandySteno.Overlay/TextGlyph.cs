@@ -93,10 +93,10 @@ internal sealed class TextGlyph : FrameworkElement
             for (var i = 0; i < Rays.Length; i++) WhoGlyph.Draw(context, center, WhoGlyph.Scaled(writing > 0 ? Write(i, writing) : Rays[i], Figure), Own(i));
             return;
         }
-        var ring = RaySignShape.Ring(RaySignShape.LogoBars);
+        var ring = RecordRays.Ring(RecordRays.LogoBars);
         foreach (var (ray, petal) in Pairs)
             WhoGlyph.Draw(context, center, RaySignShape.Blend(WhoGlyph.Scaled(Rays[ray], Figure), WhoGlyph.Scaled(ring[petal], Ring), p),
-                WhoGlyph.Between(Own(ray), petal == RaySignShape.LogoBars || petal < shown * RaySignShape.LogoBars ? accent : rest, p));
+                WhoGlyph.Between(Own(ray), petal == RecordRays.LogoBars || petal < shown * RecordRays.LogoBars ? accent : rest, p));
     }
 
     private static RayStroke Write(int ray, double t)
@@ -153,8 +153,8 @@ internal sealed class TextGlyph : FrameworkElement
 
     private static (int, int)[] Pair()
     {
-        const int count = RaySignShape.LogoBars;
-        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X, -ray.Y) - RaySignShape.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
+        const int count = RecordRays.LogoBars;
+        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X, -ray.Y) - RecordRays.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
         var sorted = Enumerable.Range(0, Rays.Length - 1).OrderBy(i => FromTail(Rays[i])).ToArray();
         return [.. sorted.Select((ray, i) => (ray, i * count / sorted.Length)), (Rays.Length - 1, count)];
     }

@@ -64,7 +64,7 @@ public sealed record RaySignState
     public RaySignForm Form { get; init; }
 
     /// <summary>Rays besides the tail: 24 in the logo, 48 while a file is recognised in a list, 72 when it is opened.</summary>
-    public int Count { get; init; } = RaySignShape.LogoBars;
+    public int Count { get; init; } = RecordRays.LogoBars;
 
     /// <summary>Share of the work done, from 0 to 1. Null: nothing is being done. For a flower: how much of the reply is heard.</summary>
     public double? Progress { get; init; }
@@ -222,15 +222,15 @@ internal sealed class RaySignMotion
             ? RaySignShape.Smooth((now - knownAt - Known - GatherWait) / GatherTime) : 0;
         var strokes = state.Form switch
         {
-            RaySignForm.Ring => RaySignShape.Ring(count, gather),
-            RaySignForm.Flower => RaySignShape.Flower(count, state.Bloom, shown),
-            _ => RaySignShape.Icon(state.Form, count, state.Parts),
+            RaySignForm.Ring => RecordRays.Ring(count, gather),
+            RaySignForm.Flower => RecordRays.Flower(count, state.Bloom, shown),
+            _ => RecordRays.Icon(state.Form, count, state.Parts),
         };
         var rays = new SignRay[strokes.Length];
         for (var i = 0; i < strokes.Length; i++)
         {
             var tail = i == count;
-            var u = tail ? .6 : RaySignShape.Place(count, i);
+            var u = tail ? .6 : RecordRays.Place(count, i);
             var stroke = strokes[i];
             RayColor color;
             switch (state.Form)
@@ -248,12 +248,12 @@ internal sealed class RaySignMotion
                         };
                         break;
                     }
-                    var own = palette.Work(RaySignShape.RingAngle(count, i)).Mix(palette.Speaker(state.SpeakerAt(u)), known);
+                    var own = palette.Work(RecordRays.RingAngle(count, i)).Mix(palette.Speaker(state.SpeakerAt(u)), known);
                     var at = shown * count - i;
                     var lit = state.Failed ? 0 : tail ? (shown > 0 || state.Progress == null ? 1 : 0) : RaySignShape.Smooth(at / 2);
                     color = palette.Pale.Mix(own, lit);
                     if (Swelling && !tail) stroke = Swell(stroke, at, now);
-                    if (voice > 0) stroke = Stretch(stroke, RaySignShape.RingAngle(count, i), now);
+                    if (voice > 0) stroke = Stretch(stroke, RecordRays.RingAngle(count, i), now);
                     break;
                 case RaySignForm.Flower:
                     color = palette.Pale.Mix(palette.Speaker(state.SpeakerAt(0)), stroke.Fill);
@@ -282,7 +282,7 @@ internal sealed class RaySignMotion
     private RayStroke Stretch(RayStroke s, double angle, double now)
     {
         var ripple = .6 + .4 * Math.Sin(11 * angle + 6 * now);
-        var extra = .22 * voice * ripple * (.4 + .6 * RaySignShape.Crest(angle));
+        var extra = .22 * voice * ripple * (.4 + .6 * RecordRays.Crest(angle));
         return s with { Half = s.Half + extra / 2, X = s.X + Math.Sin(angle) * extra / 2, Y = s.Y - Math.Cos(angle) * extra / 2 };
     }
 }

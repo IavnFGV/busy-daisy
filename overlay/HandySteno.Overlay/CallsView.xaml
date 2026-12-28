@@ -20,9 +20,7 @@
         <Border x:Name="Added" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9" Margin="18,4,18,4"
                 Padding="14,4,4,4" Visibility="Collapsed">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Click="HideAdded" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about}">
-                    <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
-                </Button>
+                <Button garden:Sign.Icon="close" DockPanel.Dock="Right" Click="HideAdded" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about}"/>
                 <Button x:Name="GatherAdded" DockPanel.Dock="Right" Content="{garden:Text calls.make-a-project}" Click="GatherFresh"/>
                 <TextBlock x:Name="AddedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>
@@ -102,9 +100,7 @@
         <Border x:Name="DeletedNote" DockPanel.Dock="Bottom" Background="{DynamicResource Tint}" CornerRadius="9"
                 Margin="18,4,18,8" Padding="14,4,4,4" Visibility="Collapsed">
             <DockPanel>
-                <Button DockPanel.Dock="Right" Click="HideNote" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about-deleting}">
-                    <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
-                </Button>
+                <Button garden:Sign.Icon="close" DockPanel.Dock="Right" Click="HideNote" ToolTip="{garden:Text common.remove-this-line}" AutomationProperties.Name="{garden:Text calls.remove-the-line-about-deleting}"/>
                 <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="{garden:Text common.undo}" Click="Restore"/>
                 <TextBlock x:Name="DeletedText" TextWrapping="Wrap" VerticalAlignment="Center" AutomationProperties.LiveSetting="Polite"/>
             </DockPanel>

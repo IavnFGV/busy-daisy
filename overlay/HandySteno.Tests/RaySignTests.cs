@@ -19,24 +19,24 @@ public sealed class RaySignTests
     public void EveryShapeHasTheSameRays(int count)
     {
         var total = count + 1;
-        Assert.Equal(total, RaySignShape.Ring(count).Length);
-        Assert.Equal(total, RaySignShape.Ring(count, 1).Length);
+        Assert.Equal(total, RecordRays.Ring(count).Length);
+        Assert.Equal(total, RecordRays.Ring(count, 1).Length);
         foreach (var bloom in Enum.GetValues<RayBloom>())
         foreach (var p in new[] { 0, .3, 1 })
-            Assert.Equal(total, RaySignShape.Flower(count, bloom, p).Length);
+            Assert.Equal(total, RecordRays.Flower(count, bloom, p).Length);
         foreach (var form in Icons)
         {
-            var icon = RaySignShape.Icon(form, count);
+            var icon = RecordRays.Icon(form, count);
             Assert.Equal(total, icon.Length);
-            Assert.All(icon, ray => Assert.True(ray.Width > 0 && ray.Half > 0 && Math.Abs(ray.X) <= RaySignShape.Reach
-                                                && Math.Abs(ray.Y) <= RaySignShape.Reach));
+            Assert.All(icon, ray => Assert.True(ray.Width > 0 && ray.Half > 0 && Math.Abs(ray.X) <= RecordRays.Reach
+                                                && Math.Abs(ray.Y) <= RecordRays.Reach));
         }
     }
 
     [Fact]
     public void RingIsTheLogo()
     {
-        var rays = RaySignShape.Ring(24);
+        var rays = RecordRays.Ring(24);
         for (var i = 0; i < 24; i++)
         {
             var ray = rays[i];
@@ -46,10 +46,10 @@ public sealed class RaySignTests
             Assert.Equal(.10, ray.Width, 9);
         }
         // The first ray starts at the tail, as in the logo.
-        Assert.Equal(RaySignShape.TailAngle, Math.Atan2(rays[0].X, -rays[0].Y) + Math.Tau, 9);
-        Assert.Equal(RaySignShape.Tail, rays[24]);
+        Assert.Equal(RecordRays.TailAngle, Math.Atan2(rays[0].X, -rays[0].Y) + Math.Tau, 9);
+        Assert.Equal(RecordRays.Tail, rays[24]);
         // Gathered, 72 rays lie three by three on the 24 of the logo.
-        var gathered = RaySignShape.Ring(72, 1);
+        var gathered = RecordRays.Ring(72, 1);
         for (var i = 0; i < 72; i++)
         {
             Assert.Equal(rays[i / 3].X, gathered[i].X, 9);
@@ -61,7 +61,7 @@ public sealed class RaySignTests
     public void IconsOfThirteenRaysAreTheMockUp()
     {
         // typeShapes.camera in design/recording-window.html, in radiuses of the ring.
-        var camera = RaySignShape.Icon(RaySignForm.Camera, 12).OrderBy(ray => ray.X).ToArray();
+        var camera = RecordRays.Icon(RaySignForm.Camera, 12).OrderBy(ray => ray.X).ToArray();
         Assert.Equal((3 - 12) / 9.6, camera[0].X, 9);
         Assert.Equal(0, camera[0].Y, 9);
         Assert.Equal(Math.PI / 2, camera[0].Angle, 9);
@@ -70,7 +70,7 @@ public sealed class RaySignTests
         Assert.Equal((17.2 + 1.2 * 4 - 12) / 9.6, camera[^1].X, 9);
         Assert.Equal((.7 + .95 * 4) / 9.6, camera[^1].Half, 9);
         // The phone is one solid curve from 5,5 to 19,19.
-        Assert.Contains(RaySignShape.Icon(RaySignForm.Phone, 12), ray =>
+        Assert.Contains(RecordRays.Icon(RaySignForm.Phone, 12), ray =>
             Math.Abs(ray.X - Math.Cos(ray.Angle) * 1.1 / 9.6 + 7 / 9.6) < 1e-6 && Math.Abs(ray.Y - Math.Sin(ray.Angle) * 1.1 / 9.6 + 7 / 9.6) < 1e-6);
     }
 
@@ -79,9 +79,9 @@ public sealed class RaySignTests
     {
         foreach (var form in new[] { RaySignForm.Phone, RaySignForm.Camera, RaySignForm.Speaker })
         {
-            var length = RaySignShape.Icon(form, 12).Sum(ray => 2 * ray.Half);
-            Assert.Equal(length, RaySignShape.Icon(form, 48).Sum(ray => 2 * ray.Half), 6);
-            Assert.Equal(length, RaySignShape.Icon(form, 72).Sum(ray => 2 * ray.Half), 6);
+            var length = RecordRays.Icon(form, 12).Sum(ray => 2 * ray.Half);
+            Assert.Equal(length, RecordRays.Icon(form, 48).Sum(ray => 2 * ray.Half), 6);
+            Assert.Equal(length, RecordRays.Icon(form, 72).Sum(ray => 2 * ray.Half), 6);
         }
     }
 
@@ -107,10 +107,10 @@ public sealed class RaySignTests
         Assert.True(motion.Moving(10.1));
         var middle = motion.Frame(10.4, Colors);
         Assert.Equal(25, middle.Length);
-        Assert.NotEqual(RaySignShape.Ring(24)[0], middle[0].Stroke);
-        Assert.NotEqual(RaySignShape.Icon(RaySignForm.Phone, 24)[0], middle[0].Stroke);
+        Assert.NotEqual(RecordRays.Ring(24)[0], middle[0].Stroke);
+        Assert.NotEqual(RecordRays.Icon(RaySignForm.Phone, 24)[0], middle[0].Stroke);
         Assert.False(motion.Moving(10 + RaySignMotion.Morph));
-        Assert.Equal(RaySignShape.Icon(RaySignForm.Phone, 24), motion.Frame(11, Colors).Select(ray => ray.Stroke));
+        Assert.Equal(RecordRays.Icon(RaySignForm.Phone, 24), motion.Frame(11, Colors).Select(ray => ray.Stroke));
         Assert.Throws<ArgumentException>(() => motion.Set(new RaySignState { Count = 48 }, 12, Colors));
     }
 
@@ -186,7 +186,7 @@ public sealed class RaySignTests
         Assert.False(motion.Moving(0));
         motion.Set(motion.State with { Form = RaySignForm.Speaker }, 0, Colors);
         Assert.False(motion.Moving(0));
-        Assert.Equal(RaySignShape.Icon(RaySignForm.Speaker, 48), motion.Frame(0, Colors).Select(ray => ray.Stroke));
+        Assert.Equal(RecordRays.Icon(RaySignForm.Speaker, 48), motion.Frame(0, Colors).Select(ray => ray.Stroke));
         motion.Push(1, 0);
         Assert.False(motion.Moving(0));
     }
@@ -254,7 +254,7 @@ public sealed class RaySignTests
             ring.Set(ring.State with { Progress = share }, 1, Colors);
             Settle(ring, 1, 4);
             var rays = ring.Frame(4, Colors);
-            Same(Colors.Work(RaySignShape.RingAngle(24, (int)(24 * share) - 2)), rays[(int)(24 * share) - 2].Color);
+            Same(Colors.Work(RecordRays.RingAngle(24, (int)(24 * share) - 2)), rays[(int)(24 * share) - 2].Color);
             Same(Colors.Pale, rays[23].Color);
         }
     }
@@ -264,7 +264,7 @@ public sealed class RaySignTests
     {
         var motion = new RaySignMotion(new RaySignState { Count = 24, Progress = .5 }, new RayMotion());
         var rays = motion.Frame(0, Colors);
-        Same(Colors.Work(RaySignShape.RingAngle(24, 0)), rays[0].Color);
+        Same(Colors.Work(RecordRays.RingAngle(24, 0)), rays[0].Color);
         Same(Colors.Pale, rays[23].Color);
         motion.Set(new RaySignState { Count = 24, Speakers = [new(1, .5), new(0, .25), new(null, .25)] }, 0, Colors);
         Assert.True(motion.Moving(.1));
@@ -296,7 +296,7 @@ public sealed class RaySignTests
     {
         foreach (var bloom in Enum.GetValues<RayBloom>())
         {
-            var whole = RaySignShape.Flower(18, bloom, 1);
+            var whole = RecordRays.Flower(18, bloom, 1);
             Assert.All(whole, ray => Assert.Equal(1, ray.Opacity, 9));
             Assert.All(whole, ray => Assert.Equal(1, ray.Fill, 9));
         }

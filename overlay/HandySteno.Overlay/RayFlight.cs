@@ -45,7 +45,7 @@ internal sealed class RayFlight : FrameworkElement
     {
         Stop();
         if (!RayMotion.Current.Allows(RayRole.Morph)) return;
-        var turn = reverse && last is { } opened ? opened : RayUnroll.Choose(last, Random.Shared);
+        var turn = reverse && last is { } opened ? opened : GrassUnroll.Choose(last, Random.Shared);
         last = turn;
         this.reverse = reverse;
         unroll = waiting == null;
@@ -71,7 +71,7 @@ internal sealed class RayFlight : FrameworkElement
     // Time of the flight itself: it starts at the first drawn frame and a late frame does not skip a part of the way.
     private double played;
     private TimeSpan? lastFrame;
-    private double Raw => played / RayUnroll.Seconds;
+    private double Raw => played / GrassUnroll.Seconds;
     private double Progress => Held ?? (reverse ? 1 - Raw : Raw);
     /// <summary>Stops the flight at one moment: only for pictures of the demo.</summary>
     internal double? Held { get; set; }
@@ -103,7 +103,7 @@ internal sealed class RayFlight : FrameworkElement
             var travel = RaySignShape.Smooth(Progress);
             var center = f.Center + (destination - f.Center) * travel;
             var radius = f.Radius + (8 - f.Radius) * travel;
-            var rays = RaySignShape.Ring(RaySignShape.LogoBars);
+            var rays = RecordRays.Ring(RecordRays.LogoBars);
             for (var i = 0; i < rays.Length; i++)
             {
                 var ray = rays[i];
@@ -115,7 +115,7 @@ internal sealed class RayFlight : FrameworkElement
         }
         var place = new UnrollPlace(f.Center.X, f.Center.Y, grass.Ground.Y - 8, ActualHeight, grass.Ground.X, grass.Span, grass.Tips.Length, 1.4,
             f.Knob?.Invoke() is { } at ? at.X : null);
-        var frame = RayUnroll.At(f.Turn, Progress, place, f.Radius,
+        var frame = GrassUnroll.At(f.Turn, Progress, place, f.Radius,
             u => Math.Max(.05, grass.Tips[Math.Clamp((int)(u * grass.Tips.Length), 0, grass.Tips.Length - 1)] / 2));
         var p = frame.Progress;
         var lean = RaySignShape.Smooth(Math.Clamp((p - .8) / .2, 0, 1));
@@ -167,8 +167,8 @@ internal sealed class RayFlight : FrameworkElement
         var tail = f.Knob?.Invoke() is { Fill: var fill } ? RayColor.FromArgb(0xff000000 | (uint)fill.R << 16 | (uint)fill.G << 8 | fill.B)
             : palette.Speaker(f.Speakers.SpeakerAt(.6));
         var surface = RayColor.FromArgb(Argb("Surface"));
-        Stroke(context, frame.Tail with { Width = frame.Tail.Width + 4 }, surface, RaySignShape.Smooth(Math.Clamp((p - .85) / .15, 0, 1)));
-        Stroke(context, frame.Tail, tail, 1);
+        Stroke(context, frame.Stem with { Width = frame.Stem.Width + 4 }, surface, RaySignShape.Smooth(Math.Clamp((p - .85) / .15, 0, 1)));
+        Stroke(context, frame.Stem, tail, 1);
     }
 
     private static void Stroke(DrawingContext context, RayStroke s, RayColor color, double opacity)

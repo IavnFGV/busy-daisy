@@ -11,6 +11,7 @@ public partial class PreparationPage : UserControl
     private bool downloading;
     private DownloadState state = DownloadState.Paused;
     private double? share;
+    private string offer = "setup.download";
 
     public PreparationPage() => InitializeComponent();
 
@@ -71,21 +72,24 @@ public partial class PreparationPage : UserControl
             if (busy && step != "download" && state == DownloadState.Done && (wasDone != Ring.Settled || Ring.Settled.IsCompleted))
                 _ = ShowWorkAsync();
         }
-        MainButton.Content = downloading ? Speech.Text("common.resume") : preparation.Error != null ? Speech.Text("setup.try-again") : Speech.Text("setup.download");
-        MainButton.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
-        PauseButton.Visibility = busy ? Visibility.Visible : Visibility.Collapsed;
+        if (!busy) offer = downloading ? "common.resume" : preparation.Error != null ? "setup.try-again" : "setup.download"; // The pressed button keeps its words.
+        MainButton.Content = Speech.Text(offer);
+        MainButton.IsEnabled = !busy;
+        PauseButton.Visibility = busy ? Visibility.Visible : Visibility.Hidden;
         PauseButton.IsEnabled = !preparation.Stopping;
     }
 
-    private async void Press(object sender, RoutedEventArgs e)
+    private async void Begin(object sender, RoutedEventArgs e)
     {
-        if (preparation!.Busy)
-        {
-            state = DownloadState.Paused;
-            if (downloading) Ring.Set(share, state);
-            preparation.Stop();
-        }
-        else await preparation.RunAsync();
+        if (!preparation!.Busy) await preparation.RunAsync();
+    }
+
+    private void Pause(object sender, RoutedEventArgs e)
+    {
+        if (!preparation!.Busy) return;
+        state = DownloadState.Paused;
+        if (downloading) Ring.Set(share, state);
+        preparation.Stop();
     }
 
     private async Task ShowWorkAsync()
