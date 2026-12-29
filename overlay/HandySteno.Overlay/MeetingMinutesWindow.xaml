@@ -13,8 +13,10 @@
         <DockPanel>
             <Border DockPanel.Dock="Top" BorderBrush="{DynamicResource Line}" BorderThickness="0,0,0,1">
                 <DockPanel Margin="12,4">
-                    <Button garden:Sign.Icon="close" DockPanel.Dock="Right" Click="Dismiss" ToolTip="{garden:Text meeting.close-the-minutes-go-on}"
-                            AutomationProperties.Name="{garden:Text meeting.close-the-minutes}"/>
+                    <Button DockPanel.Dock="Right" Click="Dismiss" ToolTip="{garden:Text meeting.close-the-minutes-go-on}"
+                            AutomationProperties.Name="{garden:Text meeting.close-the-minutes}">
+                        <garden:MenuIconView Icon="close" Width="18" Height="22"/>
+                    </Button>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{garden:Text meeting.minutes-of-the-meeting}" FontWeight="SemiBold"/>
                         <TextBlock x:Name="Where" Foreground="{DynamicResource Muted}" FontSize="{DynamicResource NoteSize}" TextWrapping="Wrap"

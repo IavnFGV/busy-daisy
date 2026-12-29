@@ -61,7 +61,9 @@
                         <Button x:Name="SizeButton" Click="SwitchSize">
                             <Path x:Name="SizeIcon" Style="{StaticResource Icon}"/>
                         </Button>
-                        <Button garden:Sign.Icon="close" Click="CloseWindow" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}"/>
+                        <Button Click="CloseWindow" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}">
+                            <garden:MenuIconView Icon="close" Width="18" Height="22"/>
+                        </Button>
                     </StackPanel>
                     <!-- Back to the list in place of the daisy: an arrow of rays that gathers into the daisy under the mouse.
                          Alt+Left and the back button of a mouse do the same, as in Explorer. -->
