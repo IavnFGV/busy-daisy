@@ -1,3 +1,5 @@
+using static BusyGarden.Motion.RaySignShape;
+
 namespace HandySteno.Overlay;
 
 /// <summary>What the rays of the sign are put together into.</summary>
@@ -7,18 +9,11 @@ public enum RaySignForm { Ring, Phone, Camera, Speaker, Project, Flower }
 public enum RayBloom { Ray, Bud, Paint }
 
 /// <summary>
-/// One stroke in radiuses of the ring, its center at 0,0. Angle is the direction of the stroke itself,
-/// Half its half length. Fill is how much of the speaker color a flower petal has taken.
-/// </summary>
-internal readonly record struct RayStroke(double X, double Y, double Angle, double Half, double Width,
-    double Opacity = 1, double Fill = 1);
-
-/// <summary>
 /// Shapes from design/recording-window.html: flowerRays, denseRays, typeShapes. Every shape has the same
 /// number of strokes for one count: the body rays and the tail last. So a shape never adds or drops a ray,
-/// it only moves them.
+/// it only moves them. How a ray goes from one to another is common, RaySignShape of Busy Garden.
 /// </summary>
-internal static class RaySignShape
+internal static class RecordRays
 {
     public const int LogoBars = 24, IconRays = 13;
     public const double TailAngle = Math.Tau * 15 / LogoBars;
@@ -102,35 +97,7 @@ internal static class RaySignShape
         return rays;
     }
 
-    /// <summary>A ray on its way: straight from place to place, turning the short way.</summary>
-    public static RayStroke Blend(RayStroke from, RayStroke to, double p)
-    {
-        if (p <= 0) return from;
-        if (p >= 1) return to;
-        return new RayStroke(Mix(from.X, to.X, p), Mix(from.Y, to.Y, p), from.Angle + Turn(from.Angle, to.Angle) * p,
-            Mix(from.Half, to.Half, p), Mix(from.Width, to.Width, p), Mix(from.Opacity, to.Opacity, p), Mix(from.Fill, to.Fill, p));
-    }
-
-    /// <summary>A stroke has no head, so it never needs to turn more than a quarter.</summary>
-    public static double Turn(double from, double to)
-    {
-        var turn = (to - from + Math.PI / 2) % Math.PI;
-        if (turn < 0) turn += Math.PI;
-        return turn - Math.PI / 2;
-    }
-
-    /// <summary>When a ray leaves in a change of shape: one by one from the tail, as in design/guide.md.</summary>
-    public static double Delay(int count, int i) => i >= count ? 0 : .3 * Place(count, i);
-
     public static double Crest(double a) => Math.Pow(.5 + .5 * Math.Cos(3 * a), 1.3);
-    public static double Mix(double a, double b, double p) => a + (b - a) * p;
-
-    public static double Smooth(double x)
-    {
-        var p = Math.Clamp(x, 0, 1);
-        return p * p * (3 - 2 * p);
-    }
-
     private static double LogoAngle(double u) => TailAngle + Math.Tau * (u - .5 / LogoBars);
 
     // Widths from the mock-up: 24, 48 and 72 rays; more rays are thinner still.

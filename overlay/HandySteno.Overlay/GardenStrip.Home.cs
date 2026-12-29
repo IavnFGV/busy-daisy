@@ -44,7 +44,7 @@ public sealed partial class GardenStrip
 
     internal static void DrawHomeRing(DrawingContext dc, Point center, Brush brush)
     {
-        foreach (var ray in RaySignShape.Ring(RaySignShape.LogoBars))
+        foreach (var ray in RecordRays.Ring(RecordRays.LogoBars))
         {
             var middle = center + new Vector(ray.X * 8, ray.Y * 8);
             var extent = new Vector(Math.Cos(ray.Angle), Math.Sin(ray.Angle)) * (ray.Half * 8);

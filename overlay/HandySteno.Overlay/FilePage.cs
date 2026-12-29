@@ -89,7 +89,7 @@ internal sealed class FilePage : UserControl
 
     /// <summary>The center of the big ring and its radius, in the coordinates of another element.</summary>
     public (Point Center, double Radius)? Ring(Visual to) =>
-        ring.IsVisible ? (sign.TranslatePoint(new Point(SignSize / 2, SignSize / 2), (UIElement)to), RayUnroll.RowRadius(SignSize)) : null;
+        ring.IsVisible ? (sign.TranslatePoint(new Point(SignSize / 2, SignSize / 2), (UIElement)to), GrassUnroll.RowRadius(SignSize)) : null;
 
     public void Draw()
     {
@@ -221,7 +221,7 @@ internal sealed class FilePage : UserControl
     {
         if (!RayMotion.Current.Allows(RayRole.Morph) || !ring.IsVisible) return;
         var here = ring.TranslatePoint(new Point(SignSize / 2, SignSize / 2), (UIElement)from);
-        var scale = radius / RayUnroll.RowRadius(SignSize);
+        var scale = radius / GrassUnroll.RowRadius(SignSize);
         var start = new Matrix();
         start.ScaleAt(scale, scale, SignSize / 2, SignSize / 2);
         start.Translate(center.X - here.X, center.Y - here.Y);

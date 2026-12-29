@@ -151,7 +151,7 @@ internal sealed class WhoGlyph : FrameworkElement
         if (fold >= 1) DrawShare(context, center, Ring, shown, i => Between(Accent, Others, i / 24.0), Accent, Rest);
         else
             Fold(context, center, figure, alone ? Friend : Both, alone ? DanceShape.Friend : _ => true, RaySignShape.Smooth(fold), center, Ring,
-                petal => petal == RaySignShape.LogoBars || petal < shown * RaySignShape.LogoBars ? Accent : Rest);
+                petal => petal == RecordRays.LogoBars || petal < shown * RecordRays.LogoBars ? Accent : Rest);
         // The gardener folds into the daisy that flies; back home beside a daisy of progress he is a part of it.
         if (alone && !home.Away && (progress == null || home.Place == GardenHomePlace.Leaving))
             Fold(context, center, figure, Gardener, i => !DanceShape.Friend(i), RaySignShape.Smooth(home.Fold), GardenerPlace, Daisy, _ => Accent);
@@ -167,7 +167,7 @@ internal sealed class WhoGlyph : FrameworkElement
                 if (own(i)) Draw(context, center, Scaled(figure[i], Figure), Own(figure[i]));
             return;
         }
-        var ring = RaySignShape.Ring(RaySignShape.LogoBars);
+        var ring = RecordRays.Ring(RecordRays.LogoBars);
         var shift = ringCenter - center;
         foreach (var (i, petal) in pairs)
         {
@@ -180,9 +180,9 @@ internal sealed class WhoGlyph : FrameworkElement
     /// <summary>A daisy with its share of petals lit; the tail stands where the lit ones end.</summary>
     internal static void DrawShare(DrawingContext context, Point center, double radius, double share, Func<int, Brush> lit, Brush tail, Brush rest)
     {
-        const int count = RaySignShape.LogoBars;
+        const int count = RecordRays.LogoBars;
         share = Math.Clamp(share, 0, 1);
-        var ring = RaySignShape.Ring(count);
+        var ring = RecordRays.Ring(count);
         for (var i = 0; i < count; i++)
         {
             Draw(context, center, Scaled(ring[i], radius), i + 1 <= share * count ? lit(i) : rest);
@@ -221,9 +221,9 @@ internal sealed class WhoGlyph : FrameworkElement
     private static (int, int)[] Pair(Func<int, bool> own, double x)
     {
         var figure = DanceShape.Frame(0);
-        const int count = RaySignShape.LogoBars;
+        const int count = RecordRays.LogoBars;
         var handle = figure.Length - 1;
-        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X - x, -ray.Y) - RaySignShape.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
+        double FromTail(RayStroke ray) => ((Math.Atan2(ray.X - x, -ray.Y) - RecordRays.TailAngle) % Math.Tau + Math.Tau) % Math.Tau;
         var sorted = Enumerable.Range(0, handle).Where(own).OrderBy(i => FromTail(figure[i])).ToArray();
         var pairs = Math.Max(sorted.Length, count);
         return [.. Enumerable.Range(0, pairs).Select(i => (sorted[i * sorted.Length / pairs], i * count / pairs)), (own(handle) ? handle : sorted[0], count)];
@@ -239,7 +239,7 @@ internal sealed class ShareDaisy : FrameworkElement
     internal double Share { get => share; set { if (share == value) return; share = value; InvalidateVisual(); } }
     protected override void OnRender(DrawingContext context)
     {
-        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / RaySignShape.Reach;
+        var radius = Math.Min(ActualWidth, ActualHeight) / 2 / RecordRays.Reach;
         if (radius > 0) WhoGlyph.DrawShare(context, new(ActualWidth / 2, ActualHeight / 2), radius, share, _ => ink, ink, rest);
     }
 }

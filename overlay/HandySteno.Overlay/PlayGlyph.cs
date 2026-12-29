@@ -128,7 +128,7 @@ internal sealed class PlayGlyph : FrameworkElement
 
     private void DrawFold(DrawingContext dc, double playing, double fold, double scale)
     {
-        var ring = RaySignShape.Ring(RaySignShape.LogoBars);
+        var ring = RecordRays.Ring(RecordRays.LogoBars);
         for (int i = 0; i < ring.Length; i++)
         {
             int group = Math.Min(5, i / 4);

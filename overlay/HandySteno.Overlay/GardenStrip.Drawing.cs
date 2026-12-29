@@ -182,7 +182,7 @@ public sealed partial class GardenStrip
                 {
                     var center = new Point(Left, Mix(Ground - 9, Ground + 6, pull));
                     DrawHomeRing(dc, center, Accent);
-                    var tail = new Vector(Math.Sin(RaySignShape.TailAngle), -Math.Cos(RaySignShape.TailAngle)) * (8 * 1.26);
+                    var tail = new Vector(Math.Sin(RecordRays.TailAngle), -Math.Cos(RecordRays.TailAngle)) * (8 * 1.26);
                     Line(dc, Accent, 1, center + tail, new Point(Left, strip.RopeY(0)));
                 }
                 else if (tractor.State != "итог")

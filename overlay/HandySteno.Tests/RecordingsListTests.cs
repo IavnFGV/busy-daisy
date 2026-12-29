@@ -232,17 +232,17 @@ public sealed class RecordingsListTests
     [Fact]
     public void RingUnrollsIntoTheLineOfThePlayerInUnderASecond()
     {
-        Assert.InRange(RayUnroll.Seconds, .8, .9);
+        Assert.InRange(GrassUnroll.Seconds, .8, .9);
         // As many rays as blades: not a whole number of rays for each of the 24 bars of the sign.
         const double span = 574;
         const int count = 287;
         var place = new UnrollPlace(100, 100, 492, 600, 63, span, count, 1.4);
         foreach (var turn in Enum.GetValues<RayTurn>())
         {
-            var start = RayUnroll.At(turn, 0, place, 20, _ => 4);
+            var start = GrassUnroll.At(turn, 0, place, 20, _ => 4);
             // At first the rays stand on the ring of the row.
             Assert.All(start.Rays.Where(ray => ray.Opacity > .5), ray => Assert.InRange(double.Hypot(ray.X - 100, ray.Y - 100), 8, 30));
-            var end = RayUnroll.At(turn, 1, place, 20, _ => 4);
+            var end = GrassUnroll.At(turn, 1, place, 20, _ => 4);
             Assert.Equal(count, end.Rays.Length);
             Assert.All(end.Rays.Select((ray, i) => (ray, i)), item =>
             {
@@ -253,11 +253,11 @@ public sealed class RecordingsListTests
                 Assert.Equal(1, Math.Abs(Math.Sin(ray.Angle)), 6);
                 Assert.Equal(4, ray.Half, 3);
             });
-            Assert.Equal(place.Start, end.Tail.X, 3);
+            Assert.Equal(place.Start, end.Stem.X, 3);
             Assert.Equal(1, end.Progress);
         }
-        Assert.Equal(0, RayUnroll.PlayerShown(.5));
-        Assert.Equal(1, RayUnroll.PlayerShown(1), 6);
+        Assert.Equal(0, GrassUnroll.PlayerShown(.5));
+        Assert.Equal(1, GrassUnroll.PlayerShown(1), 6);
     }
 
     [Fact]
@@ -268,7 +268,7 @@ public sealed class RecordingsListTests
         var seen = new HashSet<RayTurn>();
         for (var i = 0; i < 60; i++)
         {
-            var turn = RayUnroll.Choose(last, random);
+            var turn = GrassUnroll.Choose(last, random);
             Assert.NotEqual(last, turn);
             seen.Add(turn);
             last = turn;

@@ -15,7 +15,7 @@
                 <DockPanel Margin="12,4">
                     <Button DockPanel.Dock="Right" Click="Dismiss" ToolTip="{garden:Text meeting.close-the-minutes-go-on}"
                             AutomationProperties.Name="{garden:Text meeting.close-the-minutes}">
-                        <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
+                        <garden:MenuIconView Icon="close" Width="18" Height="22"/>
                     </Button>
                     <StackPanel VerticalAlignment="Center">
                         <TextBlock Text="{garden:Text meeting.minutes-of-the-meeting}" FontWeight="SemiBold"/>

@@ -62,7 +62,7 @@
                             <Path x:Name="SizeIcon" Style="{StaticResource Icon}"/>
                         </Button>
                         <Button Click="CloseWindow" ToolTip="{garden:Text common.close}" AutomationProperties.Name="{garden:Text common.close}">
-                            <Path Style="{StaticResource Icon}" Data="M0,0 L10,10 M10,0 L0,10"/>
+                            <garden:MenuIconView Icon="close" Width="18" Height="22"/>
                         </Button>
                     </StackPanel>
                     <!-- Back to the list in place of the daisy: an arrow of rays that gathers into the daisy under the mouse.

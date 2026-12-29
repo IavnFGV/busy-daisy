@@ -3979,7 +3979,7 @@ window.MOTION = {
      "id": "превращается.разворот",
      "text": "кольцо разворачивается одним из трёх способов: раскрыть, прокатить, волна",
      "ref": "recording-window.html · Анимация открытия; player-rays.html",
-     "code": "RayFlight.cs:38, RayUnroll.cs:22"
+     "code": "RayFlight.cs:38, GrassUnroll.cs"
     },
     {
      "id": "работает.шкала",
@@ -5039,7 +5039,7 @@ window.MOTION = {
   {
    "id": "unroll",
    "s": 0.84,
-   "where": "RayUnroll.cs:22-28 ((2.03+0.16)/2.6)",
+   "where": "GrassUnroll.cs Seconds, общее время сада unroll",
    "question": null,
    "part": "homes"
   },

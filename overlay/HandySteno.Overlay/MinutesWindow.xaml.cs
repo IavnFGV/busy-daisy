@@ -87,7 +87,7 @@ public partial class MinutesWindow : Window
         CallsPage.Opening += (call, sign, state) =>
         {
             var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
-            flying = (call, center, RayUnroll.RowRadius(sign.ActualWidth), state);
+            flying = (call, center, GrassUnroll.RowRadius(sign.ActualWidth), state);
         };
         CallsPage.Picked += paths => Import(new(paths, []));
         if (!client.Detached)
@@ -107,7 +107,7 @@ public partial class MinutesWindow : Window
         };
         Flight.Moved += p =>
         {
-            Player.Opacity = Flight.Unrolling ? RayUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
+            Player.Opacity = Flight.Unrolling ? GrassUnroll.PlayerShown(p) : Flight.Flying ? (p >= 1 ? 1 : 0) : p;
             Player.Garden.Sheltered = Flight.Flying;
         };
         hintTimer.Tick += (_, _) => Say(null);
@@ -196,7 +196,7 @@ public partial class MinutesWindow : Window
             if (!reverse) Player.Opacity = 1;
             return;
         }
-        Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), RayUnroll.RowRadius(60),
+        Flight.Start(new Point(Flight.ActualWidth / 2, Flight.ActualHeight / 2), GrassUnroll.RowRadius(60),
             Shelf.Speakers(client.Parts), Grass, reverse, KnobAt);
         await Flight.Completion;
         if (reverse && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = 0;
@@ -205,7 +205,7 @@ public partial class MinutesWindow : Window
     /// <summary>The player as the unroll's first frame has it, drawn while the window is still unseen.</summary>
     internal void HideTrackForUnroll()
     {
-        if (DetachedTrack && UnrollReady && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = RayUnroll.PlayerShown(0);
+        if (DetachedTrack && UnrollReady && RayMotion.Current.Allows(RayRole.Morph)) Player.Opacity = GrassUnroll.PlayerShown(0);
     }
 
     internal void PrepareDetached()
@@ -254,7 +254,7 @@ public partial class MinutesWindow : Window
                 }
                 finally { sign.Opacity = 1; }
                 var center = sign.TranslatePoint(new Point(sign.ActualWidth / 2, sign.ActualHeight / 2), Flight);
-                flying = (saved, center, RayUnroll.RowRadius(sign.ActualWidth), state);
+                flying = (saved, center, GrassUnroll.RowRadius(sign.ActualWidth), state);
             }
         }
         hideCall();
@@ -497,7 +497,7 @@ public partial class MinutesWindow : Window
     {
         Flight.Stop();
         Flight.Held = at;
-        if (at != null) Flight.Start(new Point(Flight.ActualWidth / 2, 120), RayUnroll.RowRadius(60), Shelf.Speakers(client.Parts), Grass, knob: KnobAt);
+        if (at != null) Flight.Start(new Point(Flight.ActualWidth / 2, 120), GrassUnroll.RowRadius(60), Shelf.Speakers(client.Parts), Grass, knob: KnobAt);
     }
 
     private void Fly()
