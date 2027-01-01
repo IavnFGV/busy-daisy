@@ -9,17 +9,41 @@ public sealed class TimelineView
 
     public double Duration { get; private set; }
     public double From { get; private set; }
-    public double Length { get; private set; }
-    public double To => From + Length;
+    public double Length => To - From;
+    public double To { get; private set; }
     public bool Offered => Duration >= LongEnough;
     public bool Whole => Length >= Duration;
     public double Scale => Length > 0 ? Duration / Length : 1;
     private double Least => Math.Max(Shortest, Duration / Closest);
 
     /// <summary>Another recording is shown whole.</summary>
-    public void Use(double duration) => (Duration, From, Length) = (Math.Max(0, duration), 0, Math.Max(0, duration));
+    public void Use(double duration)
+    {
+        Duration = Math.Max(0, duration);
+        ShowWhole();
+    }
 
-    public void ShowWhole() => (From, Length) = (0, Duration);
+    public void ShowWhole() => (From, To) = (0, Duration);
+
+    // Round outwards only when subtraction would make the interval too short.
+    private double LatestStart(double to)
+    {
+        double from = to - Least;
+        return to - from < Least ? Math.BitDecrement(from) : from;
+    }
+
+    private double EarliestEnd(double from)
+    {
+        double to = from + Least;
+        return to - from < Least ? Math.BitIncrement(to) : to;
+    }
+
+    private void Place(double from, double length)
+    {
+        double last = Duration - length;
+        From = Math.Clamp(from, 0, Math.Min(last, LatestStart(Duration)));
+        To = from >= last ? Duration : Math.Clamp(From + length, EarliestEnd(From), Duration);
+    }
 
     public void Show(double from, double to)
     {
@@ -27,26 +51,28 @@ public sealed class TimelineView
         if (to < from) (from, to) = (to, from);
         double length = Math.Clamp(to - from, Least, Duration);
         // A piece that is too short grows to both sides.
-        (From, Length) = (Math.Clamp((from + to - length) / 2, 0, Duration - length), length);
+        Place((from + to - length) / 2, length);
     }
 
     /// <summary>One edge moves, the other stays.</summary>
     public void Stretch(bool start, double time)
     {
         if (!Offered) return;
-        double to = To;
-        if (start) { From = Math.Clamp(time, 0, to - Least); Length = to - From; }
-        else Length = Math.Clamp(time, From + Least, Duration) - From;
+        if (start) From = Math.Clamp(time, 0, LatestStart(To));
+        else To = Math.Clamp(time, EarliestEnd(From), Duration);
     }
 
-    public void MoveTo(double from) => From = Math.Clamp(from, 0, Duration - Length);
+    public void MoveTo(double from)
+    {
+        if (Offered) Place(from, Length);
+    }
 
     /// <summary>The moment under the pointer stays under it.</summary>
     public void Zoom(double time, double factor)
     {
         if (!Offered || Length <= 0) return;
         double length = Math.Clamp(Length * factor, Least, Duration), place = Math.Clamp((time - From) / Length, 0, 1);
-        (From, Length) = (Math.Clamp(time - place * length, 0, Duration - length), length);
+        Place(time - place * length, length);
     }
 
     /// <summary>The played place takes the view with it, unless the person has already looked away from it.</summary>
