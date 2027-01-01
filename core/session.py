@@ -445,11 +445,21 @@ JOURNAL = 'transcript.jsonl'
 LOCK = '.transcript.lock'
 NAME = re.compile(r'\d{8}-\d{6}-\d{9}', re.ASCII)
 # Every field the program writes to the journal, with the kind of its value. A cut off line is recognised by them.
-WORD = dict(text=str, start=float, end=float, other=(float, str), fixed=str)
-PART = dict(utterance_id=float, track=('mic', 'system'), start=float, end=float, speech_start=float, speech_end=float, text=str,
-            words=[WORD], delay_s=float, status=str, failed_chunks=float, empty_chunks=float, incomplete=bool,
-            speaker=str, speaker_id=float, speaker_confidence=float, speaker_level=str,
-            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=float, fixed=str)
+WORD = dict(text=str, start=float, end=float, other=(int, str), fixed=str)
+PART = dict(utterance_id=int, track=('mic', 'system'), start=float, end=float, speech_start=float, speech_end=float, text=str,
+            words=[WORD], delay_s=float, status=str, failed_chunks=int, empty_chunks=int, incomplete=bool,
+            speaker=str, speaker_id=int, speaker_confidence=float, speaker_level=str,
+            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=int, fixed=str)
+REQUIRED = {'utterance_id', 'track', 'start', 'end', 'text', 'speaker', 'overlap'}, {'text', 'start', 'end'}  # Of a part, of a word.
+NULLABLE = {'end', 'speaker_id', 'speaker_confidence', 'speaker_level', 'speaker_reason'}
+# A whole value as json.dumps writes it, and one cut off by the end of the text.
+LETTERS = r'"(?:[^"\\\x00-\x1f]|\\(?:["\\nrtbf]|u00[01][0-9a-f]))*'
+SCALARS = {
+    str: (re.compile(LETTERS + '"'), re.compile(LETTERS + r'(?:\\(?:u(?:0(?:0[01]?)?)?)?)?|')),
+    int: (re.compile(r'-?(?:0|[1-9][0-9]*)'), re.compile(r'-?(?:0|[1-9][0-9]*)?')),
+    float: (re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?'),
+            re.compile(r'-?(?:(?:0|[1-9][0-9]*)(?:\.|(?:\.[0-9]+)?(?:e[-+]?[0-9]*)?))?')),
+}
 
 
 def linked(info):
@@ -540,8 +550,8 @@ class CutOff(Exception):
 
 
 def own_beginning(data):
-    """Can these bytes be the beginning of a line of the journal? Every field up to the cut must be ours."""
-    at = 0
+    """Can these bytes be the beginning of a line of the journal? Everything up to the cut must be as the program writes it."""
+    at, utterance = 0, None
 
     def token(*choices):
         nonlocal at
@@ -553,58 +563,89 @@ def own_beginning(data):
             raise CutOff
         raise ValueError('not a journal')
 
-    def scalar(whole, cut):
+    def scalar(kind):
         nonlocal at
-        if (found := whole.match(text, at)) and found.end() < len(text):
-            at = found.end()
-        elif found or cut.fullmatch(text, at):
+        whole, cut = SCALARS[kind]
+        found = whole.match(text, at)
+        if found and kind is not str and not math.isfinite(float(found[0])):
+            raise ValueError('not a number')
+        if cut.fullmatch(text, at):
             raise CutOff
-        else:
+        if not found:
             raise ValueError('not a journal')
+        at = found.end()
+        return found[0]
+
+    def fields(kind):
+        nonlocal utterance
+        token('{')
+        seen = set()
+        while True:
+            name = token(*(f'"{name}": ' for name in kind if name not in seen))[1:-3]
+            seen.add(name)
+            if name in NULLABLE and text.startswith('n', at):
+                token('null')
+            else:
+                found = value(kind[name])
+                if name == 'utterance_id':  # One in the whole group.
+                    if utterance not in (None, found):
+                        raise ValueError('not a journal')
+                    utterance = found
+            if token(', ', '}') == '}':
+                if not REQUIRED[kind is WORD] <= seen:
+                    raise ValueError('not a journal')
+                return
 
     def value(kind):
+        nonlocal utterance
         if isinstance(kind, dict):
-            token('{')
-            while True:
-                name = token(*(f'"{name}": ' for name in kind))
-                value(kind[name[1:-3]])
-                if token(', ', '}') == '}':
-                    return
+            return fields(kind)
         if isinstance(kind, list):
             token('[')
             if kind[0] is WORD and text.startswith(']', at):
-                token(']')
-                return
+                return token(']')
             while True:
+                if kind[0] == [PART]:
+                    utterance = None
                 value(kind[0])
                 if token(', ', ']') == ']':
                     return
+        if kind in SCALARS:
+            return scalar(kind)
+        if kind is bool:
+            return token('true', 'false')
         if kind == WORD['other']:
             token('[')
-            value(float)
+            value(int)
             token(', ')
             value(str)
-            token(']')
-        elif text.startswith('n', at):
-            token('null')
-        elif kind is str:
-            scalar(re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*"'), re.compile(r'(?:"(?:[^"\\\x00-\x1f]|\\.)*\\?)?'))
-        elif kind is float:
-            scalar(re.compile(r'-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?=[],}])'), re.compile(r'-?(?:\d+(?:\.\d*)?(?:[eE][-+]?\d*)?)?'))
-        elif kind is bool:
-            token('true', 'false')
-        else:
-            token(*(f'"{choice}"' for choice in kind))
+            return token(']')
+        return token(*(f'"{choice}"' for choice in kind))
 
     try:
-        # A letter may be cut in the middle too.
-        text = codecs.getincrementaldecoder('utf-8')().decode(data)
+        decoder = codecs.getincrementaldecoder('utf-8')()
+        text = decoder.decode(data)
+        half = decoder.getstate()[0]
+        if half[:1] == b'\xed' and half[1:] >= b'\xa0':  # Python waits for the end of a surrogate, but no text has it.
+            return False
+        if half:
+            text += '\ufffd'  # Half of a letter: right only where a letter may stand.
         value([[PART]])
     except CutOff:
         return True
     except ValueError:
         return False
     return at == len(text)
+
+
+def own_json(text):
+    """A field written twice is not ours, and only the last value would be left of it."""
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError('written twice')
+        return dict(pairs)
+
+    return json.loads(text, object_pairs_hook=unique)
 
 
 def unfinished_rows(folder):
@@ -614,7 +655,7 @@ def unfinished_rows(folder):
     """
     groups = {}
     if own_file(folder / 'session.json'):
-        saved = json.loads((folder / 'session.json').read_text(encoding='utf-8'))
+        saved = own_json((folder / 'session.json').read_text(encoding='utf-8'))
         if not isinstance(saved, dict) or not isinstance(saved.get('utterances'), list):
             raise ValueError('not a transcript')
         for row in saved['utterances']:
@@ -625,10 +666,10 @@ def unfinished_rows(folder):
     lines = (folder / JOURNAL).read_bytes().split(b'\n')
     tail = lines.pop()
     with suppress(ValueError):
-        json.loads(tail)
+        own_json(tail)
         lines.append(tail)  # Only the end of the line was not written.
     for line in lines:
-        data = json.loads(line)
+        data = own_json(line)
         if not isinstance(data, list) or not data:
             raise ValueError('not a journal')
         for parts in data:

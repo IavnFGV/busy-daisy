@@ -27,7 +27,24 @@ LOCK = '.transcript.lock'
 TORN = b'[[{"utterance_id":'
 FOREIGN_TAILS = (b'[[{"foreign":"notes"}]]', b'[[{"foreign": "notes"}]]', b'[[{"foreign": "no', b'[[{"fo', b'[[{"text": {"a', b'[[{"track": "video',
                  b'[[{"track": "mic", "mine": 1', b'[[{"words": [{"mine"', b'[[{"start": "0', b'[[{"overlap": 1, ', b'[[[', b'[[], ', b'[{"id"',
-                 b'my notes', b' ', b'{"id": 1}', b'[]', b'[[]]', b'null', b'[[{"text": "\xff')
+                 b'my notes', b' ', b'{"id": 1}', b'[]', b'[[]]', b'null', b'[[{"text": "\xff',
+                 # Closed objects without their required fields, two utterances in one group.
+                 b'[[{"text": "notes"}]', b'[[{"text": "notes"}, ', b'[[{"words": [{"text": "a"}', b'[[{"words": [{"text": "a", "start": 0.0}, ', b'[[{}',
+                 b'[[{"utterance_id": 1, "track": "mic", "start": 0.0, "end": null, "text": "a", "speaker": "b"}',
+                 b'[[{"utterance_id": 1, "track": "mic", "start": 0.0, "end": null, "text": "a", "speaker": "b", "overlap": false}, {"utterance_id": 2, ',
+                 # Null where the program never writes it, a wrong type.
+                 b'[[{"track": null, ', b'[[{"text": n', b'[[{"start": null', b'[[{"overlap": null', b'[[{"words": null', b'[[{"utterance_id": nu',
+                 b'[[{"words": [{"text": null', b'[[{"words": [{"other": [null', b'[[{"utterance_id": 1.', b'[[{"end": "', b'[[{"speaker": tr',
+                 # Escapes that JSON does not have or the program does not write.
+                 br'[[{"text": "bad\q', br'[[{"text": "\q", ', br'[[{"text": "\u00g', br'[[{"text": "\x', b'[[{"text": "a\x01', b'[[{"text": "a\tb',
+                 # A letter may be cut only inside a string.
+                 bytes([208]), b'[[{' + bytes([208]), b'[[{"' + bytes([208]), b'[[{"start": 1' + bytes([208]), b'[[{"track": "' + bytes([208]),
+                 b'[[{"text": "a"' + bytes([208]), b'[[{"text": "\\' + bytes([208]), b'[[{"text": "\xd0a', b'[[{"text": "\xed\xa0',
+                 # Numbers.
+                 b'[[{"start": 01', b'[[{"start": 1.e', b'[[{"start": +', b'[[{"start": .5', b'[[{"start": NaN, ', b'[[{"end": N', b'[[{"end": -I',
+                 b'[[{"start": 1e999', b'[[{"start": 1e999, ', b'[[{"start": --', '[[{"start": ١'.encode(), b'[[{"start": 1 ',
+                 # The same field twice.
+                 b'[[{"text": "a", "text": "b', b'[[{"text": "a", "te', b'[[{"words": [{"text": "a", "text"')
 
 
 def phrase(key=0, text='Привет', **fields):
@@ -240,16 +257,29 @@ class ForeignFolders(unittest.TestCase):
     def test_a_foreign_tail_is_left_alone_with_a_saved_call_and_after_a_whole_line(self):
         saved = json.dumps(dict(utterances=[phrase()])).encode()
         for tail in FOREIGN_TAILS:
-            for whole in (b'', line([phrase()])):
-                for lock in (False, True):
-                    with self.subTest(tail=tail, whole=bool(whole), lock=lock):
-                        folder = self.make(self.root / OURS, whole + tail, session=saved)
-                        (folder / LOCK).unlink(missing_ok=True)
+            for whole, names in ((b'', dict(session=saved)), (line([phrase()]), dict(session=saved)), (line([phrase()]), {})):
+                for lock in (False, True) if tail is FOREIGN_TAILS[0] else (False,):
+                    with self.subTest(tail=tail, whole=bool(whole), saved=bool(names), lock=lock):
+                        folder = self.root / OURS
+                        for name in (LOCK, 'session.json'):
+                            (folder / name).unlink(missing_ok=True)
+                        self.make(folder, whole + tail, **names)
                         if lock:
                             (folder / LOCK).touch()
                         before = picture(self.folder)
                         self.assertEqual([event[0] for event in recover_recordings(self.root)], ['error'])
                         self.assertEqual(picture(self.folder), before)
+
+    def test_a_field_written_twice_is_not_ours(self):
+        """Only the last of the two would be left after recovery."""
+        twice = line([phrase()]).replace(b'"text": ', b'"text": "notes", "text": ', 1)
+        saved = json.dumps(dict(utterances=[phrase()]))
+        cases = ((twice, {}), (twice[:-1], {}),
+                 (line([phrase()]), dict(session=saved.replace('"text": ', '"text": "notes", "text": ', 1).encode())))
+        for journal, names in cases:
+            with self.subTest(names=list(names), end=journal[-1:]):
+                self.make(self.root / OURS, journal, **names)
+                self.untouched(('error', 'ValueError'))
 
     def kept(self, folder):
         """What recovery put aside. It is removed, so that the next case starts anew."""
@@ -261,8 +291,11 @@ class ForeignFolders(unittest.TestCase):
 
     def test_a_torn_edit_of_a_saved_call_changes_no_text_and_is_kept(self):
         saved = json.dumps(dict(sample_rate=16000, utterances=[phrase()])).encode()
-        edit = line([phrase(text='Привет, «Марта»\n\\', speaker='Марта', speaker_manual=True, word_offset=0,
-                            words=[dict(text='Привет', start=0.0, end=None, other=[1, 'привет'], fixed='')])])[:-1]
+        edit = line([phrase(text='Привет, «Марта» "\n\t\\/\x01😀', speaker='Марта', speaker_id=-1, speaker_level='weak', speaker_manual=True,
+                            word_offset=0, delay_s=1e-05, start=12.5, end=None,
+                            words=[dict(text='Привет', start=0.0, end=None, other=[1, 'привет'], fixed=''),
+                                   dict(text='два', start=1, end=1e+16)]),
+                     phrase(text='', words=[], status='unrecognized', incomplete=True, fixed='три')])[:-1]
         for cut in range(len(edit)):
             with self.subTest(cut=cut):
                 folder = self.make(self.root / OURS, edit[:cut], session=saved)
@@ -274,7 +307,7 @@ class ForeignFolders(unittest.TestCase):
         # Only the end of the line is missing: the edit is whole and is not lost.
         self.make(self.root / OURS, edit, session=saved)
         self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
-        self.assertEqual([row['speaker'] for row in load_utterances(folder / 'session.json')], ['Марта'])
+        self.assertEqual([row['speaker'] for row in load_utterances(folder / 'session.json')], ['Марта', 'Я'])
         self.assertEqual(self.kept(folder), [])
 
     def test_a_torn_phrase_after_whole_lines_is_kept(self):
