@@ -9,7 +9,6 @@ from queue import SimpleQueue
 import re
 import shutil
 import sqlite3
-import stat
 import subprocess
 import threading
 import time
@@ -22,10 +21,9 @@ from file_transcription import DATABASE, has_import, imported, rows_of, source_v
 from segment import RATE
 from recording_info import read_info
 from recording_media import read_media
-from session import JOURNAL, Session, load_utterances, recording_lock
+from session import JOURNAL, NAME, Session, find_call, load_utterances, recording_lock
 
 
-NAME = re.compile(r'\d{8}-\d{6}-\d{9}')
 HEADER = 44  # Of our own WAV files.
 PREVIEW = 600
 MINUTES_MAX = 4 << 20
@@ -159,20 +157,10 @@ def describe(folder):
 def list_calls(root):
     """Newest first."""
     try:
-        names = [entry.name for entry in os.scandir(root) if NAME.fullmatch(entry.name) and entry.is_dir()]
+        names = [name for name in os.listdir(root) if find_call(root, name)]
     except FileNotFoundError:
         return []
     return [call for name in sorted(names, reverse=True) if (call := describe(root / name))]
-
-
-def find_call(root, name):
-    """The folder of a call. Only a name made by this program is accepted, so nothing else can be opened or deleted."""
-    if not isinstance(name, str) or not NAME.fullmatch(name):
-        return None
-    folder = root / name
-    info = folder.lstat() if folder.exists() else None
-    linked = info and getattr(info, 'st_reparse_tag', 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
-    return folder if info and folder.is_dir() and not linked else None
 
 
 class SHFILEOPSTRUCTW(ctypes.Structure):

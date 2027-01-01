@@ -61,7 +61,7 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 ## Update
 The program asks GitHub whether there is a new version once a day and when you open Settings → “Update”. The installed version and the new one stand there side by side. The daily check can be turned off. It downloads and installs only when you press the button, and a broken download can be continued. If a call, a transcription or minutes are in progress, the program asks to restart after they are finished. Versions before 0.8.0 are updated once with the installer from the releases page. While the new version is being installed, a daisy grows on the screen and shows the percents. If the installation fails, the previous version opens and offers to send a report. Recordings stay. When you remove the program, it asks only about the models.
 
-If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved.
+If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved. Other folders that lie beside the recordings are not touched.
 
 ## What goes to the network
 - GitHub: a question about a new version once a day and when you open “Update”; the installer when you press the button. Nothing about you or your recordings is sent.

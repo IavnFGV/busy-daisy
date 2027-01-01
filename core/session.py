@@ -7,10 +7,13 @@ import errno
 from heapq import merge
 import json
 import logging
+import math
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import re
 import shutil
+import stat
 import threading
 import time
 from uuid import uuid4
@@ -438,12 +441,31 @@ def load_utterances(path):
 
 
 JOURNAL = 'transcript.jsonl'
+LOCK = '.transcript.lock'
+NAME = re.compile(r'\d{8}-\d{6}-\d{9}', re.ASCII)
+TORN = b'[[{"'  # How every line of the journal begins.
+
+
+def linked(info):
+    return getattr(info, 'st_reparse_tag', 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def find_call(root, name):
+    """The folder of a call, or None. Only a name made by this program and a real folder, not a link: nothing else is ours."""
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        return None
+    folder = root / name
+    try:
+        info = folder.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return folder if stat.S_ISDIR(info.st_mode) and not linked(info) else None
 
 
 @contextmanager
 def recording_lock(folder):
     # Keep the lock file in place so every process locks the same file.
-    with (folder / '.transcript.lock').open('a+b') as handle:
+    with (folder / LOCK).open('a+b') as handle:
         try:
             if os.name == 'nt':
                 import msvcrt
@@ -483,36 +505,84 @@ def merge_lanes(rows):
     return list(merge(*lanes, key=lambda row: (row['start'], row['track'])))
 
 
+def own_file(path):
+    """Is the file there? A link or anything else under its name is an error: it may lead to somebody's data."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or linked(info):
+        raise ValueError('not a file')
+    return True
+
+
+def own_part(part):
+    """Does it look like a part of an utterance as this program writes it?"""
+    def number(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    return (isinstance(part, dict) and type(part.get('utterance_id')) is int and part.get('track') in TRACKS
+            and number(part.get('start')) and 'end' in part and (part['end'] is None or number(part['end']))
+            and all(isinstance(part.get(name), str) for name in ('text', 'speaker')) and type(part.get('overlap')) is bool
+            and isinstance(part.get('words', []), list)
+            and all(isinstance(word, dict) and isinstance(word.get('text'), str) and isinstance(word.get('fixed', ''), str)
+                    for word in part.get('words', [])))
+
+
+def unfinished_rows(folder):
+    """The utterances of a call that was cut off. Only reads; ValueError when the files do not look like ours."""
+    groups = {}
+    if own_file(folder / 'session.json'):
+        saved = json.loads((folder / 'session.json').read_text(encoding='utf-8'))
+        if not isinstance(saved, dict) or not isinstance(saved.get('utterances'), list):
+            raise ValueError('not a transcript')
+        for row in saved['utterances']:
+            row = {**default_speaker(row), **row}
+            if not own_part(row):
+                raise ValueError('not a transcript')
+            groups.setdefault(row['utterance_id'], []).append(row)
+    proven, tail = False, b''
+    with (folder / JOURNAL).open('rb') as file:
+        for line in file:
+            if not line.endswith(b'\n'):
+                tail = line  # The write was cut off.
+                break
+            data = json.loads(line)
+            if not isinstance(data, list) or not data:
+                raise ValueError('not a journal')
+            for parts in data:
+                if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
+                        or len({part['utterance_id'] for part in parts}) != 1):
+                    raise ValueError('not a journal')
+                groups[parts[0]['utterance_id']] = parts
+            proven = True
+    # Without one whole line only a saved transcript shows that a cut off edit was ours.
+    if not proven and not (groups and TORN.startswith(tail[:len(TORN)])):
+        raise ValueError('not a journal')
+    ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
+    return merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
+
+
 def recover_recordings(root):
     try:
-        folders = list(root.iterdir())
+        names = os.listdir(root)
     except FileNotFoundError:
         return
     except OSError as error:
         yield 'error', type(error).__name__
         return
-    for folder in folders:
-        journal = folder / JOURNAL
+    for name in names:
         try:
-            if not journal.is_file():
+            folder = find_call(root, name)
+            if folder is None or not own_file(folder / JOURNAL):
                 continue
+            if not own_file(folder / LOCK):
+                unfinished_rows(folder)  # Even the lock file appears only in a folder that is surely ours.
             with recording_lock(folder) as owned:
-                if not owned or not journal.is_file():
+                if not owned or not own_file(folder / JOURNAL):
                     continue
-                groups = {}
-                saved = folder / 'session.json'
-                if saved.is_file():
-                    for row in load_utterances(saved):
-                        groups.setdefault(row['utterance_id'], []).append(row)
-                with journal.open('rb') as file:
-                    for line in file:
-                        if line.endswith(b'\n'):
-                            for parts in json.loads(line):
-                                groups[parts[0]['utterance_id']] = parts
-                ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
-                rows = merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
-                write_transcript(folder, rows)
-                journal.unlink()
+                write_transcript(folder, unfinished_rows(folder))
+                (folder / JOURNAL).unlink()
                 from recording_info import read_info
                 try:
                     title = read_info(folder)['title']
