@@ -19,7 +19,7 @@ CLOSING_S = 5  # For the commands that came before the end of the channel.
 KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers', 'assign_speaker', 'undo_speaker', 'mark_file_me',
                   'fix_text', 'settle_doubt', 'edit_minutes', 'edit_read_call', 'rename_project', 'create_project', 'add_to_project',
                   'remove_from_project', 'move_in_project', 'retry_save', 'dismiss_recovered', 'decline_vd', 'choose_model',
-                  'tune_minutes', 'limit_spending'))
+                  'tune_minutes', 'limit_spending', 'import_file', 'import_files'))
 
 
 class Output:
