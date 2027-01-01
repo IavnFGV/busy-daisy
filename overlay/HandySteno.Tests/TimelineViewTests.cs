@@ -8,6 +8,65 @@ public class TimelineViewTests
     private static TimelineView Hours(double hours) { var view = new TimelineView(); view.Use(hours * 3600); return view; }
 
     [Fact]
+    public void LeftEdgeCanBeGrabbedAgainAtTheStart()
+    {
+        var view = new TimelineView();
+        view.Use(6881.5729375);
+        view.Stretch(true, view.Duration);
+        view.MoveTo(0);
+        view.Stretch(true, 0);
+        Assert.Equal(0, view.From);
+        Assert.True(view.Length >= view.Duration / 16);
+    }
+
+    [Fact]
+    public void FractionalDurationsKeepBothEdgesAndMinimumWidth()
+    {
+        var view = new TimelineView();
+        void Check()
+        {
+            double least = Math.Max(300, view.Duration / 16);
+            Assert.InRange(view.From, 0, view.Duration);
+            Assert.InRange(view.To, view.From, view.Duration);
+            Assert.InRange(view.Length, least, view.Duration);
+            Assert.InRange(view.To - view.From, least, view.Duration);
+        }
+
+        for (int i = 0; i <= 2302; i++)
+        {
+            double end = 3600 + i * 16200.0 / 2302;
+            view.Use(end);
+            foreach (double edge in new[] { 0.0, end })
+            {
+                view.Show(edge, edge);
+                Check();
+                view.MoveTo(end / 3);
+                Check();
+                view.MoveTo(end - edge);
+                Check();
+                double right = view.To;
+                view.Stretch(true, end);
+                Assert.Equal(right, view.To);
+                Check();
+                double left = view.From;
+                view.Stretch(false, 0);
+                Assert.Equal(left, view.From);
+                Check();
+                view.Zoom(view.From + view.Length / 3, 1.7);
+                Check();
+                view.Zoom(edge, .1);
+                Check();
+                Assert.True(view.Follow(edge, end - edge));
+                Check();
+                Assert.InRange(end - edge, view.From, view.To);
+                Assert.True(view.Reveal(edge));
+                Check();
+                Assert.InRange(edge, view.From, view.To);
+            }
+        }
+    }
+
+    [Fact]
     public void ShortRecordingHasNothingToZoom()
     {
         var view = Hours(.9);
