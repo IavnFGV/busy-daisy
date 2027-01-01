@@ -15,6 +15,11 @@ from words import say
 # All commands of the microphone are here, so that they keep their order among themselves.
 AT_ONCE = frozenset(('stop', 'mute_mic', 'sync_mic', 'skip_mic_check', 'start_mic_check', 'answer_mic_check', 'cancel_mic_check'))
 CLOSING_S = 5  # For the commands that came before the end of the channel.
+# What a person has written or chosen is still saved after the end. Nothing else begins then: no deletion, no import, no request.
+KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers', 'assign_speaker', 'undo_speaker', 'mark_file_me',
+                  'fix_text', 'settle_doubt', 'edit_minutes', 'edit_read_call', 'rename_project', 'create_project', 'add_to_project',
+                  'remove_from_project', 'move_in_project', 'retry_save', 'dismiss_recovered', 'decline_vd', 'choose_model',
+                  'tune_minutes', 'limit_spending'))
 
 
 class Output:
@@ -58,13 +63,19 @@ class Commands:
         name = name if isinstance(name, str) else None
         with self.changed:
             # A stop must not overtake its start, and the microphone must not be switched on before it is switched off.
-            ahead = [self.current, *self.waiting] if self.current else self.waiting
-            direct = name in AT_ONCE and not any(other == 'start' or other in AT_ONCE for other, _ in ahead)
+            # So it goes right behind them, before anything slow that stands there.
+            ahead = [place for place, (other, _) in enumerate(self.waiting, 1) if self.first(other)]
+            direct = name in AT_ONCE and not ahead and not (self.current and self.first(self.current[0]))
             if not direct:
-                self.waiting.append((name, request))
+                place = (ahead[-1] if ahead else 0) if name in AT_ONCE else len(self.waiting)
+                self.waiting.insert(place, (name, request))
                 self.changed.notify_all()
         if direct:
             self.run(request)
+
+    @staticmethod
+    def first(name):
+        return name == 'start' or name in AT_ONCE
 
     def work(self):
         while True:
@@ -77,15 +88,29 @@ class Commands:
                 self.current = self.waiting.popleft()
             self.run(self.current[1])
 
-    def finish(self):
-        """What has come is done, but a long command does not hold the program: after a while the rest is dropped."""
+    def finish(self, stop_work):
+        """The end of the channel. A start that is at work or next has been accepted: its call is opened, then `stop_work`
+        ends and saves it. One that waits behind another command is dropped. A long command does not hold the program."""
         with self.changed:
             self.closed = True
-            self.changed.notify_all()
+            accepted = self.current or (self.waiting[0] if self.waiting else None)
+            if accepted and accepted[0] == 'start':
+                # The stop and the microphone that came after it still belong to it.
+                tail = [item for item in self.waiting if item is not accepted]
+                self.waiting = deque(([] if self.current else [accepted]) + self.saved(tail))
+                self.changed.notify_all()
+                self.changed.wait_for(lambda: accepted is not self.current and accepted not in self.waiting)
+            else:
+                self.waiting = deque(self.saved(self.waiting))
+                self.changed.notify_all()
+        stop_work()
+        with self.changed:
             self.changed.wait_for(lambda: not self.waiting and self.current is None, CLOSING_S)
             self.waiting.clear()
-            # A call that is just being opened has to be closed by the service.
-            self.changed.wait_for(lambda: self.current is None or self.current[0] != 'start')
+
+    @staticmethod
+    def saved(items):
+        return [item for item in items if item[0] in KEPT or item[0] in AT_ONCE]
 
 
 def outcome(get):
@@ -138,8 +163,7 @@ def serve(service, output, lines):
             commands.take(parsed(line))
     finally:
         try:
-            service.stop_work()
             if commands is not None:
-                commands.finish()
+                commands.finish(service.stop_work)
         finally:
             service.close()

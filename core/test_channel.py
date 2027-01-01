@@ -226,6 +226,7 @@ class ChannelTests(unittest.TestCase):
             with self.subTest(action):
                 self.release.clear(), self.entered.clear()
                 service, mirror = self.another()
+                service.media_jobs.pending.clear()  # It has found the recording at the start.
                 wire = Wire(service, mirror)
                 try:
                     self.assertTrue(wire.ask('start', mic='1')['ok'])

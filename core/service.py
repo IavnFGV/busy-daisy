@@ -202,6 +202,8 @@ class CallService:
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
                                       before_start=self.media_jobs.prepare, work=self.work,
                                       speakers_ready=self.speakers_ready, text_ready=self.text_ready) if file_settings and recordings else None
+            if self.file_jobs is not None:
+                self.file_jobs.may_repeat = self.may_repeat
             if self.media_jobs is not None:
                 self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
@@ -440,11 +442,15 @@ class CallService:
             raise CommandError('unavailable', say('core.folder.not-changed-here'))
         if folder is not None and (not isinstance(folder, str) or not Path(folder).is_absolute()):
             raise CommandError('bad_arguments', say('core.folder.need-full-path'))
+        if not self.importing.acquire(blocking=False):
+            raise CommandError('busy', say('core.vd.moving'))  # Its recordings would be left in the folder before.
         try:
             self.recordings.choose(Path(folder).resolve() if folder is not None else None)
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.folder.not-writable', error=type(error).__name__)) from error
+        finally:
+            self.importing.release()
         with self.lock:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
@@ -508,8 +514,8 @@ class CallService:
             days = self.recordings.sound_days
             for folder in old_calls(self.recordings.folder, days) if days else ():
                 with self.lock:  # So the call cannot be opened in the middle.
-                    if self.closed or self.active:
-                        return self.closed
+                    if self.closing.is_set() or self.active:
+                        return self.closing.is_set()
                     if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
                         continue  # It may be playing now.
                     try:
@@ -524,6 +530,7 @@ class CallService:
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
             raise CommandError('busy', say('core.record.already-going'))
+        self.check_closing()
         previously_chosen = {track: self.devices[track].get(key) for track, key in zip(TRACKS, (mic, system))}
         if not self.refresh_devices():
             raise CommandError('device_missing', say('core.devices.not-checked'))
@@ -539,6 +546,7 @@ class CallService:
             raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
+        self.check_closing()  # The devices may have answered slowly.
         with self.lock:
             self.queue_starting = True
             if self.queue_keeper is not None:
@@ -577,7 +585,13 @@ class CallService:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
+        if self.closing.is_set():
+            self.stop()
         return True
+
+    def check_closing(self, what='core.session.stopped'):
+        if self.closing.is_set():
+            raise CommandError('busy', say(what))
 
     # Saved calls
 
@@ -625,7 +639,8 @@ class CallService:
         if job is not None and self.media_jobs is not None:
             folder = self.recordings.folder / job['call']
             if job['state'] == 'done':
-                self.media_jobs.enqueue(folder)
+                # We are under `lock`, and the disk of the file may be slow: a stop must not wait for it.
+                (self.media_jobs.hand if self.media_jobs.live else self.media_jobs.enqueue)(folder)
             elif job['state'] == 'paused' and self.media_jobs.preparing and self.media_jobs.folder == folder:
                 self.media_jobs.defer()
         current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
@@ -744,10 +759,7 @@ class CallService:
         return self.repeat_file('find_text', call)
 
     def recognize_again(self, call):
-        folder = self.call_folder(call)
-        with self.lock:
-            self.check_minutes_rest(folder)
-            return self.repeat_file('recognize_again', call)
+        return self.repeat_file('recognize_again', call)
 
     def check_minutes_rest(self, folder):
         """Minutes point to utterances of the present text, so nobody may be writing them while it is replaced."""
@@ -836,12 +848,18 @@ class CallService:
         def enqueue(action):
             folder = self.call_folder(call)
             with self.lock:
-                if self.active and self.session.folder == folder:
-                    raise CommandError('busy', say('core.record.still-going'))
+                self.may_repeat(folder, command)
                 if self.media_jobs and self.media_jobs.folder == folder:
                     self.media_jobs.defer()
-                return action(folder)
+            return action(folder)  # Asks the disk of the file, so not under `lock`. It calls `may_repeat` again under it.
         return self.file_action(command, enqueue)
+
+    def may_repeat(self, folder, command):
+        """Under `lock`."""
+        if self.active and self.session.folder == folder:
+            raise CommandError('busy', say('core.record.still-going'))
+        if command == 'recognize_again':
+            self.check_minutes_rest(folder)
 
     def speakers_ready(self, folder):
         latest = PastSession(folder)
@@ -1101,6 +1119,7 @@ class CallService:
                         if not free:
                             raise CommandError('busy', say('core.project.record-busy-elsewhere'))
                 for call in calls:
+                    self.check_closing('core.project.some-not-deleted')
                     if find_call(projects.root, call) is not None:
                         self.delete_saved_call(call, projects=projects, data=data)
                 data.remove(found)
@@ -1461,6 +1480,7 @@ class CallService:
                 for call in targets:
                     folder = storage.root / call
                     try:
+                        self.check_closing('core.project.some-not-deleted')  # The list of projects is saved with what is done.
                         self.delete_saved_call(call, projects=storage, data=data)
                     except CommandError as error:
                         if error.code == 'unknown_call' or folder.exists():
