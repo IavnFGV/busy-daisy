@@ -1,13 +1,15 @@
 """One-time move of Video Descriptor records into our own format. The VD folder is only read, never changed."""
 
-from contextlib import suppress
+from contextlib import nullcontext, suppress
 from datetime import datetime
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sqlite3
 import time
+from uuid import uuid4
 
 from archive import Busy, NAME
 from file_audio import AWAY, MediaError, identify
@@ -23,7 +25,12 @@ from words import say
 LEDGER = 'video-descriptor.json'  # In the recordings folder: what has been moved, so nothing is moved twice.
 MARK = 'vd-record.json'  # In each moved recording: the ledger can be rebuilt from these.
 LOCK = '.vd-import'
+NEW = re.compile(r'new-[0-9a-f]{32}')  # In the folder of the lock: a recording that is not whole yet. Never in the list.
 NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
+
+
+class Stopped(Exception):
+    """The program is being closed."""
 
 
 def installed_at():
@@ -61,7 +68,7 @@ def default_workspace(environ=None, installed=installed_at):
 
 
 def read_ledger(root):
-    """None until the user has answered the offer once."""
+    """None until the user has answered the offer once. `unfinished`: a move was broken off, so it is offered again."""
     try:
         data = json.loads((root / LEDGER).read_text(encoding='utf-8'))
     except FileNotFoundError:
@@ -72,7 +79,7 @@ def read_ledger(root):
         return dict(records={}, projects={})
     records = data.get('records') if isinstance(data.get('records'), dict) else {}
     projects = data.get('projects') if isinstance(data.get('projects'), dict) else {}
-    return dict(records=records, projects=projects)
+    return dict(records=records, projects=projects, **(dict(unfinished=True) if data.get('unfinished') is True else {}))
 
 
 def write_ledger(root, ledger):
@@ -101,8 +108,8 @@ def source_of(path):
     return dict(path=str(path), size=info.st_size, mtime_ns=info.st_mtime_ns), note
 
 
-def folder_for(root, created):
-    """Named by the time Video Descriptor made the record, so the list puts it on its own day."""
+def put(stage, root, created):
+    """Give a whole recording its place at once. Named by the time Video Descriptor made the record, so the list puts it on its own day."""
     when = created if isinstance(created, (int, float)) else time.time()
     try:
         stamp = datetime.fromtimestamp(when).strftime('%Y%m%d-%H%M%S')
@@ -110,10 +117,35 @@ def folder_for(root, created):
         stamp = time.strftime('%Y%m%d-%H%M%S')
     for tail in range(1_000_000):
         folder = root / f'{stamp}-{tail:09d}'
-        if not folder.exists():
-            folder.mkdir(parents=True)
-            return folder
+        if folder.exists():
+            continue
+        for attempt in range(5, -1, -1):
+            try:
+                stage.rename(folder)
+                return folder
+            except FileExistsError:
+                break  # Taken just now.
+            except PermissionError:  # An antivirus may still be reading the new files.
+                if not attempt:
+                    raise
+                time.sleep(.1)
     raise OSError('no free name')
+
+
+def sweep(root):
+    """Throw away what a killed import has left. Nothing else is touched."""
+    place = root / LOCK
+    if not place.is_dir():
+        return
+    with recording_lock(place) as free:
+        if free:
+            remove_unfinished(place)
+
+
+def remove_unfinished(place):
+    for entry in list(os.scandir(place)):
+        if NEW.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
+            shutil.rmtree(entry.path, ignore_errors=True)
 
 
 def rows_of(data):
@@ -157,14 +189,15 @@ def overlap(a, b):
     return a == b or a in b.parents or b in a.parents
 
 
-def write_record(root, record, data):
-    """One VD record becomes one recording of ours, made from a file and already recognised."""
+def write_record(root, record, data, cancelled=lambda: False):
+    """One VD record becomes one recording of ours, made from a file and already recognised. It appears whole or not at all."""
     rows = rows_of(data)
     duration = record.get('duration_s')
     if duration is None:
         duration = max([0] + [row['end'] or row['start'] for row in rows])
     source, note = source_of(record['source'])
-    folder = folder_for(root, record.get('created'))
+    folder = root / LOCK / f'new-{uuid4().hex}'
+    folder.mkdir()
     try:
         with store(folder, create=True) as db, db:
             db.execute('CREATE TABLE state (data TEXT NOT NULL)')
@@ -179,14 +212,20 @@ def write_record(root, record, data):
         for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])):
             if text is not None:
                 (folder / name).write_text(text, encoding='utf-8')
+        if cancelled():
+            raise Stopped
+        return put(folder, root, record.get('created')), note
     except BaseException:
         shutil.rmtree(folder, ignore_errors=True)
         raise
-    return folder, note
 
 
-def run(workspace, root, on_moved=None):
-    """Moves what has not been moved yet. One unreadable record never stops the rest."""
+def run(workspace, root, on_moved=None, on_progress=None, cancelled=lambda: False, turn=nullcontext()):
+    """Moves what has not been moved yet. One unreadable record never stops the rest.
+
+    `on_progress(done, total)` is told before every record. Once `cancelled()` is true the move ends between two records;
+    the next run goes on from there. `turn` is held while the list of projects changes.
+    """
     if overlap(workspace, root):
         raise ValueError(say('core.vd.same-folder'))
     os.scandir(Path(workspace) / 'output').close()  # An unreachable folder is an error, not an empty one.
@@ -195,17 +234,23 @@ def run(workspace, root, on_moved=None):
     with recording_lock(root / LOCK) as free:
         if not free:
             raise Busy
-        return moving(workspace, root, on_moved)
+        remove_unfinished(root / LOCK)
+        return moving(workspace, root, on_moved, on_progress, cancelled, turn)
 
 
-def moving(workspace, root, on_moved=None):
+def moving(workspace, root, on_moved, on_progress, cancelled, turn):
     ledger = read_ledger(root) or dict(records={}, projects={})
+    ledger['unfinished'] = True
     for key, name in marked(root).items():
         ledger['records'].setdefault(key, name)
     # The folder is for the window of the user only: it is never written to logs or reports.
-    report = dict(folder=str(workspace), moved=0, before=0, projects=0, failed=[], notes=[])
+    report = dict(folder=str(workspace), moved=0, before=0, projects=0, failed=[], notes=[], stopped=False)
     records = vd_library.list_records(workspace)
-    for record in records:
+    for done, record in enumerate(records):
+        if cancelled():
+            break
+        if on_progress:
+            on_progress(done, len(records))
         key = record['id']
         name = record.get('title') or key
         if key in ledger['records']:
@@ -229,7 +274,9 @@ def moving(workspace, root, on_moved=None):
             report['failed'].append(dict(title=name, reason=data['error']))
             continue
         try:
-            folder, note = write_record(root, record, data)
+            folder, note = write_record(root, record, data, cancelled)
+        except Stopped:
+            break
         except (OSError, sqlite3.Error, ValueError, TypeError) as error:
             report['failed'].append(dict(title=name, reason=say('core.vd.not-saved', error=type(error).__name__)))
             continue
@@ -240,15 +287,21 @@ def moving(workspace, root, on_moved=None):
             on_moved(folder)
         if note:
             report['notes'].append(dict(title=name, reason=note))
-    report['projects'] = move_projects(workspace, root, ledger, report)
+    if not cancelled():
+        report['projects'] = move_projects(workspace, root, ledger, report, cancelled, turn)
+    report['stopped'] = cancelled()
+    if not report['stopped']:
+        del ledger['unfinished']
     write_ledger(root, ledger)
     return report
 
 
-def move_projects(workspace, root, ledger, report):
+def move_projects(workspace, root, ledger, report, cancelled, turn):
     moved = 0
     projects = Projects(root)
     for project in vd_library.list_projects(workspace):
+        if cancelled():
+            break
         key, title = project.get('id'), project.get('title')
         if project.get('error') or not isinstance(key, str) or key in ledger['projects']:
             if project.get('error'):
@@ -264,7 +317,7 @@ def move_projects(workspace, root, ledger, report):
         if not calls:
             continue
         try:
-            with projects.change() as data:
+            with turn, projects.change() as data:
                 owned = {c for p in data for c in p['calls']}
                 calls = [call for call in calls if call not in owned]
                 if not calls:
@@ -281,6 +334,7 @@ def move_projects(workspace, root, ledger, report):
 
 def decline(root):
     """The user said no: do not offer again. The button in the settings still works."""
-    if read_ledger(root) is None:
-        write_ledger(root, dict(records={}, projects={}))
+    ledger = read_ledger(root) or dict(records={}, projects={}, unfinished=True)
+    if ledger.pop('unfinished', False):
+        write_ledger(root, ledger)
 

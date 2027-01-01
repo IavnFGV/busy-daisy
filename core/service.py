@@ -3,6 +3,7 @@
 The contract is described in docs/architecture.md. Everything published is plain JSON.
 """
 
+from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext, suppress
 from copy import deepcopy
 from inspect import signature
@@ -117,6 +118,10 @@ class CallService:
         self.recordings = recordings
         self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
         self.importing = threading.Lock()
+        self.import_thread = None
+        self.moving = None  # How far the import is: {done, total}.
+        self.project_turn = threading.RLock()  # One thread of ours changes the projects at a time. Taken before `lock`, never after it.
+        self.closing = threading.Event()
         self.calls_have_phrases = False
         self.remove = remove
         self.restore = restore or (restore_recycled if remove is recycle else None)
@@ -149,6 +154,8 @@ class CallService:
         self.hearing = {}
         recovered, recovery_errors = [], set()
         if recordings is not None:
+            with suppress(OSError):
+                vd_import.sweep(recordings.folder)
             for event in recover_recordings(recordings.folder):
                 if event[0] == 'recovered':
                     recovered.append(dict(id=event[1], title=event[2]))
@@ -442,8 +449,8 @@ class CallService:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
             self.send(type='recordings', recordings=state)
-            if changed:
-                self.enqueue_missing_media()
+        if changed:
+            self.enqueue_missing_media()  # Reads every recording: under `lock` the end of a call would wait for it.
         return changed
 
     def choose_model(self, model=None):
@@ -922,48 +929,71 @@ class CallService:
     def vd_state(self):
         if self.recordings is None or not self.vd_workspace:
             return None
+        if self.moving is not None:
+            return dict(found=True, offered=True, progress=self.moving)
         try:
-            offered = vd_import.read_ledger(self.recordings.folder) is not None
+            ledger = vd_import.read_ledger(self.recordings.folder)
+            offered = ledger is not None and 'unfinished' not in ledger
         except OSError:
             offered = True
         return dict(found=True, offered=offered)
 
     def publish_vd(self):
-        with self.lock:
-            state = self.vd_state()
-            if state != self.state['vd_import']:
-                self.state['vd_import'] = state
-                self.send(type='vd_import', vd_import=state)
+        self.publish_read('vd_import', self.vd_state())
 
     def import_vd(self):
-        """Moves what has not been moved yet and tells how it went."""
+        """Moves what has not been moved yet, in a thread of its own. The Future tells how it went."""
         if self.recordings is None or not self.vd_workspace:
             raise CommandError('unavailable', say('core.vd.not-found'))
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', say('core.vd.moving'))
-        moved = []
+        answer = Future()
+        self.show_import(0, None)
+        self.import_thread = threading.Thread(target=self.run_import, args=(self.recordings.folder, answer), name='vd import', daemon=True)
+        self.import_thread.start()
+        return answer
+
+    def show_import(self, done, total):
+        self.moving = dict(done=done, total=total)
+        self.publish_vd()
+
+    def run_import(self, root, answer):
+        result = failure = None
         try:
-            report = vd_import.run(self.vd_workspace, self.recordings.folder, on_moved=moved.append)
+            result = self.move_vd(root)
+        except Exception as error:
+            failure = error
+        self.moving = None
+        self.publish_vd()
+        self.importing.release()
+        if failure is not None:
+            answer.set_exception(failure)
+        else:
+            answer.set_result(told(result))
+
+    def move_vd(self, root):
+        try:
+            report = vd_import.run(self.vd_workspace, root, on_moved=self.media_jobs.enqueue, on_progress=self.show_import,
+                                   cancelled=self.closing.is_set, turn=self.project_turn)
         except Busy:
             raise CommandError('busy', say('core.vd.moving-elsewhere')) from None
         except ValueError as error:
             raise CommandError('storage', str(error)) from error
         except (*FILE_STORAGE, KeyError, TypeError) as error:
             raise CommandError('storage', say('core.vd.failed', error=type(error).__name__)) from error
-        finally:
-            for folder in moved:
-                self.media_jobs.enqueue(folder)
-            self.importing.release()
-        self.publish_vd()
         return dict(changed=bool(report['moved'] or report['projects']), report=report)
 
     def decline_vd(self):
         if self.recordings is None:
             raise CommandError('unavailable', say('core.record.none-here'))
+        if not self.importing.acquire(blocking=False):
+            raise CommandError('busy', say('core.vd.moving'))
         try:
             vd_import.decline(self.recordings.folder)
         except OSError as error:
             raise CommandError('storage', say('core.vd.answer-not-saved', error=type(error).__name__)) from error
+        finally:
+            self.importing.release()
         self.publish_vd()
         return True
 
@@ -972,7 +1002,8 @@ class CallService:
         if self.recordings is None:
             raise CommandError('unavailable', say('core.record.no-past-calls'))
         try:
-            yield Projects(self.recordings.folder)
+            with self.project_turn:
+                yield Projects(self.recordings.folder)
         except ProjectError as error:
             raise CommandError(error.code, str(error)) from error
         except Busy:
@@ -1788,7 +1819,8 @@ class CallService:
                 raise CommandError('busy', say('core.queue.already-running'))
             if not all(isinstance(value, str) and value for value in (model, address, place)):
                 raise CommandError('no_consent', say('core.queue.confirm'))
-            self.open_model(provider, model, consent, address, place)
+        self.open_model(provider, model, consent, address, place)  # May wait for a file of another copy: never under `lock`.
+        with self.lock:
             self.state['minutes_queue'] = [dict(call=call, state='waiting', reason=None) for call in dict.fromkeys(calls)]
             self.publish_minutes_queue()
             self.queue_thread = threading.Thread(target=self.run_minutes_queue,
@@ -2311,8 +2343,14 @@ class CallService:
             broken = any(n['code'] in (f'device_{track}', f'source_{track}') for n in self.state['notices'])
             self.notice(f'quiet_{track}', say(HINT[track]) if show and not broken else None, level='info')
 
+    def stop_work(self):
+        """The program is being closed: the recording and the import end now, whatever command is still at work."""
+        self.closing.set()
+        self.stop()
+
     def close(self):
         """Stop recording and wait until it is saved. Requests for the minutes are broken off."""
+        self.closing.set()
         if self.microphone is not None:
             self.microphone.stop_watch()
         with self.lock:
@@ -2339,6 +2377,8 @@ class CallService:
                 self.microphone.release()
         if self.queue_thread is not None:
             self.queue_thread.join(2)
+        if self.import_thread is not None:
+            self.import_thread.join(5)  # It ends before the next record. What is not whole is swept by the next start.
         for keeper in self.keepers:
             keeper.thread.join(2)  # Looking up an address cannot be broken off, and the thread is a daemon.
             keeper.save()

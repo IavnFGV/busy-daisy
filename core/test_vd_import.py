@@ -154,7 +154,7 @@ class VdImportTests(unittest.TestCase):
     def test_service_offers_once_imports_and_opens(self):
         service, mirror = self.service()
         self.assertEqual(mirror.state['vd_import'], {'found': True, 'offered': False})
-        result = service.import_vd()
+        result = service.import_vd().result(30)
         self.assertTrue(result['changed'])
         self.assertEqual(result['report']['moved'], 2)
         self.assertEqual(mirror.state['vd_import'], {'found': True, 'offered': True})
@@ -173,7 +173,7 @@ class VdImportTests(unittest.TestCase):
             service, mirror = self.service()
         jobs = service.media_jobs
         with jobs.live_start():
-            result = service.import_vd()
+            result = service.import_vd().result(30)
             self.assertEqual(result['report']['moved'], 2)
             expected = set(vd_import.read_ledger(self.recordings)['records'].values())
             skipped = {item['call'] for item in mirror.work_updates
@@ -184,7 +184,7 @@ class VdImportTests(unittest.TestCase):
             jobs.tick()
             self.assertIsNone(jobs.process)
             self.assertEqual(len(jobs.pending), 1)
-            service.import_vd()
+            service.import_vd().result(30)
             self.assertEqual(len(jobs.pending), 1)
 
     def test_decline_and_no_vd(self):
