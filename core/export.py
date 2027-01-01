@@ -2,6 +2,7 @@
 
 from corrections import shown_text
 from diarization import default_speaker
+from recognition_status import is_incomplete
 from words import say
 
 KINDS = ('srt', 'vtt', 'md')
@@ -34,10 +35,15 @@ def pieces(row):
     return result
 
 
+def partial_note(row):
+    return str(say('core.export.incomplete')) if is_incomplete(row) and shown_text(row) else ''
+
+
 def cues(rows):
     """Short lines on the screen: dict(start, end, text, speaker), by time."""
     result = []
     for row in rows:
+        first = len(result)
         line = []
 
         def close():
@@ -53,6 +59,9 @@ def cues(rows):
                     close()
             line.append(part)
         close()
+        # Attach the note before sorting, without changing word groups or times.
+        if len(result) > first:
+            result[-1]['note'] = partial_note(row)
     result.sort(key=lambda cue: (cue['start'], cue['end']))
     for cue, following in zip(result, [*result[1:], None]):
         if cue['end'] - cue['start'] < SHORTEST_S:  # Long enough to be read, unless somebody speaks already.
@@ -91,7 +100,10 @@ def export(rows, kind, title):
         for number, row in enumerate(rows):
             if not number or rows[number - 1]['speaker'] != row['speaker']:
                 lines += [f"**{row['speaker']}** · {clock(row['start'])}", '']
-            lines += [shown_text(row) or f"*{say('core.export.unheard')}*", '']
+            text = shown_text(row) or f"*{say('core.export.unheard')}*"
+            if note := partial_note(row):
+                text += f' {note}'
+            lines += [text, '']
         return '\n'.join(lines)
     lines, before = ['WEBVTT', ''] if kind == 'vtt' else [], None
     for number, cue in enumerate(cues(rows), 1):
@@ -104,6 +116,8 @@ def export(rows, kind, title):
                 text = f'<v {name}>{text}'
         else:
             text = wrapped(f"{cue['speaker']}: {text}" if several and cue['speaker'] != before else text)
+        if note := cue.get('note'):
+            text += f'\n{note}'
         before = cue['speaker']
         lines += [str(number), f"{stamp(cue['start'], dot)} --> {stamp(cue['end'], dot)}", text, '']
     return '\n'.join(lines)

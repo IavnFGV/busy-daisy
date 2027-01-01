@@ -33,7 +33,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - A recording of an hour and longer has a strip of the whole recording above the player: drag along it, and the scale shows that part closer.
 - A second model checks every phrase in Russian, English and Ukrainian. Where the models heard different words, the word is underlined and a daisy grows beside the name: click it and choose the right one, even during a call.
 - Double-click a phrase to correct its words. What the model heard is kept beside it and can be brought back.
-- The text can be saved as plain text, Markdown, or SRT and VTT subtitles.
+- You can save the transcript as plain text, Markdown, or SRT and VTT subtitles. In Markdown and subtitles, partially recognized speech keeps the “[part not recognized]” note even after you edit the words. In subtitles, the note appears below the last words of the passage without changing their timing.
 - “Who speaks” shows how much each person said. You can listen to each one, give a name, join two into one or sort the voices again. “Text” shows the places that were not recognized and tries them once more, or the whole recording; the previous text can be brought back.
 - Several recordings can form a project, for example a lecture in parts. They are read and played one after another, each has its own minutes.
 - Minutes can be written for several recordings at once. A cloud model gets the text only after you agree for these recordings.
