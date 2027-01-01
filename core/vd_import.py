@@ -1,21 +1,22 @@
 """One-time move of Video Descriptor records into our own format. The VD folder is only read, never changed."""
 
-from contextlib import nullcontext, suppress
+from contextlib import ExitStack, contextmanager, nullcontext, suppress
+import ctypes
 from datetime import datetime
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import sqlite3
+import stat
 import time
 from uuid import uuid4
 
 from archive import Busy, NAME
-from file_audio import AWAY, MediaError, identify
+from file_audio import AWAY, MediaError, identify, local_attributes
 from file_transcription import DATABASE, store
 from projects import ProjectError, Projects
-from recording_info import write_info
+from recording_info import INFO, write_info
 from segment import RATE
 from session import recording_lock, write_transcript
 import vd_library
@@ -24,9 +25,14 @@ from words import say
 
 LEDGER = 'video-descriptor.json'  # In the recordings folder: what has been moved, so nothing is moved twice.
 MARK = 'vd-record.json'  # In each moved recording: the ledger can be rebuilt from these.
-LOCK = '.vd-import'
+LOCK, LOCK_FILE = '.vd-import', '.transcript.lock'
 NEW = re.compile(r'new-[0-9a-f]{32}')  # In the folder of the lock: a recording that is not whole yet. Never in the list.
 NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
+# All that a recording in the making can hold. Anything else there is not ours.
+PARTS = frozenset((MARK, DATABASE, DATABASE + '-journal', 'session.json', 'session.txt', INFO, INFO + '.part', NOTES, ARTICLE))
+TEXTS = re.compile(r'\.transcript-[0-9a-f]{32}')  # write_transcript makes the texts here first.
+TEXT_PARTS = frozenset(('session.json', 'session.txt', 'previous.json'))
+ELSEWHERE = 0x20000000  # The bit of every reparse tag that leads to another place: a link or a junction, but not OneDrive.
 
 
 class Stopped(Exception):
@@ -108,6 +114,91 @@ def source_of(path):
     return dict(path=str(path), size=info.st_size, mtime_ns=info.st_mtime_ns), note
 
 
+def plain(info, kind):
+    return kind(info.st_mode) and not getattr(info, 'st_reparse_tag', 0) & ELSEWHERE
+
+
+class Folder:
+    """An open folder. Nobody can rename, delete or replace it, or the folders above it, until it is closed (Windows)."""
+
+    def __init__(self, path, handle):
+        self.path, self.handle = path, handle
+
+    def identity(self):
+        """Another folder under the same name has another number."""
+        info = os.lstat(self.path)
+        return [info.st_dev, info.st_ino]
+
+    def set(self, kind, data):
+        if not kernel().SetFileInformationByHandle(self.handle, kind, ctypes.byref(data), ctypes.sizeof(data)):
+            raise ctypes.WinError(ctypes.get_last_error())
+
+    def rename(self, target):
+        """This very folder, whatever stands under its name. Never over another one."""
+        if self.handle is None:
+            return os.rename(self.path, target)
+        name = os.path.abspath(target)
+
+        class Rename(ctypes.Structure):  # FILE_RENAME_INFO
+            _fields_ = [('replace', ctypes.c_uint32), ('root', ctypes.c_void_p), ('length', ctypes.c_uint32),
+                        ('name', ctypes.c_wchar * (len(name) + 1))]
+        self.set(3, Rename(0, None, len(name) * 2, name))
+
+    def delete(self):
+        """Only when it is empty."""
+        if self.handle is None:
+            return os.rmdir(self.path)
+        self.set(4, ctypes.c_ubyte(1))  # FILE_DISPOSITION_INFO: it is gone when closed.
+
+    def close(self):
+        if self.handle is not None:
+            kernel().CloseHandle(self.handle)
+            self.handle = None
+
+
+def kernel():
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.CreateFileW.argtypes = (ctypes.c_wchar_p, ctypes.c_uint32, ctypes.c_uint32, ctypes.c_void_p, ctypes.c_uint32,
+                                   ctypes.c_uint32, ctypes.c_void_p)
+    kernel.CreateFileW.restype = ctypes.c_void_p
+    kernel.SetFileInformationByHandle.argtypes = ctypes.c_void_p, ctypes.c_int, ctypes.c_void_p, ctypes.c_uint32
+    kernel.CloseHandle.argtypes = (ctypes.c_void_p,)
+    return kernel
+
+
+@contextmanager
+def held(path, moving=False):
+    """Opens an ordinary folder, never a link or a junction. `moving`: it will be renamed or deleted itself."""
+    handle = None
+    if os.name == 'nt':
+        # List and read attributes; shared for reading and writing, but not for deleting. The link itself is opened, not its target.
+        handle = kernel().CreateFileW(str(path), 0x81 | (0x10000 if moving else 0), 3, None, 3, 0x02200000, None)
+        if handle == ctypes.c_void_p(-1).value:
+            raise ctypes.WinError(ctypes.get_last_error())
+    folder = Folder(path, handle)
+    try:
+        if not plain(os.lstat(path), stat.S_ISDIR):
+            raise NotADirectoryError(str(path))
+        yield folder
+    finally:
+        folder.close()
+
+
+@contextmanager
+def importing(root):
+    """The folder of the lock, ours and kept in its place. Gives False while another copy works there."""
+    place = root / LOCK
+    with suppress(FileExistsError):
+        place.mkdir()
+    with held(place):
+        names = os.listdir(place)
+        # Every import has left its lock here. A folder with something else and no lock was made by someone else.
+        if names and not (LOCK_FILE in names and plain(os.lstat(place / LOCK_FILE), stat.S_ISREG)):
+            raise FileExistsError(str(place))
+        with recording_lock(place) as free:
+            yield free
+
+
 def put(stage, root, created):
     """Give a whole recording its place at once. Named by the time Video Descriptor made the record, so the list puts it on its own day."""
     when = created if isinstance(created, (int, float)) else time.time()
@@ -133,19 +224,62 @@ def put(stage, root, created):
 
 
 def sweep(root):
-    """Throw away what a killed import has left. Nothing else is touched."""
+    """Throw away what a killed import has left. Writes nothing and touches nothing else."""
     place = root / LOCK
-    if not place.is_dir():
-        return
-    with recording_lock(place) as free:
-        if free:
-            remove_unfinished(place)
+    if os.path.lexists(place / LOCK_FILE):  # Otherwise there was no import here.
+        with suppress(OSError), importing(root) as free:  # A link, or not ours: it stays as it is.
+            if free:
+                remove_unfinished(place)
 
 
 def remove_unfinished(place):
-    for entry in list(os.scandir(place)):
-        if NEW.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False):
-            shutil.rmtree(entry.path, ignore_errors=True)
+    for name in os.listdir(place):
+        if NEW.fullmatch(name):
+            remove(place / name)
+
+
+def remove(path):
+    """A recording in the making, if it is proved to be ours and holds nothing else. Any doubt keeps all of it."""
+    with suppress(OSError, ValueError, KeyError, TypeError, MediaError), ExitStack() as stack:
+        folder = stack.enter_context(held(path, moving=True))
+        if not ours(folder):
+            return
+        files, inner = contents(path, PARTS, TEXTS)
+        texts = [stack.enter_context(held(place, moving=True)) for place in inner]
+        doomed = [file for place in inner for file in contents(place, TEXT_PARTS)[0]]
+        doomed += [file for file in files if file.name != MARK]
+        for file in doomed:  # Nothing has been deleted before all of it was looked at.
+            file.unlink()
+        for place in texts:
+            place.delete()
+            place.close()
+        (path / MARK).unlink()  # The proof goes last: what a failure leaves is still known as ours.
+        folder.delete()
+
+
+def ours(folder):
+    """The name can be anybody's. The mark inside knows its own folder: a copy, a renamed or a replaced one does not fit."""
+    path = folder.path / MARK
+    if not plain(os.lstat(path), stat.S_ISREG):
+        return False
+    local_attributes(path)  # Never downloads it.
+    mark = json.loads(path.read_text(encoding='utf-8'))
+    return mark['stage'] == folder.path.name and mark['folder'] == folder.identity()
+
+
+def contents(path, known, folders=None):
+    """Paths of files and of folders. Raises when there is anything unknown."""
+    files, inner = [], []
+    with os.scandir(path) as entries:
+        for entry in entries:
+            info = os.lstat(entry.path)
+            if entry.name in known and plain(info, stat.S_ISREG):
+                files.append(path / entry.name)
+            elif folders and folders.fullmatch(entry.name) and plain(info, stat.S_ISDIR):
+                inner.append(path / entry.name)
+            else:
+                raise ValueError(entry.name)
+    return files, inner
 
 
 def rows_of(data):
@@ -199,39 +333,48 @@ def write_record(root, record, data, cancelled=lambda: False):
     folder = root / LOCK / f'new-{uuid4().hex}'
     folder.mkdir()
     try:
-        with store(folder, create=True) as db, db:
-            db.execute('CREATE TABLE state (data TEXT NOT NULL)')
-            db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
-            db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
-                source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
-                segment=None, pending=[], error=None), ensure_ascii=False),))
-        (folder / MARK).write_text(json.dumps(dict(id=record['id']), ensure_ascii=False), encoding='utf-8')
-        write_transcript(folder, rows)
-        write_info(folder, dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False,
-                                length_s=duration))
-        for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])):
-            if text is not None:
-                (folder / name).write_text(text, encoding='utf-8')
+        with held(folder) as stage:
+            own = stage.identity()
+            # First of all: whatever happens later, the folder can be proved to be ours.
+            (folder / MARK).write_text(json.dumps(dict(id=record['id'], stage=folder.name, folder=own), ensure_ascii=False), encoding='utf-8')
+            fill(folder, source, duration, rows, record, data)
         if cancelled():
             raise Stopped
-        return put(folder, root, record.get('created')), note
+        with held(folder, moving=True) as stage:
+            if stage.identity() != own:
+                raise OSError('replaced')
+            return put(stage, root, record.get('created')), note
     except BaseException:
-        shutil.rmtree(folder, ignore_errors=True)
+        remove(folder)
         raise
+
+
+def fill(folder, source, duration, rows, record, data):
+    with store(folder, create=True) as db, db:
+        db.execute('CREATE TABLE state (data TEXT NOT NULL)')
+        db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+        db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
+            source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
+            segment=None, pending=[], error=None), ensure_ascii=False),))
+    write_transcript(folder, rows)
+    write_info(folder, dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False,
+                            length_s=duration))
+    for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])):
+        if text is not None:
+            (folder / name).write_text(text, encoding='utf-8')
 
 
 def run(workspace, root, on_moved=None, on_progress=None, cancelled=lambda: False, turn=nullcontext()):
     """Moves what has not been moved yet. One unreadable record never stops the rest.
 
-    `on_progress(done, total)` is told before every record. Once `cancelled()` is true the move ends between two records;
+    `on_progress(done, total)` is told before every record that is moved. Once `cancelled()` is true the move ends between two records;
     the next run goes on from there. `turn` is held while the list of projects changes.
     """
     if overlap(workspace, root):
         raise ValueError(say('core.vd.same-folder'))
     os.scandir(Path(workspace) / 'output').close()  # An unreachable folder is an error, not an empty one.
     root.mkdir(parents=True, exist_ok=True)
-    (root / LOCK).mkdir(exist_ok=True)
-    with recording_lock(root / LOCK) as free:
+    with importing(root) as free:
         if not free:
             raise Busy
         remove_unfinished(root / LOCK)
@@ -249,13 +392,13 @@ def moving(workspace, root, on_moved, on_progress, cancelled, turn):
     for done, record in enumerate(records):
         if cancelled():
             break
-        if on_progress:
-            on_progress(done, len(records))
         key = record['id']
         name = record.get('title') or key
         if key in ledger['records']:
             report['before'] += 1
             continue
+        if on_progress:
+            on_progress(done, len(records))
         if record.get('error'):
             report['failed'].append(dict(title=name, reason=record['error']))
             continue
@@ -288,6 +431,8 @@ def moving(workspace, root, on_moved, on_progress, cancelled, turn):
         if note:
             report['notes'].append(dict(title=name, reason=note))
     if not cancelled():
+        if on_progress:
+            on_progress(len(records), len(records))
         report['projects'] = move_projects(workspace, root, ledger, report, cancelled, turn)
     report['stopped'] = cancelled()
     if not report['stopped']:

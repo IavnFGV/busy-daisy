@@ -75,6 +75,7 @@ class FileJobs:
         self.observe = observe
         self.before_start = before_start
         self.work, self.speakers_ready, self.text_ready = work, speakers_ready, text_ready
+        self.may_repeat = lambda folder, command: None  # Raises when the recording is busy with something else. Called under `lock`.
         self.voices = {}
         self.slots = []
         self.previous = None
@@ -512,19 +513,24 @@ class FileJobs:
         return self.repeat(folder, 'text', 'again')
 
     def repeat(self, folder, job, stage):
+        if self.busy(folder):
+            raise MediaError('busy', say('core.record.processing'))
+        # The disk of the file may be slow, and the end of a call waits for `lock`: so not under it.
+        try:
+            data = imported(folder)
+            if data is None or data['stage'] != 'done':
+                raise MediaError('unavailable', say('core.file.finish-first'))
+            if not (folder / 'session.json').is_file():
+                raise MediaError('unavailable', say('core.file.no-transcript'))
+            local_attributes(folder / 'session.json', strict=True)
+            match(data['source'], identify(data['source']['path']))
+        except MediaError as error:
+            raise MediaError('unavailable', str(error)) from error
         with self.lock:
-            if self.busy(folder):
+            # Something may have begun meanwhile.
+            if self.busy(folder) or imported(folder) != data:
                 raise MediaError('busy', say('core.record.processing'))
-            try:
-                data = imported(folder)
-                if data is None or data['stage'] != 'done':
-                    raise MediaError('unavailable', say('core.file.finish-first'))
-                if not (folder / 'session.json').is_file():
-                    raise MediaError('unavailable', say('core.file.no-transcript'))
-                local_attributes(folder / 'session.json', strict=True)
-                match(data['source'], identify(data['source']['path']))
-            except MediaError as error:
-                raise MediaError('unavailable', str(error)) from error
+            self.may_repeat(folder, REPEATED[stage])
             with recording_lock(folder) as free:
                 if not free:
                     raise MediaError('busy', say('core.record.processing'))

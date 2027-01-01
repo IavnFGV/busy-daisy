@@ -1,5 +1,6 @@
 """Commands that must work at once do not wait for the long ones. Everything here is invented."""
 
+from inspect import signature
 import json
 from pathlib import Path
 from queue import SimpleQueue
@@ -10,8 +11,9 @@ from unittest.mock import patch
 
 from archive import list_calls
 import channel
-from demo import DEVICES, DemoSession, demo_microphone, invent_vd
+from demo import DEVICES, DemoConnections, DemoSession, demo_microphone, invent_vd
 import file_audio
+from keys import Keys
 from service import CallService, CommandError
 from settings import Recordings
 from test_service import Mirror
@@ -57,6 +59,7 @@ class ChannelTests(unittest.TestCase):
         self.enterContext(patch('channel.CLOSING_S', 1, create=True))
         self.service = CallService(lambda _: DemoSession(self.recordings, pace=0.05), lambda: DEVICES, self.mirror,
                                    recordings=Recordings(self.recordings, self.root / 'personal.json'),
+                                   connections=DemoConnections(keys=Keys(self.root / 'keys.json')),
                                    microphone=demo_microphone(self.root, None), vd_workspace=self.vd)
         self.release, self.entered = threading.Event(), threading.Event()
         self.ran = []
@@ -144,6 +147,101 @@ class ChannelTests(unittest.TestCase):
         self.assertTrue(all(self.mirror.replies[number]['ok'] for number in (started, muted, loud)))
         self.assertFalse(self.mirror.state['microphone']['muted'])
         self.assertNotIn(slow, self.mirror.replies)
+
+    def test_second_start_neither_holds_the_urgent_ones_nor_records_later(self):
+        opened, real = [], self.service.open_session
+        self.service.open_session = lambda devices: opened.append(devices) or real(devices)
+        self.slow()
+        wire = self.record()
+        wire.send('list_calls')
+        self.assertTrue(self.entered.wait(10))
+        again, muted, stopped = wire.send('start', mic='1'), wire.send('mute_mic', muted=True), wire.send('stop')
+        for number in (again, muted, stopped):
+            self.assertIsNotNone(wire.reply(number), 'an urgent command waited behind the second start')
+        self.assertEqual(self.mirror.replies[again]['error']['code'], 'busy')
+        self.assertTrue(self.mirror.replies[muted]['ok'])
+        self.assertTrue(self.mirror.replies[stopped]['changed'])
+        self.assertTrue(self.mirror.wait(lambda m: self.phase() == 'done', 30))
+        self.release.set()
+        self.assertTrue(wire.ask('dismiss_recovered')['ok'])  # Everything before it has been done.
+        self.assertEqual(len(opened), 1)
+        self.assertTrue(wire.ask('start', mic='1')['ok'])  # A new one, after the call, works.
+
+    def test_second_start_behind_the_first_does_not_hold_the_stop(self):
+        opening, opened = self.service.open_session, []
+
+        def slow_start(devices):
+            opened.append(devices)
+            self.entered.set()
+            go.wait(30)
+            return opening(devices)
+
+        go = threading.Event()
+        self.addCleanup(go.set)
+        self.service.open_session = slow_start
+        self.slow()
+        wire = self.serve()
+        wire.send('start', mic='1')
+        self.assertTrue(self.entered.wait(10))
+        wire.send('list_calls')
+        again, stopped = wire.send('start', mic='1'), wire.send('stop')
+        self.assertEqual((wire.reply(again) or dict(error=dict(code=None)))['error']['code'], 'busy')
+        go.set()
+        self.assertTrue((wire.reply(stopped) or dict(changed=None))['changed'])
+        self.release.set()
+        self.assertTrue(self.mirror.wait(lambda m: self.phase() == 'done', 30))
+        self.assertTrue(wire.ask('dismiss_recovered')['ok'])
+        self.assertEqual(len(opened), 1)
+
+    def test_hanging_start_does_not_hold_the_end_and_never_records(self):
+        opening, late, done = self.service.open_session, [], threading.Event()
+
+        def hangs(devices):
+            self.entered.set()
+            self.release.wait(60)
+            late.append(opening(devices))
+            return late[0]
+
+        start = self.service.commands['start']
+
+        def watched(**args):
+            try:
+                return start(**args)
+            finally:
+                done.set()
+
+        self.service.open_session = hangs
+        with patch.dict(self.service.commands, start=watched):
+            self.service.commands['start'].__signature__ = signature(start)
+            wire = self.serve()
+            wire.send('start', mic='1')
+            self.assertTrue(self.entered.wait(10))
+            self.assertTrue(wire.close(6), 'the end waited for the start that hangs')
+            self.release.set()
+            self.assertTrue(done.wait(20))
+        late[0].worker.join(20)
+        self.assertFalse(late[0].worker.is_alive())
+        self.assertIsNone(self.service.session)
+        self.assertIsNone(self.mirror.state['session'])
+
+    def test_call_that_has_begun_is_saved_though_its_start_hangs(self):
+        choose = self.service.microphone.choose
+
+        def hangs(device, *emit):
+            with self.service.microphone.lock:  # As a headset that does not answer.
+                self.entered.set()
+                self.release.wait(60)
+                return choose(device, *emit)
+
+        self.service.microphone.choose = hangs
+        wire = self.serve()
+        wire.send('start', mic='1')
+        self.assertTrue(self.entered.wait(10))
+        with patch('service.RELEASE_S', 1, create=True):
+            self.assertTrue(wire.close(10), 'the end waited for the start that hangs')
+        folder = self.service.session.folder
+        self.assertFalse(self.service.session.worker.is_alive())
+        self.assertTrue((folder / 'session.json').is_file())
 
     def test_start_waiting_at_the_end_never_records(self):
         calls, real = [], self.service.open_session
@@ -268,7 +366,8 @@ class ChannelTests(unittest.TestCase):
         with patch('file_jobs.FileJobs.watch'):
             service = CallService(lambda _: DemoSession(self.recordings, pace=0.05), lambda: DEVICES, mirror,
                                   recordings=Recordings(self.recordings, self.root / 'personal.json'),
-                                  microphone=demo_microphone(self.root, None), vd_workspace=self.vd, file_settings=dict)
+                                  connections=DemoConnections(keys=Keys(self.root / 'keys.json')),
+                                   microphone=demo_microphone(self.root, None), vd_workspace=self.vd, file_settings=dict)
         return service, mirror
 
     def test_consent_for_the_queue_does_not_hold_the_stop(self):

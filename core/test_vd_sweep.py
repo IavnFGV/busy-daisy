@@ -6,6 +6,7 @@ from pathlib import Path
 import subprocess
 import unittest
 from unittest.mock import patch
+from uuid import uuid4
 
 from archive import list_calls
 from demo import invent_vd
@@ -46,8 +47,7 @@ class SweepTests(unittest.TestCase):
     def killed(self):
         """What a killed import leaves."""
         before = set(self.place.iterdir()) if self.place.is_dir() else set()
-        with patch('vd_import.write_info', side_effect=Killed), patch('vd_import.remove', create=True), \
-                patch('vd_import.shutil.rmtree', create=True), self.assertRaises(Killed):
+        with patch('vd_import.write_info', side_effect=Killed), patch('vd_import.remove'), self.assertRaises(Killed):
             vd_import.run(self.vd, self.recordings)
         return next(path for path in self.place.iterdir() if path not in before and path.is_dir())
 
@@ -155,10 +155,10 @@ class SweepTests(unittest.TestCase):
                 vd_import.sweep(self.recordings)
                 self.assertTrue(stage.is_dir())
                 self.assertEqual(self.files(stage), before)
-                stage.rename(self.root / f'done-{len(list(self.root.iterdir()))}')
+                stage.rename(self.root / f'done-{uuid4().hex}')
                 for name in ('kept', 'first'):
                     if (self.root / name).exists():
-                        (self.root / name).rename(self.root / f'done-{len(list(self.root.iterdir()))}')
+                        (self.root / name).rename(self.root / f'done-{uuid4().hex}')
 
     @unittest.skipUnless(os.name == 'nt', 'Windows keeps an open folder in its place')
     def test_place_and_stage_cannot_be_replaced_during_the_work(self):

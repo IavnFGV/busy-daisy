@@ -48,6 +48,7 @@ BUSY = ('loading', 'live', 'saving', 'save_failed')
 METER_S = 0.1
 MIC_LOG_LIMIT, CHECK_LOG_LIMIT = 40, 10
 DAY, RETRY_TIDY = 24 * 3600, 600
+RELEASE_S = 5  # For the microphone to be switched on again at the end.
 FIX_MAX = 5000  # Letters in one corrected phrase.
 
 
@@ -563,6 +564,9 @@ class CallService:
             raise
         with self.lock:
             self.queue_starting = False
+            if self.closing.is_set():  # The program was closed while the devices were being opened.
+                session.stop()
+                self.check_closing()
             self.session = session
             self.utterances = {}
             if self.keeper is not None:
@@ -2394,7 +2398,10 @@ class CallService:
                 self.pump_thread.join()
         finally:
             if self.microphone is not None:
-                self.microphone.release()
+                # A headset that does not answer must not hold the program. The note on the disk switches it on at the next start.
+                release = threading.Thread(target=self.microphone.release, name='microphone release', daemon=True)
+                release.start()
+                release.join(RELEASE_S)
         if self.queue_thread is not None:
             self.queue_thread.join(2)
         if self.import_thread is not None:

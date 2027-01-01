@@ -5,6 +5,7 @@ from concurrent.futures import Future
 import json
 from queue import SimpleQueue
 import threading
+import time
 
 from pipes import private_stdin, private_stdout, write_all
 from service import CommandError
@@ -14,7 +15,7 @@ from words import say
 # What a person must get at once: the recording ends, the microphone is off. None of these works with the saved recordings.
 # All commands of the microphone are here, so that they keep their order among themselves.
 AT_ONCE = frozenset(('stop', 'mute_mic', 'sync_mic', 'skip_mic_check', 'start_mic_check', 'answer_mic_check', 'cancel_mic_check'))
-CLOSING_S = 5  # For the commands that came before the end of the channel.
+CLOSING_S = 5  # For everything that came before the end of the channel, a start that hangs included.
 # What a person has written or chosen is still saved after the end. Nothing else begins then: no deletion, no import, no request.
 KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers', 'assign_speaker', 'undo_speaker', 'mark_file_me',
                   'fix_text', 'settle_doubt', 'edit_minutes', 'edit_read_call', 'rename_project', 'create_project', 'add_to_project',
@@ -50,8 +51,9 @@ class Output:
 class Commands:
     """Runs commands one by one in their order, in a thread of its own. Those of AT_ONCE do not wait for the others."""
 
-    def __init__(self, run):
-        self.run = run
+    def __init__(self, run, recording, refuse):
+        """`recording()`: a call is going on. `refuse(request)` answers a start that comes while there is one already."""
+        self.run, self.recording, self.refuse = run, recording, refuse
         self.changed = threading.Condition()
         self.waiting = deque()
         self.current = None  # (name, request), the same as in `waiting`.
@@ -61,6 +63,9 @@ class Commands:
     def take(self, request):
         name = request.get('command') if isinstance(request, dict) else None
         name = name if isinstance(name, str) else None
+        if name == 'start' and self.second():
+            # Left in the queue it would hold the stop behind it, or begin a new recording after that stop.
+            return self.refuse(request)
         with self.changed:
             # A stop must not overtake its start, and the microphone must not be switched on before it is switched off.
             # So it goes right behind them, before anything slow that stands there.
@@ -72,6 +77,12 @@ class Commands:
                 self.changed.notify_all()
         if direct:
             self.run(request)
+
+    def second(self):
+        with self.changed:
+            if any(item and item[0] == 'start' for item in (self.current, *self.waiting)):
+                return True
+        return self.recording()
 
     @staticmethod
     def first(name):
@@ -90,7 +101,9 @@ class Commands:
 
     def finish(self, stop_work):
         """The end of the channel. A start that is at work or next has been accepted: its call is opened, then `stop_work`
-        ends and saves it. One that waits behind another command is dropped. A long command does not hold the program."""
+        ends and saves it. One that waits behind another command is dropped. Nothing that is slow or hangs holds the program:
+        a start that has not opened its call in time will find the service closed."""
+        end = time.monotonic() + CLOSING_S
         with self.changed:
             self.closed = True
             accepted = self.current or (self.waiting[0] if self.waiting else None)
@@ -99,13 +112,14 @@ class Commands:
                 tail = [item for item in self.waiting if item is not accepted]
                 self.waiting = deque(([] if self.current else [accepted]) + self.saved(tail))
                 self.changed.notify_all()
-                self.changed.wait_for(lambda: accepted is not self.current and accepted not in self.waiting)
+                while (accepted is self.current or accepted in self.waiting) and not self.recording() and time.monotonic() < end:
+                    self.changed.wait(.05)  # Nobody tells us here that the call has begun.
             else:
                 self.waiting = deque(self.saved(self.waiting))
                 self.changed.notify_all()
         stop_work()
         with self.changed:
-            self.changed.wait_for(lambda: not self.waiting and self.current is None, CLOSING_S)
+            self.changed.wait_for(lambda: not self.waiting and self.current is None, max(0, end - time.monotonic()))
             self.waiting.clear()
 
     @staticmethod
@@ -145,6 +159,12 @@ def answer(service, output, request):
         later.add_done_callback(lambda done: output(dict(type='reply', id=number, **outcome(done.result))))
 
 
+def refuse_start(output, request):
+    def refused():
+        raise CommandError('busy', say('core.record.already-going'))
+    output(dict(type='reply', id=request.get('id'), **outcome(refused)))
+
+
 def parsed(line):
     try:
         return json.loads(line)
@@ -158,7 +178,8 @@ def serve(service, output, lines):
     try:
         service.snapshot()
         service.refresh_devices()
-        commands = Commands(lambda request: answer(service, output, request))
+        commands = Commands(lambda request: answer(service, output, request), lambda: service.active,
+                            lambda request: refuse_start(output, request))
         for line in lines:
             commands.take(parsed(line))
     finally:
