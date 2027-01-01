@@ -36,6 +36,7 @@
   "core.disk.no-access": "no access to the recording folder",
   "core.disk.no-space": "no space on the disk",
   "core.export.not-ready": "The text of this recording is not ready yet.",
+  "core.export.incomplete": "[part not recognized]",
   "core.export.unheard": "[not recognized]",
   "core.file.already-in-call": "This file is already in the folder of a saved call. Choose an original file outside it.",
   "core.file.busy-elsewhere": "Another copy of the program is processing this file.",
