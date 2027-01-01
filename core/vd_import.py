@@ -9,7 +9,7 @@ import shutil
 import sqlite3
 import time
 
-from archive import Busy, NAME
+from archive import Busy, find_call
 from file_audio import AWAY, MediaError, identify
 from file_transcription import DATABASE, store
 from projects import ProjectError, Projects
@@ -141,7 +141,7 @@ def marked(root):
     """VD record → our folder, as the moved recordings themselves say. Survives a crash before the ledger is written."""
     found = {}
     try:
-        entries = sorted(entry.name for entry in os.scandir(root) if NAME.fullmatch(entry.name))
+        entries = sorted(name for name in os.listdir(root) if find_call(root, name))
     except FileNotFoundError:
         return found
     for name in entries:
@@ -260,7 +260,7 @@ def move_projects(workspace, root, ledger, report):
             report['failed'].append(dict(title=title or say('core.vd.project'), reason=say('core.vd.project-later')))
             continue
         calls = [ledger['records'][part] for part in known]
-        calls = [call for call in calls if NAME.fullmatch(call) and (root / call).is_dir()]
+        calls = [call for call in calls if find_call(root, call)]
         if not calls:
             continue
         try:

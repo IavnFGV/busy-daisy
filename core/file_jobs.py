@@ -10,7 +10,7 @@ import subprocess
 import threading
 from queue import Empty, SimpleQueue
 
-from archive import NAME, no_speech
+from archive import NAME, find_call, no_speech
 from file_audio import MediaError, hold_source, identify, local_attributes, match, media_kind, open_sound
 from file_process import Job, Workers
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store, waiting_stages
@@ -537,7 +537,7 @@ class FileJobs:
         source = selected_source(path)
         root.mkdir(parents=True, exist_ok=True)
         with os.scandir(root) as entries:
-            folders = [Path(entry.path) for entry in entries if NAME.fullmatch(entry.name) and entry.is_dir(follow_symlinks=False)]
+            folders = [folder for entry in entries if (folder := find_call(root, entry.name))]
         for previous in sorted(folders):
             data = None
             with suppress(*STORAGE, ValueError, TypeError):
