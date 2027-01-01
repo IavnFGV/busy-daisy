@@ -132,7 +132,10 @@ public sealed record SavedCall(
 }
 
 /// <summary>Video Descriptor is on this computer. Offered: the user has answered the offer to move its records.</summary>
-public sealed record VdImport(bool Found, bool Offered);
+/// <param name="Progress">Null when nothing is being moved.</param>
+public sealed record VdImport(bool Found, bool Offered, VdProgress? Progress = null);
+/// <summary>Records looked through. Total: null while they are still being counted.</summary>
+public sealed record VdProgress(int Done, int? Total);
 
 /// <summary>How the move went. Before: moved by an earlier run. Notes: moved, but with something to know.</summary>
 /// <param name="Folder">Where the records were read. Shown to the user only, never sent with reports.</param>

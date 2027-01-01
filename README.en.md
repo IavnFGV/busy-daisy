@@ -77,7 +77,7 @@ Usually in `%LOCALAPPDATA%\HandySteno\recordings`. You can choose another folder
 ## Moving from Video Descriptor
 The videos are neither copied nor deleted: both programs only point to them.
 
-1. Move the recordings. Busy Daisy offers it in the list of recordings, and you can repeat it in the settings: “Video Descriptor recordings” → “Move the recordings”. The text with your corrections, the names, the projects, the summary and the article are moved. The summary and the article are not shown in the window yet. What has been moved is not moved twice.
+1. Move the recordings. Busy Daisy offers it in the list of recordings, and you can repeat it in the settings: “Video Descriptor recordings” → “Move the recordings”. The text with your corrections, the names, the projects, the summary and the article are moved. The summary and the article are not shown in the window yet. What has been moved is not moved twice. You see how many recordings have been looked through, and calls work as usual meanwhile. If you close the program halfway, what has been moved stays, and the next start offers to finish.
 2. Read the result: which folder the recordings came from, how many were moved, what failed and why. If recordings are only in the cloud, download them and repeat. Do not remove Video Descriptor until everything has been moved.
 3. Open a couple of old recordings in Busy Daisy: the text, the speakers, the sound.
 4. Copy the folder with the recordings of Video Descriptor, it is named in the result, to a place outside its installation. Usually it is inside the program, in `windows-app\runtime\workspace` of its folder (`%LOCALAPPDATA%\Programs\VideoDescriptor`), and may be lost when you remove it.

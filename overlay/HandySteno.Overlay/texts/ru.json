@@ -972,6 +972,7 @@
   "vd.moved.few": "Перенесено {0} записи",
   "vd.moved.many": "Перенесено {0} записей",
   "vd.moved.one": "Перенесено {0} запись",
+  "vd.moving-the-recordings-count": "Переносим записи Video Descriptor: {0} из {1}",
   "vd.moving-the-video-descriptor-recordings": "Переносим записи Video Descriptor…",
   "vd.no-new-recordings-everything-has": "Новых записей нет: всё уже перенесено.",
   "vd.not-moved": "Не перенесено {0}:",
