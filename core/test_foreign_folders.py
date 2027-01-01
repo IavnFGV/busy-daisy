@@ -270,6 +270,32 @@ class ForeignFolders(unittest.TestCase):
                         self.assertEqual([event[0] for event in recover_recordings(self.root)], ['error'])
                         self.assertEqual(picture(self.folder), before)
 
+    def test_a_torn_part_has_the_number_of_its_group(self):
+        """The number may be cut off too: what is left of it must begin the number of the first part."""
+        saved = json.dumps(dict(utterances=[phrase()])).encode()
+        for first, ours, foreign in ((1, ('', '1', '1, ', '1, "track": "mi'), ('2', '12', '10, ', '-', '0', '1.', '1e', '1 ', 'n')),
+                                     (120, ('', '1', '12', '120', '120, '), ('2', '13', '121', '1200', '12, ', '12}', '-1', '120.', '0')),
+                                     (0, ('', '0', '0, '), ('1', '00', '01', '-0', '0.'))):
+            begin = line([phrase(first)])[:-3] + b', {"utterance_id": '
+            for known, rests in ((True, ours), (False, foreign)):
+                for rest in rests:
+                    for whole, names in ((b'', dict(session=saved)), (line([phrase()]), {})):
+                        for lock in (False, True):
+                            with self.subTest(first=first, rest=rest, whole=bool(whole), lock=lock):
+                                folder = self.root / OURS
+                                for name in (LOCK, 'session.json'):
+                                    (folder / name).unlink(missing_ok=True)
+                                self.make(folder, whole + begin + rest.encode(), **names)
+                                if lock:
+                                    (folder / LOCK).touch()
+                                before = picture(self.folder)
+                                events = [event[0] for event in recover_recordings(self.root)]
+                                self.assertEqual(events, ['recovered' if known else 'error'])
+                                if known:
+                                    self.assertEqual(self.kept(folder), [whole + begin + rest.encode()])
+                                else:
+                                    self.assertEqual(picture(self.folder), before)
+
     def test_a_field_written_twice_is_not_ours(self):
         """Only the last of the two would be left after recovery."""
         twice = line([phrase()]).replace(b'"text": ', b'"text": "notes", "text": ', 1)
@@ -295,7 +321,8 @@ class ForeignFolders(unittest.TestCase):
                             word_offset=0, delay_s=1e-05, start=12.5, end=None,
                             words=[dict(text='Привет', start=0.0, end=None, other=[1, 'привет'], fixed=''),
                                    dict(text='два', start=1, end=1e+16)]),
-                     phrase(text='', words=[], status='unrecognized', incomplete=True, fixed='три')])[:-1]
+                     phrase(text='', words=[], status='unrecognized', incomplete=True, fixed='три')],
+                    [phrase(120, speaker='Марта'), phrase(120, 'Пока')])[:-1]
         for cut in range(len(edit)):
             with self.subTest(cut=cut):
                 folder = self.make(self.root / OURS, edit[:cut], session=saved)
@@ -307,7 +334,7 @@ class ForeignFolders(unittest.TestCase):
         # Only the end of the line is missing: the edit is whole and is not lost.
         self.make(self.root / OURS, edit, session=saved)
         self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
-        self.assertEqual([row['speaker'] for row in load_utterances(folder / 'session.json')], ['Марта', 'Я'])
+        self.assertEqual([row['speaker'] for row in load_utterances(folder / 'session.json')], ['Марта', 'Я', 'Марта', 'Я'])
         self.assertEqual(self.kept(folder), [])
 
     def test_a_torn_phrase_after_whole_lines_is_kept(self):

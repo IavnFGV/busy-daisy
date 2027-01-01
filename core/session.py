@@ -585,12 +585,10 @@ def own_beginning(data):
             seen.add(name)
             if name in NULLABLE and text.startswith('n', at):
                 token('null')
+            elif name == 'utterance_id':  # One in the whole group. The next token sees that no digits are left.
+                utterance = scalar(int) if utterance is None else token(utterance)
             else:
-                found = value(kind[name])
-                if name == 'utterance_id':  # One in the whole group.
-                    if utterance not in (None, found):
-                        raise ValueError('not a journal')
-                    utterance = found
+                value(kind[name])
             if token(', ', '}') == '}':
                 if not REQUIRED[kind is WORD] <= seen:
                     raise ValueError('not a journal')
