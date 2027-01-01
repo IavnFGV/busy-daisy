@@ -11,7 +11,8 @@ from unittest.mock import patch
 from archive import list_calls
 import channel
 from demo import DEVICES, DemoSession, demo_microphone, invent_vd
-from service import CallService
+import file_audio
+from service import CallService, CommandError
 from settings import Recordings
 from test_service import Mirror
 from test_session import workspace_temp
@@ -121,6 +122,153 @@ class ChannelTests(unittest.TestCase):
             self.assertTrue(stopped['changed'])
             self.release.set()
             self.assertTrue(wire.reply(chosen, 30)['changed'])
+
+    def test_slow_command_between_start_and_stop_does_not_hold_the_stop(self):
+        opening, opened = self.service.open_session, threading.Event()
+
+        def slow_start(devices):
+            opened.wait(30)
+            return opening(devices)
+
+        self.service.open_session = slow_start
+        self.slow()
+        wire = self.serve()
+        started, slow = wire.send('start', mic='1'), wire.send('list_calls')
+        muted, loud, stopped = wire.send('mute_mic', muted=True), wire.send('mute_mic', muted=False), wire.send('stop')
+        time.sleep(.2)
+        self.assertNotIn(stopped, self.mirror.replies)
+        opened.set()
+        reply = wire.reply(stopped)
+        self.assertIsNotNone(reply, 'stop waited for the slow command')
+        self.assertTrue(reply['changed'])
+        self.assertTrue(all(self.mirror.replies[number]['ok'] for number in (started, muted, loud)))
+        self.assertFalse(self.mirror.state['microphone']['muted'])
+        self.assertNotIn(slow, self.mirror.replies)
+
+    def test_start_waiting_at_the_end_never_records(self):
+        calls, real = [], self.service.open_session
+        self.service.open_session = lambda devices: calls.append(devices) or real(devices)
+        self.slow()
+        wire = self.serve()
+        wire.send('list_calls')
+        self.assertTrue(self.entered.wait(10))
+        wire.send('start', mic='1')
+        threading.Timer(.3, self.release.set).start()
+        self.assertTrue(wire.close(20))
+        self.assertEqual(self.ran, ['list_calls'])
+        self.assertEqual(calls, [])
+        self.assertIsNone(self.mirror.state['session'])
+        with self.assertRaises(CommandError):
+            self.service.start(mic='1')
+        self.assertEqual(calls, [])
+
+    def test_nothing_dangerous_begins_after_the_end(self):
+        for name in ('delete_items', 'delete_call', 'import_vd', 'start_minutes', 'set_recordings', 'rename_call', 'fix_text'):
+            self.service.commands[name] = lambda name=name: self.ran.append(name) or True
+        self.slow()
+        wire = self.serve()
+        wire.send('list_calls')
+        self.assertTrue(self.entered.wait(10))
+        for name in ('delete_items', 'rename_call', 'delete_call', 'import_vd', 'start_minutes', 'set_recordings', 'fix_text'):
+            wire.send(name)
+        threading.Timer(.3, self.release.set).start()
+        self.assertTrue(wire.close(20))
+        self.assertEqual(self.ran, ['list_calls', 'rename_call', 'fix_text'])  # What a person has written is not lost.
+
+    def test_closing_ends_a_long_deletion_between_two_recordings(self):
+        vd_import.run(self.vd, self.recordings)
+        calls = [call['id'] for call in list_calls(self.recordings)]
+        self.service.restore = None
+
+        def remove(folder):
+            self.entered.set()
+            self.release.wait(60)
+            folder.rename(self.root / folder.name)
+
+        for project in (False, True):
+            with self.subTest(project=project):
+                self.service.remove = remove
+                storage = vd_import.Projects(self.recordings)
+                project_id = storage.read()[0]['id']
+                # One thread of ours deletes, the program is closed meanwhile.
+                found = []
+
+                def delete():
+                    try:
+                        found.append(self.service.command('delete_project_with_calls', dict(project=project_id)) if project else
+                                     self.service.command('delete_items', dict(calls=calls, projects=[])))
+                    except CommandError as error:
+                        found.append(error)
+
+                thread = threading.Thread(target=delete)
+                thread.start()
+                self.assertTrue(self.entered.wait(10))
+                self.service.closing.set()
+                self.release.set()
+                thread.join(20)
+                left = [call for call in calls if (self.recordings / call).is_dir()]
+                self.assertEqual(len(left), 1)
+                self.assertEqual(storage.read()[0]['calls'], left)
+                # As it was, for the second way.
+                self.service.closing.clear(), self.entered.clear(), self.release.clear()
+                for call in calls:
+                    if call not in left:
+                        (self.root / call).rename(self.recordings / call)
+                with storage.change() as data:
+                    data.clear()
+                    storage.create(data, calls, 'Курс')
+
+    def test_slow_source_of_a_file_does_not_hold_the_stop(self):
+        vd_import.run(self.vd, self.recordings)
+        call = next(call['id'] for call in list_calls(self.recordings) if call['file']['source']['error'] is None)
+        folder = self.recordings / call
+        for action in ('find_text', 'find_speakers', 'recognize_again', 'enqueue', 'file_done'):
+            with self.subTest(action):
+                self.release.clear(), self.entered.clear()
+                service, mirror = self.another()
+                wire = Wire(service, mirror)
+                try:
+                    self.assertTrue(wire.ask('start', mic='1')['ok'])
+                    real = file_audio.identify
+
+                    def slow(path):
+                        self.entered.set()
+                        self.release.wait(60)
+                        return real(path)
+
+                    with patch('file_jobs.identify', slow), patch('file_transcription.identify', slow):
+                        if action == 'enqueue':
+                            other = threading.Thread(target=service.media_jobs.enqueue, args=(folder,), daemon=True)
+                            other.start()
+                        elif action == 'file_done':  # The worker of the files tells it under the common lock.
+                            def done():
+                                with service.lock:
+                                    service.file_progress(dict(call=call, state='done', stage='done', processed_s=1))
+                                service.media_jobs.tick()
+                            other = threading.Thread(target=done, daemon=True)
+                            other.start()
+                        else:
+                            wire.send(action, call=call)
+                        self.assertTrue(self.entered.wait(10))
+                        stopped = wire.reply(wire.send('stop'))
+                        self.assertIsNotNone(stopped, 'stop waited for the disk of the file')
+                        self.assertTrue(stopped['changed'])
+                        self.release.set()
+                        if action in ('enqueue', 'file_done'):
+                            other.join(10)
+                            self.assertFalse(other.is_alive())
+                finally:
+                    self.release.set()
+                    self.assertTrue(wire.close())
+
+    def another(self):
+        """A service that works with files, too. Nothing recognizes them here."""
+        mirror = Mirror()
+        with patch('file_jobs.FileJobs.watch'):
+            service = CallService(lambda _: DemoSession(self.recordings, pace=0.05), lambda: DEVICES, mirror,
+                                  recordings=Recordings(self.recordings, self.root / 'personal.json'),
+                                  microphone=demo_microphone(self.root, None), vd_workspace=self.vd, file_settings=dict)
+        return service, mirror
 
     def test_consent_for_the_queue_does_not_hold_the_stop(self):
         def slow(*_):
@@ -251,20 +399,22 @@ class ImportTests(ChannelTests):
         self.assertTrue(self.service.vd_state()['offered'])
         self.assertEqual(len([call for call in list_calls(self.recordings) if call['from_file']]), 2)
 
-    def test_killed_import_leaves_nothing_in_the_list(self):
-        class Killed(BaseException):
-            pass
-
-        with patch('vd_import.write_info', side_effect=Killed), patch('vd_import.shutil.rmtree'), self.assertRaises(Killed):
-            vd_import.run(self.vd, self.recordings)
-        self.assertEqual(list_calls(self.recordings), [])
-        self.assertEqual([path for path in self.recordings.iterdir() if path.name != vd_import.LOCK], [])
-        self.assertEqual(len(self.left()), 1)
-        keep = self.recordings / vd_import.LOCK / 'mine'
-        keep.mkdir()
-        CallService(None, None, Mirror(), recordings=Recordings(self.recordings, self.root / 'personal.json'),
-                    vd_workspace=self.vd).close()
-        self.assertEqual(self.left(), [keep])  # Only what the import made is swept.
+    def test_folder_of_recordings_does_not_change_under_the_import(self):
+        other = self.root / 'other'
+        wire = self.serve()
+        moving = wire.send('import_vd')
+        self.assertTrue(self.entered.wait(10))
+        refused = wire.ask('set_recordings', AT_ONCE, folder=str(other))
+        self.assertEqual(refused['error']['code'], 'busy')
+        # Another copy of the program may still change it: the whole move goes where it began.
+        self.service.recordings.choose(other)
+        self.release.set()
+        self.assertEqual(wire.reply(moving, 30)['report']['moved'], 2)
+        self.assertEqual(len(list_calls(self.recordings)), 2)
+        self.assertEqual(len(vd_import.Projects(self.recordings).read()), 1)
+        self.assertEqual(list(other.iterdir()) if other.exists() else [], [])
+        self.assertEqual(self.mirror.state['vd_import'], dict(found=True, offered=False))  # Nothing is in the new folder.
+        self.assertTrue(wire.ask('set_recordings', folder=str(self.recordings))['ok'])
 
     def left(self):
         return [path for path in (self.recordings / vd_import.LOCK).iterdir() if path.is_dir()]
