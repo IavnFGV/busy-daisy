@@ -9,17 +9,25 @@ from unittest.mock import patch
 import _winapi
 
 from archive import erase, find_call, list_calls, old_calls
+from demo import DemoSession
+from file_audio import identify
+from file_jobs import FileJobs
+from file_transcription import create_import
 from service import CallService
-from session import JOURNAL, TRACKS, append_transcript, load_utterances, recording_lock, recover_recordings
+from session import JOURNAL, TRACKS, append_transcript, load_utterances, own_beginning, recording_lock, recover_recordings
 from settings import Recordings
 from test_service import Mirror
 from test_session import workspace_temp
+from vd_import import MARK, marked
 
 
 OURS = '20260101-100000-000000001'
 OTHER = '20260101-100001-000000002'
 LOCK = '.transcript.lock'
 TORN = b'[[{"utterance_id":'
+FOREIGN_TAILS = (b'[[{"foreign":"notes"}]]', b'[[{"foreign": "notes"}]]', b'[[{"foreign": "no', b'[[{"fo', b'[[{"text": {"a', b'[[{"track": "video',
+                 b'[[{"track": "mic", "mine": 1', b'[[{"words": [{"mine"', b'[[{"start": "0', b'[[{"overlap": 1, ', b'[[[', b'[[], ', b'[{"id"',
+                 b'my notes', b' ', b'{"id": 1}', b'[]', b'[[]]', b'null', b'[[{"text": "\xff')
 
 
 def phrase(key=0, text='Привет', **fields):
@@ -66,7 +74,7 @@ class ForeignFolders(unittest.TestCase):
     def junction(self, name, target):
         link = self.root / name
         _winapi.CreateJunction(str(target), str(link))
-        self.addCleanup(lambda: os.path.lexists(link) and os.rmdir(link))
+        self.addCleanup(lambda: os.path.isjunction(link) and os.rmdir(link))
         return link
 
     def symlink(self, link, target, directory=False):
@@ -76,7 +84,7 @@ class ForeignFolders(unittest.TestCase):
             if error.winerror != 1314 or os.environ.get('CI'):
                 raise
             self.skipTest('Windows gives no right to make symbolic links here')
-        self.addCleanup(lambda: os.path.lexists(link) and (os.rmdir if directory else os.unlink)(link))
+        self.addCleanup(lambda: os.path.islink(link) and (os.rmdir if directory else os.unlink)(link))
 
     def untouched(self, *expected):
         """Recovery reports exactly this and changes nothing at all."""
@@ -134,6 +142,38 @@ class ForeignFolders(unittest.TestCase):
         enqueue.assert_not_called()
         (self.folder / 'personal.json').unlink()
         self.assertEqual(picture(self.folder), before)
+
+    def test_walks_that_look_for_a_known_source_do_not_follow_links(self):
+        sound = self.folder / 'lecture.wav'
+        sound.write_bytes(bytes(100))
+        source = identify(str(sound.resolve()))
+        create_import(self.outside, source)
+        (self.outside / MARK).write_text('{"id": "record"}', encoding='utf-8')
+        jobs = FileJobs.__new__(FileJobs)  # Only the walk is checked: nothing is started.
+        for kind in ('junction', 'symbolic link', 'folder'):
+            with self.subTest(kind=kind):
+                link = self.root / OURS
+                if kind == 'junction':
+                    self.junction(OURS, self.outside)
+                elif kind == 'symbolic link':
+                    self.symlink(link, self.outside, directory=True)
+                else:
+                    self.outside.rename(link)  # The same data in a real folder is found as before.
+                ours, place = kind == 'folder', link if kind == 'folder' else self.outside
+                before = picture(place)
+                try:
+                    with patch.object(FileJobs, 'enqueue') as enqueue, patch('file_jobs.media_kind', return_value='audio'):
+                        result = jobs.add(self.root, source['path'])
+                    self.assertEqual(result.get('same'), OURS if ours else None)
+                    self.assertEqual((result['changed'], enqueue.called), (not ours, not ours))
+                    self.assertEqual(marked(self.root), {'record': OURS} if ours else {})
+                    self.assertEqual(picture(place), before)
+                finally:
+                    if not ours:
+                        os.rmdir(link)
+                    for made in self.root.iterdir():
+                        if made != link:
+                            erase(made)
 
     def test_our_name_with_a_foreign_journal_is_left_alone_and_reported(self):
         bad = {
@@ -197,20 +237,79 @@ class ForeignFolders(unittest.TestCase):
         after = picture(self.root)
         self.assertEqual({name: after[name] for name in before if name != OTHER}, before)
 
-    def test_a_torn_edit_of_a_saved_call_keeps_the_saved_text(self):
+    def test_a_foreign_tail_is_left_alone_with_a_saved_call_and_after_a_whole_line(self):
+        saved = json.dumps(dict(utterances=[phrase()])).encode()
+        for tail in FOREIGN_TAILS:
+            for whole in (b'', line([phrase()])):
+                for lock in (False, True):
+                    with self.subTest(tail=tail, whole=bool(whole), lock=lock):
+                        folder = self.make(self.root / OURS, whole + tail, session=saved)
+                        (folder / LOCK).unlink(missing_ok=True)
+                        if lock:
+                            (folder / LOCK).touch()
+                        before = picture(self.folder)
+                        self.assertEqual([event[0] for event in recover_recordings(self.root)], ['error'])
+                        self.assertEqual(picture(self.folder), before)
+
+    def kept(self, folder):
+        """What recovery put aside. It is removed, so that the next case starts anew."""
+        found = list(folder.glob('transcript-torn-*.jsonl'))
+        data = [path.read_bytes() for path in found]
+        for path in found:
+            path.unlink()
+        return data
+
+    def test_a_torn_edit_of_a_saved_call_changes_no_text_and_is_kept(self):
         saved = json.dumps(dict(sample_rate=16000, utterances=[phrase()])).encode()
-        for tail in (b'', b'[', b'[[{', TORN):
+        edit = line([phrase(text='Привет, «Марта»\n\\', speaker='Марта', speaker_manual=True, word_offset=0,
+                            words=[dict(text='Привет', start=0.0, end=None, other=[1, 'привет'], fixed='')])])[:-1]
+        for cut in range(len(edit)):
+            with self.subTest(cut=cut):
+                folder = self.make(self.root / OURS, edit[:cut], session=saved)
+                self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
+                self.assertEqual((folder / 'session.json').read_bytes(), saved)
+                self.assertEqual((folder / 'session.txt').read_text(encoding='utf-8'), 'Мои заметки')
+                self.assertFalse((folder / JOURNAL).exists())
+                self.assertEqual(self.kept(folder), [edit[:cut]] if cut else [])
+        # Only the end of the line is missing: the edit is whole and is not lost.
+        self.make(self.root / OURS, edit, session=saved)
+        self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
+        self.assertEqual([row['speaker'] for row in load_utterances(folder / 'session.json')], ['Марта'])
+        self.assertEqual(self.kept(folder), [])
+
+    def test_a_torn_phrase_after_whole_lines_is_kept(self):
+        last = line([phrase(1, 'Пока')])[:-1]
+        for tail in (b'[', last[:60], last[:-1], last[:60] + bytes(50), bytes(50)):  # Windows may leave zeros after a power cut.
             with self.subTest(tail=tail):
-                folder = self.make(self.root / OURS, tail, session=saved)
+                folder = self.make(self.root / OURS, line([phrase()]) + tail)
                 self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
                 self.assertEqual([row['text'] for row in load_utterances(folder / 'session.json')], ['Привет'])
-                self.assertFalse((folder / JOURNAL).exists())
-        for tail in (b'my notes', b'\0' * 50):
-            with self.subTest(tail=tail):
-                self.make(self.root / OURS, tail, session=saved)
-                self.untouched(('error', 'ValueError'))
-        self.make(self.root / OURS, TORN, session=b'{"utterances": []}')
-        self.untouched(('error', 'ValueError'))
+                self.assertEqual(self.kept(folder), [line([phrase()]) + tail])
+                (folder / 'session.json').unlink()
+        self.make(self.root / OURS, line([phrase()]) + last)
+        self.assertEqual(list(recover_recordings(self.root)), [('recovered', OURS, None)])
+        self.assertEqual([row['text'] for row in load_utterances(folder / 'session.json')], ['Привет', 'Пока'])
+
+    def test_every_line_the_program_writes_is_known_at_any_cut(self):
+        """A new field must be added to PART or WORD, or a torn journal of a real call would not be recovered."""
+        written, append = [], append_transcript
+
+        def remember(folder, groups):
+            written.append(json.dumps(groups, ensure_ascii=False).encode())
+            append(folder, groups)
+
+        with patch('session.append_transcript', remember), patch('demo.append_transcript', remember, create=True):
+            session = DemoSession(self.root, pace=0.01)
+            while session.events.get(timeout=10)[0] != 'speaker_update':
+                pass
+            self.assertTrue(session.edit_speaker(speaker=1, name='Марта'))
+            session.stop()
+            while session.events.get(timeout=30)[0] != 'done':
+                pass
+        self.assertTrue(written)
+        for data in written[:3] + written[-1:]:
+            for cut in range(len(data)):
+                self.assertTrue(own_beginning(data[:cut]), data[:cut])
 
     def test_a_call_of_another_copy_is_not_reported_as_broken(self):
         folder = self.make(self.root / OURS, b'')

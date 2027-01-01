@@ -1,5 +1,6 @@
 """Run one recording and emit final utterances for the UI or a future consumer."""
 
+import codecs
 from collections import OrderedDict, deque
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
@@ -443,7 +444,12 @@ def load_utterances(path):
 JOURNAL = 'transcript.jsonl'
 LOCK = '.transcript.lock'
 NAME = re.compile(r'\d{8}-\d{6}-\d{9}', re.ASCII)
-TORN = b'[[{"'  # How every line of the journal begins.
+# Every field the program writes to the journal, with the kind of its value. A cut off line is recognised by them.
+WORD = dict(text=str, start=float, end=float, other=(float, str), fixed=str)
+PART = dict(utterance_id=float, track=('mic', 'system'), start=float, end=float, speech_start=float, speech_end=float, text=str,
+            words=[WORD], delay_s=float, status=str, failed_chunks=float, empty_chunks=float, incomplete=bool,
+            speaker=str, speaker_id=float, speaker_confidence=float, speaker_level=str,
+            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=float, fixed=str)
 
 
 def linked(info):
@@ -529,8 +535,83 @@ def own_part(part):
                     for word in part.get('words', [])))
 
 
+class CutOff(Exception):
+    """The text has ended, and everything before its end was right."""
+
+
+def own_beginning(data):
+    """Can these bytes be the beginning of a line of the journal? Every field up to the cut must be ours."""
+    at = 0
+
+    def token(*choices):
+        nonlocal at
+        for choice in choices:
+            if text.startswith(choice, at):
+                at += len(choice)
+                return choice
+        if any(choice.startswith(text[at:]) for choice in choices):
+            raise CutOff
+        raise ValueError('not a journal')
+
+    def scalar(whole, cut):
+        nonlocal at
+        if (found := whole.match(text, at)) and found.end() < len(text):
+            at = found.end()
+        elif found or cut.fullmatch(text, at):
+            raise CutOff
+        else:
+            raise ValueError('not a journal')
+
+    def value(kind):
+        if isinstance(kind, dict):
+            token('{')
+            while True:
+                name = token(*(f'"{name}": ' for name in kind))
+                value(kind[name[1:-3]])
+                if token(', ', '}') == '}':
+                    return
+        if isinstance(kind, list):
+            token('[')
+            if kind[0] is WORD and text.startswith(']', at):
+                token(']')
+                return
+            while True:
+                value(kind[0])
+                if token(', ', ']') == ']':
+                    return
+        if kind == WORD['other']:
+            token('[')
+            value(float)
+            token(', ')
+            value(str)
+            token(']')
+        elif text.startswith('n', at):
+            token('null')
+        elif kind is str:
+            scalar(re.compile(r'"(?:[^"\\\x00-\x1f]|\\.)*"'), re.compile(r'(?:"(?:[^"\\\x00-\x1f]|\\.)*\\?)?'))
+        elif kind is float:
+            scalar(re.compile(r'-?\d+(?:\.\d+)?(?:[eE][-+]?\d+)?(?=[],}])'), re.compile(r'-?(?:\d+(?:\.\d*)?(?:[eE][-+]?\d*)?)?'))
+        elif kind is bool:
+            token('true', 'false')
+        else:
+            token(*(f'"{choice}"' for choice in kind))
+
+    try:
+        # A letter may be cut in the middle too.
+        text = codecs.getincrementaldecoder('utf-8')().decode(data)
+        value([[PART]])
+    except CutOff:
+        return True
+    except ValueError:
+        return False
+    return at == len(text)
+
+
 def unfinished_rows(folder):
-    """The utterances of a call that was cut off. Only reads; ValueError when the files do not look like ours."""
+    """What a call that was cut off must have: (its utterances or None when the saved ones are right, is there a torn line).
+
+    Only reads; ValueError when the files do not look like ours.
+    """
     groups = {}
     if own_file(folder / 'session.json'):
         saved = json.loads((folder / 'session.json').read_text(encoding='utf-8'))
@@ -541,26 +622,28 @@ def unfinished_rows(folder):
             if not own_part(row):
                 raise ValueError('not a transcript')
             groups.setdefault(row['utterance_id'], []).append(row)
-    proven, tail = False, b''
-    with (folder / JOURNAL).open('rb') as file:
-        for line in file:
-            if not line.endswith(b'\n'):
-                tail = line  # The write was cut off.
-                break
-            data = json.loads(line)
-            if not isinstance(data, list) or not data:
+    lines = (folder / JOURNAL).read_bytes().split(b'\n')
+    tail = lines.pop()
+    with suppress(ValueError):
+        json.loads(tail)
+        lines.append(tail)  # Only the end of the line was not written.
+    for line in lines:
+        data = json.loads(line)
+        if not isinstance(data, list) or not data:
+            raise ValueError('not a journal')
+        for parts in data:
+            if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
+                    or len({part['utterance_id'] for part in parts}) != 1):
                 raise ValueError('not a journal')
-            for parts in data:
-                if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
-                        or len({part['utterance_id'] for part in parts}) != 1):
-                    raise ValueError('not a journal')
-                groups[parts[0]['utterance_id']] = parts
-            proven = True
-    # Without one whole line only a saved transcript shows that a cut off edit was ours.
-    if not proven and not (groups and TORN.startswith(tail[:len(TORN)])):
+            groups[parts[0]['utterance_id']] = parts
+    torn = bool(tail) and (not lines or lines[-1] is not tail)
+    # Windows may leave zeros instead of the last bytes after a power cut. Alone they prove nothing.
+    if not groups or torn and not own_beginning(tail.rstrip(b'\0') if lines else tail):
         raise ValueError('not a journal')
+    if not lines:
+        return None, torn
     ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
-    return merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
+    return merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts]), torn
 
 
 def recover_recordings(root):
@@ -581,8 +664,13 @@ def recover_recordings(root):
             with recording_lock(folder) as owned:
                 if not owned or not own_file(folder / JOURNAL):
                     continue
-                write_transcript(folder, unfinished_rows(folder))
-                (folder / JOURNAL).unlink()
+                rows, torn = unfinished_rows(folder)
+                if rows is not None:
+                    write_transcript(folder, rows)
+                if torn:  # The cut off words are not shown, but they are not thrown away either.
+                    (folder / JOURNAL).rename(folder / f'transcript-torn-{uuid4().hex}.jsonl')
+                else:
+                    (folder / JOURNAL).unlink()
                 from recording_info import read_info
                 try:
                     title = read_info(folder)['title']
