@@ -5,14 +5,15 @@ its text. The words themselves stay, because the first model is right more often
 model does not know, is taken from the second one whole.
 """
 
+from collections import deque
 from difflib import SequenceMatcher
 import logging
-from queue import SimpleQueue
 import re
 import threading
 
 import psutil
 
+from recognition import Recognizer
 from segment import hear_holes, stitch
 
 log = logging.getLogger(__name__)
@@ -107,48 +108,168 @@ def marks(row, shown):
     return result
 
 
-class SecondListener:
-    """Its own thread: the first text never waits for it. Any trouble leaves the call with one model."""
+class Phrase:
+    def __init__(self):
+        self.key = None
+        self.pieces = deque()
+        self.lost = False
 
-    def __init__(self, load, done, stopped=lambda: None):
-        self.load, self.done, self.stopped = load, done, stopped
-        self.phrases = SimpleQueue()
-        self.beats = 0
-        self.failed = False
+    def size(self):
+        return sum(len(piece.samples) for piece in self.pieces)
+
+
+class SecondListener:
+    """Its own thread: the first text never waits for it. Any trouble leaves the call with one model.
+
+    It keeps no more than `limit` samples, the phrases still being said included. Above it the oldest phrases go without
+    a check: `missed` gets their keys. When the model fails or hangs, `stopped` is called and no sound is kept any more.
+    """
+
+    def __init__(self, load, done, missed, stopped, limit):
+        self.load, self.done, self.missed, self.stopped, self.limit = load, done, missed, stopped, limit
+        self.ready = threading.Condition()
+        self.phrases = deque()
+        self.open = {}  # {track: the phrase still being said}
+        self.current = Phrase()
+        self.held = 0  # In samples.
+        self.beats = self.seen = self.quiet = 0
+        self.busy = True  # Loads or hears: otherwise its silence means nothing.
+        self.loaded = self.closed = self.failed = False
         self.thread = threading.Thread(target=self.run, name='second-listener', daemon=True)
         self.thread.start()
 
     def progress(self, *_):
+        if self.failed:
+            raise TimeoutError  # Left behind: a late model must not go on.
         self.beats += 1
 
-    def put(self, key, pieces):
-        if not self.failed:
-            self.phrases.put((key, pieces))
+    def hold(self, track, piece):
+        """One more piece of the phrase that is being said."""
+        with self.ready:
+            if self.failed:
+                return
+            phrase = self.open.setdefault(track, Phrase())
+            if phrase.lost:
+                return
+            phrase.pieces.append(piece)
+            self.held += len(piece.samples)
+            missed = self.trim()
+        if missed:
+            self.missed(missed)
+
+    def trim(self):
+        missed = []
+        while self.held > self.limit:
+            if self.phrases:
+                victim = self.phrases.popleft()
+                missed.append(victim.key)
+            else:
+                victim = max(self.open.values(), key=Phrase.size)
+                if not victim.pieces:
+                    break
+            self.drop(victim)
+        return missed
+
+    def drop(self, phrase):
+        self.held -= phrase.size()
+        phrase.pieces.clear()
+        phrase.lost = True
+
+    def put(self, key, track):
+        """The phrase is said. False when it will not be checked. Without a key there is nothing to check in it."""
+        with self.ready:
+            phrase = self.open.pop(track, None)
+            if phrase is None or not phrase.pieces:
+                return False
+            if key is None:
+                self.drop(phrase)
+                return False
+            phrase.key = key
+            self.phrases.append(phrase)
+            self.ready.notify_all()
+            return True
+
+    def take(self):
+        with self.ready:
+            self.busy = False
+            self.ready.wait_for(lambda: self.phrases or self.closed or self.failed)
+            if not self.phrases:
+                return None
+            self.current = self.phrases.popleft()
+            self.beats += 1
+            self.busy = True
+            return self.current
+
+    def pieces(self, phrase):
+        """Each piece is let go as soon as it is heard."""
+        while True:
+            with self.ready:
+                if not phrase.pieces:
+                    return
+                piece = phrase.pieces.popleft()
+            yield piece
+            with self.ready:
+                if not self.failed:
+                    self.held -= len(piece.samples)
+            del piece
+
+    def hear(self, model, phrase):
+        kwargs = {'progress': self.progress} if isinstance(model, Recognizer) else {}
+
+        def decode(sound, origin):
+            self.progress()
+            return model.decode(sound, origin, **kwargs)
+
+        words = []
+        for piece in self.pieces(phrase):
+            heard, _ = hear_holes(decode, piece, decode(piece.samples, piece.origin))
+            words = stitch(words, heard, piece.seam)
+            self.progress()
+        return words
 
     def run(self):
         try:
             model = self.load(self.progress)
-            while (phrase := self.phrases.get()) is not None:
-                key, pieces = phrase
-                words = []
-                for piece in pieces:
-                    heard, _ = hear_holes(model.decode, piece, model.decode(piece.samples, piece.origin))
-                    words = stitch(words, heard, piece.seam)
-                    self.progress()
-                if self.failed:
-                    return
-                self.done(key, words)
+            self.progress()
+            self.loaded = True
+            while (phrase := self.take()) is not None:
+                self.done(phrase.key, self.hear(model, phrase))
         except Exception as error:
+            self.fail(type(error).__name__)
+        finally:
+            self.busy = False
+
+    def fail(self, reason):
+        with self.ready:
+            if self.failed:
+                return
             self.failed = True
-            log.warning('The second model has stopped: %s', type(error).__name__)
-            self.stopped()
+            for phrase in (self.current, *self.phrases, *self.open.values()):
+                phrase.pieces.clear()
+            self.phrases.clear()
+            self.open.clear()
+            self.held = 0
+            self.ready.notify_all()
+        log.warning('The second model has stopped: %s', reason)
+        self.stopped()
+
+    def watch(self, waited, idle):
+        """Called every `waited` seconds. Calls are counted, not time: a computer that has slept is not a hung model."""
+        if not self.busy or self.seen != self.beats:
+            self.seen, self.quiet = self.beats, 0
+            return
+        self.quiet += waited
+        if self.quiet >= idle:
+            self.fail('silent')
 
     def finish(self, idle, poll=0.25):
         """Hears what is left. A silent model is left behind."""
-        self.phrases.put(None)
-        quiet, beats = 0, self.beats
-        while self.thread.is_alive() and quiet < idle:
+        with self.ready:
+            self.closed = True
+            for phrase in self.open.values():
+                self.drop(phrase)
+            self.open.clear()
+            self.ready.notify_all()
+        while self.thread.is_alive() and not self.failed:
             self.thread.join(poll)
-            quiet = quiet + poll if beats == self.beats else 0
-            beats = self.beats
-        self.failed = self.failed or self.thread.is_alive()
+            self.watch(poll, idle)

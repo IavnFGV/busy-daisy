@@ -468,7 +468,7 @@ class PastSession(Session):
         self.named_spans = {}
         self.fixes = {}
         self.pending_labels = {}
-        self.checking = set()
+        self.checking, self.unchecked = set(), set()
         self.speaker_history = []
         self.results = []
         self.unheard = {}

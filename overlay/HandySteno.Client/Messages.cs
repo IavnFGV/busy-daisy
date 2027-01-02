@@ -256,10 +256,11 @@ public sealed record Doubt(int At, int Length, string Text, int Word, double? St
 
 /// <param name="Heard">What the model wrote here, when a person has corrected the text. Otherwise null.</param>
 /// <param name="Checking">The second model has not heard this phrase yet.</param>
+/// <param name="Unchecked">And it never will: it was late or has stopped (#15).</param>
 public sealed record Part(
     int Offset, double Start, double? End, string Text, int? Speaker, string Label, string? Certainty,
     string? Reason, bool Overlap, bool Manual, bool Pending, bool Incomplete, string? Heard = null,
-    IReadOnlyList<Doubt>? Doubts = null, bool Checking = false)
+    IReadOnlyList<Doubt>? Doubts = null, bool Checking = false, bool Unchecked = false)
 {
     public string Label { get => NameOnWire.Shown(field)!; init; } = Label;
 }

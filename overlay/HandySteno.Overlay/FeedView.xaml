@@ -50,6 +50,9 @@
                         <TextBlock x:Name="Fixed" Text="{garden:Text feed.corrected}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"
                                    VerticalAlignment="Center" Margin="4,0,0,0"
                                    ToolTip="{Binding Part, Converter={StaticResource HeardWords}}"/>
+                        <TextBlock Text="{garden:Text feed.unchecked}" FontSize="{DynamicResource NoteSize}" Foreground="{DynamicResource Muted}"
+                                   VerticalAlignment="Center" Margin="4,0,0,0" ToolTip="{garden:Text feed.unchecked-why}"
+                                   Visibility="{Binding Part.Unchecked, Converter={StaticResource Visible}}"/>
                         <!-- Drawn over the padding above, so that it adds no height to the line. -->
                         <local:BedView x:Name="Bed" Height="26" Margin="0,-12,0,0" VerticalAlignment="Bottom"
                                        Loaded="BedLoaded" Unloaded="BedUnloaded"/>
