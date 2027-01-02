@@ -24,6 +24,34 @@ KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers'
                   'tune_minutes', 'limit_spending', 'import_file', 'import_files'))
 
 
+# What the core sends. Only these names go to the journal: any other may be damaged itself, or hold words of a call.
+TYPES = frozenset(('snapshot', 'session_started', 'session', 'session_closed', 'calls', 'call_updated', 'file_job', 'file_jobs', 'file_linked',
+                   'vd_import', 'utterance', 'draft', 'meter', 'devices', 'recordings', 'recovered', 'sound_waiting', 'microphone', 'microphone_log',
+                   'outside_log', 'notices', 'minutes_models', 'minutes_options', 'minutes_queue', 'work', 'reply'))
+
+
+def encoded(message, plain=False):
+    return json.dumps(message, ensure_ascii=plain).encode() + b'\n'
+
+
+def written(message):
+    """The lines for one message. One that cannot be written, as with half of an emoji in it, must not end the thread:
+    it is left out, and only the kind of the error is told. A command still gets its answer."""
+    try:
+        return [encoded(message)]
+    except Exception as error:
+        trouble = type(error).__name__
+    kind = message.get('type') if isinstance(message, dict) else None
+    kind = kind if isinstance(kind, str) and kind in TYPES else 'unknown'
+    lines = []
+    if kind == 'reply':
+        number = message.get('id')
+        number = number if isinstance(number, (int, float, str)) else None  # The window numbers its commands, anything else is a mistake.
+        fields = dict(ok=False, error=dict(code='internal', message=say('core.command.internal-error', error=trouble)))
+        lines.append(encoded(dict(type='reply', id=number, **fields), plain=True))  # Halves in it are as they came.
+    return [*lines, encoded(dict(type='outside_log', operation='core_output', who=kind, outcome=trouble, ms=0, size=None))]
+
+
 class Output:
     def __init__(self, channel):
         self.channel = channel
@@ -39,9 +67,11 @@ class Output:
         while (message := self.messages.get()) is not None:
             if not connected:
                 continue
+            lines = written(message)  # Apart from the writing: a message that is wrong does not mean a closed channel.
             try:
-                write_all(self.channel, json.dumps(message, ensure_ascii=False).encode() + b'\n')
-            except OSError:
+                for line in lines:
+                    write_all(self.channel, line)
+            except (OSError, ValueError):  # ValueError: the file is closed already.
                 connected = False
 
     def close(self):

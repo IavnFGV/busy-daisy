@@ -335,7 +335,7 @@ class Keeper:
             with (self.folder / LOG).open('a', encoding='utf-8') as file:
                 file.write(json.dumps(record, ensure_ascii=False) + '\n')
             trouble = None
-        except OSError as error:
+        except Exception as error:  # Whatever is wrong with the journal, the minutes go on.
             trouble = say('core.minutes.journal-not-saved', error=type(error).__name__)
         self.notice('minutes_log', trouble)
 
@@ -443,7 +443,7 @@ class Keeper:
                     else:
                         part.replace(self.folder / name)
                 trouble = None
-            except OSError as error:
+            except (OSError, ValueError) as error:  # ValueError: half of a character, as in a name.
                 self.save_conflict = self.queue_record and isinstance(error, FileExistsError)
                 trouble = say('core.minutes.not-saved-error', error=type(error).__name__)
                 with self.desk.ready:
