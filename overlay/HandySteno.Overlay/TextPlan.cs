@@ -12,6 +12,10 @@ internal static class TextPlan
     private static WorkJob? Work(CallClient client) => client.Id is { } id ? client.Works.GetValueOrDefault((id, "text")) : null;
 
     /// <summary>The part of the recording that is text already while it is being recognized, else null. Zero while it waits.</summary>
+    /// <summary>The text is ready and can be heard again: of a recording from a file, or of a call that is over (#302).</summary>
+    public static bool Ready(CallClient client) => client.File is { } file ? file.State == "done"
+        : client is { Id: not null, Project: false, ReadOnly: false, Phase: Phase.Done };
+
     public static double? Progress(CallClient client) => Work(client) switch
     {
         { State: "working" } work => WorkStageText.Share(work),

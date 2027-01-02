@@ -11,6 +11,7 @@ internal sealed partial class RecordingsDemo
 {
     private bool? gaps;
     private bool longGap;
+    private string? refusal;
     private string? previousText;
     private readonly Dictionary<int, string> fixes = [];
 
@@ -137,6 +138,51 @@ internal sealed partial class RecordingsDemo
         CheckReading(player.SpeedButton.TranslatePoint(new(player.SpeedButton.ActualWidth, 0), player).X <= player.ActualWidth + .5, "Три кнопки помещаются в узком окне");
         window.Width = 900;
         await CheckFix();
+        await CheckCall();
+
+        async Task CheckCall()
+        {
+            (gaps, longGap, previousText) = (true, true, null);
+            window.Open(calls: true);
+            await Task.Delay(300);
+            window.CallsPage.OpenRow(Recorded);
+            await Until(() => client.Id == Recorded && player.IsVisible);
+            await FinishPlayerFlight();
+            await Task.Delay(1200);
+            CheckReading(client.File == null && client.Feed.Any(row => row.Mine), "Это звонок, записанный программой, а не файл");
+            Click(player.TextButton);
+            await Until(() => player.Words != null);
+            words = player.Words!;
+            CheckReading(words.AgainButton.IsVisible && words.WholeButton.IsVisible, "У звонка есть обе кнопки");
+            Shot("call");
+            commands.Clear();
+            refusal = "Звука этого звонка нет, распознавать заново нечего. Текст остался прежним.";
+            Click(words.WholeButton);
+            await Until(() => words.StateText.Text == refusal);
+            CheckReading(words.StateText.Text == refusal && words.WholeButton.IsVisible, "Отказ говорит причину рядом с кнопкой");
+            await Task.Delay(300);
+            Shot("call-refused");
+            refusal = null;
+            commands.Clear();
+            Click(words.AgainButton);
+            await Until(() => commands.Count > 0);
+            CheckReading(commands[0].Contains("find_text"), "Непонятные места звонка распознаются по своей кнопке");
+            void Said(string state, double? at) => core.Say(new { type = "work", work = new { call = Recorded, job = "text", state, queue = 0, at_s = at, duration_s = 55.0, seq = ++voicesSeq } });
+            Said("queued", null);
+            Said("working", 22);
+            await Until(() => player.TextText.Text == "40 %");
+            CheckReading(player.IsVisible && words.StopButton.IsVisible && !words.WholeButton.IsVisible && client.Feed.Count > 1, "Пока слушаем, разговор и плеер на месте");
+            await Task.Delay(500);
+            Shot("call-again");
+            (gaps, longGap) = (false, false);
+            core.Say(new { type = "session_started", session = Session(Recorded) });
+            Said("done", 55);
+            await Until(() => words.StateText.Text.EndsWith(Speech.Text("text.now-everything-is-recognized")));
+            CheckReading(words.StateText.Text.EndsWith(Speech.Text("text.now-everything-is-recognized")), "У звонка распознано всё");
+            Shot("call-heard");
+            Click(player.TextButton);
+            await Until(() => player.Words == null);
+        }
 
         async Task CheckFix()
         {

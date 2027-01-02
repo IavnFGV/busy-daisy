@@ -485,7 +485,7 @@ internal sealed partial class RecordingsDemo
         Add("20000000-intervju", today.AddHours(14).AddMinutes(21), "Интервью с поставщиком", Kinds.Audio, 1260, job: ("waiting", "loading", 0));
         Add("20000000-lekcia", today.AddHours(10).AddMinutes(5), "Лекция 3. Как читать карту", Kinds.Video, 1980, frame: 2,
             parts: [[1, .34], [0, .12], [2, .2], [1, .22], [null, .04], [2, .08]], minutes: true);
-        Add("20000000-stend", today.AddDays(-1).AddHours(11).AddMinutes(30), null, Kinds.Call, 94, topic: "Подготовка стенда к выставке",
+        Add(Recorded, today.AddDays(-1).AddHours(11).AddMinutes(30), null, Kinds.Call, 94, topic: "Подготовка стенда к выставке",
             parts: [[1, .4], [0, .3], [3, .3]], minutes: true);
         Add("20000000-planerka", today.AddDays(-1).AddHours(9), null, Kinds.Call, 1500, topic: "Планёрка", parts: [[0, .25], [1, .35], [2, .25], [3, .15]], minutes: true);
         Add("20000000-podryadchik", today.AddDays(-5).AddHours(16), "Созвон с подрядчиком", Kinds.Video, 2400, frame: 3, marked: true, parts: [[0, .5], [1, .5]]);
@@ -577,6 +577,7 @@ internal sealed partial class RecordingsDemo
     private Dictionary<string, object?> Find(string id) => calls.First(call => (string)call["id"]! == id);
 
     // «Составить протокол»: an invented model. In this recording nobody is told apart until the speakers are looked for.
+    internal const string Recorded = "20000000-stend"; // A call of this program, not a file.
     internal const string Unsplit = "20000000-podryadchik";
     private bool split;
     private readonly HashSet<string> composed = [];
@@ -828,6 +829,10 @@ internal sealed partial class RecordingsDemo
                     break;
                 case "find_speakers" when demo.slowVoices:
                     demo.listened = args.GetProperty("call").GetString()!;
+                    break;
+                case "recognize_again" when demo.refusal is { } refusal:
+                    demo.commands.Add(line);
+                    reply = new { type = "reply", id, ok = false, error = new { code = "unavailable", message = refusal } };
                     break;
                 case "rename_speaker" or "merge_speakers" or "mark_file_me" or "undo_speaker" or "pause_file" or "find_text" or "recognize_again" or "restore_text":
                     demo.commands.Add(line);

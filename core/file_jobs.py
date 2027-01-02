@@ -11,10 +11,11 @@ import threading
 from queue import Empty, SimpleQueue
 
 from archive import NAME, find_call, no_speech
+from call_sound import own_sound
 from file_audio import MediaError, hold_source, identify, local_attributes, match, media_kind, open_sound
 from file_process import Job, Workers
 from file_transcription import DATABASE, checkpoint, create_import, imported, status, store, waiting_stages
-from recording_info import write_info
+from recording_info import read_info, write_info
 from segment import RATE
 from session import new_recording_folder, recording_lock, write_transcript
 from words import say
@@ -34,6 +35,14 @@ def selected_source(path):
                        and entry.is_file(follow_symlinks=False) for entry in entries):
                     raise MediaError('managed_file', say('core.file.already-in-call'))
     return source
+
+
+def own_call(folder, whole):
+    """A saved call of this program as the queue sees a ready file. MediaError says why it cannot be heard again."""
+    lengths = own_sound(folder, whole)
+    total = max(lengths.values())
+    name = read_info(folder, from_file=False)['title'] or f'{folder.name[6:8]}.{folder.name[4:6]}.{folder.name[:4]} {folder.name[9:11]}:{folder.name[11:13]}'
+    return dict(name=name, stage='done', position=0, done=round(total * RATE), total=total, error=None)
 
 
 def terminated(process, notified):
@@ -124,7 +133,7 @@ class FileJobs:
     def publish(self, slot, phase, data=None, error=None):
         folder = slot.folder
         message = ({**self.jobs[folder], 'state': phase} if data is None else
-                   dict(call=folder.name, name=Path(data['source']['path']).name, state=phase, **status(data)))
+                   dict(call=folder.name, name=data.get('name') or Path(data['source']['path']).name, state=phase, **status(data)))
         if phase == 'running' and message['stage'] == 'loading':
             # Keep the ring visible until the worker replaces the previous checkpoint.
             if not message['stages'] or message['stages'] == slot.old_stages:
@@ -138,6 +147,10 @@ class FileJobs:
         if message != self.jobs.get(folder):
             self.jobs[folder] = message
             self.report(message)
+
+    def recording(self, folder):
+        """What is known of a file on the disk. A call has no such account: what was found when it was asked for."""
+        return imported(folder) or self.voices.get(folder, {}).get('call')
 
     def repeats(self, folder, job):
         return self.voices.get(folder, {}).get('job') == job
@@ -243,7 +256,7 @@ class FileJobs:
         return slot in self.slots and slot.wanted and not self.live and not self.closed.is_set()
 
     def step(self, slot):
-        left = imported(slot.folder) if not slot.wanted and self.repeats(slot.folder, 'text') else None
+        left = self.recording(slot.folder) if not slot.wanted and self.repeats(slot.folder, 'text') else None
         with self.lock:
             if slot not in self.slots:
                 return
@@ -272,7 +285,7 @@ class FileJobs:
             if isinstance(process, Job) and not slot.stopping:
                 process.speak()
             if not slot.stopping and not self.live:
-                data = imported(slot.folder)
+                data = self.recording(slot.folder)
                 with self.lock:
                     if not slot.stopping and not self.live:
                         if data is None:
@@ -282,7 +295,7 @@ class FileJobs:
                                 self.publish(slot, 'running', data)
             return
 
-        data = imported(slot.folder)
+        data = self.recording(slot.folder)
         with self.lock:
             if not self.ready(slot):
                 return
@@ -384,7 +397,7 @@ class FileJobs:
                 except Exception:
                     result = 1  # The present text stays.
             # The end of a call waits for `lock`: the disk is read and written before it.
-            data = imported(slot.folder)
+            data = self.recording(slot.folder)
             if result not in (0, 2) and not retry and data is not None and not data['error'] and self.repeats(slot.folder, 'speakers'):
                 data['error'] = dict(code='speakers', message=say('core.file.speakers-failed'))
                 with recording_lock(slot.folder) as free:
@@ -521,11 +534,11 @@ class FileJobs:
                 raise MediaError('busy', say('core.record.processing'))
             self.taken.add(folder)
         try:
-            data = self.repeatable(folder)
+            data = self.repeatable(folder, stage)
             with self.lock:
                 self.may_repeat(folder, REPEATED[stage])  # A call or the minutes may have begun meanwhile.
                 self.taken.discard(folder)
-                self.voices[folder] = dict(job=job, stage=stage, duration=data['total'], revise=None)
+                self.voices[folder] = dict(job=job, stage=stage, duration=data['total'], revise=None, call=None if 'source' in data else data)
                 self.enqueue(folder, {**data, 'stage': stage, 'error': None})
                 self.positions()
                 return True
@@ -533,20 +546,24 @@ class FileJobs:
             with self.lock:
                 self.taken.discard(folder)
 
-    def repeatable(self, folder):
+    def repeatable(self, folder, stage):
         """Any disk here may be slow, and the end of a call waits for `lock`: so never under it."""
         try:
-            data = imported(folder)
-            if data is None or data['stage'] != 'done':
-                raise MediaError('unavailable', say('core.file.finish-first'))
-            if not (folder / 'session.json').is_file():
-                raise MediaError('unavailable', say('core.file.no-transcript'))
-            local_attributes(folder / 'session.json', strict=True)
-            match(data['source'], identify(data['source']['path']))
+            file = imported(folder)
+            if file is None and stage == 'speakers':
+                raise MediaError('unavailable', say('core.speaker.only-in-file'))
+            if file is not None:
+                if file['stage'] != 'done':
+                    raise MediaError('unavailable', say('core.file.finish-first'))
+                if not (folder / 'session.json').is_file():
+                    raise MediaError('unavailable', say('core.file.no-transcript'))
+                local_attributes(folder / 'session.json', strict=True)
+                match(file['source'], identify(file['source']['path']))
+            data = file or own_call(folder, whole=stage == 'again')
         except MediaError as error:
             raise MediaError('unavailable', str(error)) from error
         with recording_lock(folder) as free:
-            if not free or imported(folder) != data:  # Another copy of the program is at work, or has been meanwhile.
+            if not free or imported(folder) != file:  # Another copy of the program is at work, or has been meanwhile.
                 raise MediaError('busy', say('core.record.processing'))
         return data
 
@@ -610,7 +627,7 @@ class FileJobs:
         return self.enqueue(folder, data)
 
     def pause(self, folder):
-        data = imported(folder) if self.repeats(folder, 'text') else None  # Not under `lock`.
+        data = self.recording(folder) if self.repeats(folder, 'text') else None  # Not under `lock`.
         with self.lock:
             if folder in self.pending:
                 self.pending.remove(folder)

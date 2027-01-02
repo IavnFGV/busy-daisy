@@ -12,13 +12,15 @@ import json
 import os
 
 from diarization import default_speaker
-from session import load_utterances, write_transcript
+from file_audio import AWAY
+from session import JOURNAL, KEPT, RECOVERY, keep_journal, load_utterances, merge_lanes, write_transcript
 
 
 FRESH = 'session.again.json'  # Heard again and not in use yet.
 PREVIOUS = 'session.previous.json'
 SPEAKER = ('speaker', 'speaker_id', 'speaker_confidence', 'speaker_level', 'speaker_reason', 'speaker_manual', 'overlap')
 NEAR_S = 1.0  # Farther than this from any known speech nobody can be named.
+FIX_NEAR_S = 0.3  # Farther than this it is another word than the corrected one.
 
 
 def write_json(path, data):
@@ -41,7 +43,10 @@ def digest(rows):
 def previous(folder):
     """Which text can be taken back: 'earlier' than the present one, 'later', or None."""
     try:
-        return 'later' if read_json(folder / PREVIOUS)['later'] else 'earlier'
+        kept = read_json(folder / PREVIOUS)
+        if not kept['utterances']:  # There was only the sound.
+            return None
+        return 'later' if kept['later'] else 'earlier'
     except (OSError, ValueError, KeyError, TypeError):
         return None
 
@@ -98,13 +103,18 @@ def middle(item):
 
 
 def with_speakers(rows, known):
-    """These words, said by the people who are known to speak at those moments."""
-    people = Moments([(*span(word), row) for row in known for word in row['words']]
-                     + [(*span(row), row) for row in known if not row['words']])
+    """These words, said by the people who are known to speak at those moments, with what a person has corrected there.
+
+    Each track by itself: in a call two people may speak at once, and the microphone is always the user.
+    """
+    people = {track: Moments([(*span(word), row) for row in known if row['track'] == track for word in row['words']]
+                             + [(*span(row), row) for row in known if row['track'] == track and not row['words']])
+              for track in {row['track'] for row in rows}}
+    rows, lost = with_corrections(rows, known)
     result = []
     for number, row in enumerate(numbered(rows)):
         row = default_speaker({key: value for key, value in row.items() if key != 'word_offset'})
-        owners = [people.nearest(middle(item), NEAR_S) for item in row['words'] or [row]]
+        owners = [people[row['track']].nearest(middle(item), NEAR_S) for item in row['words'] or [row]]
         for _, group in groupby(range(len(owners)), lambda i: owners[i] and (owners[i]['speaker_id'], owners[i]['speaker_manual'])):
             indices = list(group)
             owner = owners[indices[0]]
@@ -114,23 +124,70 @@ def with_speakers(rows, known):
                 part.update(words=words, start=words[0]['start'], end=words[-1]['end'],
                             text=' '.join(word['text'] for word in words))
             result.append(part)
-    return result
+    return merge_lanes(sorted([*result, *lost], key=lambda row: row['start'])) if lost else result
+
+
+def with_corrections(rows, known):
+    """These rows with the corrections of the known ones, and rows for the corrections whose sound has no words now."""
+    rows = [{**row, 'words': [dict(word) for word in row['words']]} for row in rows]
+    runs = []  # Corrected words that stand together, as [[word, its correction], ...] with their row.
+    for row in known:
+        run = None
+        for item in row['words'] or [row]:
+            if 'fixed' not in item:
+                run = None
+            elif run is None:
+                runs.append((row, run := [item]))
+            else:
+                run.append(item)
+    if not runs:
+        return rows, []
+    places = {track: Moments([(*span(item), (id(item), 'fixed' in item)) for row in known if row['track'] == track for item in row['words'] or [row]])
+              for track in {row['track'] for row in known}}
+    found = {}
+    for row in rows:
+        for item in row['words'] or [row]:
+            near = places[row['track']].nearest(middle(item), FIX_NEAR_S) if row['track'] in places else None
+            if near and near[1]:
+                found.setdefault(near[0], []).append(item)
+    lost, key = [], max((row.get('utterance_id', number) for number, row in enumerate(rows)), default=-1)
+    for row, run in runs:
+        said = [(item['fixed'], found.get(id(item), [])) for item in run]
+        heard = [item for _, items in said for item in items]
+        if not heard:
+            if shown := ' '.join(filter(None, (item['fixed'] for item in run))):
+                key += 1
+                end = run[-1]['end'] if run[-1]['end'] is not None else run[-1]['start']
+                lost.append({**row, 'utterance_id': key, 'start': run[0]['start'], 'end': end, 'speech_start': run[0]['start'], 'speech_end': end,
+                             'text': '', 'words': [], 'fixed': shown, 'status': 'unrecognized'})
+            continue
+        target, shown = heard[0], {id(item): [] for item in heard}
+        for fixed, items in said:  # A correction whose own word is not heard any more stays with its neighbour.
+            target = items[0] if items else target
+            shown[id(target)].append(fixed)
+        for item in heard:
+            text = ' '.join(filter(None, shown[id(item)]))
+            if text or 'words' not in item:  # A place without words has nothing to cross out.
+                item['fixed'] = text
+    return rows, lost
 
 
 def move_references(items, old, new):
     """Minutes point to utterances. Point them to what sounds at the same time in the new text."""
-    places = Moments([(*span(word), [row['utterance_id'], row['word_offset']]) for row in numbered(new) for word in row['words']])
+    spoken = [(row['track'], (*span(word), [row['utterance_id'], row['word_offset']])) for row in numbered(new) for word in row['words']]
+    places = {track: Moments([place for name, place in spoken if name == track]) for track in {name for name, _ in spoken}}
+    anywhere = Moments([place for _, place in spoken])
     moments = {}
     for row in numbered(old):
         for index, item in enumerate(row['words'] or [row]):
-            moments[row['utterance_id'], row['word_offset'] + index] = middle(item)
+            moments[row['utterance_id'], row['word_offset'] + index] = places.get(row['track'], anywhere), middle(item)
 
     def moved(place):
         if not place or not place.get('ref'):
             return place
         key, offset = place['ref']
-        moment = moments.get((key, offset), moments.get((key, 0)))
-        ref = places.nearest(moment) if moment is not None else None
+        track, moment = moments.get((key, offset), moments.get((key, 0), (None, None)))
+        ref = track.nearest(moment) if track is not None else None
         return {**place, 'ref': list(ref)} if ref else place
 
     return [{**moved(item), **{name: moved(item[name]) for name in ('answer', 'cancelled', 'owner')}} for item in items]
@@ -138,14 +195,14 @@ def move_references(items, old, new):
 
 def exchange(folder, rows, *, later, move_minutes=lambda old, new: None):
     """Put these rows in place of the present text and keep that one. False when they say the same."""
-    current = load_utterances(folder / 'session.json')
+    current = load_utterances(folder / 'session.json') if (folder / 'session.json').exists() else []
     kept = None
     with suppress(OSError):
         kept = (folder / PREVIOUS).read_bytes()
     if said(rows) == said(current):
         (folder / FRESH).unlink(missing_ok=True)
         return False
-    if not any(row['words'] for row in rows) and any(row['words'] for row in current):
+    if not later and (not rows or not any(row['words'] for row in rows) and any(row['words'] for row in current)):
         raise ValueError('no words')
     # If nobody has touched the speakers since, the earlier text returns exactly as it was.
     untouched = later and kept is not None and json.loads(kept).get('after') == digest(current)
@@ -166,5 +223,37 @@ def exchange(folder, rows, *, later, move_minutes=lambda old, new: None):
             else:
                 (folder / PREVIOUS).write_bytes(kept)
         raise
+    if not later:
+        settle_recovery(folder, dict(version=1, later=later, after=digest(fresh), utterances=current), unread=not current)
     (folder / FRESH).unlink(missing_ok=True)
     return True
+
+
+def loss(folder):
+    """What recovery could not read, in one line, or None when there was nothing like that."""
+    names = {path.name for path in folder.glob(f'{KEPT}*')}
+    with suppress(FileNotFoundError):
+        names.add(hashlib.sha256((folder / RECOVERY).read_bytes()).hexdigest())
+    return ' '.join(sorted(names)) or None
+
+
+def settle_recovery(folder, kept, unread):
+    """All the sound has been heard and the new text is on the disk: what recovery has lost before is in it again.
+
+    Only now, as the last step: until then the sound may be the only copy of these words.
+    """
+    if unread and (folder / JOURNAL).exists():  # Nothing could be read in it. It stays, but it is not waited for.
+        keep_journal(folder / JOURNAL, f"{KEPT}{hashlib.sha256((folder / JOURNAL).read_bytes()).hexdigest()[:32]}.jsonl")
+    if found := loss(folder):
+        write_json(folder / PREVIOUS, dict(kept, heard=found))
+
+
+def is_heard(folder):
+    """Was the present text made from all the sound after everything that recovery could not read?"""
+    try:
+        if getattr((folder / PREVIOUS).lstat(), 'st_file_attributes', 0) & AWAY:
+            return False
+        kept = read_json(folder / PREVIOUS)
+        return not kept['later'] and 'heard' in kept and kept['heard'] == loss(folder)
+    except (OSError, ValueError, KeyError, TypeError, RecursionError):
+        return False

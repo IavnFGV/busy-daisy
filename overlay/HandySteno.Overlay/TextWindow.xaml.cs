@@ -41,11 +41,11 @@ public partial class TextWindow : BusyGardenWindow
         var empty = !client.Feed.Any(row => row.Utterance >= 0);
         var stopped = progress == null && client.File is { State: "paused" or "failed" };
         Glyph.Share = waits ? null : progress;
-        StopButton.ToolTip = client.File is { State: "done" } ? Speech.Text("text.stop-listening-the-text") : Speech.Text("text.stop-transcribing-the-text");
+        var again = TextPlan.Ready(client);
+        StopButton.ToolTip = again ? Speech.Text("text.stop-listening-the-text") : Speech.Text("text.stop-transcribing-the-text");
         StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         ShareText.Text = waits ? Speech.Text("common.waits-in-the-queue") : $"{Math.Round((progress ?? 0) * 100)} %";
         ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
-        var again = client.File is { State: "done" };
         var whole = client.FileJobs.LastOrDefault(job => job.Call == call) is { Stage: "again" };
         if (progress != null && again)
         {
@@ -127,16 +127,21 @@ public partial class TextWindow : BusyGardenWindow
         SaveButton.SetCurrentValue(ContentProperty, Speech.Text("text.save-to-a-file"));
     }
 
-    private void Again(object sender, RoutedEventArgs e)
-    {
-        (before, words, note) = (null, null, null);
-        if (call is { } id) run(() => client.FindTextAsync(id));
-    }
+    private void Again(object sender, RoutedEventArgs e) => Ask(client.FindTextAsync);
 
-    private void AgainWhole(object sender, RoutedEventArgs e)
+    private void AgainWhole(object sender, RoutedEventArgs e) => Ask(client.RecognizeAgainAsync);
+
+    /// <summary>A refusal says why right here, beside the button: there may be no sound, or it is only in the cloud.</summary>
+    private void Ask(Func<string, Task<bool>> command)
     {
         (before, words, note) = (null, null, null);
-        if (call is { } id) run(() => client.RecognizeAgainAsync(id));
+        if (call is not { } id) return;
+        run(async () =>
+        {
+            try { await command(id); }
+            catch (CoreException error) { note = error.Message; }
+            if (IsLoaded) Draw();
+        });
     }
 
     private void Restore(object sender, RoutedEventArgs e)

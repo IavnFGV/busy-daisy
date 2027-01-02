@@ -589,6 +589,8 @@ class CallService:
                         if item is not None:  # The only copy of some words: a person is asked first.
                             waiting.append(item)
                             continue
+                        if self.file_jobs is not None and self.file_jobs.busy(folder):
+                            continue  # It will be heard again.
                         if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
                             continue  # It may be playing now.
                         try:
@@ -643,6 +645,12 @@ class CallService:
                     if find_call(root, folder.name) and (item := self.sound_item(folder)):
                         found.append(item)
         self.ask_sound(root, days, found)
+
+    def look_at_sound(self, folder):
+        """The text of a call is another one: what was asked about its sound may be over."""
+        asked = self.asked
+        if asked is not None and any(shown == folder for shown, _, _ in asked['about'][2]):
+            self.tidying.set()
 
     def sound_item(self, folder):
         mark = sound_mark(folder)  # First: what changes after it makes the answer stale.
@@ -931,6 +939,8 @@ class CallService:
             self.check_minutes_rest(folder)
         try:
             kept = read_json(folder / PREVIOUS)
+            if not kept['utterances']:  # There was only the sound.
+                raise FileNotFoundError
             return self.replace_text(folder, kept['utterances'], later=not kept['later'])
         except FileNotFoundError as error:
             raise CommandError('unavailable', say('core.record.no-previous-text')) from error
@@ -956,6 +966,7 @@ class CallService:
             if shown:
                 self.show_call(folder.name)
         if changed:
+            self.look_at_sound(folder)
             latest = PastSession(folder)
             data = refresh_parts(folder, [part for _, parts in latest.rows() for part in parts], latest.clock.target()[0] / RATE)
             with self.lock:
@@ -1016,7 +1027,10 @@ class CallService:
         rows = [part for _, parts in latest.rows() for part in parts]
         data = refresh_parts(folder, rows, latest.clock.target()[0] / RATE)
         self.read_sessions.pop(folder, None)
+        self.look_at_sound(folder)
         if self.session is not None and self.session.folder == folder and not self.active:
+            if not isinstance(self.session, PastSession):  # It has just ended: from now on it is a saved one.
+                self.session = latest
             shown = self.session
             for name in ('groups', 'results', 'labels', 'timeline', 'pins', 'assignments', 'part_ends',
                          'named_spans', 'fixes', 'pending_labels', 'speaker_history', 'first_manual_id', 'next_manual_id', 'diar_state', 'file'):

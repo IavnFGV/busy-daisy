@@ -16,6 +16,7 @@ import time
 import numpy as np
 
 from audio import EMPTY_PCM
+from call_sound import open_track, own_sound
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker, reason_text
 from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
@@ -23,7 +24,7 @@ from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, load_recognizer
 from second import checked, second_settings
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, hear_holes, stitch
-from session import load_utterances, recording_lock, seconds, text, write_transcript
+from session import load_utterances, merge_lanes, recording_lock, seconds, text, write_transcript
 from text_versions import FRESH, write_json
 from words import choose, say
 
@@ -107,9 +108,9 @@ def imported(folder):
 
 
 class Pieces:
-    def __init__(self, model, pending, committed, second=None):
-        self.model = model
-        self.second = second and Pieces(second, [], [])  # Hears the same pieces and cuts its words at the same places.
+    def __init__(self, model, pending, committed, second=None, track='system'):
+        self.model, self.track = model, track
+        self.second = second and Pieces(second, [], [], track=track)  # Hears the same pieces and cuts its words at the same places.
         self.pending = [Word(*word) for word in pending]
         self.committed = committed
         self.rows = []
@@ -149,7 +150,7 @@ class Pieces:
         if combined or empty:
             start = max(piece.speech_start, piece.origin)
             self.rows.append(default_speaker(dict(
-                track='system', start=(combined[0].start if combined else start) / RATE,
+                track=self.track, start=(combined[0].start if combined else start) / RATE,
                 end=combined[-1].end / RATE if combined and combined[-1].end is not None else None,
                 speech_start=start / RATE, speech_end=end / RATE,
                 text=text(combined), words=[seconds(word) for word in combined], delay_s=0,
@@ -275,9 +276,9 @@ def ahead(items, size=32, stop=None):
         thread.join()
 
 
-def recognize(db, state, blocks, vad, model, second=None, emit=lambda piece: None, committed=None):
+def recognize(db, state, blocks, vad, model, second=None, emit=lambda piece: None, committed=None, track='system'):
     saved_segment = state['segment'] or {}
-    pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')), second)
+    pieces = Pieces(model, state['pending'], committed_edge(db, saved_segment.get('seam')), second, track)
     heard = deque()
     segment = Segmenter(vad, pieces, probabilities=lambda window: heard.popleft())
     position = 0
@@ -553,11 +554,24 @@ def unheard(rows):
     return [index for index, row in enumerate(rows) if not row['text'] and not row['words'] and not row.get('fixed')]
 
 
+def place_of(row):
+    """Where the speech of a reply is, in samples."""
+    start = row['speech_start'] if row.get('speech_start') is not None else row['start']
+    end = row['speech_end'] if row.get('speech_end') is not None else row['end']
+    return round(start * RATE), round((end if end is not None else start) * RATE)
+
+
+def understood(row, words):
+    """The reply that had no words, with these."""
+    last = words[-1]
+    return {**row, 'start': words[0].start / RATE, 'end': last.end / RATE if last.end is not None else row['end'],
+            'text': text(words), 'words': [seconds(word) for word in words],
+            'status': 'ok', 'empty_chunks': 0, 'incomplete': False}
+
+
 def fill_gap(model, row, before, after, sound, origin):
     """The words said inside this gap, or nothing. Neighbours are heard only for context, their words stay as they are."""
-    lo = round((row['speech_start'] if row.get('speech_start') is not None else row['start']) * RATE)
-    end = row['speech_end'] if row.get('speech_end') is not None else row['end']
-    hi = round(end * RATE) if end is not None else lo
+    lo, hi = place_of(row)
     if hi <= lo:
         return []
     slack = round(GAP_SLACK_S * RATE)
@@ -575,20 +589,16 @@ def fill_gap(model, row, before, after, sound, origin):
 def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None):
     """Listens again only to what has not been understood in a ready recording. Nothing is written until all is heard."""
     state = imported(folder)
+    if state is None:
+        return fill_call(folder, settings, models, emit)
     path = folder / 'session.json'
     local_attributes(path, strict=True)
     rows = load_utterances(path)
     margin = round(max(GAP_PADS_S) * RATE)
-
-    def span(row):
-        start = row['speech_start'] if row.get('speech_start') is not None else row['start']
-        end = row['speech_end'] if row.get('speech_end') is not None else row['end']
-        return round(start * RATE), round((end if end is not None else start) * RATE)
-
-    gaps = deque(sorted(unheard(rows), key=lambda index: span(rows[index])))
+    gaps = deque(sorted(unheard(rows), key=lambda index: place_of(rows[index])))
     if not gaps:
         return 0
-    total = max(span(rows[index])[1] for index in gaps) / RATE
+    total = max(place_of(rows[index])[1] for index in gaps) / RATE
     emit(dict(job='text', at_s=0, duration_s=total))
     spoken = sorted((round(word['start'] * RATE), round((word['end'] or word['start']) * RATE))
                     for row in rows for word in row['words'])
@@ -601,19 +611,15 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
 
             def ready():
                 sound = np.concatenate(kept) if kept else EMPTY_PCM
-                while gaps and (ended or span(rows[gaps[0]])[1] + margin <= position):
+                while gaps and (ended or place_of(rows[gaps[0]])[1] + margin <= position):
                     index = gaps.popleft()
                     row = rows[index]
-                    lo, hi = span(row)
+                    lo, hi = place_of(row)
                     place = bisect_right(starts, lo)
                     words = fill_gap(model, row, spoken[place - 1][1] if place else 0,
                                      starts[place] if place < len(starts) else hi + margin, sound, origin)
                     if words:
-                        last = words[-1]
-                        result[index] = {**row, 'start': words[0].start / RATE,
-                                         'end': last.end / RATE if last.end is not None else row['end'],
-                                         'text': text(words), 'words': [seconds(word) for word in words],
-                                         'status': 'ok', 'empty_chunks': 0, 'incomplete': False}
+                        result[index] = understood(row, words)
                     emit(dict(job='text', at_s=min(total, hi / RATE), duration_s=total))
 
             ended = False
@@ -621,10 +627,10 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
                 kept.append(block)
                 position += len(block)
                 if gaps:
-                    needed = span(rows[gaps[0]])[0] - margin
+                    needed = place_of(rows[gaps[0]])[0] - margin
                     while kept and origin + len(kept[0]) <= needed:
                         origin += len(kept.popleft())
-                    if span(rows[gaps[0]])[1] + margin <= position:
+                    if place_of(rows[gaps[0]])[1] + margin <= position:
                         ready()
                 if not gaps:
                     break
@@ -635,9 +641,87 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
     return 0
 
 
+def fill_call(folder, settings, models, emit):
+    """The same for a call of this program: each track is heard by itself. Here a place without text may last for an hour."""
+    lengths = own_sound(folder, whole=False)
+    rows = load_utterances(folder / 'session.json')
+    places = {}
+    for index in unheard(rows):
+        places.setdefault(rows[index]['track'], []).append(index)
+    if not places:
+        return 0
+    margin = round(max(GAP_PADS_S) * RATE)
+    key = max(row.get('utterance_id', number) for number, row in enumerate(rows))
+
+    def ends(row):
+        # Nobody has said where this mark ends: its track does.
+        lo, hi = place_of(row)
+        return lo, round(lengths[row['track']] * RATE) if row.get('unfinished') else hi
+
+    total = sum(max(0, hi - lo) for indices in places.values() for lo, hi in (ends(rows[index]) for index in indices)) or 1
+    passed = 0
+
+    def report(heard):
+        emit(dict(job='text', at_s=min(heard, total) / RATE, duration_s=total / RATE))
+
+    report(0)
+    vad, model, *second = models(settings)
+    filled = {}
+    for track, indices in places.items():
+        spoken = sorted((round(word['start'] * RATE), round((word['end'] or word['start']) * RATE))
+                        for row in rows if row['track'] == track for word in row['words'])
+        starts = [start for start, _ in spoken]
+        with open_track(folder, track) as sound:
+            for index in sorted(indices, key=lambda index: place_of(rows[index])):
+                row = rows[index]
+                lo, hi = ends(row)
+                place = bisect_right(starts, lo)
+                before, after = spoken[place - 1][1] if place else 0, starts[place] if place < len(starts) else sound.length + 1
+                if hi - lo <= LIMIT and not row.get('unfinished'):
+                    words = fill_gap(model, row, before, after, sound.read(lo - margin, hi + margin), max(0, lo - margin))
+                    fresh = [understood({**row, 'failed_chunks': 0}, words)] if words else []
+                else:
+                    fresh = hear_place(vad, model, *second, sound=sound, lo=lo, hi=hi, before=before, after=after,
+                                       report=lambda at, passed=passed: report(passed + at))
+                if fresh:
+                    # The minutes may point to the mark, so its number stays with the first words found there.
+                    filled[index] = [{**part, 'utterance_id': row.get('utterance_id', index) if not n else (key := key + 1)}
+                                     for n, part in enumerate(fresh)]
+                passed += max(0, hi - lo)
+                report(passed)
+    if filled:
+        write_transcript(folder, merge_lanes(sorted(
+            (part for index, row in enumerate(rows) for part in filled.get(index, [row])), key=lambda row: row['start'])))
+    return 0
+
+
+def hear_place(vad, model, second=None, *, sound, lo, hi, before, after, report):
+    """Replies found in a long place. It goes through the detector of speech as a whole recording does."""
+    pieces = Pieces(model, [], [], second, sound.name)
+    segment = Segmenter(vad, pieces)
+    segment.skip(lo)
+    for block in sound.blocks(lo, hi):
+        segment.push(block)
+        report(segment.edge - lo)
+    segment.push(EMPTY_PCM, final=True)
+    result = []
+    for row in pieces.rows:
+        # The neighbours are already in the text.
+        words = [word for word in row['words'] if before <= round(word['start'] * RATE) < after]
+        if words != row['words']:
+            if not words:
+                continue
+            row.update(words=words, text=' '.join(word['text'] for word in words), start=words[0]['start'], end=words[-1]['end'])
+        result.append(row)
+    return result if any(row['words'] for row in result) else []
+
+
 def hear_again(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None):
     """Recognizes a ready recording from its start. The core puts the result in place of the present text."""
-    source = imported(folder)['source']
+    state = imported(folder)
+    if state is None:
+        return hear_call(folder, settings, models, emit)
+    source = state['source']
     with hold_source(source), closing(sqlite3.connect(':memory:')) as db:
         create_tables(db, source)
         loaded = models(settings)
@@ -647,6 +731,25 @@ def hear_again(folder, settings, *, reader=open_sound, models=models_for, emit=l
             recognize(db, state, blocks, *loaded,
                       emit=lambda piece: emit({key: value for key, value in piece.items() if key != 'text'}))
         write_json(folder / FRESH, [{**row, 'utterance_id': key} for key, row in enumerate(rows_of(db))])
+    return 0
+
+
+def hear_call(folder, settings, models, emit):
+    """Both tracks of a call, one after the other: what the microphone heard is said by the user."""
+    lengths = {track: length for track, length in own_sound(folder, whole=True).items() if length}
+    duration = max(lengths.values())
+    emit(dict(job='text', at_s=0, duration_s=duration))
+    loaded = models(settings)
+    rows = []
+    for number, track in enumerate(lengths):
+        with open_track(folder, track) as sound, closing(sqlite3.connect(':memory:')) as db:
+            create_tables(db, None)
+            recognize(db, {**state_of(db), 'stage': 'speech', 'total': duration}, sound.blocks(), *loaded, track=track,
+                      emit=lambda piece, number=number: emit(dict(
+                          job='text', at_s=(number * duration + min(duration, piece['at_s'])) / len(lengths), duration_s=duration)))
+            rows += rows_of(db)
+    rows.sort(key=lambda row: (row['start'], row['track']))
+    write_json(folder / FRESH, [{**row, 'utterance_id': key} for key, row in enumerate(rows)])
     return 0
 
 

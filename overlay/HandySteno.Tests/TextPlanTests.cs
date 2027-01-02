@@ -39,6 +39,27 @@ public class TextPlanTests
     }
 
     [Theory]
+    [InlineData("\"phase\":\"done\",\"past\":true", true)] // A saved call has no file, its tracks lie beside the text (#302).
+    [InlineData("\"phase\":\"done\",\"past\":false", true)] // It has just ended.
+    [InlineData("\"phase\":\"live\",\"past\":false", false)]
+    [InlineData("\"phase\":\"save_failed\",\"past\":false", false)]
+    [InlineData("\"phase\":\"done\",\"past\":true,\"kind\":\"project\"", false)]
+    [InlineData("\"phase\":\"done\",\"past\":true,\"read_only\":true", false)]
+    [InlineData("\"phase\":\"done\",\"past\":true,\"file\":{\"state\":\"done\",\"stage\":\"done\",\"processed_s\":1,\"duration_s\":1,\"error\":null}", true)]
+    [InlineData("\"phase\":\"done\",\"past\":true,\"file\":{\"state\":\"paused\",\"stage\":\"speech\",\"processed_s\":1,\"duration_s\":1,\"error\":null}", false)]
+    public async Task TextOfACallIsHeardAgainLikeThatOfAFile(string fields, bool ready)
+    {
+        var core = new MinutesTests.Core();
+        var client = new CallClient(core);
+        core.Say("""{"type":"session_started","session":{"id":"a","folder":null,"elapsed_s":5,"lag_s":0,"queue":0,"speakers_state":"off","speakers":[],"can_undo":false,"drafts":{"mic":"","system":""},"stages":[],"utterances":[],"minutes":null,"minutes_items":[],"""
+            + fields + "}}");
+        core.End();
+        await client.RunAsync();
+        Assert.Null(client.Broken);
+        Assert.Equal(ready, TextPlan.Ready(client));
+    }
+
+    [Theory]
     [InlineData(3, 1, "Распознали ещё 2 места. Осталось: 1.")]
     [InlineData(1, 0, "Распознали ещё 1 место. Теперь распознано всё.")]
     [InlineData(2, 2, "Послушали ещё раз: слов там не разобрать.")]
