@@ -21,6 +21,7 @@ from recognition import Parakeet
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, hear_holes, holes, stitch
 from session import EarlyCancelled, Jobs, ModelStalled, Session, uncovered
 from settings import Recordings, load_settings
+from words import say
 
 
 @contextmanager
@@ -621,6 +622,292 @@ class StreamTests(unittest.TestCase):
 
     def test_uncovered_speech_counts_union(self):
         self.assertEqual(uncovered([(1, 5), (7, 9)], [(0, 3), (2, 4), (7, 8)]), 2)
+
+
+class Recorded(Signal):
+    """An invented track from an array; silence after its end."""
+
+    def __init__(self, sound):
+        self.sound = sound
+
+    def read(self, start, end):
+        result = np.zeros(end - start, dtype=np.int16)
+        part = self.sound[start:end]
+        result[:len(part)] = part
+        return result, end - start
+
+
+class FailingVAD(TestVAD):
+    """Fails on the n-th window of a track. The tracks are told apart by the loudness of their sound."""
+
+    def __init__(self, **fails):
+        self.fails = fails  # {track: index of the window}
+        self.calls = dict.fromkeys(('mic', 'system'), 0)
+
+    def probabilities(self, samples):
+        track = 'mic' if samples.max() < 10 else 'system'
+        self.calls[track] += 1
+        if self.calls[track] > self.fails.get(track, 10 ** 9):
+            raise RuntimeError('private')
+        return (samples[::640] % 2 != 0).astype(float)  # An even sample is silence.
+
+
+class DetectorFailureTests(unittest.TestCase):
+    """The speech detector has failed: nothing is lost without a mark (#300)."""
+
+    STEP = .48  # Seconds of one window of the detector.
+
+    def setUp(self):
+        temp = workspace_temp()
+        self.root = temp.__enter__()
+        self.addCleanup(temp.__exit__, None, None, None)
+
+    @staticmethod
+    def sound(track, *clips):
+        """(seconds, is it speech) one after another."""
+        silence, speech = (2, 1) if track == 'mic' else (20, 21)
+        return np.concatenate([np.full(round(length * RATE), speech if loud else silence, dtype=np.int16) for length, loud in clips])
+
+    @staticmethod
+    def decode(pcm, origin):
+        """One word for every whole second that has speech."""
+        return [Word(f'с{second}', second * RATE, second * RATE + RATE // 2)
+                for second in range(-(-origin // RATE), (origin + len(pcm)) // RATE)
+                if pcm[second * RATE - origin] % 2]
+
+    def record(self, vad, sounds, settings=None, **options):
+        self.length = max(map(len, sounds.values()))
+        if 'models' not in options and settings is None:
+            options['models'] = vad, SimpleNamespace(decode=self.decode)
+        session = Session({'recordings': self.root, **(settings or {})},
+                          {track: lambda _, track=track: Recorded(sounds[track]) for track in sounds}, duration=self.length, **options)
+        session.clock.started -= 600
+        self.addCleanup(session.worker.join, 5)
+        self.addCleanup(session.stop)
+        return session
+
+    def finish(self, session, sounds):
+        session.worker.join(20)
+        self.assertFalse(session.worker.is_alive())
+        for track, sound in sounds.items():
+            np.testing.assert_array_equal(wave_data(session.folder / f'{track}.wav'), sound)
+        rows = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+        return {track: [row for row in rows if row['track'] == track] for track in sounds}
+
+    def call(self, vad, sounds, **options):
+        session = self.record(vad, sounds, **options)
+        return session, self.finish(session, sounds)
+
+    def assertUnheard(self, row, start, end=None):
+        self.assertEqual((row['text'], row['words'], row['status'], row['incomplete']), ('', [], 'unrecognized', True))
+        end = self.length / RATE if end is None else end
+        for name, value in dict(start=start, end=end, speech_start=start, speech_end=end).items():
+            self.assertAlmostEqual(row[name], value, places=6, msg=name)
+
+    def pair(self, *clips):
+        return {track: self.sound(track, *clips) for track in ('mic', 'system')}
+
+    def test_failure_at_the_beginning_marks_both_tracks_whole(self):
+        session, rows = self.call(FailingVAD(mic=0, system=0), self.pair((2, 1)))
+        for track in rows:
+            self.assertEqual(len(rows[track]), 1)
+            self.assertUnheard(rows[track][0], 0)
+        self.assertEqual(session.errors, 2)
+
+    def test_failure_inside_a_phrase_keeps_what_was_heard(self):
+        _, rows = self.call(FailingVAD(mic=10), self.pair((12, 1)))
+        heard, unheard = rows['mic']
+        self.assertEqual(heard['text'], 'с0 с1 с2 с3 с4')
+        self.assertEqual([word['start'] for word in heard['words']], [0, 1, 2, 3, 4])
+        self.assertFalse(heard['incomplete'])
+        self.assertAlmostEqual(heard['speech_end'], 10 * self.STEP)
+        self.assertUnheard(unheard, 10 * self.STEP)
+
+    def test_failure_inside_a_long_phrase_keeps_its_first_chunk_too(self):
+        _, rows = self.call(FailingVAD(mic=40), self.pair((24, 1)))
+        heard, unheard = rows['mic']
+        self.assertEqual(heard['text'], ' '.join(f'с{n}' for n in range(19)))
+        self.assertUnheard(unheard, 40 * self.STEP)
+
+    def test_failure_in_silence(self):
+        for name, clips, window in (('before any speech', ((3, 0), (3, 1)), 3), ('after a phrase', ((2, 1), (4, 0), (2, 1)), 7),
+                                    ('before the pause is long enough', ((2, 1), (4, 0), (2, 1)), 5)):
+            with self.subTest(name):
+                _, rows = self.call(FailingVAD(mic=window), self.pair(*clips))
+                *heard, unheard = rows['mic']
+                self.assertEqual([row['text'] for row in heard], [] if window == 3 else ['с0 с1'])
+                if heard:
+                    self.assertAlmostEqual(heard[0]['speech_end'], 2, places=6)
+                self.assertUnheard(unheard, window * self.STEP)
+
+    def test_a_sound_too_short_for_a_phrase_is_inside_the_mark(self):
+        _, rows = self.call(FailingVAD(mic=2), self.pair((.92, 0), (2, 1)))
+        unheard, = rows['mic']
+        self.assertUnheard(unheard, .92)
+
+    def test_failure_while_sound_is_skipped(self):
+        """The computer was late, and the detector fails just when the phrase before the skipped sound is being ended."""
+        length = 6 * RATE
+
+        def recorder(clock, folder, audio, events, stats, feed, meter):
+            clock.duration = length
+            audio.put(('mic', self.sound('mic', (2, 1))))
+            held.wait(5)
+            audio.limit = RATE  # From here on the queue is too long.
+            for _ in range(4):
+                audio.put(('mic', self.sound('mic', (1, 1))))
+            going.set()
+            audio.put(('mic', None))
+            audio.put(('system', None))
+
+        held, going = threading.Event(), threading.Event()
+        vad = FailingVAD(mic=4)
+        known = vad.probabilities
+
+        def probabilities(samples):
+            held.set()
+            going.wait(5)
+            return known(samples)
+
+        vad.probabilities = probabilities
+        session = Session({'recordings': self.root}, {}, models=(vad, SimpleNamespace(decode=self.decode)), recorder=recorder)
+        session.worker.join(20)
+        self.assertFalse(session.worker.is_alive())
+        heard, unheard = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+        self.assertEqual(heard['text'], 'с0 с1')
+        self.assertUnheard(unheard, 4 * self.STEP, 6)
+
+    def test_the_other_track_is_the_same_as_without_the_failure(self):
+        sounds = self.pair((3, 1), (2, 0), (3, 1), (1, 0))
+        rows = []
+        for broken, whole in (('mic', 'system'), ('system', 'mic')):
+            for fails in ({}, {broken: 2}):
+                _, found = self.call(FailingVAD(**fails), sounds)
+                rows.append([{name: value for name, value in row.items() if name not in ('delay_s', 'utterance_id')} for row in found[whole]])
+            self.assertEqual([row['text'] for row in rows[-1]], ['с0 с1 с2', 'с5 с6 с7'])
+            self.assertEqual(rows[-1], rows[-2])
+
+    def test_detector_that_did_not_load_marks_both_tracks_whole(self):
+        from archive import describe, drop_sound, sound_question
+
+        sounds, settings = self.pair((1, 0), (4, 1)), dict(gigaam_vad_assets=None, vad_threads=1)
+        with patch('session.GigaVAD', side_effect=OSError('private')), patch(
+                'session.load_recognizer', return_value=SimpleNamespace(device='NPU', decode=self.decode)):
+            session, rows = self.call(None, sounds, settings=settings)
+        for track in rows:
+            self.assertEqual(len(rows[track]), 1)
+            self.assertUnheard(rows[track][0], 0)
+        self.assertEqual(session.status()[2], 0, 'Nothing waits for a detector that is not there')
+        # Nobody has looked for words: it is not a recording without speech, and its sound is the only copy.
+        self.assertIsNone(describe(session.folder)['no_speech'])
+        self.assertEqual(sound_question(session.folder)['phrases'], 2)
+        self.assertFalse(drop_sound(session.folder, remove=lambda path: self.fail('sound removed')))
+
+        quiet, rows = self.call(FailingVAD(), self.pair((5, 0)))
+        self.assertEqual(rows, dict(mic=[], system=[]))
+        self.assertIsNotNone(describe(quiet.folder)['no_speech'])
+        removed = []
+        self.assertTrue(drop_sound(quiet.folder, remove=removed.append))
+        self.assertEqual(len(removed), 2)
+
+    def test_sound_with_a_mark_waits_for_a_person(self):
+        from archive import drop_sound, sound_question
+
+        session, _ = self.call(FailingVAD(system=4), self.pair((4, 1)))
+        self.assertEqual(sound_question(session.folder)['phrases'], 1)
+        self.assertFalse(drop_sound(session.folder, remove=lambda path: self.fail('sound removed')))
+
+    def test_the_mark_grows_during_the_call_and_survives_the_death_of_the_program(self):
+        from archive import drop_sound, sound_question
+        from session import JOURNAL, recover_recordings
+
+        ready, more, end = threading.Event(), threading.Event(), threading.Event()
+
+        def recorder(clock, folder, audio, events, stats, feed, meter):
+            for wait in (None, more):
+                if wait is not None:
+                    wait.wait(5)
+                for _ in range(40):
+                    audio.put(('mic', self.sound('mic', (1, 1))))
+                    audio.put(('system', self.sound('system', (1, 0))))
+            end.wait(5)
+            audio.put(('mic', None))
+            audio.put(('system', None))
+
+        session = Session({'recordings': self.root}, {}, models=(FailingVAD(mic=4), SimpleNamespace(decode=self.decode)), recorder=recorder)
+        try:
+            def journal(seconds):
+                until = time.perf_counter() + 5
+                while time.perf_counter() < until:
+                    lines = (session.folder / JOURNAL).read_bytes().splitlines() if (session.folder / JOURNAL).exists() else []
+                    marks = [row for text in lines for row, in json.loads(text) if not row['text']]
+                    if marks and marks[-1]['speech_end'] >= seconds:
+                        return marks
+                    time.sleep(.01)
+                self.fail('no mark')
+
+            journal(5)
+            more.set()
+            marks = journal(60)
+            self.assertEqual(len({row['utterance_id'] for row in marks}), 1, 'One place is one row')
+            self.assertLess(len(marks), 6)
+            killed = self.root / '20200101-120000-000000001'  # What is on the disk now is all that is left of the killed program.
+            killed.mkdir()
+            (killed / JOURNAL).write_bytes((session.folder / JOURNAL).read_bytes())
+            (killed / '.transcript.lock').touch()
+            with wave.open(str(killed / 'mic.wav'), 'wb') as wav:
+                wav.setparams((1, 2, RATE, 0, 'NONE', ''))
+                wav.writeframes(self.sound('mic', (80, 1)).tobytes())
+        finally:
+            more.set()
+            end.set()
+            session.worker.join(10)
+        rows = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+        self.assertEqual(len(rows), 2)
+        self.assertUnheard(rows[1], 4 * self.STEP, 80)
+        self.assertIn(('recovered', killed.name, None), list(recover_recordings(self.root)))
+        rows = json.loads((killed / 'session.json').read_bytes())['utterances']
+        self.assertEqual([row['text'] for row in rows], ['с0 с1', ''])
+        self.assertGreaterEqual(rows[1]['end'], 60)
+        self.assertEqual(sound_question(killed)['state'], 'partial')
+        self.assertFalse(drop_sound(killed, remove=lambda path: self.fail('sound removed')))
+
+    def test_nobody_is_named_for_a_place_that_was_not_heard(self):
+        from diarization import Span
+
+        class Voices:
+            edge = 0
+
+            def push(self, pcm, final=False):
+                start, self.edge = self.edge, self.edge + len(pcm)
+                return [(self.edge, [Span(start, self.edge, 1, 1.)])] if len(pcm) else []
+
+        _, rows = self.call(FailingVAD(system=4), self.pair((4, 1)), diar_factory=Voices)
+        heard, unheard = rows['system']
+        self.assertEqual(heard['speaker_id'], 1)
+        self.assertEqual((unheard['speaker_id'], unheard['speaker_pending']), (None, False))
+        self.assertUnheard(unheard, 4 * self.STEP)
+
+    def test_undo_does_not_make_the_mark_shorter(self):
+        session, rows = self.call(FailingVAD(system=0), self.pair((4, 1)))
+        key = rows['system'][0]['utterance_id']
+        self.assertTrue(session.edit_speaker(anchor=(key, 0), new=True))
+        session.labels[key] = [{**session.labels[key][0]}]
+        session.extend_unheard('system', 5)
+        self.assertTrue(session.undo_speaker())
+        self.assertEqual([(part['end'], part['speech_end']) for part in session.shown_parts(key)], [(5, 5)])
+
+    def test_silence_of_the_detector_is_told_after_a_failure_on_the_other_track(self):
+        release = threading.Event()
+        vad = FailingVAD(mic=0)
+        known = vad.probabilities
+        vad.probabilities = lambda samples: known(samples) if samples.max() < 10 else release.wait(5)
+        with patch('session.MODEL_IDLE_S', .15):
+            session, rows = self.call(vad, self.pair((1, 1)))
+        release.set()
+        self.assertUnheard(rows['mic'][0], 0)
+        self.assertUnheard(rows['system'][0], 0)
+        self.assertIn(('error', say('core.session.detector-silent')), StreamTests.events(session))
 
 
 class EarlyTests(unittest.TestCase):

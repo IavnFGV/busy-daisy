@@ -202,8 +202,13 @@ internal static class MinutesText
 
     public static string Count(int items) => Speech.Many("minutes.items", items);
 
+    /// <summary>Instead of the words of a phrase without text. A long place says where it ends (#300).</summary>
+    public static string Unheard(FeedRow row) =>
+        row.Unheard ? Speech.Text("feed.not-recognized-until", Time(row.Part.End!.Value)) : Speech.Text("feed.not-recognized");
+
     public static string Words(FeedRow row) =>
-        row.Part.Text == "" ? Speech.Text("minutes.not-recognized") : row.Part.Text + (row.Part.Incomplete ? Speech.Text("minutes.part-not-recognized") : "");
+        row.Unheard ? Speech.Text("minutes.not-recognized-until", Time(row.Part.End!.Value))
+        : row.Part.Text == "" ? Speech.Text("minutes.not-recognized") : row.Part.Text + (row.Part.Incomplete ? Speech.Text("minutes.part-not-recognized") : "");
 
     /// <summary>The conversation for another program.</summary>
     public static string Copy(IEnumerable<FeedRow> feed) => string.Join(Environment.NewLine,

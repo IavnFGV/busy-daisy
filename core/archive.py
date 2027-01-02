@@ -471,6 +471,7 @@ class PastSession(Session):
         self.checking = set()
         self.speaker_history = []
         self.results = []
+        self.unheard = {}
         self.groups = {}
         for number, row in enumerate(rows):
             # The oldest recordings had no numbers.

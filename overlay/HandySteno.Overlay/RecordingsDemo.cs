@@ -640,7 +640,7 @@ internal sealed partial class RecordingsDemo
             {
                 new
                 {
-                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + 6.5, text = fixes.GetValueOrDefault(i) ?? Said(i, line.Text), heard = fixes.ContainsKey(i) ? Said(i, line.Text) : null,
+                    offset = 0, start = Seconds(line.At), end = Seconds(line.At) + (longGap && i == 1 ? 20 : 6.5), text = fixes.GetValueOrDefault(i) ?? Said(i, line.Text), heard = fixes.ContainsKey(i) ? Said(i, line.Text) : null,
                     speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
                     label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",

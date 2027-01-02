@@ -12,6 +12,7 @@ import time
 import numpy as np
 
 from file_audio import CONTAINERS, hold_source, local_attributes, open_sound
+from recognition_status import is_unheard
 from segment import RATE
 
 
@@ -44,6 +45,8 @@ def speaker_parts(rows, duration):
         return []
     events = {}
     for row in rows:
+        if is_unheard(row):
+            continue
         start = max(0, row['start'])
         end = min(duration, row['end'] if row['end'] is not None else row.get('speech_end', row['start']))
         if not math.isfinite(start + end) or end <= start:

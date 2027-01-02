@@ -25,7 +25,7 @@ internal static class SpeakersPlan
     public static IReadOnlyList<SpeakerLine> Lines(IReadOnlyList<FeedRow> feed, IReadOnlyList<Speaker> speakers)
     {
         static double Length(FeedRow row) => Math.Max(0, (row.End ?? row.Start) - row.Start);
-        var rows = feed.Where(row => row.Utterance >= 0).ToArray();
+        var rows = feed.Where(row => row.Utterance >= 0 && !row.Unheard).ToArray();
         var all = rows.Sum(Length);
         SpeakerLine Line(int? id, string name, bool mine, IEnumerable<FeedRow> own)
         {

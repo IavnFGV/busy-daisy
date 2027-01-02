@@ -30,6 +30,16 @@ class IncompleteExport(unittest.TestCase):
                             self.assertEqual(result.count(partial), int(window['incomplete'] and bool(window['text'])))
                             self.assertEqual(result.count(unheard), int(not window['text']))
 
+    def test_a_long_place_without_text_says_where_it_ends(self):
+        for lang, text in ('ru', '[не распознано до 50:05]'), ('en', '[not recognized until 50:05]'):
+            words.choose(lang)
+            gap = dict(row('', 5.0), words=[], text='', end=3005.0, incomplete=True)
+            self.assertIn(f'*{text}*', export([gap], 'md', ''))
+            self.assertIn(f'00:00:05,000 --> 00:00:11,000\n{text}\n', export([gap], 'srt', ''))
+            self.assertIn('by hand', export([dict(gap, fixed='by hand')], 'md', ''))
+            for end in (19.9, None):
+                self.assertNotIn(' 0:19', export([dict(gap, end=end)], 'md', ''))
+
     def test_marker_keeps_word_times_and_cue_boundaries(self):
         part = row(' '.join(f'word{i}' for i in range(50)), 1.25)
         marked = dict(part, incomplete=True)

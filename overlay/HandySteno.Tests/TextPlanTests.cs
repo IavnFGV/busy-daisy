@@ -18,6 +18,26 @@ public class TextPlanTests
         Assert.Equal([4, 5, null], gaps.Select(gap => gap.Length));
     }
 
+    [Fact]
+    public void ALongPlaceWithoutTextSaysWhereItEndsAndNamesNobody()
+    {
+        var gap = Row(0, 5, 3005, "", incomplete: true) with { Track = Tracks.Mic };
+        var phrase = Row(1, 20, 30, "слова");
+        Assert.Equal("не распознано до 50:05", MinutesText.Unheard(gap));
+        Assert.Equal("[не распознано до 50:05]", MinutesText.Words(gap));
+        foreach (var other in new[] { Row(2, 5, 19.9, ""), Row(3, 5, null, "") })
+        {
+            Assert.Equal("не распознано", MinutesText.Unheard(other));
+            Assert.Equal("[не распознано]", MinutesText.Words(other));
+        }
+        Assert.False((gap with { Part = gap.Part with { Text = "вписано" } }).Unheard);
+        // Nobody has listened there: it is not fifty minutes of my speech.
+        Assert.Equal([1], SpeakersPlan.Lines([gap, phrase], [new Speaker(1, "Анна", 1)]).Select(line => line.Id));
+        Assert.Equal([1], PlayerPlan.GardenSpeakers([gap, phrase], 3005).Select(piece => piece.Speaker));
+        Assert.Null(PlayerPlan.Voice([gap], 100));
+        Assert.Null(PlayerPlan.VoiceOf([gap])(100));
+    }
+
     [Theory]
     [InlineData(3, 1, "Распознали ещё 2 места. Осталось: 1.")]
     [InlineData(1, 0, "Распознали ещё 1 место. Теперь распознано всё.")]

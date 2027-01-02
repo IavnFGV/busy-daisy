@@ -2,7 +2,7 @@
 
 from corrections import shown_text
 from diarization import default_speaker
-from recognition_status import is_incomplete
+from recognition_status import is_incomplete, is_unheard
 from words import say
 
 KINDS = ('srt', 'vtt', 'md')
@@ -19,7 +19,7 @@ def pieces(row):
     start, end = row['start'], row['end'] if row['end'] is not None else row['start'] + SHORTEST_S
     words = row['words'] or [dict(text=row['text'], start=start, end=end, **({'fixed': row['fixed']} if row.get('fixed') else {}))]
     if not shown_text({**row, 'words': words}):
-        return [(str(say('core.export.unheard')), start, end)]
+        return [(unheard(row), start, min(end, start + LONGEST_S) if is_unheard(row) else end)]  # Not on the screen for the whole place.
     result = []
     crossed_out = not any(word.get('fixed', word['text']) for word in words)
     for number, word in enumerate(words):
@@ -33,6 +33,10 @@ def pieces(row):
             passed += len(part)
             result.append((part, at, begin + (finish - begin) * passed / letters))
     return result
+
+
+def unheard(row):
+    return str(say('core.export.unheard-until', end=clock(row['end'])) if is_unheard(row) else say('core.export.unheard'))
 
 
 def partial_note(row):
@@ -103,7 +107,7 @@ def export(rows, kind, title, lacks=None):
         for number, row in enumerate(rows):
             if not number or rows[number - 1]['speaker'] != row['speaker']:
                 lines += [f"**{row['speaker']}** · {clock(row['start'])}", '']
-            text = shown_text(row) or f"*{say('core.export.unheard')}*"
+            text = shown_text(row) or f'*{unheard(row)}*'
             if note := partial_note(row):
                 text += f' {note}'
             lines += [text, '']

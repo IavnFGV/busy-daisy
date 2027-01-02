@@ -271,6 +271,9 @@ public sealed record FeedRow(int Utterance, string Track, double Order, Part Par
     public double Start => StartS + Part.Start;
     public double? End => Part.End is { } end ? StartS + end : null;
 
+    /// <summary>A long place without any text, not one missed phrase (#300). The same as `is_unheard` in the core.</summary>
+    public bool Unheard => Part.Text == "" && Part.End - Part.Start >= 15;
+
     /// <summary>The same row to look at. A list inside a record is compared by its place in memory, so it goes apart.</summary>
     public bool Shows(FeedRow other) => this with { Part = Part with { Doubts = null } } == other with { Part = other.Part with { Doubts = null } }
         && (Part.Doubts ?? []).SequenceEqual(other.Part.Doubts ?? []);
