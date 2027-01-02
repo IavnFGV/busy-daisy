@@ -1,5 +1,6 @@
 """Program settings, the personal file above them, and where calls are saved."""
 
+from contextlib import suppress
 import json
 import logging
 import os
@@ -68,12 +69,26 @@ def load_settings(path, personal=None):
 DAMAGED = 'damaged_settings'  # In the new file, while the person has not answered about the damaged one.
 
 
+def discard(path, made):
+    """Only the file made here, not another one under its name."""
+    with suppress(OSError):
+        if os.path.samestat(os.lstat(path), made):
+            path.unlink()
+
+
 def keep(path, data):
-    """On the disk for certain: otherwise a power cut may leave zeros."""
-    with path.open('xb') as file:
-        file.write(data)
-        file.flush()
-        os.fsync(file.fileno())
+    """A new file, on the disk for certain: otherwise a power cut may leave zeros. Returns what was made, for `discard`."""
+    file = path.open('xb')  # Never into something that is there already.
+    made = os.fstat(file.fileno())
+    try:
+        with file:
+            file.write(data)
+            file.flush()
+            os.fsync(file.fileno())
+    except BaseException:
+        discard(path, made)
+        raise
+    return made
 
 
 class Recordings:
@@ -139,11 +154,12 @@ class Recordings:
             changes[key] = value
         self.personal.parent.mkdir(parents=True, exist_ok=True)
         part = self.personal.with_name(f'{self.personal.name}.{uuid4().hex}.part')
+        made = keep(part, json.dumps(changes, ensure_ascii=False, indent=2).encode())
         try:
-            keep(part, json.dumps(changes, ensure_ascii=False, indent=2).encode())
             part.replace(self.personal)
-        finally:
-            part.unlink(missing_ok=True)
+        except BaseException:
+            discard(part, made)
+            raise
 
     def state(self):
         folder = self.folder

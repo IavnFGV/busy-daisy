@@ -356,9 +356,7 @@ def drop_sound(folder, remove=recycle):
             return False
         if DATABASE in info and ('session.json' not in info or JOURNAL in info):
             return False
-        part = folder / f'{GONE}.part'
-        part.write_text(json.dumps(dict(length_s=round(length(folder, info), 2))), encoding='utf-8')
-        part.replace(folder / GONE)
+        store_json(folder / GONE, dict(length_s=round(length(folder, info), 2)))
         for name in sound:
             remove(folder / name)
     return True

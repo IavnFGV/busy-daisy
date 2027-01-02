@@ -785,15 +785,22 @@ def note_recovery(folder, found, journal):
 
 
 def store_json(path, data):
+    """Whole or not at all, and never into a file that is there already: it may be another name of somebody's data."""
+    text = json.dumps(data, ensure_ascii=False)
     part = path.with_name(f'{path.name}.{uuid4().hex}.part')
+    file = part.open('x', encoding='utf-8')
+    made = os.fstat(file.fileno())
     try:
-        with part.open('w', encoding='utf-8') as file:
-            json.dump(data, file, ensure_ascii=False)
+        with file:
+            file.write(text)
             file.flush()
             os.fsync(file.fileno())
         part.replace(path)
-    finally:
-        part.unlink(missing_ok=True)
+    except BaseException:
+        with suppress(OSError):  # Only the file made here, not another one under its name.
+            if os.path.samestat(os.lstat(part), made):
+                part.unlink()
+        raise
 
 
 def keep_journal(path, name):

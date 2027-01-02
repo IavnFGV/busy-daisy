@@ -1,8 +1,11 @@
 """One damaged file hides nothing else, and sound that is the only copy of the words waits for a person (#303)."""
 
 import json
+import os
+from pathlib import Path
 import unittest
 from unittest.mock import patch
+from uuid import UUID
 
 from archive import choose_sound, describe, drop_sound, erase, list_calls, no_speech, old_calls, sound_question, unread
 from segment import RATE
@@ -264,6 +267,56 @@ class SoundTests(Damaged):
             self.assertEqual(sound_question(folder)['state'], 'away')
             self.assertFalse(drop_sound(folder, self.remove))
 
+    def test_no_note_is_written_into_a_file_that_is_there_already(self):
+        """A file of the same name may be another name of somebody's data."""
+        notes = self.folder / 'notes.txt'
+        notes.write_bytes(b'notes')
+        known = UUID(int=1)
+        for name, act in (('sound.json', lambda folder: self.assertTrue(drop_sound(folder, self.remove))),
+                          ('sound-choice.json', lambda folder: choose_sound(folder, keep=True)),
+                          ('recovery.json', lambda folder: self.recover())):
+            for taken in (f'{name}.part', f'{name}.{known.hex}.part'):
+                with self.subTest(taken=taken):
+                    folder = self.call(seconds=1, session=dict(utterances=[phrase()]))
+                    if name == 'recovery.json':
+                        (folder / JOURNAL).write_bytes(line([phrase()]) + CUT)
+                    os.link(notes, folder / taken)
+                    if taken == f'{name}.part':
+                        act(folder)
+                        self.assertTrue((folder / name).is_file())
+                    else:  # Even the name that is made up may be taken.
+                        before = (folder / 'mic.wav').read_bytes()
+                        with patch('session.uuid4', return_value=known):
+                            if name == 'recovery.json':
+                                self.assertEqual(self.recover(), [('error', 'FileExistsError')])
+                                self.assertTrue((folder / JOURNAL).is_file())
+                            else:
+                                with self.assertRaises(FileExistsError):
+                                    act(folder)
+                        self.assertEqual((folder / 'mic.wav').read_bytes(), before)
+                        self.assertFalse((folder / name).exists())
+                    self.assertEqual((notes.read_bytes(), (folder / taken).read_bytes()), (b'notes', b'notes'))
+                    erase(folder)
+
+    def test_a_note_that_was_not_written_leaves_nothing_of_ours(self):
+        folder = self.call(seconds=1, session=dict(utterances=[phrase()]))
+        foreign = []
+
+        def taken(part, target):  # Somebody puts a file under the name of ours at the worst moment.
+            part.unlink()
+            part.write_bytes(b'notes')
+            foreign.append(part)
+            raise PermissionError
+
+        before = {name for name in picture(folder)}
+        with patch.object(Path, 'replace', side_effect=PermissionError), self.assertRaises(PermissionError):
+            drop_sound(folder, self.remove)
+        self.assertEqual(set(picture(folder)) - {'.transcript.lock'}, before)
+        with patch.object(Path, 'replace', taken), self.assertRaises(PermissionError):
+            drop_sound(folder, self.remove)
+        self.assertEqual(foreign[0].read_bytes(), b'notes')
+        self.assertEqual(self.bin, [])
+
 
 class SettingsTests(Damaged):
     def setUp(self):
@@ -328,6 +381,19 @@ class SettingsTests(Damaged):
             with self.assertRaises(OSError):
                 recordings.choose_model('parakeet')
         self.assertEqual((recordings.damaged, recordings.sound_days, self.asides()), (False, 30, []))
+
+    def test_settings_are_not_written_into_a_file_that_is_there_already(self):
+        notes, known = self.folder / 'notes.txt', UUID(int=1)
+        notes.write_bytes(b'notes')
+        for taken, data in ((f'settings.json.{known.hex}.part', b'{}'), (f'settings-damaged-{known.hex}.json', bytes(10))):
+            with self.subTest(taken=taken):
+                self.personal.write_bytes(data)
+                link = self.personal.with_name(taken)
+                os.link(notes, link)
+                with patch('settings.uuid4', return_value=known), self.assertRaises(FileExistsError):
+                    Recordings(self.root, self.personal).keep_sound(30)
+                self.assertEqual((notes.read_bytes(), link.read_bytes(), self.personal.read_bytes()), (b'notes', b'notes', data))
+                link.unlink()
 
     def test_whole_settings_are_as_before(self):
         self.personal.write_text(json.dumps(dict(recordings=str(self.root), keep_sound_days=3)), encoding='utf-8-sig')
