@@ -5,6 +5,8 @@ Everything here is invented: the models are a server on this computer and a stub
 
 from concurrent.futures import Future
 import json
+from pathlib import Path
+import re
 import threading
 import time
 import unittest
@@ -94,6 +96,31 @@ class OutputTests(unittest.TestCase):
         self.assertIn('UnicodeEncodeError', got[0]['error']['message'])
         self.assertNotIn(SECRET, json.dumps(got, ensure_ascii=False))
         self.assertEqual([(row['who'], row['outcome']) for row in got if row['type'] == 'outside_log'], [('reply', 'UnicodeEncodeError')])
+
+    def test_damaged_type_does_not_stop_the_answers_that_follow(self):
+        last = dict(type='reply', id=7, ok=True, changed=False)
+        for name, bad in (('high', dict(type=HIGH)), ('low in a word', dict(type='session' + LOW)), ('object', dict(type=object())),
+                          ('list', dict(type=[SECRET + HIGH])), ('no type', dict(text=HIGH)), ('not a message', [HIGH]),
+                          ('unknown', dict(type=SECRET, text=HIGH)), ('number of a reply', dict(type='reply', id=object(), ok=True))):
+            with self.subTest(name), patch.object(threading, 'excepthook') as fell:
+                *others, got = self.sent(bad, last)
+                self.assertEqual(got, last)
+                fell.assert_not_called()
+                note = others.pop()
+                self.assertEqual((note['type'], note['operation'], note['who']),
+                                 ('outside_log', 'core_output', 'reply' if name == 'number of a reply' else 'unknown'))
+                self.assertEqual([(row['type'], row['id'], row['ok']) for row in others],
+                                 [('reply', None, False)] if name == 'number of a reply' else [])
+                self.assertNotIn(SECRET, json.dumps([note, *others], ensure_ascii=False))
+
+    def test_every_type_of_the_contract_is_named_in_the_journal(self):
+        source = (Path(channel.__file__).with_name('service.py')).read_text(encoding='utf-8')
+        sent = set(re.findall(r"send\(\s*type='(\w+)'", source)) | set(re.findall(r"publish_read\('(\w+)'", source))
+        self.assertGreater(len(sent), 15)
+        for kind in sent | {'reply'}:
+            with self.subTest(kind):
+                note = self.sent(dict(type=kind, text=HIGH))[-1]
+                self.assertEqual((note['operation'], note['who']), ('core_output', kind))
 
     def test_every_command_is_answered_by_its_number(self):
         later, pipe = Future(), Pipe()
