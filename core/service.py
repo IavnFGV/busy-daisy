@@ -602,6 +602,8 @@ class CallService:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
+            if self.microphone is not None:
+                threading.Thread(target=self.watch_microphone, args=(session,), name='microphone', daemon=True).start()
         if self.closing.is_set():
             self.stop()
         # The last: a headset may not answer, and the call must go on, end and be saved without it.
@@ -2328,6 +2330,12 @@ class CallService:
             if self.session is session and self.keeper is not None:
                 self.keeper.finish()
 
+    def watch_microphone(self, session):
+        """Apart from the pump: a device that does not answer must not hold the end of the call."""
+        while self.active_for(session) and self.state['session']['phase'] != 'save_failed':
+            self.look_at_microphone()
+            time.sleep(METER_S)
+
     def pump(self, session):
         meter_at = slow_at = 0
         while self.active_for(session) and self.state['session']['phase'] != 'save_failed':
@@ -2349,7 +2357,6 @@ class CallService:
             now = time.perf_counter()
             if now >= meter_at and self.active_for(session):
                 meter_at = now + METER_S
-                self.look_at_microphone()
                 with self.lock:
                     if self.active_for(session):
                         levels = session.take_levels()

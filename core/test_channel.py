@@ -312,6 +312,59 @@ class ChannelTests(unittest.TestCase):
                     if not end:
                         self.assertTrue(wire.close())
 
+    def test_usual_look_at_the_microphone_that_hangs_holds_nothing(self):
+        for end in (False, True):
+            with self.subTest(end=end):
+                self.release.clear(), self.entered.clear()
+                service, mirror = self.another()
+                wire = Wire(service, mirror)
+                try:
+                    self.assertTrue(wire.ask('start', mic='1')['ok'])
+                    self.assertTrue(mirror.wait(lambda m: m.state['session']['phase'] == 'live', 30))
+                    read = service.microphone.read
+
+                    def hangs(name):
+                        self.entered.set()
+                        self.release.wait(60)
+                        return read(name)
+
+                    service.microphone.read = hangs
+                    self.assertTrue(self.entered.wait(10))
+                    if end:
+                        with patch('service.RELEASE_S', 1):
+                            self.assertTrue(wire.close(10), 'the end waited for the microphone')
+                        self.assertFalse(service.session.worker.is_alive())
+                        self.assertTrue((service.session.folder / 'session.json').is_file())
+                    else:
+                        self.assertTrue((wire.reply(wire.send('stop')) or dict(changed=None))['changed'])
+                        self.assertTrue(mirror.wait(lambda m: m.state['session']['phase'] == 'done', 10), 'the call was not ended')
+                        self.release.set()
+                        # It is let go, and the next call has it again.
+                        self.assertTrue(mirror.wait(lambda m: not service.microphone.current, 10))
+                        self.assertTrue(wire.ask('start', mic='1')['ok'])
+                        self.assertTrue(wire.ask('mute_mic', muted=True)['ok'])
+                finally:
+                    self.release.set()
+                    if not end:
+                        self.assertTrue(wire.close())
+
+    def test_list_of_devices_that_hangs_does_not_hold_the_end(self):
+        opened = []
+        self.service.open_session = opened.append
+
+        def hangs():
+            self.entered.set()
+            self.release.wait(60)
+            return DEVICES
+
+        self.service.list_devices = hangs
+        wire = self.serve()
+        self.assertTrue(self.entered.wait(10))
+        wire.send('start', mic='1')
+        self.assertTrue(wire.close(10), 'the end waited for the devices')
+        self.release.set()
+        self.assertEqual(opened, [])
+
     def test_start_waiting_at_the_end_never_records(self):
         calls, real = [], self.service.open_session
         self.service.open_session = lambda devices: calls.append(devices) or real(devices)

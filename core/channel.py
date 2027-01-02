@@ -82,6 +82,12 @@ class Commands:
             self.items.append(item)
             self.changed.notify_all()
 
+    def begin(self, action):
+        """Work of our own, before the commands. A device may not answer, and the channel must be read meanwhile."""
+        with self.changed:
+            self.items.append(Item(None, action))
+            self.changed.notify_all()
+
     def second(self):
         with self.changed:
             if any(item.name == 'start' for item in self.items):
@@ -114,7 +120,7 @@ class Commands:
                         return
                     self.changed.wait(.05 if waiting and lane == 'stop' else None)  # Nobody tells us that the call has begun.
                 self.working[lane] = item
-            self.run(item.request)
+            item.request() if callable(item.request) else self.run(item.request)
             with self.changed:
                 del self.working[lane]
                 if item in self.items:
@@ -128,11 +134,11 @@ class Commands:
         end = time.monotonic() + CLOSING_S
         with self.changed:
             self.closed = True
-            accepted = self.working.get('rest') or next((item for item in self.items if item.lane == 'rest'), None)
+            accepted = next((item for item in self.items if item.lane == 'rest' and not callable(item.request)), None)
             accepted = accepted if accepted and accepted.name == 'start' else None
             # The stop and the microphone that came after it still belong to it.
             self.items = [item for item in self.items if item is accepted or item in self.working.values()
-                          or item.name in KEPT or item.name in AT_ONCE]
+                          or item.name in KEPT or item.name in AT_ONCE or callable(item.request)]
             self.changed.notify_all()
             while accepted in self.items and not self.recording() and time.monotonic() < end:
                 self.changed.wait(.05)
@@ -193,9 +199,9 @@ def serve(service, output, lines):
     commands = None
     try:
         service.snapshot()
-        service.refresh_devices()
         commands = Commands(lambda request: answer(service, output, request), lambda: service.active,
                             lambda request: refuse_start(output, request))
+        commands.begin(service.refresh_devices)
         for line in lines:
             commands.take(parsed(line))
     finally:
