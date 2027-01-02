@@ -303,6 +303,16 @@ finally:
         self.assertEqual(self.mirror.state['recovered'], [])
         self.assertFalse(service.command('dismiss_recovered', {}))
 
+    def test_a_later_error_does_not_hide_that_there_will_be_no_text(self):
+        service = self.demo()
+        service.start(mic='1')
+        for event in (('text_lost', 'Текста не будет'), ('error', 'Сбой обработки (ValueError)')):
+            service.session.events.put(event)
+        self.assertTrue(self.mirror.wait(lambda m: {'text_lost', 'processing'} <= {n['code'] for n in m.state['notices']}))
+        self.assertIn(self.mirror.state['session']['phase'], ('loading', 'live'))
+        service.stop()
+        self.phase('done')
+
     def test_failed_final_save_keeps_journal_and_separate_notice(self):
         service = self.demo()
         service.start(mic='1')

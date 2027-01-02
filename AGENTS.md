@@ -34,6 +34,7 @@ runtime\python\python.exe -X utf8 -B scripts\compare_asr.py   две верси�
 runtime\python\python.exe -X utf8 -B scripts\word_doubt.py   знает ли модель, в каких словах ошиблась (#152), после `compare_asr.py speak`
 runtime\python\python.exe -X utf8 -B scripts\two_models.py   несколько моделей на живой речи: ошибки, отметки сомнительных слов, слияние (#257), данные в `D:\projects\asr-lab`
 runtime\python\python.exe -X utf8 -B scripts\two_models_live.py   имитация звонка с одной и двумя моделями: память, задержка, когда видно слово
+runtime\python\python.exe -X utf8 -B scripts\model_silence.py   сколько молчит здоровая модель (#301): подготовка NPU, занятый процессор, остановка программы; несколько минут, грузит процессор
 runtime\python\python.exe -B scripts\work_watch.py   поток фоновой работы демо-ядра (work, #157): по строке на сообщение, разрывы seq и частота
 runtime\python\python.exe -X utf8 -B scripts/new_user_check.py   новый пользователь с нуля: качает 3,0 ГБ, обрыв, продолжение, запуск модели
 powershell -File package.ps1     пробный установщик в dist/

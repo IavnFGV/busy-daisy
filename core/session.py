@@ -36,8 +36,8 @@ from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
 from words import joined, say
 
 
-MODEL_IDLE_S = 30
-MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
+MODEL_IDLE_S = 30  # A healthy call is silent for 2.4 s at most, also on a busy processor: scripts/model_silence.py.
+MODEL_LOAD_S = 600  # The first compilation for an NPU is silent for minutes: 128 s was measured.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
 MARK_EVERY = 30 * RATE  # How often the mark of sound nobody listens to grows.
@@ -166,12 +166,15 @@ class EarlyCancelled(Exception):
 
 
 class ModelCalls:
+    """One thread for the calls of a model. A model that gives no sign of life for too long is left behind for good."""
+
     def __init__(self, clock, idle=None):
         self.clock = clock
         self.idle = MODEL_IDLE_S if idle is None else idle
         self.requests = SimpleQueue()
         self.closed = False
-        self.beats = 0
+        self.beats = self.seen = 0
+        self.quiet = 0  # Since the last sign of life, also over several calls: behind a hung one they all wait in the same queue.
         threading.Thread(target=self.run, name='model-calls', daemon=True).start()
 
     def progress(self):
@@ -189,6 +192,7 @@ class ModelCalls:
             except BaseException as error:
                 result.append((False, error))
             finally:
+                self.beats += 1
                 done.set()
             del request, fn, args, kwargs, done, result
 
@@ -196,21 +200,20 @@ class ModelCalls:
         if self.closed:
             raise ModelStalled()
         done, result = threading.Event(), []
-        beats, quiet = self.beats, 0
         self.requests.put((fn, args, kwargs, done, result))
         while not done.wait(MODEL_POLL_S):
-            # Sleeping does not count as a series of idle polls.
             stopped = self.clock.target()[1]
             if speculative and stopped:
                 raise EarlyCancelled()
-            if (speculative or stopped) and beats == self.beats:
-                quiet += MODEL_POLL_S
-                if quiet >= self.idle:
-                    if not speculative:
-                        self.close()
-                    raise ModelStalled()
-            else:
-                beats, quiet = self.beats, 0
+            if self.seen != self.beats:
+                self.seen, self.quiet = self.beats, 0
+                continue
+            # Polls are counted, not time: a sleeping or busy computer holds them back together with the model.
+            self.quiet += MODEL_POLL_S
+            if self.quiet >= self.idle:
+                if not speculative:
+                    self.close()
+                raise ModelStalled()
         ok, value = result[0]
         if not ok:
             raise value
@@ -1419,19 +1422,16 @@ class Session:
                     for track in TRACKS} if vad else {}
         finished = set()
         tails = dict.fromkeys(TRACKS, 0)
-        unavailable = {} if vad else dict.fromkeys(TRACKS, (0, None))  # {track: (where nobody listens from, seam)}
+        unavailable = {} if vad else dict.fromkeys(TRACKS, 0)  # {track: where nobody listens from}
         marked = {}
 
         def lose(track, error):
-            segment = segments.pop(track)
+            unavailable[track] = segments.pop(track).give_up()
             if isinstance(error, ModelStalled):
                 if not self.vad_stalled:
-                    self.events.put(('error', say('core.session.detector-silent')))
+                    self.text_lost(say('core.session.detector-silent-live'), say('core.session.detector-silent'))
                 self.vad_stalled = True
-                start = segment.speech_start if segment.speech_start is not None else segment.edge
-                unavailable[track] = start, segment.seam
             else:
-                unavailable[track] = segment.give_up(), None
                 self.failure(say('core.session.track-detector-stopped', track=shown(track)), error)
             self.jobs.offer(track, None)
 
@@ -1468,12 +1468,12 @@ class Session:
                     lose(track, error)
             if track in unavailable:
                 self.progress[track] = tails[track]  # Nothing is late: this sound waits for nobody.
-                start, seam = unavailable[track]
+                start = unavailable[track]
                 before = marked.get(track, start)
                 # The mark is in the journal at once and grows: the program may not live to the end of the call.
                 if before < tails[track] and (samples is None or track not in marked or tails[track] - before >= MARK_EVERY):
                     marked[track] = tails[track]
-                    self.jobs.put(track, Piece('unavailable', start, EMPTY_PCM, start, tails[track], seam))
+                    self.jobs.put(track, Piece('unavailable', start, EMPTY_PCM, start, tails[track], None))
 
     def decode(self, model):
         calls = ModelCalls(self.clock) if model is not None else None
@@ -1565,7 +1565,7 @@ class Session:
                         if not current and (piece.seam is None or piece.speech_end > piece.seam):
                             empty[track] += 1
                 except ModelStalled:
-                    self.events.put(('error', say('core.session.model-silent')))
+                    self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
                     model = None
                     failed[track] += piece.kind != 'draft'
                     current = []
@@ -1735,7 +1735,7 @@ class Session:
         try:
             return *hear_holes(lambda sound, origin: calls.call(model.decode, sound, origin, **kwargs), piece, words), model
         except ModelStalled:
-            self.events.put(('error', say('core.session.model-silent')))
+            self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
             return words, 1, None
         except Exception as error:
             log.warning('Second hearing failed: %s', type(error).__name__)
@@ -1763,6 +1763,10 @@ class Session:
             parts = [{**part, 'checking': True} for part in parts]
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
 
+    def text_lost(self, during, after):
+        """A model is silent, during the call or after it. Its own notice: later errors must not hide it."""
+        self.events.put(('text_lost', after if self.clock.target()[1] else during))
+
     def failure(self, message, error, kind='error'):
         self.errors += 1
         self.events.put((kind, joined(message, f' ({type(error).__name__})')))
@@ -1783,7 +1787,7 @@ class Session:
         except Exception as error:
             self.vad_stalled = isinstance(error, ModelStalled)
             self.stage('speech', 'failed')
-            self.failure(say('core.session.detector-not-loaded'), error)
+            self.failure(say('core.session.detector-not-loaded'), error, 'text_lost' if self.vad_stalled else 'error')
         self.stage('text', 'loading')
         try:
             def progress(done, total):
@@ -1794,7 +1798,8 @@ class Session:
             self.stage('text', 'ready')
         except Exception as error:
             self.stage('text', 'failed')
-            self.failure(say('core.session.text-model-not-loaded'), error)
+            self.failure(say('core.session.text-model-not-loaded'), error,
+                         'text_lost' if isinstance(error, ModelStalled) else 'error')
         return vad, model
 
     def run_recording(self):

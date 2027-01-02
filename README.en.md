@@ -39,6 +39,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Minutes can be written for several recordings at once. A cloud model gets the text only after you agree for these recordings.
 - If the computer cannot keep up with a long call, the missed place is marked “not recognized”, and the sound is saved in full.
 - If the speech detector fails during a call, the sound is still recorded, and the place without text is marked to its end: “not recognized until 12:40”. What was already heard stays.
+- If the speech model or the speech detector stops answering during a call, the window says after half a minute that there will be no more text in this call. The sound is still recorded, and what was missed is marked “not recognized”.
 - Sound and text are kept on your disk. Old sound can be deleted by age; if not everything in a recording was transcribed, the program asks first.
 
 ![The list of recordings](docs/images/list-light.png)
@@ -95,7 +96,7 @@ setup.cmd
 handy-steno.cmd
 ```
 
-`handy-steno.cmd --demo` shows an invented call without a microphone and models. `handy-steno.cmd --demo --demo-errors` shows a device that goes away and returns, and an error of saving.
+`handy-steno.cmd --demo` shows an invented call without a microphone and models. `handy-steno.cmd --demo --demo-errors` shows a device that goes away and returns, a speech model that stops answering, and an error of saving.
 
 ## How it was measured
 Intel Core Ultra with an NPU, 32 GB of memory, two tracks of 10 minutes at once: the final text is ready 1.25 s after the end of a phrase in half of the cases and 1.46 s in 90 %, no sound was lost, memory 3.0 GB. Measured on ready recordings with a version before 0.10.0, without recognition at the beginning of a pause. The worst phrase took 2.19 s, the memory reached 3.1 GB.

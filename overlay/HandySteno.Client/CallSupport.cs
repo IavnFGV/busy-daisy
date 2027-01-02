@@ -93,7 +93,7 @@ public sealed partial class CallSupport
             phase = client.Phase;
             if (phase == Phase.Loading) seen.Clear();
             // A call whose track stayed silent is already in the journal as a sound failure.
-            if (phase == Phase.Done && !client.Past && !seen.Contains("processing") && !client.Notices.Any(IsSilentTrack)) Add("succeeded", "call");
+            if (phase == Phase.Done && !client.Past && !seen.Contains("processing") && !seen.Contains("text_lost") && !client.Notices.Any(IsSilentTrack)) Add("succeeded", "call");
         }
         if (client.Broken is { } broken && seen.Add("broken")) Add("failed", "channel", new EventError(broken, null, null));
         foreach (var notice in client.Notices.Where(IsSilentTrack))
@@ -104,7 +104,7 @@ public sealed partial class CallSupport
             {
                 if (unrestored.Add(notice.Code)) Add("failed", "recovery", Describe(notice));
             }
-            else if (notice is { Level: "error", Code: "processing" or "devices" } && seen.Add(notice.Code + notice.Message))
+            else if (notice is { Level: "error", Code: "processing" or "text_lost" or "devices" } && seen.Add(notice.Code + notice.Message))
             {
                 seen.Add(notice.Code);
                 Add("failed", "call", Describe(notice));

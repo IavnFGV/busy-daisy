@@ -532,7 +532,7 @@ public partial class OverlayWindow : Window
 
     private bool TrackMissing(string track) => client.Notices.Any(notice => notice.Code == $"device_{track}" || notice.Code == $"source_{track}" || notice.Code == $"gap_live_{track}");
 
-    private bool lostSeen;
+    private bool lostSeen, textLostSeen;
 
     private void DrawLost()
     {
@@ -541,9 +541,11 @@ public partial class OverlayWindow : Window
         MicRing.Lost = BarMicRing.Lost = micLost;
         SystemRing.Lost = BarSystemRing.Lost = systemLost;
         var any = micLost || systemLost;
+        // A model that has gone silent leaves the rest of the call without text (#301).
+        var textLost = client.Busy && client.Notices.Any(notice => notice.Code == "text_lost");
         // Unfold the bar once per new problem, so the text with the reason is seen.
-        if (any && !lostSeen && bar && client.Phase != Phase.Saving) SetBar(false);
-        lostSeen = any;
+        if ((any && !lostSeen || textLost && !textLostSeen) && bar && client.Phase != Phase.Saving) SetBar(false);
+        (lostSeen, textLostSeen) = (any, textLost);
     }
 
     private void DrawMicSwitch()

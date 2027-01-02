@@ -295,6 +295,16 @@ public sealed class CallSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task ASilentModelIsAFailedCallAndNotASuccess()
+    {
+        var events = await Events(null, Notices("text_lost", "Модель распознавания перестала отвечать. Текста до конца звонка не будет, звук записывается."),
+            """{"type":"session","session":{"phase":"done"}}""");
+        var only = Assert.Single(events);
+        Assert.Equal(("call", "failed"), (only.GetProperty("operation").GetString(), only.GetProperty("status").GetString()));
+        Assert.Equal("text_lost", only.GetProperty("error").GetProperty("type").GetString());
+    }
+
+    [Fact]
     public async Task BrokenMessageIsJournaledAndTheRestIsStillRead()
     {
         var events = await Events(null, "{}", "not json", """{"type":"session","session":{"phase":"done"}}""");

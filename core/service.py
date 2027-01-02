@@ -2425,7 +2425,7 @@ class CallService:
             self.notice(f'wave_{track}', message)
         elif kind == 'error':
             self.notice('processing', item)
-        elif kind in ('save_error', 'journal_error', 'speaker_error', 'metrics_error'):
+        elif kind in ('text_lost', 'save_error', 'journal_error', 'speaker_error', 'metrics_error'):
             self.notice(kind, item)
         elif kind == 'draft':
             self.draft(*item)
