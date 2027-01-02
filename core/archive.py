@@ -12,6 +12,7 @@ import sqlite3
 import subprocess
 import threading
 import time
+from uuid import uuid4
 
 from audio import TRACKS
 from corrections import bare, taken
@@ -32,6 +33,7 @@ MINUTES_MAX = 4 << 20
 SILENCE_PEAK = 0.01
 SOUND = [f'{track}.wav' for track in TRACKS]
 GONE = 'sound.json'  # Left in place of the sound: how long the call was.
+GROUP = re.compile(r'[0-9a-f]{32}')
 CHOICE = 'sound-choice.json'  # What a person has answered about sound that is the only copy of the words.
 DAY = 24 * 3600
 
@@ -147,7 +149,28 @@ def choice_of(folder, info):
         data = json.loads((folder / CHOICE).read_bytes())
     except (ValueError, RecursionError):
         return None
-    return data if isinstance(data, dict) and data.get('version') == 1 and isinstance(data.get('keep'), bool) else None
+    if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('keep'), bool):
+        return None
+    return data if 'group' not in data or is_given(folder, data['group']) else None
+
+
+def answer_mark(root, group):
+    return root / f'sound-answer-{group}.json'
+
+
+def is_given(folder, group):
+    """Was the answer about the whole group given to the end? Only its one mark says so, whatever is in the folders."""
+    if not isinstance(group, str) or not GROUP.fullmatch(group):
+        return False
+    path = answer_mark(folder.parent, group)
+    try:
+        if is_away(path.lstat()):
+            return False
+        data = json.loads(path.read_bytes())
+    except (FileNotFoundError, ValueError, RecursionError):
+        return False
+    return (isinstance(data, dict) and data.get('version') == 1 and data.get('group') == group
+            and isinstance(data.get('calls'), list) and folder.name in data['calls'])
 
 
 def waits(folder, info, owned=False):
@@ -178,6 +201,8 @@ def answer_sounds(shown, keep):
     """One answer about every (folder, why, mark) that was shown, or about none of them.
 
     Sound that may go goes by its age, as any other. False, and nothing is written, when something is not as it was shown.
+    What is written into the folders means nothing until the mark of the group is there: one file, one moment. So neither
+    a failure, nor a failure to clean up after it, nor the end of the program leaves an answer about a part.
     """
     with ExitStack() as locks:
         for folder, _, _ in shown:
@@ -186,25 +211,31 @@ def answer_sounds(shown, keep):
                     raise Busy
             except FileNotFoundError:
                 return False
-        before = []
         for folder, why, mark in shown:
-            info = files(folder)
-            if why is None or sound_mark(folder) != mark or waits(folder, info, owned=True)[1] != why:
+            if why is None or sound_mark(folder) != mark or waits(folder, files(folder), owned=True)[1] != why:
                 return False
-            before.append(choice_of(folder, info))
-        written = []
+        if not shown:
+            return False
+        answers = [(folder / CHOICE, dict(version=1, keep=keep, about=why)) for folder, why, _ in shown]
+        if len(answers) == 1:
+            store_json(*answers[0])
+            return True
+        group, prepared = uuid4().hex, []
+        given = answer_mark(shown[0][0].parent, group)
         try:
-            for (folder, why, _), old in zip(shown, before):
-                store_json(folder / CHOICE, dict(version=1, keep=keep, about=why))
-                written.append((folder / CHOICE, old))
+            for path, answer in answers:
+                store_json(path, dict(answer, group=group))
+                prepared.append(path)
+            store_json(given, dict(version=1, group=group, calls=[folder.name for folder, _, _ in shown]))
         except OSError:
-            for path, old in written:
+            for path in prepared:  # Only for order: without the mark they allow nothing.
                 with suppress(OSError):
-                    if old is None:
-                        path.unlink()
-                    else:
-                        store_json(path, old)
+                    path.unlink()
             raise
+        with suppress(OSError):  # The answer is given. Now each folder may do without the mark; if not, the mark stays.
+            for path, answer in answers:
+                store_json(path, answer)
+            given.unlink()
         return True
 
 

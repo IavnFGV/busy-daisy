@@ -617,6 +617,121 @@ class ServiceTests(Damaged):
         self.assertEqual((mirror.state['sound_waiting']['id'], self.bin), (now, []))
         self.assertTrue(service.command('choose_sound', dict(question=now, keep=False)))
 
+    def two_asked(self):
+        erase(self.root)
+        self.root.mkdir()
+        self.bin.clear()
+        self.call(PLAIN, journal=CUT)
+        service, mirror, question = self.asked()
+        self.assertEqual(len(mirror.state['sound_waiting']['items']), 2)
+        return service, mirror, question
+
+    def test_a_half_written_answer_allows_nothing_even_when_it_cannot_be_taken_back(self):
+        service, mirror, question = self.two_asked()
+        real_store, real_unlink = store_json, Path.unlink
+
+        def store(path, data):
+            if path.parent.name == PLAIN:
+                raise PermissionError
+            real_store(path, data)
+
+        def unlink(path, missing_ok=False):
+            if path.name == 'sound-choice.json':
+                raise PermissionError
+            real_unlink(path, missing_ok)
+
+        with patch('archive.store_json', store), patch.object(Path, 'unlink', unlink), self.assertRaises(CommandError) as error:
+            service.command('choose_sound', dict(question=question, keep=False))
+        self.assertEqual(error.exception.code, 'storage')
+        for start in range(2):
+            self.assertTrue(service.tidy())
+            self.assertEqual(self.bin, [])
+            self.assertEqual([item['call'] for item in mirror.state['sound_waiting']['items']], [OLD, PLAIN])
+            if not start:
+                service.close()
+                service, mirror = self.start()
+        question = mirror.state['sound_waiting']['id']
+        self.assertTrue(service.command('choose_sound', dict(question=question, keep=False)))
+        self.assertTrue(service.tidy())
+        self.assertEqual([call for call, _, _ in self.bin], [OLD, PLAIN])
+
+    def test_an_answer_cut_off_at_any_write_is_for_all_or_for_none(self):
+        """The program is killed before the write number `cut`, or right after it."""
+        for keep in (False, True):
+            outcomes = []
+            for cut in range(20):
+                for after in (False, True):
+                    with self.subTest(keep=keep, cut=cut, after=after):
+                        service, mirror, question = self.two_asked()
+                        writes, real = [], store_json
+
+                        def store(path, data):
+                            writes.append(path)
+                            if len(writes) - 1 == cut:
+                                if after:
+                                    real(path, data)
+                                raise KeyboardInterrupt
+                            real(path, data)
+
+                        killed = False
+                        with patch('archive.store_json', store):
+                            try:
+                                service.command('choose_sound', dict(question=question, keep=keep))
+                            except KeyboardInterrupt:
+                                killed = True
+                        service.close()
+                        service, mirror = self.start()
+                        self.assertTrue(service.tidy())
+                        waiting = mirror.state['sound_waiting']
+                        decided = waiting is None
+                        self.assertEqual([call for call, _, _ in self.bin], [OLD, PLAIN] if decided and not keep else [])
+                        if decided:
+                            self.assertEqual(all((self.root / call / 'mic.wav').is_file() for call in (OLD, PLAIN)), keep)
+                        else:
+                            self.assertEqual([item['call'] for item in waiting['items']], [OLD, PLAIN])
+                            self.assertTrue(service.command('choose_sound', dict(question=waiting['id'], keep=keep)))
+                            self.assertTrue(service.tidy())
+                            self.assertIsNone(mirror.state['sound_waiting'])
+                            self.assertEqual(len(self.bin), 0 if keep else 2)
+                        service.close()
+                        outcomes.append(decided)
+                if not killed:
+                    break
+            self.assertFalse(killed)
+            self.assertEqual(outcomes, sorted(outcomes))  # One moment before which there is no answer, and after which there is.
+            self.assertFalse(outcomes[0])
+
+    def test_an_answer_leaves_nothing_beside_the_recordings(self):
+        service, mirror, question = self.two_asked()
+        before = {path.name for path in self.root.iterdir()}
+        self.assertTrue(service.command('choose_sound', dict(question=question, keep=True)))
+        self.assertEqual({path.name for path in self.root.iterdir()}, before)
+        erase(self.root / OLD)  # The answer about one does not depend on the other.
+        self.assertTrue(service.tidy())
+        self.assertIsNone(mirror.state['sound_waiting'])
+
+    def test_the_mark_of_an_answer_must_be_whole_and_name_the_recording(self):
+        group, other = 'a' * 32, 'b' * 32
+        whole = dict(version=1, group=group, calls=[OLD])
+        for mark, good in ((whole, True), (None, False), (b'', False), (bytes(40), False), (b'{"version": 1, "calls"', False), ([], False),
+                           (dict(whole, calls=[PLAIN]), False), (dict(whole, calls=None), False), (dict(whole, group=other), False)):
+            with self.subTest(mark=mark):
+                folder = self.call(journal=CUT)
+                self.recover()
+                store_json(folder / 'sound-choice.json', dict(version=1, keep=False, about=sound_question(folder), group=group))
+                path = self.root / f'sound-answer-{group}.json'
+                path.unlink(missing_ok=True)
+                if mark is not None:
+                    path.write_bytes(mark if isinstance(mark, bytes) else json.dumps(mark).encode())
+                self.assertEqual(sound_question(folder) is None, good)
+                erase(folder)
+        for group in ('../x', 7, '', [], None):
+            folder = self.call(journal=CUT)
+            self.recover()
+            store_json(folder / 'sound-choice.json', dict(version=1, keep=False, about=sound_question(folder), group=group))
+            self.assertIsNotNone(sound_question(folder))
+            erase(folder)
+
     def test_the_sweep_in_the_background_asks_about_the_new_folder(self):
         self.personal.write_text('{"keep_sound_days": 30}', encoding='utf-8')
         self.call(OLD, journal=CUT)
