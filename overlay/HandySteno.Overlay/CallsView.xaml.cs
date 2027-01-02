@@ -223,11 +223,12 @@ public partial class CallsView : UserControl
     private void DrawVd()
     {
         var offered = VdText.Offered(client) && !client.Busy;
-        VdOffer.Visibility = offered || vdWorking || vdReport != null ? Visibility.Visible : Visibility.Collapsed;
-        VdOfferText.Text = vdWorking ? VdText.Working : vdReport ?? VdText.Offer;
-        var asking = vdReport == null && !vdWorking;
+        var working = vdWorking || VdText.Moving(client);
+        VdOffer.Visibility = offered || working || vdReport != null ? Visibility.Visible : Visibility.Collapsed;
+        VdOfferText.Text = working ? VdText.Working(client) : vdReport ?? VdText.Offer;
+        var asking = vdReport == null && !working;
         VdMove.Visibility = VdLater.Visibility = asking ? Visibility.Visible : Visibility.Collapsed;
-        VdDone.Visibility = vdReport != null ? Visibility.Visible : Visibility.Collapsed;
+        VdDone.Visibility = vdReport != null && !working ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void ImportVd(object sender, RoutedEventArgs e) => run(async () =>

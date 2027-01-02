@@ -1,9 +1,10 @@
 """Ordered collections of recordings; no audio or voice matching."""
 
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 from copy import deepcopy
 import json
 import math
+import os
 import re
 import sqlite3
 from uuid import uuid4
@@ -81,10 +82,24 @@ class Projects:
         return data['projects']
 
     def write(self, projects):
-        part = self.root / (FILE + '.part')
-        local_attributes(part)
-        part.write_text(json.dumps(dict(version=1, projects=projects), ensure_ascii=False), encoding='utf-8')
-        part.replace(self.root / FILE)
+        text = json.dumps(dict(version=1, projects=projects), ensure_ascii=False)
+        part = self.root / f'{FILE}.{uuid4().hex}.part'
+        file = part.open('x', encoding='utf-8')  # Never into something that is there already.
+        made = os.fstat(file.fileno())
+        try:
+            with file:
+                file.write(text)
+            part.replace(self.root / FILE)
+        except BaseException:
+            self.discard(part, made)
+            raise
+
+    @staticmethod
+    def discard(part, made):
+        """Only the file made by us, not another one under its name."""
+        with suppress(OSError):
+            if os.path.samestat(os.lstat(part), made):
+                part.unlink()
 
     @contextmanager
     def change(self):

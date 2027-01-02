@@ -972,6 +972,7 @@
   "vd.moved.few": "Moved {0} recordings",
   "vd.moved.many": "Moved {0} recordings",
   "vd.moved.one": "Moved {0} recording",
+  "vd.moving-the-recordings-count": "Moving the Video Descriptor recordings: {0} of {1}",
   "vd.moving-the-video-descriptor-recordings": "Moving the Video Descriptor recordings…",
   "vd.no-new-recordings-everything-has": "No new recordings: everything has already been moved.",
   "vd.not-moved": "Not moved {0}:",

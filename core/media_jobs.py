@@ -23,6 +23,7 @@ class MediaJobs:
         self.blocked = blocked or (lambda: False)
         self.start = start or (lambda folder: Worker(folder, {}, script=Path(__file__).with_name('recording_media.py')))
         self.pending = []
+        self.arrived = SimpleQueue()
         self.process = self.folder = None
         self.preparing = False
         self.has_sound = False
@@ -33,12 +34,24 @@ class MediaJobs:
         self.thread = threading.Thread(target=self.watch, name='recording media', daemon=True)
         self.thread.start()
 
+    def hand(self, folder):
+        """For those who hold the lock: nothing is read here, the next tick enqueues it."""
+        self.arrived.put(folder)
+
+    def known(self, folder):
+        return self.closed.is_set() or folder == self.folder or folder in self.pending
+
     def enqueue(self, folder):
         with self.lock:
-            if self.closed.is_set() or folder == self.folder or folder in self.pending:
+            if self.known(folder):
                 return
-            cached = read_media(folder)
-            info = describe(folder) or {}
+        # The disk of the recording, or of the file it was made from, may be slow.
+        cached = read_media(folder)
+        info = describe(folder) or {}
+        reason = self.unavailable(folder)
+        with self.lock:
+            if self.known(folder):
+                return
             if cached['loudness'] and (cached['parts'] or info.get('kind') == 'call') and (
                     info.get('kind') != 'video' or cached['frames']):
                 return
@@ -46,7 +59,6 @@ class MediaJobs:
             if info.get('kind') == 'video':
                 self.kinds[folder].append('frames')
             self.durations[folder] = info.get('duration_s')
-            reason = self.unavailable(folder)
             if reason:
                 if reason != 'unfinished':
                     self.queued(folder, len(self.pending) + 1)
@@ -114,6 +126,9 @@ class MediaJobs:
                 self.tick()
 
     def tick(self):
+        with suppress(Empty):
+            while True:
+                self.enqueue(self.arrived.get_nowait())
         reports = []
         with self.lock:
             if self.process is not None:

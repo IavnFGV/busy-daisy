@@ -3,6 +3,7 @@
 The contract is described in docs/architecture.md. Everything published is plain JSON.
 """
 
+from concurrent.futures import Future
 from contextlib import contextmanager, nullcontext, suppress
 from copy import deepcopy
 from inspect import signature
@@ -48,6 +49,8 @@ BUSY = ('loading', 'live', 'saving', 'save_failed')
 METER_S = 0.1
 MIC_LOG_LIMIT, CHECK_LOG_LIMIT = 40, 10
 DAY, RETRY_TIDY = 24 * 3600, 600
+LET_GO_S = 1  # For the microphone of an ended call, when it is being switched just now.
+RELEASE_S = 5  # For the microphone to be switched on again at the end.
 FIX_MAX = 5000  # Letters in one corrected phrase.
 
 
@@ -118,6 +121,10 @@ class CallService:
         self.recordings = recordings
         self.vd_workspace = vd_workspace  # Video Descriptor, only read by the import.
         self.importing = threading.Lock()
+        self.import_thread = None
+        self.moving = None  # How far the import is: {done, total}.
+        self.project_turn = threading.RLock()  # One thread of ours changes the projects at a time. Taken before `lock`, never after it.
+        self.closing = threading.Event()
         self.calls_have_phrases = False
         self.remove = remove
         self.restore = restore or (restore_recycled if remove is recycle else None)
@@ -128,6 +135,7 @@ class CallService:
         self.mic_events = Queue(MIC_LOG_LIMIT)
         self.mic_logged = self.checks_logged = 0
         self.mic_check = MicCheck(self.microphone_log)
+        self.mic_wanted = self.mic_used = None  # (device, events) of the call. `used` changes under `switching`.
         self.switching = threading.Lock()
         self.publish = publish
         self.work = Work(self.send)
@@ -150,6 +158,8 @@ class CallService:
         self.hearing = {}
         recovered, recovery_errors = [], set()
         if recordings is not None:
+            with suppress(OSError):
+                vd_import.sweep(recordings.folder)
             for event in recover_recordings(recordings.folder):
                 if event[0] == 'recovered':
                     recovered.append(dict(id=event[1], title=event[2]))
@@ -196,6 +206,8 @@ class CallService:
             self.file_jobs = FileJobs(file_settings, self.lock, self.file_progress, observe=self.refresh_file,
                                       before_start=self.media_jobs.prepare, work=self.work,
                                       speakers_ready=self.speakers_ready, text_ready=self.text_ready) if file_settings and recordings else None
+            if self.file_jobs is not None:
+                self.file_jobs.may_repeat = self.may_repeat
             if self.media_jobs is not None:
                 self.enqueue_missing_media()
         self.tidying, self.closed = threading.Event(), False
@@ -278,32 +290,44 @@ class CallService:
             self.update(session, speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
                         can_undo=can_undo)
 
-    def look_at_microphone(self, choose=False, device=None):
+    def look_at_microphone(self, choose=False, wait=0):
+        """Only the start of a call takes its microphone, `choose`. It may hang, so nobody else does that, but everyone lets it go."""
         if self.microphone is None:
             return
         # Read and publish together, or an older reading could be published last.
-        if not self.switching.acquire(blocking=choose):
-            return
-        try:
-            if choose:
-                events = self.mic_events
-
-                def emit(event, details):
-                    with suppress(Full):
-                        events.put_nowait((event, details))
-
+        while self.switching.acquire(timeout=wait):
+            try:
                 with self.lock:
-                    self.mic_check.cancel('ended')
-                    self.mic_check = MicCheck(self.microphone_log)
-                self.microphone.choose(device, emit)
-            state = self.microphone.state()
-            monitor = self.microphone.monitor
-            with self.lock:
-                self.read_mic_events()
-                self.mic_check.look(state['muted'], time.perf_counter(), monitor is not None and monitor.pressing)
-                self.publish_microphone(state['left_off'])
-        finally:
-            self.switching.release()
+                    wanted = self.mic_wanted
+                    if wanted is not self.mic_used and (choose or wanted is None):
+                        self.mic_used = wanted
+                        self.mic_check.cancel('ended')
+                        self.mic_check = MicCheck(self.microphone_log)
+                    else:
+                        wanted = False
+                if wanted is not False:
+                    self.microphone.choose(*self.listened(wanted))
+                state = self.microphone.state()
+                monitor = self.microphone.monitor
+                with self.lock:
+                    self.read_mic_events()
+                    self.mic_check.look(state['muted'], time.perf_counter(), monitor is not None and monitor.pressing)
+                    self.publish_microphone(state['left_off'])
+            finally:
+                self.switching.release()
+            # The call has ended while it was being switched, and its end did not wait.
+            if self.mic_wanted is not None or self.mic_used is None:
+                return
+            choose, wait = False, 0
+
+    @staticmethod
+    def listened(wanted):
+        device, events = wanted or (None, None)
+
+        def emit(event, details):
+            with suppress(Full):
+                events.put_nowait((event, details))
+        return device, emit
 
     def read_mic_events(self):
         with suppress(Empty):
@@ -434,17 +458,21 @@ class CallService:
             raise CommandError('unavailable', say('core.folder.not-changed-here'))
         if folder is not None and (not isinstance(folder, str) or not Path(folder).is_absolute()):
             raise CommandError('bad_arguments', say('core.folder.need-full-path'))
+        if not self.importing.acquire(blocking=False):
+            raise CommandError('busy', say('core.vd.moving'))  # Its recordings would be left in the folder before.
         try:
             self.recordings.choose(Path(folder).resolve() if folder is not None else None)
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.folder.not-writable', error=type(error).__name__)) from error
+        finally:
+            self.importing.release()
         with self.lock:
             changed = state != self.state['recordings']
             self.state['recordings'] = state
             self.send(type='recordings', recordings=state)
-            if changed:
-                self.enqueue_missing_media()
+        if changed:
+            self.enqueue_missing_media()  # Reads every recording: under `lock` the end of a call would wait for it.
         return changed
 
     def choose_model(self, model=None):
@@ -502,8 +530,8 @@ class CallService:
             days = self.recordings.sound_days
             for folder in old_calls(self.recordings.folder, days) if days else ():
                 with self.lock:  # So the call cannot be opened in the middle.
-                    if self.closed or self.active:
-                        return self.closed
+                    if self.closing.is_set() or self.active:
+                        return self.closing.is_set()
                     if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
                         continue  # It may be playing now.
                     try:
@@ -518,6 +546,7 @@ class CallService:
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
             raise CommandError('busy', say('core.record.already-going'))
+        self.check_closing()
         previously_chosen = {track: self.devices[track].get(key) for track, key in zip(TRACKS, (mic, system))}
         if not self.refresh_devices():
             raise CommandError('device_missing', say('core.devices.not-checked'))
@@ -533,6 +562,7 @@ class CallService:
             raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
         model = self.open_model(**{'provider': None, **minutes}) if minutes is not None else None
         self.publish_options()
+        self.check_closing()  # The devices may have answered slowly.
         with self.lock:
             self.queue_starting = True
             if self.queue_keeper is not None:
@@ -549,6 +579,9 @@ class CallService:
             raise
         with self.lock:
             self.queue_starting = False
+            if self.closing.is_set():  # The program was closed while the devices were being opened.
+                session.stop()
+                self.check_closing()
             self.session = session
             self.utterances = {}
             if self.keeper is not None:
@@ -556,6 +589,7 @@ class CallService:
                 self.keeper = None
             self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
             self.mic_events = Queue(MIC_LOG_LIMIT)
+            self.mic_wanted = chosen['mic'], self.mic_events
             self.mic_logged = self.checks_logged = 0
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
@@ -565,13 +599,21 @@ class CallService:
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': []})
-        self.look_at_microphone(True, chosen['mic'])
-        with self.lock:
             if model is not None:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
+            if self.microphone is not None:
+                threading.Thread(target=self.watch_microphone, args=(session,), name='microphone', daemon=True).start()
+        if self.closing.is_set():
+            self.stop()
+        # The last: a headset may not answer, and the call must go on, end and be saved without it.
+        self.look_at_microphone(choose=True, wait=-1)
         return True
+
+    def check_closing(self, what='core.session.stopped'):
+        if self.closing.is_set():
+            raise CommandError('busy', say(what))
 
     # Saved calls
 
@@ -619,7 +661,8 @@ class CallService:
         if job is not None and self.media_jobs is not None:
             folder = self.recordings.folder / job['call']
             if job['state'] == 'done':
-                self.media_jobs.enqueue(folder)
+                # We are under `lock`, and the disk of the file may be slow: a stop must not wait for it.
+                (self.media_jobs.hand if self.media_jobs.live else self.media_jobs.enqueue)(folder)
             elif job['state'] == 'paused' and self.media_jobs.preparing and self.media_jobs.folder == folder:
                 self.media_jobs.defer()
         current = getattr(getattr(self, 'file_jobs', None), 'folder', None)
@@ -738,10 +781,7 @@ class CallService:
         return self.repeat_file('find_text', call)
 
     def recognize_again(self, call):
-        folder = self.call_folder(call)
-        with self.lock:
-            self.check_minutes_rest(folder)
-            return self.repeat_file('recognize_again', call)
+        return self.repeat_file('recognize_again', call)
 
     def check_minutes_rest(self, folder):
         """Minutes point to utterances of the present text, so nobody may be writing them while it is replaced."""
@@ -830,12 +870,18 @@ class CallService:
         def enqueue(action):
             folder = self.call_folder(call)
             with self.lock:
-                if self.active and self.session.folder == folder:
-                    raise CommandError('busy', say('core.record.still-going'))
+                self.may_repeat(folder, command)
                 if self.media_jobs and self.media_jobs.folder == folder:
                     self.media_jobs.defer()
-                return action(folder)
+            return action(folder)  # Asks the disk of the file, so not under `lock`. It calls `may_repeat` again under it.
         return self.file_action(command, enqueue)
+
+    def may_repeat(self, folder, command):
+        """Under `lock`."""
+        if self.active and self.session.folder == folder:
+            raise CommandError('busy', say('core.record.still-going'))
+        if command == 'recognize_again':
+            self.check_minutes_rest(folder)
 
     def speakers_ready(self, folder):
         latest = PastSession(folder)
@@ -923,48 +969,71 @@ class CallService:
     def vd_state(self):
         if self.recordings is None or not self.vd_workspace:
             return None
+        if self.moving is not None:
+            return dict(found=True, offered=True, progress=self.moving)
         try:
-            offered = vd_import.read_ledger(self.recordings.folder) is not None
+            ledger = vd_import.read_ledger(self.recordings.folder)
+            offered = ledger is not None and 'unfinished' not in ledger
         except OSError:
             offered = True
         return dict(found=True, offered=offered)
 
     def publish_vd(self):
-        with self.lock:
-            state = self.vd_state()
-            if state != self.state['vd_import']:
-                self.state['vd_import'] = state
-                self.send(type='vd_import', vd_import=state)
+        self.publish_read('vd_import', self.vd_state())
 
     def import_vd(self):
-        """Moves what has not been moved yet and tells how it went."""
+        """Moves what has not been moved yet, in a thread of its own. The Future tells how it went."""
         if self.recordings is None or not self.vd_workspace:
             raise CommandError('unavailable', say('core.vd.not-found'))
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', say('core.vd.moving'))
-        moved = []
+        answer = Future()
+        self.show_import(0, None)
+        self.import_thread = threading.Thread(target=self.run_import, args=(self.recordings.folder, answer), name='vd import', daemon=True)
+        self.import_thread.start()
+        return answer
+
+    def show_import(self, done, total):
+        self.moving = dict(done=done, total=total)
+        self.publish_vd()
+
+    def run_import(self, root, answer):
+        result = failure = None
         try:
-            report = vd_import.run(self.vd_workspace, self.recordings.folder, on_moved=moved.append)
+            result = self.move_vd(root)
+        except Exception as error:
+            failure = error
+        self.moving = None
+        self.publish_vd()
+        self.importing.release()
+        if failure is not None:
+            answer.set_exception(failure)
+        else:
+            answer.set_result(told(result))
+
+    def move_vd(self, root):
+        try:
+            report = vd_import.run(self.vd_workspace, root, on_moved=self.media_jobs.enqueue, on_progress=self.show_import,
+                                   cancelled=self.closing.is_set, turn=self.project_turn)
         except Busy:
             raise CommandError('busy', say('core.vd.moving-elsewhere')) from None
         except ValueError as error:
             raise CommandError('storage', str(error)) from error
         except (*FILE_STORAGE, KeyError, TypeError) as error:
             raise CommandError('storage', say('core.vd.failed', error=type(error).__name__)) from error
-        finally:
-            for folder in moved:
-                self.media_jobs.enqueue(folder)
-            self.importing.release()
-        self.publish_vd()
         return dict(changed=bool(report['moved'] or report['projects']), report=report)
 
     def decline_vd(self):
         if self.recordings is None:
             raise CommandError('unavailable', say('core.record.none-here'))
+        if not self.importing.acquire(blocking=False):
+            raise CommandError('busy', say('core.vd.moving'))
         try:
             vd_import.decline(self.recordings.folder)
         except OSError as error:
             raise CommandError('storage', say('core.vd.answer-not-saved', error=type(error).__name__)) from error
+        finally:
+            self.importing.release()
         self.publish_vd()
         return True
 
@@ -973,7 +1042,8 @@ class CallService:
         if self.recordings is None:
             raise CommandError('unavailable', say('core.record.no-past-calls'))
         try:
-            yield Projects(self.recordings.folder)
+            with self.project_turn:
+                yield Projects(self.recordings.folder)
         except ProjectError as error:
             raise CommandError(error.code, str(error)) from error
         except Busy:
@@ -1071,6 +1141,7 @@ class CallService:
                         if not free:
                             raise CommandError('busy', say('core.project.record-busy-elsewhere'))
                 for call in calls:
+                    self.check_closing('core.project.some-not-deleted')
                     if find_call(projects.root, call) is not None:
                         self.delete_saved_call(call, projects=projects, data=data)
                 data.remove(found)
@@ -1431,6 +1502,7 @@ class CallService:
                 for call in targets:
                     folder = storage.root / call
                     try:
+                        self.check_closing('core.project.some-not-deleted')  # The list of projects is saved with what is done.
                         self.delete_saved_call(call, projects=storage, data=data)
                     except CommandError as error:
                         if error.code == 'unknown_call' or folder.exists():
@@ -1789,7 +1861,8 @@ class CallService:
                 raise CommandError('busy', say('core.queue.already-running'))
             if not all(isinstance(value, str) and value for value in (model, address, place)):
                 raise CommandError('no_consent', say('core.queue.confirm'))
-            self.open_model(provider, model, consent, address, place)
+        self.open_model(provider, model, consent, address, place)  # May wait for a file of another copy: never under `lock`.
+        with self.lock:
             self.state['minutes_queue'] = [dict(call=call, state='waiting', reason=None) for call in dict.fromkeys(calls)]
             self.publish_minutes_queue()
             self.queue_thread = threading.Thread(target=self.run_minutes_queue,
@@ -2238,7 +2311,9 @@ class CallService:
             for track in TRACKS:
                 self.draft(track, '')
         self.publish_speakers(session)
-        self.look_at_microphone(True)
+        with self.lock:
+            self.mic_wanted = None
+        self.look_at_microphone(wait=LET_GO_S)  # Longer than that: whoever is switching it lets it go afterwards.
         with self.lock:
             if not getattr(session, 'saved', True):
                 if not any(n['code'] == 'save_error' for n in self.state['notices']):
@@ -2255,6 +2330,12 @@ class CallService:
                 self.media_jobs.enqueue(session.folder)
             if self.session is session and self.keeper is not None:
                 self.keeper.finish()
+
+    def watch_microphone(self, session):
+        """Apart from the pump: a device that does not answer must not hold the end of the call."""
+        while self.active_for(session) and self.state['session']['phase'] != 'save_failed':
+            self.look_at_microphone()
+            time.sleep(METER_S)
 
     def pump(self, session):
         meter_at = slow_at = 0
@@ -2277,7 +2358,6 @@ class CallService:
             now = time.perf_counter()
             if now >= meter_at and self.active_for(session):
                 meter_at = now + METER_S
-                self.look_at_microphone()
                 with self.lock:
                     if self.active_for(session):
                         levels = session.take_levels()
@@ -2312,8 +2392,14 @@ class CallService:
             broken = any(n['code'] in (f'device_{track}', f'source_{track}') for n in self.state['notices'])
             self.notice(f'quiet_{track}', say(HINT[track]) if show and not broken else None, level='info')
 
+    def stop_work(self):
+        """The program is being closed: the recording and the import end now, whatever command is still at work."""
+        self.closing.set()
+        self.stop()
+
     def close(self):
         """Stop recording and wait until it is saved. Requests for the minutes are broken off."""
+        self.closing.set()
         if self.microphone is not None:
             self.microphone.stop_watch()
         with self.lock:
@@ -2337,9 +2423,14 @@ class CallService:
                 self.pump_thread.join()
         finally:
             if self.microphone is not None:
-                self.microphone.release()
+                # A headset that does not answer must not hold the program. The note on the disk switches it on at the next start.
+                release = threading.Thread(target=self.microphone.release, name='microphone release', daemon=True)
+                release.start()
+                release.join(RELEASE_S)
         if self.queue_thread is not None:
             self.queue_thread.join(2)
+        if self.import_thread is not None:
+            self.import_thread.join(5)  # It ends before the next record. What is not whole is swept by the next start.
         for keeper in self.keepers:
             keeper.thread.join(2)  # Looking up an address cannot be broken off, and the thread is a daemon.
             keeper.save()
