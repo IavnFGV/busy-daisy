@@ -16,7 +16,7 @@ import time
 import numpy as np
 
 from audio import EMPTY_PCM
-from call_sound import not_written, open_track, own_sound, place_of, still_unclear
+from call_sound import not_written, open_track, own_sound, place_of, still_unclear, unexplained
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker, reason_text
 from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
@@ -636,11 +636,16 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
 
 
 def fill_call(folder, settings, models, emit):
-    """The same for a call of this program: each track is heard by itself. Here a place without text may last for an hour."""
+    """The same for a call of this program: each track is heard by itself. Here a place without text may last for an hour.
+
+    What was missed inside a phrase is heard too. The words found there make a phrase of their own: nothing known changes,
+    neither words nor their numbers, which corrections and the minutes rely on.
+    """
     lengths = own_sound(folder, whole=False)
     rows = load_utterances(folder / 'session.json')
     places = {}
-    for index in unheard(rows):
+    partly = {index for index, row in enumerate(rows) if row['words'] and is_incomplete(row)}
+    for index in sorted({*unheard(rows), *partly}):
         places.setdefault(rows[index]['track'], []).append(index)
     if not places:
         return 0
@@ -667,22 +672,32 @@ def fill_call(folder, settings, models, emit):
         starts = [start for start, _ in spoken]
         missing = not_written(folder, track)
         with open_track(folder, track) as sound:
+            def hear(row, lo, hi, report):
+                place = bisect_right(starts, lo)
+                before, after = spoken[place - 1][1] if place else 0, starts[place] if place < len(starts) else sound.length + 1
+                if hi - lo > LIMIT or row.get('unfinished'):
+                    return hear_place(vad, model, *second, sound=sound, lo=lo, hi=hi, before=before, after=after, report=report)
+                row = {**row, 'speech_start': lo / RATE, 'speech_end': hi / RATE, 'failed_chunks': 0}
+                words = fill_gap(model, row, before, after, sound.read(lo - margin, hi + margin), max(0, lo - margin))
+                return [understood(row, words)] if words else []
+
             for index in sorted(indices, key=lambda index: place_of(rows[index])):
                 row = rows[index]
                 lo, hi = ends(row)
-                place = bisect_right(starts, lo)
-                before, after = spoken[place - 1][1] if place else 0, starts[place] if place < len(starts) else sound.length + 1
-                if hi - lo <= LIMIT and not row.get('unfinished'):
-                    words = fill_gap(model, row, before, after, sound.read(lo - margin, hi + margin), max(0, lo - margin))
-                    fresh = [understood({**row, 'failed_chunks': 0}, words)] if words else []
+                if index in partly:
+                    others = [other for other in rows if other['track'] == track]
+                    fresh = [part for _, _, first, last in unexplained(others, lo, hi, sound, missing)
+                             for part in hear(row, first, last, lambda at: None)]
+                    if fresh:
+                        fresh.insert(0, {**row, 'status': 'ok', 'failed_chunks': 0, 'empty_chunks': 0, 'incomplete': False})
                 else:
-                    fresh = hear_place(vad, model, *second, sound=sound, lo=lo, hi=hi, before=before, after=after,
-                                       report=lambda at, passed=passed: report(passed + at))
+                    fresh = hear(row, lo, hi, lambda at, passed=passed: report(passed + at))
                 if fresh:
                     fresh = [{**row, **part, 'unfinished': False} if not part['words'] else part for part in still_unclear(
                         fresh, [(lo, hi)], sound, missing, [other for other in rows if other is not row and other['track'] == track])]
-                    # The minutes may point to the mark, so its number stays with the first words found there.
-                    filled[index] = [{**part, 'utterance_id': row.get('utterance_id', index) if not n else (key := key + 1)}
+                    # The minutes may point here: the number stays with the words known before, or with the first found in a mark.
+                    first = next(n for n, part in enumerate(fresh) if index not in partly or part['words'] == row['words'])
+                    filled[index] = [{**part, 'utterance_id': row.get('utterance_id', index) if n == first else (key := key + 1)}
                                      for n, part in enumerate(fresh)]
                 passed += max(0, hi - lo)
                 report(passed)

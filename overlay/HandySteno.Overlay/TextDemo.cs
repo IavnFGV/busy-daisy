@@ -11,6 +11,7 @@ internal sealed partial class RecordingsDemo
 {
     private bool? gaps;
     private bool longGap;
+    private bool partly;
     private string? refusal;
     private string? previousText;
     private readonly Dictionary<int, string> fixes = [];
@@ -174,7 +175,20 @@ internal sealed partial class RecordingsDemo
             CheckReading(player.IsVisible && words.StopButton.IsVisible && !words.WholeButton.IsVisible && client.Feed.Count > 1, "Пока слушаем, разговор и плеер на месте");
             await Task.Delay(500);
             Shot("call-again");
-            (gaps, longGap) = (false, false);
+            (gaps, longGap, partly) = (false, false, true);
+            core.Say(new { type = "session_started", session = Session(Recorded) });
+            Said("done", 55);
+            await Until(() => words.AgainButton.IsVisible);
+            CheckReading(words.AgainButton.IsVisible && words.Places.Children.Count == 1, "Остаток внутри фразы тоже можно распознать отдельно");
+            await Task.Delay(300);
+            Shot("call-partly");
+            commands.Clear();
+            Click(words.AgainButton);
+            await Until(() => commands.Count > 0);
+            CheckReading(commands[0].Contains("find_text"), "Остаток распознаётся той же кнопкой");
+            Said("working", 22);
+            await Until(() => words.StopButton.IsVisible);
+            partly = false;
             core.Say(new { type = "session_started", session = Session(Recorded) });
             Said("done", 55);
             await Until(() => words.StateText.Text.EndsWith(Speech.Text("text.now-everything-is-recognized")));

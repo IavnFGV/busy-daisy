@@ -106,44 +106,47 @@ def sounding(sound, first, last, missing):
     return (min(a for a, _ in found), max(b for _, b in found)) if found else None
 
 
-def still_unclear(rows, places, sound, missing=(), around=()):
-    """These rows of one track, with what is still not understood in the places that were not understood before.
-
-    Words found there do not prove that there were no others, and neither does the detector of speech: only silence does.
-    `around`: other rows of the track, whose words are known too.
-    """
+def unexplained(rows, lo, hi, sound, missing=()):
+    """Parts of this place with sound and no words of these rows of its track: (first, last, from and to where it sounds)."""
     edge, known = round(WORD_S * RATE), []
-    for row in (*rows, *around):
+    for row in rows:
         for word in row['words']:
             # The model may not say where the last word ends.
             end = word['end'] if word['end'] is not None else min(word['start'] + .5, max(word['start'], place_of(row)[1] / RATE))
             known.append((round(word['start'] * RATE) - edge, round(end * RATE) + edge))
         if not row['words']:
             known.append(place_of(row))
-    known.sort()
+    rests, at = [], lo
+    for a, b in sorted(known):
+        if a >= hi:
+            break
+        if a > at:
+            rests.append((at, a))
+        at = max(at, b)
+    if at < hi:
+        rests.append((at, hi))
+    return [(*rest, *found) for rest in rests if (found := sounding(sound, *rest, missing)) and found[1] - found[0] >= edge]
+
+
+def still_unclear(rows, places, sound, missing=(), around=()):
+    """These rows of one track, with what is still not understood in the places that were not understood before.
+
+    Words found there do not prove that there were no others, and neither does the detector of speech: only silence does.
+    `around`: other rows of the track, whose words are known too.
+    """
     rows, marks = list(rows), []
     spans = [(round(row['words'][0]['start'] * RATE), round((row['words'][-1]['end'] or row['words'][-1]['start']) * RATE)) if row['words'] else None
              for row in rows]
     for lo, hi in places:
-        rests, at = [], lo
-        for a, b in known:
-            if a >= hi:
-                break
-            if a > at:
-                rests.append((at, a))
-            at = max(at, b)
-        if at < hi:
-            rests.append((at, hi))
         beside = [index for index, span in enumerate(spans) if span and span[0] < hi and lo < span[1]]
-        for first, last in rests:
-            found = sounding(sound, first, last, missing)
-            if not found or found[1] - found[0] < edge:
-                continue
+        for first, last, start, end in unexplained([*rows, *around], lo, hi, sound, missing):
+            start, end = start / RATE, end / RATE
             near = min(beside, default=None, key=lambda index: max(spans[index][0] - last, first - spans[index][1], 0))
             if last - first < PAUSE_S * RATE and near is not None:
-                rows[near] = {**rows[near], 'incomplete': True}
+                speech = place_of(rows[near])
+                # Its speech reaches as far as the missed sound, so that the sound can be found again.
+                rows[near] = {**rows[near], 'incomplete': True, 'speech_start': min(speech[0] / RATE, start), 'speech_end': max(speech[1] / RATE, end)}
             else:
-                start, end = found[0] / RATE, found[1] / RATE
                 marks.append(dict(track=sound.name, start=start, end=end, speech_start=start, speech_end=end, text='', words=[],
                                   delay_s=0, status='unrecognized', failed_chunks=1, empty_chunks=0, incomplete=True))
     return sorted([*rows, *marks], key=lambda row: row['start'])

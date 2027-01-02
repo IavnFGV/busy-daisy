@@ -645,7 +645,7 @@ internal sealed partial class RecordingsDemo
                     speaker = unsplit || partial && line.Speaker != 0 ? null : line.Speaker,
                     label = unsplit || partial && line.Speaker != 0 ? "Собеседник" : line.Speaker is { } s ? names[s] : "Не знаю",
                     certainty = partial || line.Speaker == null ? "unknown" : "certain",
-                    reason = (string?)null, overlap = false, manual = false, pending = false, incomplete = false,
+                    reason = (string?)null, overlap = false, manual = false, pending = false, incomplete = partly && i == 1,
                 },
             },
         });

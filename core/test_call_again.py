@@ -741,6 +741,80 @@ class TermTests(CallAgain):
                 self.assertEqual((self.missed(folder), self.events.state['sound_waiting']), ([], None))
                 self.bin.clear()
 
+    def words(self, folder):
+        return sorted((word['text'], round(word['start'], 1)) for x in self.rows(folder) for word in x['words'])
+
+    def test_the_rest_of_a_phrase_is_heard_by_the_same_command(self):
+        folder = self.call([row(0, 'mic', 1, 2.3)], mic=MIC[:3], system=[])
+        fill_gaps(folder, {}, models=models(Ears(deaf=['это', 'я'])))
+        self.assertEqual((self.words(folder), len(self.missed(folder))), ([('привет', 1)], 1))
+        fill_gaps(folder, {}, models=models())
+        self.assertEqual((self.words(folder), self.missed(folder)), (sorted(MIC[:3]), []))
+
+    def test_the_rest_is_heard_after_either_command(self):
+        for command in ('find_text', 'recognize_again'):
+            with self.subTest(command=command):
+                folder = self.call([row(0, 'mic', 1, 2.3)], mic=MIC[:3], system=[], name=f'20200101-120000-00000000{2 + (command == "find_text")}')
+                service, jobs = self.start()
+                self.hear(service, jobs, folder, command, ears=Ears(deaf=['это', 'я']))
+                self.assertEqual((self.words(folder), len(self.missed(folder))), ([('привет', 1)], 1))
+                self.assertWaits(folder)
+                self.hear(service, jobs, folder, 'find_text')
+                self.assertEqual((self.words(folder), self.missed(folder)), (sorted(MIC[:3]), []))
+                self.assertIsNone(self.events.state['sound_waiting'])
+                self.assertEqual([name for _, name in self.bin], ['mic.wav', 'system.wav'])
+                self.bin.clear()
+
+    def test_the_rest_is_found_piece_by_piece_and_nothing_known_changes(self):
+        """Through the service: a correction and a link stay with their word, the sound stays until all is heard."""
+        folder = self.call([row(0, 'mic', 1, 2.3), row(1, 'system', 1.2, 2, SYSTEM[:2])], mic=MIC[:3], system=SYSTEM[:2])
+        service, jobs = self.start()
+        self.hear(service, jobs, folder, 'find_text', ears=Ears(deaf=['привет', 'это']))  # The last word first.
+        self.assertEqual(self.words(folder), sorted([MIC[2], *SYSTEM[:2]]))
+        rows = self.rows(folder)
+        mine = next(x for x in rows if x['utterance_id'] == 0)
+        mine['words'][0]['fixed'] = 'Яков'
+        write_transcript(folder, rows)
+        WholeTests.minutes(self, folder, 0, 1)
+        minutes = (folder / 'minutes.json').read_bytes()
+        known = mine['words']
+        for deaf, heard in ((['привет', 'это'], MIC[2:3]), (['это'], [MIC[0], MIC[2]]), (['это'], [MIC[0], MIC[2]]), ([], MIC[:3])):
+            self.assertWaits(folder)
+            self.hear(service, jobs, folder, 'find_text', ears=Ears(deaf=deaf))
+            self.assertEqual(self.words(folder), sorted([*heard, *SYSTEM[:2]]))
+            self.assertEqual(next(x for x in self.rows(folder) if x['utterance_id'] == 0)['words'], known)
+            self.assertEqual((folder / 'minutes.json').read_bytes(), minutes)
+        self.assertEqual(self.missed(folder), [])
+        self.assertIsNone(self.events.state['sound_waiting'])
+        self.assertEqual([name for _, name in self.bin], ['mic.wav', 'system.wav'])
+
+    def test_the_rest_beside_a_phrase_is_not_forgotten(self):
+        """Inside a long place the detector may miss a word just after a phrase, outside of its edges."""
+        said = [('договорились', 25), ('завтра', 25.5), ('пять', 26.5), ('добрый', 27.3)]
+        for command in ('find_text', 'recognize_again'):
+            with self.subTest(command=command):
+                folder = self.call([row(0, 'mic', 1, 2.3, MIC[:3]), row(1, 'system', 20, 60, speech_end=60)], mic=MIC[:3], system=said,
+                                   name=f'20200101-120000-00000000{2 + (command == "find_text")}')
+                service, jobs = self.start()
+                for _ in range(2):
+                    self.hear(service, jobs, folder, command, ['пять'],
+                              Ears(deaf=['пять']))
+                    self.assertEqual(len(self.missed(folder)), 1)
+                    self.assertWaits(folder)
+                self.hear(service, jobs, folder, 'find_text')
+                self.assertEqual((self.words(folder), self.missed(folder)), (sorted([*MIC[:3], *said]), []))
+                self.bin.clear()
+
+    def test_a_phrase_the_call_has_left_incomplete(self):
+        folder = self.call([row(0, 'mic', 1, 2.3, MIC[:1], incomplete=True, failed_chunks=1, speech_end=2.3)], mic=MIC[:3], system=[])
+        fill_gaps(folder, {}, models=models())
+        self.assertEqual((self.words(folder), self.missed(folder)), (sorted(MIC[:3]), []))
+        # All its sound has words, so nobody knows what was missed there: that is not for this command to decide.
+        folder = self.call([row(0, 'mic', 1, 2.3, MIC[:3], incomplete=True)], mic=MIC[:3], system=[], name='20200101-120000-000000002')
+        before = (folder / 'session.json').read_bytes()
+        fill_gaps(folder, {}, models=models())
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+
     def test_noise_is_not_taken_for_silence(self):
         """Nobody can tell a whisper from noise here, so the place stays marked and no words are invented."""
         for command in ('find_text', 'recognize_again'):

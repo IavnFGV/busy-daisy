@@ -23,6 +23,7 @@ public partial class TextWindow : BusyGardenWindow
     private int? before;
     private string? words; // Before the whole recording was sent to be recognized again.
     private string? note;
+    private string? said; // The words before the unclear places were heard again.
 
     internal TextWindow(CallClient client, Listening listening, Action<Func<Task>> run, Action<FeedRow> show, string title)
     {
@@ -50,9 +51,9 @@ public partial class TextWindow : BusyGardenWindow
         if (progress != null && again)
         {
             note = null;
-            if (whole) words ??= TextPlan.Words(client.Feed); else before ??= gaps.Count;
+            if (whole) words ??= TextPlan.Words(client.Feed); else if (before == null) (before, said) = (gaps.Count, TextPlan.Words(client.Feed));
         }
-        AgainButton.Visibility = again && progress == null && !client.Busy && gaps.Any(gap => !gap.Partly) ? Visibility.Visible : Visibility.Collapsed;
+        AgainButton.Visibility = progress == null && !client.Busy && TextPlan.Retries(client, gaps) ? Visibility.Visible : Visibility.Collapsed;
         var free = again && progress == null && !client.Busy;
         WholeButton.Visibility = WholeHint.Visibility = free ? Visibility.Visible : Visibility.Collapsed;
         RestoreButton.Content = TextPlan.Other(client.PreviousText);
@@ -61,7 +62,7 @@ public partial class TextWindow : BusyGardenWindow
         StateText.Text = progress != null && again ? whole ? Speech.Text("text.transcribing-again-the-previous-text") : Speech.Text("text.listening-to-the-unclear-places")
             : note != null ? note
             : words is { } old && result == "done" ? TextPlan.HeardAll(old == TextPlan.Words(client.Feed), gaps.Count)
-            : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count)
+            : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count, said != TextPlan.Words(client.Feed))
             : (before != null || words != null) && result == "failed" ? Speech.Text("text.it-did-not-work")
             : progress != null ? waits ? Speech.Text("text.the-result-will-appear-right") : Speech.Text("text.listening-and-writing-down")
             : stopped ? Speech.Text("text.not-transcribed-to-the-end")

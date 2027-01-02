@@ -66,6 +66,29 @@ public class TextPlanTests
     public void ResultIsToldInWords(int before, int now, string words) => Assert.Equal(words, TextPlan.Heard(before, now));
 
     [Theory]
+    [InlineData(1, 1, "Распознали часть. Осталось: 1.")] // A word was found, and the phrase is still incomplete.
+    [InlineData(1, 3, "Распознали часть. Осталось: 3.")] // Words in the middle of a long place.
+    [InlineData(2, 1, "Распознали ещё 1 место. Осталось: 1.")]
+    public void APartOfAPlaceIsNotNothing(int before, int now, string words) => Assert.Equal(words, TextPlan.Heard(before, now, more: true));
+
+    [Theory]
+    [InlineData("", true)]
+    [InlineData(""","file":{"state":"done","stage":"done","processed_s":1,"duration_s":1,"error":null}""", false)]
+    public async Task WhatWasMissedInsideAPhraseIsHeardAgainInACall(string file, bool offered)
+    {
+        var core = new MinutesTests.Core();
+        var client = new CallClient(core);
+        core.Say("""{"type":"session_started","session":{"id":"a","folder":null,"elapsed_s":5,"lag_s":0,"queue":0,"speakers_state":"off","speakers":[],"can_undo":false,"drafts":{"mic":"","system":""},"stages":[],"utterances":[],"minutes":null,"minutes_items":[],"phase":"done","past":true"""
+            + file + "}}");
+        core.End();
+        await client.RunAsync();
+        Assert.Null(client.Broken);
+        Assert.Equal(offered, TextPlan.Retries(client, TextPlan.Gaps([Row(1, 10, 14, "слова", incomplete: true)])));
+        Assert.True(TextPlan.Retries(client, TextPlan.Gaps([Row(1, 10, 14, "")])));
+        Assert.False(TextPlan.Retries(client, []));
+    }
+
+    [Theory]
     [InlineData("Лекция: карта?", "Лекция  карта.txt")]
     [InlineData("  ...", "Запись.txt")]
     public void NameOfTheFileIsAcceptedByWindows(string title, string name) => Assert.Equal(name, TextPlan.FileName(title));
