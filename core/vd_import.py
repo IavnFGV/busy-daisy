@@ -1,8 +1,9 @@
 """One-time move of Video Descriptor records into our own format. The VD folder is only read, never changed."""
 
-from contextlib import ExitStack, contextmanager, nullcontext, suppress
+from contextlib import ExitStack, closing, contextmanager, nullcontext, suppress
 import ctypes
 from datetime import datetime
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -14,11 +15,12 @@ from uuid import uuid4
 
 from archive import Busy, NAME
 from file_audio import AWAY, MediaError, identify, local_attributes
-from file_transcription import DATABASE, store
+from corrections import shown_text
+from file_transcription import DATABASE
 from projects import ProjectError, Projects
-from recording_info import INFO, write_info
+from recording_info import INFO
 from segment import RATE
-from session import recording_lock, write_transcript
+from session import recording_lock
 import vd_library
 from words import say
 
@@ -28,10 +30,6 @@ MARK = 'vd-record.json'  # In each moved recording: the ledger can be rebuilt fr
 LOCK, LOCK_FILE = '.vd-import', '.transcript.lock'
 NEW = re.compile(r'new-[0-9a-f]{32}')  # In the folder of the lock: a recording that is not whole yet. Never in the list.
 NOTES, ARTICLE = 'vd-notes.md', 'vd-article.md'
-# All that a recording in the making can hold. Anything else there is not ours.
-PARTS = frozenset((MARK, DATABASE, DATABASE + '-journal', 'session.json', 'session.txt', INFO, INFO + '.part', NOTES, ARTICLE))
-TEXTS = re.compile(r'\.transcript-[0-9a-f]{32}')  # write_transcript makes the texts here first.
-TEXT_PARTS = frozenset(('session.json', 'session.txt', 'previous.json'))
 ELSEWHERE = 0x20000000  # The bit of every reparse tag that leads to another place: a link or a junction, but not OneDrive.
 
 
@@ -90,9 +88,13 @@ def read_ledger(root):
 
 def write_ledger(root, ledger):
     root.mkdir(parents=True, exist_ok=True)
-    part = root / (LEDGER + '.part')
-    part.write_text(json.dumps(ledger, ensure_ascii=False, indent=1), encoding='utf-8')
-    part.replace(root / LEDGER)
+    part = root / f'.{LEDGER}-{uuid4().hex}'  # A name that nobody has taken: nothing of others is written over.
+    write_new(part, as_text(json.dumps(ledger, ensure_ascii=False, indent=1)))
+    try:
+        part.replace(root / LEDGER)
+    except OSError:
+        part.unlink()
+        raise
 
 
 def source_of(path):
@@ -166,15 +168,66 @@ def kernel():
     return kernel
 
 
+def opened(path, access, share, how, flags=0):
+    """A handle of Windows. A link itself is opened, not its target."""
+    handle = kernel().CreateFileW(str(path), access, share, None, how, 0x00200000 | flags, None)
+    if handle == ctypes.c_void_p(-1).value:
+        raise ctypes.WinError(ctypes.get_last_error())
+    return handle
+
+
+class File:
+    """An open file that nobody else can change, replace or delete meanwhile (Windows). `new`: it must not exist yet."""
+
+    def __init__(self, path, new=False):
+        self.path = path
+        if os.name == 'nt':
+            import msvcrt
+            handle = opened(path, 0x80010000 | (0x40000000 if new else 0), 1, 1 if new else 3)  # Read and delete; write.
+            self.stream = os.fdopen(msvcrt.open_osfhandle(handle, os.O_BINARY), 'w+b' if new else 'rb')
+        else:
+            self.stream = open(path, 'x+b' if new else 'rb')
+        if not new and not plain(os.lstat(path), stat.S_ISREG):
+            self.close()
+            raise ValueError(str(path))
+
+    def delete(self):
+        """This very file, whatever stands under its name. Another name of it, a hard link, stays."""
+        if os.name != 'nt':
+            os.unlink(self.path)
+        else:
+            import msvcrt
+            Folder(self.path, msvcrt.get_osfhandle(self.stream.fileno())).delete()
+        self.close()
+
+    def close(self):
+        self.stream.close()
+
+
+def write_new(path, data):
+    """Never into something that is there already. Whole or not at all."""
+    with closing(File(path, new=True)) as file:
+        try:
+            file.stream.write(data)
+            file.stream.flush()
+            os.fsync(file.stream.fileno())
+        except BaseException:
+            with suppress(OSError):
+                file.delete()
+            raise
+
+
+def as_text(text):
+    return text.replace('\n', os.linesep).encode('utf-8')
+
+
 @contextmanager
 def held(path, moving=False):
     """Opens an ordinary folder, never a link or a junction. `moving`: it will be renamed or deleted itself."""
     handle = None
     if os.name == 'nt':
-        # List and read attributes; shared for reading and writing, but not for deleting. The link itself is opened, not its target.
-        handle = kernel().CreateFileW(str(path), 0x81 | (0x10000 if moving else 0), 3, None, 3, 0x02200000, None)
-        if handle == ctypes.c_void_p(-1).value:
-            raise ctypes.WinError(ctypes.get_last_error())
+        # List and read attributes; shared for reading and writing, but not for deleting.
+        handle = opened(path, 0x81 | (0x10000 if moving else 0), 3, 3, 0x02000000)
     folder = Folder(path, handle)
     try:
         if not plain(os.lstat(path), stat.S_ISDIR):
@@ -239,47 +292,49 @@ def remove_unfinished(place):
 
 
 def remove(path):
-    """A recording in the making, if it is proved to be ours and holds nothing else. Any doubt keeps all of it."""
-    with suppress(OSError, ValueError, KeyError, TypeError, MediaError), ExitStack() as stack:
+    """A recording in the making, if it is proved that every byte of it is ours. Any doubt keeps all of it."""
+    with suppress(OSError, ValueError, KeyError, TypeError, AttributeError, MediaError), ExitStack() as stack:
         folder = stack.enter_context(held(path, moving=True))
-        if not ours(folder):
+        local_attributes(path / MARK)  # Never downloads it.
+        mark = stack.enter_context(closing(File(path / MARK)))
+        written = mark.stream.read()
+        plan = json.loads(written)
+        # The name of the folder can be anybody's. The mark knows its own folder: a copy, a renamed or a replaced one does not fit.
+        if marking(plan['id'], folder, plan['files']) != written:
             return
-        files, inner = contents(path, PARTS, TEXTS)
-        texts = [stack.enter_context(held(place, moving=True)) for place in inner]
-        doomed = [file for place in inner for file in contents(place, TEXT_PARTS)[0]]
-        doomed += [file for file in files if file.name != MARK]
-        for file in doomed:  # Nothing has been deleted before all of it was looked at.
-            file.unlink()
-        for place in texts:
-            place.delete()
-            place.close()
-        (path / MARK).unlink()  # The proof goes last: what a failure leaves is still known as ours.
+        files = [stack.enter_context(closing(file)) for file in checked(folder, plan['files'])]
+        for file in files:  # Nothing has been deleted before all of it was looked at.
+            file.delete()
+        mark.delete()  # The proof goes last: what a failure leaves is still known as ours.
         folder.delete()
 
 
-def ours(folder):
-    """The name can be anybody's. The mark inside knows its own folder: a copy, a renamed or a replaced one does not fit."""
-    path = folder.path / MARK
-    if not plain(os.lstat(path), stat.S_ISREG):
-        return False
-    local_attributes(path)  # Never downloads it.
-    mark = json.loads(path.read_text(encoding='utf-8'))
-    return mark['stage'] == folder.path.name and mark['folder'] == folder.identity()
+def marking(key, folder, files):
+    """What the mark says: which folder it is in and what will be written there."""
+    return as_text(json.dumps(dict(id=key, stage=folder.path.name, folder=folder.identity(), files=files), ensure_ascii=False))
 
 
-def contents(path, known, folders=None):
-    """Paths of files and of folders. Raises when there is anything unknown."""
-    files, inner = [], []
-    with os.scandir(path) as entries:
-        for entry in entries:
-            info = os.lstat(entry.path)
-            if entry.name in known and plain(info, stat.S_ISREG):
-                files.append(path / entry.name)
-            elif folders and folders.fullmatch(entry.name) and plain(info, stat.S_ISDIR):
-                inner.append(path / entry.name)
-            else:
-                raise ValueError(entry.name)
-    return files, inner
+def digest(data):
+    return hashlib.sha256(data).hexdigest()
+
+
+def checked(folder, files):
+    """Opens the files of the folder besides the mark. Raises when one of them is not what we have written there."""
+    with ExitStack() as stack:
+        result = []
+        for name in os.listdir(folder.path):
+            if name == MARK:
+                continue
+            path = folder.path / name
+            if name not in files:
+                raise ValueError(name)
+            local_attributes(path)
+            file = stack.enter_context(closing(File(path)))
+            if digest(file.stream.read()) != files[name]:
+                raise ValueError(name)
+            result.append(file)
+        stack.pop_all()
+        return result
 
 
 def rows_of(data):
@@ -325,43 +380,71 @@ def overlap(a, b):
 
 def write_record(root, record, data, cancelled=lambda: False):
     """One VD record becomes one recording of ours, made from a file and already recognised. It appears whole or not at all."""
-    rows = rows_of(data)
-    duration = record.get('duration_s')
-    if duration is None:
-        duration = max([0] + [row['end'] or row['start'] for row in rows])
     source, note = source_of(record['source'])
-    folder = root / LOCK / f'new-{uuid4().hex}'
+    files = files_of(record, data, source)
+    folder, own = root / LOCK / f'new-{uuid4().hex}', None
     folder.mkdir()
     try:
         with held(folder) as stage:
             own = stage.identity()
-            # First of all: whatever happens later, the folder can be proved to be ours.
-            (folder / MARK).write_text(json.dumps(dict(id=record['id'], stage=folder.name, folder=own), ensure_ascii=False), encoding='utf-8')
-            fill(folder, source, duration, rows, record, data)
+            # First of all: whatever happens later, it can be proved what in the folder is ours.
+            mark = marking(record['id'], stage, {name: digest(content) for name, content in files.items()})
+            write_new(folder / MARK, mark)
+            for name, content in files.items():
+                write_new(folder / name, content)
         if cancelled():
             raise Stopped
         with held(folder, moving=True) as stage:
-            if stage.identity() != own:
-                raise OSError('replaced')
+            verify(stage, mark)
             return put(stage, root, record.get('created')), note
     except BaseException:
         remove(folder)
+        with suppress(OSError), held(folder, moving=True) as stage:
+            if stage.identity() == own:
+                stage.delete()  # Without a mark it is still there. Works only when it is empty.
         raise
 
 
-def fill(folder, source, duration, rows, record, data):
-    with store(folder, create=True) as db, db:
-        db.execute('CREATE TABLE state (data TEXT NOT NULL)')
-        db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
-        db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
-            source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
-            segment=None, pending=[], error=None), ensure_ascii=False),))
-    write_transcript(folder, rows)
-    write_info(folder, dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False,
-                            length_s=duration))
-    for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])):
-        if text is not None:
-            (folder / name).write_text(text, encoding='utf-8')
+def verify(stage, mark):
+    """Nothing of others goes into the list with the recording."""
+    plan = json.loads(mark)
+    with closing(File(stage.path / MARK)) as file:
+        if file.stream.read() != mark or marking(plan['id'], stage, plan['files']) != mark:
+            raise OSError('replaced')
+    files = checked(stage, plan['files'])
+    for file in files:
+        file.close()
+    if len(files) != len(plan['files']):
+        raise OSError('lost')
+
+
+def files_of(record, data, source):
+    """All of the recording, made in memory: {name: bytes}."""
+    rows = rows_of(data)
+    duration = record.get('duration_s')
+    if duration is None:
+        duration = max([0] + [row['end'] or row['start'] for row in rows])
+    with closing(sqlite3.connect(':memory:')) as db:
+        with db:
+            db.execute('CREATE TABLE state (data TEXT NOT NULL)')
+            db.execute('CREATE TABLE transcript (id INTEGER PRIMARY KEY, data TEXT NOT NULL)')
+            db.execute('INSERT INTO state VALUES (?)', (json.dumps(dict(
+                source=source, stage='done', position=0, done=round(duration * RATE), total=duration,
+                segment=None, pending=[], error=None), ensure_ascii=False),))
+        database = db.serialize()
+    info = dict(title=record['title'], kind=record.get('kind') or 'audio', marked=False, length_s=duration)
+    return {DATABASE: database, **transcript(rows), INFO: as_text(json.dumps(info, ensure_ascii=False)),
+            **{name: as_text(text) for name, text in ((NOTES, data['notes']), (ARTICLE, data['article'])) if text is not None}}
+
+
+def transcript(rows):
+    """The same as `session.write_transcript` writes, but that one replaces what it finds in the folder."""
+    return {
+        'session.json': as_text(json.dumps({'sample_rate': RATE, 'utterances': rows}, ensure_ascii=False, indent=2)),
+        'session.txt': as_text(''.join(
+            f"[{r['start']:08.2f}] {r['speaker']}{' (наложение)' if r['overlap'] else ''}: {shown_text(r) or 'не распознано'}\n"
+            for r in rows)),
+    }
 
 
 def run(workspace, root, on_moved=None, on_progress=None, cancelled=lambda: False, turn=nullcontext()):
@@ -420,7 +503,7 @@ def moving(workspace, root, on_moved, on_progress, cancelled, turn):
             folder, note = write_record(root, record, data, cancelled)
         except Stopped:
             break
-        except (OSError, sqlite3.Error, ValueError, TypeError) as error:
+        except (OSError, sqlite3.Error, MediaError, ValueError, TypeError) as error:
             report['failed'].append(dict(title=name, reason=say('core.vd.not-saved', error=type(error).__name__)))
             continue
         ledger['records'][key] = folder.name

@@ -125,7 +125,14 @@ class VdImportTests(unittest.TestCase):
             match(dict(path='C:\\a.mp4', size=4, mtime_ns=7), found)
 
     def test_failed_write_leaves_no_half_record(self):
-        with patch('vd_import.write_transcript', side_effect=OSError('disk')):
+        real = vd_import.write_new
+
+        def fail(path, data):
+            if path.name == 'session.json':
+                raise OSError('disk')
+            real(path, data)
+
+        with patch('vd_import.write_new', fail):
             report = vd_import.run(self.vd, self.recordings)
         self.assertEqual(report['moved'], 0)
         self.assertEqual(list_calls(self.recordings), [])

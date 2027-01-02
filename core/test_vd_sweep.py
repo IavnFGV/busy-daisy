@@ -11,7 +11,9 @@ from uuid import uuid4
 from archive import list_calls
 from demo import invent_vd
 from test_session import workspace_temp
+from session import write_transcript
 import vd_import
+import vd_library
 
 FOREIGN = 'new-' + 'a' * 32
 
@@ -47,7 +49,14 @@ class SweepTests(unittest.TestCase):
     def killed(self):
         """What a killed import leaves."""
         before = set(self.place.iterdir()) if self.place.is_dir() else set()
-        with patch('vd_import.write_info', side_effect=Killed), patch('vd_import.remove'), self.assertRaises(Killed):
+        real = vd_import.write_new
+
+        def killed(path, data):
+            if path.name == vd_import.INFO:
+                raise Killed
+            real(path, data)
+
+        with patch('vd_import.write_new', killed), patch('vd_import.remove'), self.assertRaises(Killed):
             vd_import.run(self.vd, self.recordings)
         return next(path for path in self.place.iterdir() if path not in before and path.is_dir())
 
@@ -162,28 +171,106 @@ class SweepTests(unittest.TestCase):
 
     @unittest.skipUnless(os.name == 'nt', 'Windows keeps an open folder in its place')
     def test_place_and_stage_cannot_be_replaced_during_the_work(self):
-        real, tried = vd_import.write_transcript, []
+        real, tried = vd_import.write_new, []
 
-        def replace(folder, rows):
-            for path in (folder, folder.parent):
+        def replace(file, data):
+            for path in (file.parent, file.parent.parent) if file.name == 'session.json' else ():
                 try:
                     path.rename(self.root / f'taken-{len(tried)}')
                 except OSError:
                     tried.append(path)
-            real(folder, rows)
+            real(file, data)
 
-        with patch('vd_import.write_transcript', replace):
+        with patch('vd_import.write_new', replace):
             self.assertEqual(vd_import.run(self.vd, self.recordings)['moved'], 2)
         self.assertEqual(len(tried), 4)
 
     def test_failed_record_keeps_what_someone_has_put_there(self):
-        def fail(folder, _rows):
-            (folder / 'mine.txt').write_text('чужое', encoding='utf-8')
-            raise OSError('disk')
+        real = vd_import.write_new
+        for name in ('mine.txt', vd_import.ARTICLE):
+            with self.subTest(name):
+                def fail(path, data):
+                    if path.name == 'session.txt':
+                        (path.parent / name).write_text('чужое', encoding='utf-8')
+                        raise OSError('disk')
+                    real(path, data)
 
-        with patch('vd_import.write_transcript', fail):
-            self.assertEqual(vd_import.run(self.vd, self.recordings)['moved'], 0)
-        self.assertEqual([path.read_text(encoding='utf-8') for path in self.place.rglob('mine.txt')], ['чужое', 'чужое'])
+                recordings = self.root / f'recordings-{uuid4().hex}'
+                with patch('vd_import.write_new', fail):
+                    self.assertEqual(vd_import.run(self.vd, recordings)['moved'], 0)
+                kept = list((recordings / vd_import.LOCK).rglob(name))
+                self.assertEqual([path.read_text(encoding='utf-8') for path in kept], ['чужое', 'чужое'])
+                self.assertTrue(all((path.parent / 'session.json').is_file() for path in kept))  # All of it, not only the strange.
+
+    def test_full_disk_leaves_nothing(self):
+        for failed in (1, 3, 5):  # Also in the middle of a file.
+            with self.subTest(failed):
+                real, times = os.fsync, []
+
+                def full(number):
+                    times.append(number)
+                    if len(times) == failed:
+                        raise OSError('disk')
+                    real(number)
+
+                recordings = self.root / f'recordings-{failed}'
+                with patch('vd_import.os.fsync', full):
+                    self.assertEqual(vd_import.run(self.vd, recordings)['moved'], 1)
+                left = [path for path in (recordings / vd_import.LOCK).iterdir() if path.is_dir()]
+                self.assertEqual(left, [])
+
+    def test_transcript_is_the_same_as_of_a_call(self):
+        rows = vd_import.rows_of(vd_library.read_record(self.vd, vd_library.list_records(self.vd)[0]['id']))
+        self.assertTrue(rows)
+        write_transcript(self.root, rows)
+        for name, data in vd_import.transcript(rows).items():
+            self.assertEqual(data, (self.root / name).read_bytes())
+
+    def test_names_already_taken_are_never_written_through(self):
+        """A hard link, put into the new folder before our first file, leads to somebody's file outside."""
+        identity = vd_import.Folder.identity
+        names = (vd_import.MARK, vd_import.NOTES, vd_import.ARTICLE, vd_import.INFO, vd_import.INFO + '.part',
+                 vd_import.DATABASE, 'session.json', 'session.txt')
+        for name in names:
+            with self.subTest(name):
+                outside = self.root / f'outside-{uuid4().hex}'
+                outside.write_text('чужое', encoding='utf-8')
+                linked, recordings = [], self.root / f'recordings-{uuid4().hex}'
+
+                def taken(folder):
+                    if folder.path not in linked and not (folder.path / vd_import.MARK).exists():
+                        linked.append(folder.path)
+                        os.link(outside, folder.path / name)
+                    return identity(folder)
+
+                with patch.object(vd_import.Folder, 'identity', taken):
+                    report = vd_import.run(self.vd, recordings)
+                self.assertEqual(outside.read_text(encoding='utf-8'), 'чужое')
+                self.assertEqual((report['moved'], len(linked)), (0, 2))
+                for stage in linked:
+                    self.assertTrue((stage / name).samefile(outside))
+                self.assertEqual(list_calls(recordings), [])
+
+    def test_ledger_is_not_written_through_a_name_already_taken(self):
+        outside = self.root / 'outside'
+        outside.write_text('чужое', encoding='utf-8')
+        for name in (vd_import.LEDGER, vd_import.LEDGER + '.part'):
+            os.link(outside, self.recordings / name)
+        self.assertEqual(vd_import.run(self.vd, self.recordings)['moved'], 2)
+        self.assertEqual(outside.read_text(encoding='utf-8'), 'чужое')
+        self.assertEqual(vd_import.run(self.vd, self.recordings)['before'], 2)
+
+    def test_known_name_with_strange_words_keeps_everything(self):
+        for name in (vd_import.ARTICLE, vd_import.NOTES, vd_import.INFO, 'session.txt', 'session.json', vd_import.DATABASE):
+            with self.subTest(name):
+                stage = self.killed()
+                with (stage / name).open('ab') as file:  # A new file, or words added to ours.
+                    file.write('чужое'.encode())
+                before = self.files(stage)
+                vd_import.sweep(self.recordings)
+                self.assertTrue(stage.is_dir())
+                self.assertEqual(self.files(stage), before)
+                stage.rename(self.root / f'done-{uuid4().hex}')
 
     def test_nothing_is_written_by_a_start_without_an_import(self):
         vd_import.sweep(self.recordings)

@@ -13,6 +13,7 @@ from archive import list_calls
 import channel
 from demo import DEVICES, DemoConnections, DemoSession, demo_microphone, invent_vd
 import file_audio
+import file_jobs
 from keys import Keys
 from service import CallService, CommandError
 from settings import Recordings
@@ -243,6 +244,74 @@ class ChannelTests(unittest.TestCase):
         self.assertFalse(self.service.session.worker.is_alive())
         self.assertTrue((folder / 'session.json').is_file())
 
+    def test_headset_that_hangs_does_not_hold_the_stop(self):
+        choose, chosen = self.service.microphone.choose, []
+
+        def hangs(device, *emit):
+            if device is not None:
+                self.entered.set()
+                self.release.wait(60)
+            chosen.append(device and device['name'])
+            return choose(device, *emit)
+
+        self.service.microphone.choose = hangs
+        wire = self.serve()
+        started = wire.send('start', mic='1')
+        self.assertTrue(self.entered.wait(10))
+        muted, stopped = wire.send('mute_mic', muted=True), wire.send('stop')
+        reply = wire.reply(stopped)
+        self.assertIsNotNone(reply, 'stop waited for the headset')
+        self.assertTrue(reply['changed'])
+        self.assertTrue(self.mirror.wait(lambda m: self.phase() == 'done', 10), 'the call was not saved')
+        self.assertTrue((self.service.session.folder / 'session.json').is_file())
+        self.assertNotIn(started, self.mirror.replies)
+        self.release.set()
+        self.assertIsNotNone(wire.reply(started, 10))
+        self.assertIsNotNone(wire.reply(muted, 10))
+        self.assertTrue(wire.ask('dismiss_recovered')['ok'])
+        self.assertIsNone(chosen[-1])  # Whatever was late, the microphone of the ended call is let go.
+        self.assertEqual(self.service.microphone.current, [])
+        self.assertIsNone(self.mirror.state['microphone']['muted'])
+        self.assertEqual(self.phase(), 'done')
+        self.assertTrue(wire.ask('start', mic='1')['ok'])  # The next call has its microphone.
+        self.assertTrue(wire.ask('mute_mic', muted=True)['ok'])
+
+    def test_switch_that_hangs_does_not_hold_the_stop_or_the_end(self):
+        for end in (False, True):
+            with self.subTest(end=end):
+                self.release.clear(), self.entered.clear()
+                service, mirror = self.another()
+                wire = Wire(service, mirror)
+                try:
+                    self.assertTrue(wire.ask('start', mic='1')['ok'])
+                    mute, switched = service.microphone.mute, threading.Event()
+
+                    def hangs(*args):
+                        self.entered.set()
+                        self.release.wait(60)
+                        try:
+                            return mute(*args)
+                        finally:
+                            switched.set()
+
+                    service.microphone.mute = hangs
+                    wire.send('mute_mic', muted=True)
+                    self.assertTrue(self.entered.wait(10))
+                    if end:
+                        with patch('service.RELEASE_S', 1):
+                            self.assertTrue(wire.close(10), 'the end waited for the switch')
+                        self.assertFalse(service.session.worker.is_alive())
+                    else:
+                        stopped = wire.reply(wire.send('stop'))
+                        self.assertIsNotNone(stopped, 'stop waited for the switch')
+                        self.assertTrue(stopped['changed'])
+                        self.assertTrue(mirror.wait(lambda m: m.state['session']['phase'] == 'done', 10))
+                finally:
+                    self.release.set()
+                    self.assertTrue(switched.wait(10))  # It writes into the folder of the test.
+                    if not end:
+                        self.assertTrue(wire.close())
+
     def test_start_waiting_at_the_end_never_records(self):
         calls, real = [], self.service.open_session
         self.service.open_session = lambda devices: calls.append(devices) or real(devices)
@@ -315,6 +384,41 @@ class ChannelTests(unittest.TestCase):
                 with storage.change() as data:
                     data.clear()
                     storage.create(data, calls, 'Курс')
+
+    def test_slow_state_of_a_file_does_not_hold_the_stop(self):
+        """Every reading of the database in turn, not only the first."""
+        vd_import.run(self.vd, self.recordings)
+        call = next(call['id'] for call in list_calls(self.recordings) if call['file']['source']['error'] is None)
+        real = file_jobs.imported
+        for action in ('find_text', 'find_speakers', 'recognize_again'):
+            for slow_one in (1, 2):
+                with self.subTest(action, reading=slow_one):
+                    self.release.clear(), self.entered.clear()
+                    service, mirror = self.another()
+                    wire, times = Wire(service, mirror), []
+                    try:
+                        self.assertTrue(wire.ask('start', mic='1')['ok'])
+
+                        def slow(folder):
+                            times.append(folder)
+                            if len(times) == slow_one:
+                                self.entered.set()
+                                self.release.wait(60)
+                            return real(folder)
+
+                        with patch('file_jobs.imported', slow):
+                            number = wire.send(action, call=call)
+                            self.assertTrue(self.entered.wait(10))
+                            stopped = wire.reply(wire.send('stop'))
+                            self.assertIsNotNone(stopped, 'stop waited for the database of the file')
+                            self.assertTrue(stopped['changed'])
+                            # Nobody else takes the recording meanwhile.
+                            self.assertTrue(service.file_jobs.busy(self.recordings / call))
+                            self.release.set()
+                            self.assertTrue(wire.reply(number, 10)['ok'])
+                    finally:
+                        self.release.set()
+                        self.assertTrue(wire.close())
 
     def test_slow_source_of_a_file_does_not_hold_the_stop(self):
         vd_import.run(self.vd, self.recordings)
@@ -447,17 +551,18 @@ class ImportTests(ChannelTests):
 
     def setUp(self):
         super().setUp()
-        real, times = vd_import.write_transcript, []
+        real, times = vd_import.write_new, []
 
-        def held(folder, rows):
-            times.append(folder)
-            if len(times) == self.hold_at:
-                self.entered.set()
-                self.release.wait(60)
-            real(folder, rows)
+        def held(path, data):
+            if path.name == 'session.json':
+                times.append(path)
+                if len(times) == self.hold_at:
+                    self.entered.set()
+                    self.release.wait(60)
+            real(path, data)
 
         self.hold_at = 2
-        self.enterContext(patch('vd_import.write_transcript', held))
+        self.enterContext(patch('vd_import.write_new', held))
 
     def test_call_goes_on_and_ends_during_the_import(self):
         wire = self.record()

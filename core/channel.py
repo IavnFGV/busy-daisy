@@ -15,6 +15,7 @@ from words import say
 # What a person must get at once: the recording ends, the microphone is off. None of these works with the saved recordings.
 # All commands of the microphone are here, so that they keep their order among themselves.
 AT_ONCE = frozenset(('stop', 'mute_mic', 'sync_mic', 'skip_mic_check', 'start_mic_check', 'answer_mic_check', 'cancel_mic_check'))
+STOP_S = 1  # A stop lets the microphone be switched first, as it was asked, but no longer than that.
 CLOSING_S = 5  # For everything that came before the end of the channel, a start that hangs included.
 # What a person has written or chosen is still saved after the end. Nothing else begins then: no deletion, no import, no request.
 KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers', 'assign_speaker', 'undo_speaker', 'mark_file_me',
@@ -48,56 +49,77 @@ class Output:
         self.worker.join(5)  # A reader that has stopped reading must not keep us.
 
 
+class Item:
+    def __init__(self, name, request):
+        self.name, self.request = name, request
+        self.lane = 'stop' if name == 'stop' else 'microphone' if name in AT_ONCE else 'rest'
+        self.since = None  # A stop: when it was first seen that there is something to end.
+
+
 class Commands:
-    """Runs commands one by one in their order, in a thread of its own. Those of AT_ONCE do not wait for the others."""
+    """Three lanes, each with a thread of its own: the stop, the microphone, all the rest. In a lane the order is kept.
+
+    A start and what is asked about its call keep their order, too. But nothing holds a stop once the recording goes on.
+    """
 
     def __init__(self, run, recording, refuse):
         """`recording()`: a call is going on. `refuse(request)` answers a start that comes while there is one already."""
         self.run, self.recording, self.refuse = run, recording, refuse
         self.changed = threading.Condition()
-        self.waiting = deque()
-        self.current = None  # (name, request), the same as in `waiting`.
+        self.items = []  # In the order they came: those that wait and those at work.
+        self.working = {}  # Lane: its item.
         self.closed = False
-        threading.Thread(target=self.work, name='commands', daemon=True).start()
+        for lane in ('stop', 'microphone', 'rest'):
+            threading.Thread(target=self.work, args=(lane,), name=f'commands, {lane}', daemon=True).start()
 
     def take(self, request):
         name = request.get('command') if isinstance(request, dict) else None
-        name = name if isinstance(name, str) else None
-        if name == 'start' and self.second():
-            # Left in the queue it would hold the stop behind it, or begin a new recording after that stop.
+        item = Item(name if isinstance(name, str) else None, request)
+        if item.name == 'start' and self.second():
+            # Left in the queue it would begin a new recording after the stop that follows it.
             return self.refuse(request)
         with self.changed:
-            # A stop must not overtake its start, and the microphone must not be switched on before it is switched off.
-            # So it goes right behind them, before anything slow that stands there.
-            ahead = [place for place, (other, _) in enumerate(self.waiting, 1) if self.first(other)]
-            direct = name in AT_ONCE and not ahead and not (self.current and self.first(self.current[0]))
-            if not direct:
-                place = (ahead[-1] if ahead else 0) if name in AT_ONCE else len(self.waiting)
-                self.waiting.insert(place, (name, request))
-                self.changed.notify_all()
-        if direct:
-            self.run(request)
+            self.items.append(item)
+            self.changed.notify_all()
 
     def second(self):
         with self.changed:
-            if any(item and item[0] == 'start' for item in (self.current, *self.waiting)):
+            if any(item.name == 'start' for item in self.items):
                 return True
         return self.recording()
 
-    @staticmethod
-    def first(name):
-        return name == 'start' or name in AT_ONCE
+    def next(self, lane):
+        """The first of the lane, or None while it has to wait."""
+        place = next((place for place, item in enumerate(self.items) if item.lane == lane), None)
+        if place is None:
+            return None
+        item = self.items[place]
+        if item.name != 'start' and lane == 'rest':
+            return item
+        # A stop must not overtake its start, and the microphone must not be switched on before it is switched off.
+        if not any(other.name == 'start' or other.lane != 'rest' for other in self.items[:place]):
+            return item
+        if lane == 'stop' and self.recording():  # The start or the microphone may hang: the call ends without them.
+            item.since = item.since or time.monotonic()
+            if time.monotonic() - item.since >= STOP_S:
+                return item
+        return None
 
-    def work(self):
+    def work(self, lane):
         while True:
             with self.changed:
-                self.current = None
+                while (item := self.next(lane)) is None:
+                    waiting = any(other.lane == lane for other in self.items)
+                    if self.closed and not waiting:
+                        return
+                    self.changed.wait(.05 if waiting and lane == 'stop' else None)  # Nobody tells us that the call has begun.
+                self.working[lane] = item
+            self.run(item.request)
+            with self.changed:
+                del self.working[lane]
+                if item in self.items:
+                    self.items.remove(item)
                 self.changed.notify_all()
-                self.changed.wait_for(lambda: self.waiting or self.closed)
-                if not self.waiting:
-                    return
-                self.current = self.waiting.popleft()
-            self.run(self.current[1])
 
     def finish(self, stop_work):
         """The end of the channel. A start that is at work or next has been accepted: its call is opened, then `stop_work`
@@ -106,25 +128,19 @@ class Commands:
         end = time.monotonic() + CLOSING_S
         with self.changed:
             self.closed = True
-            accepted = self.current or (self.waiting[0] if self.waiting else None)
-            if accepted and accepted[0] == 'start':
-                # The stop and the microphone that came after it still belong to it.
-                tail = [item for item in self.waiting if item is not accepted]
-                self.waiting = deque(([] if self.current else [accepted]) + self.saved(tail))
-                self.changed.notify_all()
-                while (accepted is self.current or accepted in self.waiting) and not self.recording() and time.monotonic() < end:
-                    self.changed.wait(.05)  # Nobody tells us here that the call has begun.
-            else:
-                self.waiting = deque(self.saved(self.waiting))
-                self.changed.notify_all()
+            accepted = self.working.get('rest') or next((item for item in self.items if item.lane == 'rest'), None)
+            accepted = accepted if accepted and accepted.name == 'start' else None
+            # The stop and the microphone that came after it still belong to it.
+            self.items = [item for item in self.items if item is accepted or item in self.working.values()
+                          or item.name in KEPT or item.name in AT_ONCE]
+            self.changed.notify_all()
+            while accepted in self.items and not self.recording() and time.monotonic() < end:
+                self.changed.wait(.05)
         stop_work()
         with self.changed:
-            self.changed.wait_for(lambda: not self.waiting and self.current is None, max(0, end - time.monotonic()))
-            self.waiting.clear()
-
-    @staticmethod
-    def saved(items):
-        return [item for item in items if item[0] in KEPT or item[0] in AT_ONCE]
+            self.changed.wait_for(lambda: not self.items, max(0, end - time.monotonic()))
+            self.items = list(self.working.values())
+            self.changed.notify_all()
 
 
 def outcome(get):

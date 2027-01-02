@@ -48,6 +48,7 @@ BUSY = ('loading', 'live', 'saving', 'save_failed')
 METER_S = 0.1
 MIC_LOG_LIMIT, CHECK_LOG_LIMIT = 40, 10
 DAY, RETRY_TIDY = 24 * 3600, 600
+LET_GO_S = 1  # For the microphone of an ended call, when it is being switched just now.
 RELEASE_S = 5  # For the microphone to be switched on again at the end.
 FIX_MAX = 5000  # Letters in one corrected phrase.
 
@@ -133,6 +134,7 @@ class CallService:
         self.mic_events = Queue(MIC_LOG_LIMIT)
         self.mic_logged = self.checks_logged = 0
         self.mic_check = MicCheck(self.microphone_log)
+        self.mic_wanted = self.mic_used = None  # (device, events) of the call. `used` changes under `switching`.
         self.switching = threading.Lock()
         self.publish = publish
         self.work = Work(self.send)
@@ -287,32 +289,44 @@ class CallService:
             self.update(session, speakers=[dict(id=i, name=name, count=count) for i, (name, count) in people.items()],
                         can_undo=can_undo)
 
-    def look_at_microphone(self, choose=False, device=None):
+    def look_at_microphone(self, choose=False, wait=0):
+        """Only the start of a call takes its microphone, `choose`. It may hang, so nobody else does that, but everyone lets it go."""
         if self.microphone is None:
             return
         # Read and publish together, or an older reading could be published last.
-        if not self.switching.acquire(blocking=choose):
-            return
-        try:
-            if choose:
-                events = self.mic_events
-
-                def emit(event, details):
-                    with suppress(Full):
-                        events.put_nowait((event, details))
-
+        while self.switching.acquire(timeout=wait):
+            try:
                 with self.lock:
-                    self.mic_check.cancel('ended')
-                    self.mic_check = MicCheck(self.microphone_log)
-                self.microphone.choose(device, emit)
-            state = self.microphone.state()
-            monitor = self.microphone.monitor
-            with self.lock:
-                self.read_mic_events()
-                self.mic_check.look(state['muted'], time.perf_counter(), monitor is not None and monitor.pressing)
-                self.publish_microphone(state['left_off'])
-        finally:
-            self.switching.release()
+                    wanted = self.mic_wanted
+                    if wanted is not self.mic_used and (choose or wanted is None):
+                        self.mic_used = wanted
+                        self.mic_check.cancel('ended')
+                        self.mic_check = MicCheck(self.microphone_log)
+                    else:
+                        wanted = False
+                if wanted is not False:
+                    self.microphone.choose(*self.listened(wanted))
+                state = self.microphone.state()
+                monitor = self.microphone.monitor
+                with self.lock:
+                    self.read_mic_events()
+                    self.mic_check.look(state['muted'], time.perf_counter(), monitor is not None and monitor.pressing)
+                    self.publish_microphone(state['left_off'])
+            finally:
+                self.switching.release()
+            # The call has ended while it was being switched, and its end did not wait.
+            if self.mic_wanted is not None or self.mic_used is None:
+                return
+            choose, wait = False, 0
+
+    @staticmethod
+    def listened(wanted):
+        device, events = wanted or (None, None)
+
+        def emit(event, details):
+            with suppress(Full):
+                events.put_nowait((event, details))
+        return device, emit
 
     def read_mic_events(self):
         with suppress(Empty):
@@ -574,6 +588,7 @@ class CallService:
                 self.keeper = None
             self.hearing = {track: Hearing(track) for track in TRACKS if chosen[track]}
             self.mic_events = Queue(MIC_LOG_LIMIT)
+            self.mic_wanted = chosen['mic'], self.mic_events
             self.mic_logged = self.checks_logged = 0
             self.state['notices'] = []
             self.state['session'] = dict(id=session.folder.name, title=None, kind='call', marked=False, folder=self.local_folder(session), past=False, phase='loading', elapsed_s=0, lag_s=0, queue=0,
@@ -583,14 +598,14 @@ class CallService:
                                          written_bytes=0, memory=None, device=None, minutes=None, minutes_items=[])
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': []})
-        self.look_at_microphone(True, chosen['mic'])
-        with self.lock:
             if model is not None:
                 self.turn_on(session, *model, earlier=True)
             self.pump_thread = threading.Thread(target=self.pump, args=(session,), name='service', daemon=True)
             self.pump_thread.start()
         if self.closing.is_set():
             self.stop()
+        # The last: a headset may not answer, and the call must go on, end and be saved without it.
+        self.look_at_microphone(choose=True, wait=-1)
         return True
 
     def check_closing(self, what='core.session.stopped'):
@@ -2293,7 +2308,9 @@ class CallService:
             for track in TRACKS:
                 self.draft(track, '')
         self.publish_speakers(session)
-        self.look_at_microphone(True)
+        with self.lock:
+            self.mic_wanted = None
+        self.look_at_microphone(wait=LET_GO_S)  # Longer than that: whoever is switching it lets it go afterwards.
         with self.lock:
             if not getattr(session, 'saved', True):
                 if not any(n['code'] == 'save_error' for n in self.state['notices']):
