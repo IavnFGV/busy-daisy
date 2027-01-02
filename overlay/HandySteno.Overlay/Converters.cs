@@ -26,7 +26,8 @@ public sealed class RowName : IValueConverter
     public object Convert(object? value, Type type, object? parameter, CultureInfo culture) => value is FeedRow { Part: var part } row
         ? (row.Unheard ? Speech.Text("feed.phrase-not-recognized-until", part.Label, CallTime.Format(part.Start), CallTime.Format(part.End!.Value))
             : part.Text == "" ? Speech.Text("feed.phrase-not-recognized", part.Label, CallTime.Format(part.Start)) : $"{part.Label}, {CallTime.Format(part.Start)}. {part.Text}") +
-          (part.Incomplete && part.Text != "" ? Speech.Text("feed.part-of-the-phrase") : "") + (part.Overlap ? Speech.Text("feed.overlap") : "")
+          (part.Incomplete && part.Text != "" ? Speech.Text("feed.part-of-the-phrase") : "") + (part.Overlap ? Speech.Text("feed.overlap") : "") +
+          (part.Unchecked ? Speech.Text("feed.unchecked-row") : "")
         : "";
 
     public object ConvertBack(object value, Type type, object parameter, CultureInfo culture) => throw new NotSupportedException();

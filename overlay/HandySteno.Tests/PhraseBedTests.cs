@@ -1,4 +1,6 @@
 using System.Text.Json;
+using System.Threading.Channels;
+using BusyGarden.Support;
 using HandySteno.Client;
 using HandySteno.Overlay;
 using Xunit;
@@ -115,5 +117,30 @@ public sealed class PhraseBedTests
         Assert.True(Row(new Doubt(0, 7, "warning", 0)).Shows(Row(new Doubt(0, 7, "warning", 0))));
         Assert.False(Row(new Doubt(0, 7, "warning", 0)).Shows(Row()));
         Assert.Equal(.5, PhraseBed.Place(new Doubt(0, 7, "warning", 0), "ворнинг"));
+    }
+
+    [Fact]
+    public async Task APhraseWithoutACheckIsToldApartFromACheckedOne()
+    {
+        var core = new Core();
+        var client = new CallClient(core);
+        string Phrase(string state) => $$$"""{"type":"utterance","utterance":{"id":1,"track":"mic","parts":[{"offset":0,"start":0,"end":1,"text":"ворнинг","label":"Я"{{{state}}}}]}}""";
+        core.Lines.Writer.TryWrite("""{"type":"session_started","session":{"id":"c1","phase":"live","utterances":[]}}""");
+        List<FeedRow> seen = [];
+        client.Feed.CollectionChanged += (_, e) => seen.AddRange(e.NewItems?.OfType<FeedRow>() ?? []);
+        foreach (var state in new[] { ",\"checking\":true", ",\"checking\":false,\"unchecked\":true", "" }) core.Lines.Writer.TryWrite(Phrase(state));
+        core.Lines.Writer.Complete();
+        await client.RunAsync();
+        Assert.Null(client.Broken);
+        Assert.Equal([(true, false), (false, true), (false, false)], seen.Select(row => (row.Part.Checking, row.Part.Unchecked)));
+    }
+
+    private sealed class Core : ICoreChannel
+    {
+        public Channel<string> Lines { get; } = Channel.CreateUnbounded<string>();
+        public IAsyncEnumerable<string> ReadAsync() => Lines.Reader.ReadAllAsync();
+        public Task SendAsync(string line) => Task.CompletedTask;
+        public Task<EventError?> FailureAsync() => Task.FromResult<EventError?>(null);
+        public ValueTask DisposeAsync() => default;
     }
 }

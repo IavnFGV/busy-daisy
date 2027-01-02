@@ -255,7 +255,10 @@ class DemoSession(Session):
             self.say(speaker, phrase, track, begin)
             stopped = self.pause(0.15)
             word, other = HEARD.get(index, (None, None))
-            self.compare(len(self.results) - 1, [SimpleNamespace(text=other if said == word else said) for said in words])
+            if self.demo_errors and index >= 3:
+                self.stop_checking()  # The second model has failed: these phrases stay without a check.
+            else:
+                self.compare(len(self.results) - 1, [SimpleNamespace(text=other if said == word else said) for said in words])
             if stopped or self.pause(0.65):
                 break
         while not self.pause(1):
@@ -310,8 +313,9 @@ class DemoSession(Session):
             first = default_speaker(row, track == 'system')
             if track == 'system':
                 self.labels[key] = [first]
-            self.checking.add(key)
-            self.emit_utterance('final', key, [first])
+            if words:
+                self.checking.add(key)
+            self.emit_utterance('final', key, self.marked(key, [first]))
             if track == 'system':
                 self.timeline.extend([Span(round(begin * RATE), round(end * RATE), speaker, 0.8)])
                 self.revise(row)

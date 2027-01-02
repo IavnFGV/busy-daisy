@@ -52,6 +52,7 @@ public partial class FeedView
             if (bed == null) beds[PlaceOf(row)] = new(Animated ? Now : double.NegativeInfinity, row.Part.Text);
             else bed.Text = row.Part.Text;
         }
+        else if (row.Part.Unchecked) beds.Remove(PlaceOf(row)); // Nobody mows here: a mown bed would say that the phrase is checked.
         else if (bed is { RunAt: null })
         {
             // One gardener: he drops the phrase he is late with.

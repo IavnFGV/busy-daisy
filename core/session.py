@@ -40,6 +40,7 @@ MODEL_IDLE_S = 30  # A healthy call is silent for 2.4 s at most, also on a busy 
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent for minutes: 128 s was measured.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
+SECOND_BACKLOG_S = 240  # For both tracks together: the second model may be preparing itself for the NPU for two minutes.
 MARK_EVERY = 30 * RATE  # How often the mark of sound nobody listens to grows.
 SILENT_END_S = 1  # A shorter end of the sound without text is not worth a word.
 
@@ -480,6 +481,7 @@ PART = dict(utterance_id=int, track=('mic', 'system'), start=float, end=float, s
             words=[WORD], delay_s=float, status=str, failed_chunks=int, empty_chunks=int, incomplete=bool,
             speaker=str, speaker_id=int, speaker_confidence=float, speaker_level=str,
             speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=int, fixed=str,
+            unchecked=bool,  # The second model has not heard the phrase.
             unfinished=bool)  # A mark of sound nobody listens to: the call still goes on.
 REQUIRED = {'utterance_id', 'track', 'start', 'end', 'text', 'speaker', 'overlap'}, {'text', 'start', 'end'}  # Of a part, of a word.
 NULLABLE = {'end', 'speaker_id', 'speaker_confidence', 'speaker_level', 'speaker_reason'}
@@ -972,6 +974,7 @@ class Session:
         self.models = models
         self.second = None
         self.checking = set()  # Utterances the second model has not heard yet.
+        self.unchecked = set()  # And the ones it never will.
         self.events = SimpleQueue()
         self.audio = BoundedAudio()
         self.jobs = Jobs()
@@ -1261,14 +1264,18 @@ class Session:
                 else:
                     parts.append(part)
                 previous_edit = (manual, raw)
-        return applied(parts, self.fixes.get(key))
+        return self.marked(key, applied(parts, self.fixes.get(key)))
+
+    def marked(self, key, parts):
+        """Until the check is over, the saved phrase says that there was none: the program may not live to its end."""
+        return [{**part, 'unchecked': True} for part in parts] if key in self.checking or key in self.unchecked else parts
 
     def spoken_parts(self, key):
         """The parts of an utterance nobody divides between speakers, as the model gave them."""
         return [default_speaker(row) for row in self.results if row['utterance_id'] == key]
 
     def shown_parts(self, key):
-        return self.speaker_parts(key) if key in self.labels else applied(self.spoken_parts(key), self.fixes.get(key))
+        return self.speaker_parts(key) if key in self.labels else self.marked(key, applied(self.spoken_parts(key), self.fixes.get(key)))
 
     def speaker_state(self):
         return (self.timeline.names.copy(), self.timeline.aliases.copy(), self.timeline.manual.copy(),
@@ -1512,7 +1519,6 @@ class Session:
         failed = dict.fromkeys(TRACKS, 0)
         empty = dict.fromkeys(TRACKS, 0)
         silent = dict.fromkeys(TRACKS, 0)
-        spoken = {track: [] for track in TRACKS}
         pending = deque()
         while True:
             if pending:
@@ -1599,7 +1605,7 @@ class Session:
                 current, missed, model = self.hear_again(model, calls, piece, current)
                 silent[track] += missed
             if self.second is not None and piece.kind in ('split', 'final'):
-                spoken[track].append(piece)
+                self.second.hold(track, piece)
             recognition_end = time.perf_counter()
             recognized = bool(current)
             if piece.kind == 'draft':
@@ -1663,18 +1669,16 @@ class Session:
                     if track == 'system':
                         self.labels[key] = [initial]
                         initial = {**initial, 'word_offset': 0}
-                    check = self.second is not None and not self.second.failed and spoken[track] and final['words']
-                    if check:
-                        self.checking.add(key)
-                    self.emit_utterance('final', key, [initial])
+                    if self.second is not None and final['words']:
+                        (self.unchecked if self.second.failed else self.checking).add(key)
+                    self.emit_utterance('final', key, self.marked(key, [initial]))
                     if use_diarization:
                         if self.label_ready(final):
                             self.revise(final, measured=True)
                         else:
                             self.pending_labels[key] = final
-                if check:
-                    self.second.put(key, spoken[track])
-                spoken[track] = []
+                if self.second is not None and not self.second.put(key if final['words'] else None, track):
+                    self.miss([key])
                 previous[track] = []
                 preview[track] = []
                 bounds[track] = None
@@ -1712,33 +1716,42 @@ class Session:
         """Another model checks the words of the first one, when there is one and the memory allows it."""
         if settings := second_settings(self.settings):
             self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare,
-                                         self.stop_checking)
+                                         self.miss, self.stop_checking, SECOND_BACKLOG_S * RATE)
             self.events.put(('second_model', True))
+
+    def watch_second(self, waited):
+        if self.second is not None:
+            self.second.watch(waited, MODEL_IDLE_S if self.second.loaded else MODEL_LOAD_S)
 
     def compare(self, key, heard):
         with self.lock:
-            if self.text_finalized:
+            if self.text_finalized or key not in self.checking:
                 return
-            self.checking.discard(key)
+            self.checking.remove(key)
             row = next(row for row in reversed(self.results) if row['utterance_id'] == key)
             touched = key in self.assignments or key in self.pins or key in self.fixes
             if ukrainian([word.text for word in heard]) and not touched:
                 self.replace_words(row, heard)
             else:
                 found = variants([word['text'] for word in row['words']], [word.text for word in heard])
-                if not found:
-                    self.tell('speaker_update', key, self.shown_parts(key))
-                    return
                 for index, other in found.items():  # The parts of the phrase share these words.
                     row['words'][index]['other'] = list(other)
             self.emit_utterance('speaker_update', key, self.shown_parts(key))
 
     def stop_checking(self):
         with self.lock:
-            left, self.checking = self.checking, set()
             self.events.put(('second_model', False))
-            for key in left:
-                self.tell('speaker_update', key, self.shown_parts(key))
+            left = sorted(self.checking)
+        self.miss(left)
+
+    def miss(self, keys):
+        """Nobody will check these phrases. What the first model has written stays."""
+        with self.lock:
+            for key in keys:
+                if key in self.checking:
+                    self.checking.remove(key)
+                    self.unchecked.add(key)
+                    self.emit_utterance('speaker_update', key, self.shown_parts(key))
 
     def replace_words(self, row, heard):
         key = row['utterance_id']
@@ -1898,6 +1911,7 @@ class Session:
                 if time.perf_counter() >= poll_at:
                     self.cpu_percent.append(self.process.cpu_percent())
                     poll_at = time.perf_counter() + 1
+                self.watch_second(0.10)
                 decoder.join(0.10)
         except Exception as error:
             self.failure(say('core.session.threads-stopped'), error)
@@ -1914,6 +1928,7 @@ class Session:
                 quiet, beats = 0, self.diar_progress
                 while diar.is_alive():
                     diar.join(MODEL_POLL_S)
+                    self.watch_second(MODEL_POLL_S)
                     quiet = quiet + MODEL_POLL_S if beats == self.diar_progress else 0
                     beats = self.diar_progress
                     if diar.is_alive() and quiet >= (MODEL_IDLE_S if self.diar_loaded else MODEL_LOAD_S):
@@ -1940,7 +1955,7 @@ class Session:
     def transcript_rows(self):
         rows = [part for row in sorted(self.results, key=lambda r: (r['start'], r['track']))
                 for part in (self.speaker_parts(row['utterance_id']) if row['track'] == 'system'
-                             else applied([default_speaker(row)], self.fixes.get(row['utterance_id'])))]
+                             else self.marked(row['utterance_id'], applied([default_speaker(row)], self.fixes.get(row['utterance_id']))))]
         # Merge the lanes by time while preserving each ASR phrase's word order.
         return merge_lanes(rows)
 
