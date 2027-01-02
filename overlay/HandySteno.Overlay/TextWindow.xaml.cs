@@ -23,6 +23,7 @@ public partial class TextWindow : BusyGardenWindow
     private int? before;
     private string? words; // Before the whole recording was sent to be recognized again.
     private string? note;
+    private string? said; // The words before the unclear places were heard again.
 
     internal TextWindow(CallClient client, Listening listening, Action<Func<Task>> run, Action<FeedRow> show, string title)
     {
@@ -41,18 +42,18 @@ public partial class TextWindow : BusyGardenWindow
         var empty = !client.Feed.Any(row => row.Utterance >= 0);
         var stopped = progress == null && client.File is { State: "paused" or "failed" };
         Glyph.Share = waits ? null : progress;
-        StopButton.ToolTip = client.File is { State: "done" } ? Speech.Text("text.stop-listening-the-text") : Speech.Text("text.stop-transcribing-the-text");
+        var again = TextPlan.Ready(client);
+        StopButton.ToolTip = again ? Speech.Text("text.stop-listening-the-text") : Speech.Text("text.stop-transcribing-the-text");
         StopButton.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
         ShareText.Text = waits ? Speech.Text("common.waits-in-the-queue") : $"{Math.Round((progress ?? 0) * 100)} %";
         ShareText.Visibility = progress != null ? Visibility.Visible : Visibility.Collapsed;
-        var again = client.File is { State: "done" };
         var whole = client.FileJobs.LastOrDefault(job => job.Call == call) is { Stage: "again" };
         if (progress != null && again)
         {
             note = null;
-            if (whole) words ??= TextPlan.Words(client.Feed); else before ??= gaps.Count;
+            if (whole) words ??= TextPlan.Words(client.Feed); else if (before == null) (before, said) = (gaps.Count, TextPlan.Words(client.Feed));
         }
-        AgainButton.Visibility = again && progress == null && !client.Busy && gaps.Any(gap => !gap.Partly) ? Visibility.Visible : Visibility.Collapsed;
+        AgainButton.Visibility = progress == null && !client.Busy && TextPlan.Retries(client, gaps) ? Visibility.Visible : Visibility.Collapsed;
         var free = again && progress == null && !client.Busy;
         WholeButton.Visibility = WholeHint.Visibility = free ? Visibility.Visible : Visibility.Collapsed;
         RestoreButton.Content = TextPlan.Other(client.PreviousText);
@@ -61,7 +62,7 @@ public partial class TextWindow : BusyGardenWindow
         StateText.Text = progress != null && again ? whole ? Speech.Text("text.transcribing-again-the-previous-text") : Speech.Text("text.listening-to-the-unclear-places")
             : note != null ? note
             : words is { } old && result == "done" ? TextPlan.HeardAll(old == TextPlan.Words(client.Feed), gaps.Count)
-            : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count)
+            : before is { } were && result == "done" ? TextPlan.Heard(were, gaps.Count, said != TextPlan.Words(client.Feed))
             : (before != null || words != null) && result == "failed" ? Speech.Text("text.it-did-not-work")
             : progress != null ? waits ? Speech.Text("text.the-result-will-appear-right") : Speech.Text("text.listening-and-writing-down")
             : stopped ? Speech.Text("text.not-transcribed-to-the-end")
@@ -127,16 +128,21 @@ public partial class TextWindow : BusyGardenWindow
         SaveButton.SetCurrentValue(ContentProperty, Speech.Text("text.save-to-a-file"));
     }
 
-    private void Again(object sender, RoutedEventArgs e)
-    {
-        (before, words, note) = (null, null, null);
-        if (call is { } id) run(() => client.FindTextAsync(id));
-    }
+    private void Again(object sender, RoutedEventArgs e) => Ask(client.FindTextAsync);
 
-    private void AgainWhole(object sender, RoutedEventArgs e)
+    private void AgainWhole(object sender, RoutedEventArgs e) => Ask(client.RecognizeAgainAsync);
+
+    /// <summary>A refusal says why right here, beside the button: there may be no sound, or it is only in the cloud.</summary>
+    private void Ask(Func<string, Task<bool>> command)
     {
         (before, words, note) = (null, null, null);
-        if (call is { } id) run(() => client.RecognizeAgainAsync(id));
+        if (call is not { } id) return;
+        run(async () =>
+        {
+            try { await command(id); }
+            catch (CoreException error) { note = error.Message; }
+            if (IsLoaded) Draw();
+        });
     }
 
     private void Restore(object sender, RoutedEventArgs e)

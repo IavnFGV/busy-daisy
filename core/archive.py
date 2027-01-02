@@ -25,6 +25,7 @@ from recording_info import read_info
 from recording_media import read_media
 from session import (JOURNAL, KEPT, LOCK, NAME, RECOVERY, Session, find_call, load_utterances, read_recovery, recording_lock,
                      store_json)
+from text_versions import is_heard
 
 
 HEADER = 44  # Of our own WAV files.
@@ -109,6 +110,8 @@ def unread(folder, info=None, *, owned=False):
         with suppress(OSError), recording_lock(folder) as free:
             if not free:
                 return None  # It is being written now.
+    if not pending and is_heard(folder):
+        return None
     note = read_recovery(folder) if RECOVERY in info and not is_away(info[RECOVERY]) else None
     note = note or dict(journals={}, text_until_s=None, sound_s=None, unknown=True)
     return dict(state='partial' if 'session.json' in info else 'unread',

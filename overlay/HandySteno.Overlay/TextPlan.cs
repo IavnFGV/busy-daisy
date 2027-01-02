@@ -11,6 +11,13 @@ internal static class TextPlan
 {
     private static WorkJob? Work(CallClient client) => client.Id is { } id ? client.Works.GetValueOrDefault((id, "text")) : null;
 
+    /// <summary>The text is ready and can be heard again: of a recording from a file, or of a call that is over (#302).</summary>
+    public static bool Ready(CallClient client) => client.File is { } file ? file.State == "done"
+        : client is { Id: not null, Project: false, ReadOnly: false, Phase: Phase.Done };
+
+    /// <summary>Is there anything to hear again by itself? In a call that is also what was missed inside a phrase; of a file only whole phrases are heard.</summary>
+    public static bool Retries(CallClient client, IReadOnlyList<TextGap> gaps) => Ready(client) && gaps.Any(gap => !gap.Partly || client.File == null);
+
     /// <summary>The part of the recording that is text already while it is being recognized, else null. Zero while it waits.</summary>
     public static double? Progress(CallClient client) => Work(client) switch
     {
@@ -28,8 +35,10 @@ internal static class TextPlan
 
     /// <summary>What came out of hearing the unclear places again.</summary>
     /// <param name="before">How many there were.</param>
-    public static string Heard(int before, int now) => before > now
+    /// <param name="more">Are there new words? A place understood in part is still a place, or even several.</param>
+    public static string Heard(int before, int now, bool more = false) => before > now
         ? Speech.Text("text.more-recognized", Places(before - now)) + (now > 0 ? Speech.Text("text.left", now) : Speech.Text("text.now-everything-is-recognized"))
+        : more ? Speech.Text("text.recognized-a-part") + (now > 0 ? Speech.Text("text.left", now) : "")
         : Speech.Text("text.listened-again-no-words-can");
 
     /// <summary>The words of the shown text without speakers, to tell whether another recognition gave the same.</summary>

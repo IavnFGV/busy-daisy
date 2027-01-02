@@ -87,7 +87,7 @@ class TextVersionsTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             exchange(folder, [], later=False)
         with self.assertRaises(OSError):
-            exchange(folder, NEW, later=False, move_minutes=lambda old, new: (_ for _ in ()).throw(OSError()))
+            exchange(folder, NEW, later=False, move_minutes=lambda old, new, back: (_ for _ in ()).throw(OSError()))
         with patch('text_versions.write_transcript', side_effect=OSError), self.assertRaises(OSError):
             exchange(folder, NEW, later=False)
         self.assertEqual(((folder / 'session.json').read_bytes(), previous(folder)), (before, None))
