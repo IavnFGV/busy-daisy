@@ -19,9 +19,11 @@ from diarization import SpeakerTimeline
 from file_audio import AWAY
 from file_transcription import DATABASE, has_import, imported, rows_of, source_view, state_of, status, store
 from segment import RATE
+from recognition_status import is_incomplete
 from recording_info import read_info
 from recording_media import read_media
-from session import JOURNAL, NAME, Session, find_call, load_utterances, recording_lock
+from session import (JOURNAL, KEPT, LOCK, NAME, RECOVERY, Session, find_call, load_utterances, read_recovery, recording_lock,
+                     store_json)
 
 
 HEADER = 44  # Of our own WAV files.
@@ -30,6 +32,7 @@ MINUTES_MAX = 4 << 20
 SILENCE_PEAK = 0.01
 SOUND = [f'{track}.wav' for track in TRACKS]
 GONE = 'sound.json'  # Left in place of the sound: how long the call was.
+CHOICE = 'sound-choice.json'  # What a person has answered about sound that is the only copy of the words.
 DAY = 24 * 3600
 
 
@@ -88,11 +91,95 @@ def has_utterances(folder, info):
     return bool(match and not re.match(r'\s*\]', head[match.end():]))
 
 
+def unread(folder, info=None, *, owned=False):
+    """What is known to be missing from the text, or None. It is read from the disk, so it is the same after every start.
+
+    `partial`: something was not read. `unread`: no text was made of the sound at all. `owned`: the lock is ours already.
+    """
+    info = files(folder) if info is None else info
+    if DATABASE in info:  # A file keeps its own account of what is done.
+        return None
+    kept = [name for name in info if name.startswith(KEPT)]
+    pending = JOURNAL in info or 'session.json' not in info
+    if not (pending or kept or RECOVERY in info):
+        return None
+    if pending and not owned and LOCK in info:
+        with suppress(OSError), recording_lock(folder) as free:
+            if not free:
+                return None  # It is being written now.
+    note = read_recovery(folder) if RECOVERY in info and not is_away(info[RECOVERY]) else None
+    note = note or dict(journals={}, text_until_s=None, sound_s=None, unknown=True)
+    return dict(state='partial' if 'session.json' in info else 'unread',
+                lost_after_s=sorted(place for places in note['journals'].values() for place in places),
+                text_until_s=note['text_until_s'], sound_s=round(length(folder, info), 2) if note['sound_s'] is None else note['sound_s'])
+
+
+def unrecognized(folder):
+    """How many phrases of a saved call were heard but not, or not wholly, recognized."""
+    missed = set()
+    for number, row in enumerate(load_utterances(folder / 'session.json')):
+        if not isinstance(row['text'], str) or type(row['start']) not in (int, float):
+            raise ValueError('not a transcript')
+        if is_incomplete(row) or not row['text'].strip():
+            missed.add(row.get('utterance_id', f'row {number}'))
+    return len(missed)
+
+
+def only_copy(folder, info, owned=False):
+    """Why the sound is the only copy of some words, or None when all of them are in the text."""
+    found = unread(folder, info, owned=owned)
+    if found is None and DATABASE not in info and 'session.json' in info:
+        if is_away(info['session.json']):  # Reading would download it.
+            found = dict(state='away')
+        else:
+            try:
+                phrases = unrecognized(folder)
+                found = dict(state='phrases', phrases=phrases) if phrases else None
+            except (ValueError, KeyError, TypeError, AttributeError, RecursionError):
+                found = dict(state='damaged')
+    return found and {**dict(state=None, lost_after_s=[], text_until_s=None, sound_s=None, phrases=0), **found}
+
+
+def choice_of(folder, info):
+    if CHOICE not in info or is_away(info[CHOICE]):
+        return None
+    try:
+        data = json.loads((folder / CHOICE).read_bytes())
+    except (ValueError, RecursionError):
+        return None
+    return data if isinstance(data, dict) and data.get('version') == 1 and isinstance(data.get('keep'), bool) else None
+
+
+def waits(folder, info, owned=False):
+    """(must the sound stay, the question to a person or None)."""
+    choice = choice_of(folder, info)
+    if choice and choice['keep']:
+        return True, None
+    why = only_copy(folder, info, owned)
+    if why is None or choice and choice.get('about') == why:
+        return False, None
+    return True, why
+
+
+def sound_question(folder):
+    """What to ask before the sound of this recording may go by its age. None when there is nothing to ask."""
+    info = files(folder)
+    return waits(folder, info)[1] if any(name in info for name in SOUND) else None
+
+
+def choose_sound(folder, keep):
+    """The answer. Sound that may go goes by its age, as any other, and only for the reason that was shown."""
+    with recording_lock(folder) as free:
+        if not free:
+            raise Busy
+        store_json(folder / CHOICE, dict(version=1, keep=keep, about=only_copy(folder, files(folder), owned=True)))
+
+
 def no_speech(folder, info=None, *, media=None, ready=None):
     """None when the recording has speech or is not ready; otherwise why speech is missing."""
     info = files(folder) if info is None else info
     if ready is None:
-        ready = 'session.json' in info and JOURNAL not in info
+        ready = 'session.json' in info and unread(folder, info) is None and JOURNAL not in info
         if ready and DATABASE in info:
             data = imported(folder)
             ready = bool(data and data['stage'] == 'done')
@@ -121,7 +208,7 @@ def describe(folder):
     with suppress(OSError, ValueError, sqlite3.Error):
         info = files(folder)
         sizes = {name: item.st_size for name, item in info.items()}
-        if not {'session.json', DATABASE, *SOUND} & set(info):
+        if not {'session.json', DATABASE, GONE, *SOUND} & set(info):
             return None
         call = dict(id=folder.name, started=started(folder.name), length_s=length(folder, info), bytes=sum(sizes.values()),
                     sound=sum(sizes.get(name, 0) for name in SOUND),
@@ -146,7 +233,8 @@ def describe(folder):
             if name in info and not is_away(info[name]) and (name != 'minutes.json' or sizes[name] < MINUTES_MAX):
                 with suppress(OSError, ValueError, KeyError, TypeError):
                     call[field] = read(folder)
-        ready = 'session.json' in info and JOURNAL not in info
+        call['unread'] = unread(folder, info)
+        ready = 'session.json' in info and JOURNAL not in info and call['unread'] is None
         if ready and call['from_file']:
             ready = bool(call.get('file') and call['file'].get('stage') == 'done')
         call['no_speech'] = no_speech(folder, info, media=media, ready=ready)
@@ -249,13 +337,17 @@ def old_calls(root, days, now=None):
 
 
 def drop_sound(folder, remove=recycle):
-    """Leaves the text and the minutes. Sound without a finished transcript is the only copy of the words, so it stays."""
-    info = files(folder)
-    sound = [name for name in SOUND if name in info]
-    if not sound or 'session.json' not in info or JOURNAL in info or any(is_away(info[name]) for name in sound):
+    """Leaves the text and the minutes. Sound that is the only copy of some words stays until a person has answered."""
+    if not any(name in files(folder) for name in SOUND):
         return False
     with recording_lock(folder) as free:
         if not free:
+            return False
+        info = files(folder)
+        sound = [name for name in SOUND if name in info]
+        if not sound or any(is_away(info[name]) for name in sound) or waits(folder, info, owned=True)[0]:
+            return False
+        if DATABASE in info and ('session.json' not in info or JOURNAL in info):
             return False
         part = folder / f'{GONE}.part'
         part.write_text(json.dumps(dict(length_s=round(length(folder, info), 2))), encoding='utf-8')

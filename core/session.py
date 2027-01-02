@@ -5,6 +5,7 @@ from collections import OrderedDict, deque
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
 import errno
+import hashlib
 from heapq import merge
 import json
 import logging
@@ -37,6 +38,7 @@ MODEL_IDLE_S = 30
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
+SILENT_END_S = 1  # A shorter end of the sound without text is not worth a word.
 
 log = logging.getLogger(__name__)
 
@@ -438,10 +440,14 @@ def uncovered(reference, covered):
 
 def load_utterances(path):
     rows = json.loads(path.read_text(encoding='utf-8'))['utterances']
+    if not isinstance(rows, list):
+        raise ValueError('not a transcript')
     return [{**default_speaker(row), **row} for row in rows]
 
 
 JOURNAL = 'transcript.jsonl'
+KEPT = 'transcript-torn-'  # A journal with something that could not be read.
+RECOVERY = 'recovery.json'  # What recovery could not read. It stays with the recording for good.
 LOCK = '.transcript.lock'
 NAME = re.compile(r'\d{8}-\d{6}-\d{9}', re.ASCII)
 # Every field the program writes to the journal, with the kind of its value. A cut off line is recognised by them.
@@ -646,11 +652,45 @@ def own_json(text):
     return json.loads(text, object_pairs_hook=unique)
 
 
-def unfinished_rows(folder):
-    """What a call that was cut off must have: (its utterances or None when the saved ones are right, is there a torn line).
+def own_line(line):
+    """The utterances of a whole line of the journal. ValueError when it is not one."""
+    try:
+        data = own_json(line)
+    except RecursionError as error:
+        raise ValueError('not a journal') from error
+    if not isinstance(data, list) or not data:
+        raise ValueError('not a journal')
+    for parts in data:
+        if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
+                or len({part['utterance_id'] for part in parts}) != 1):
+            raise ValueError('not a journal')
+    return data
 
-    Only reads; ValueError when the files do not look like ours.
-    """
+
+OWN_START = re.compile(rb'\[\[\{"utterance_id": [0-9]+, "track": "(?:mic|system)", "')
+
+
+def own_damage(line):
+    """Was the last line, which has its end but cannot be read, written by this program? Before a whole line there is nothing to ask."""
+    zero = line.find(b'\0')
+    return bool(OWN_START.match(line)) or own_beginning(line if zero < 0 else line[:zero])
+
+
+def until(groups):
+    return max((max(part['end'] or part['start'], part.get('speech_end') or 0) for parts in groups.values() for part in parts), default=0.0)
+
+
+@dataclass
+class Unfinished:
+    """What is left of a call that was cut off."""
+
+    rows: list | None  # None when the saved ones are right.
+    lost: list  # For every line that cannot be read: where the text before it ends, in seconds.
+    until: float  # Where all the text ends.
+
+
+def unfinished(folder):
+    """Only reads; ValueError when the files do not look like ours."""
     groups = {}
     if own_file(folder / 'session.json'):
         saved = own_json((folder / 'session.json').read_text(encoding='utf-8'))
@@ -666,23 +706,98 @@ def unfinished_rows(folder):
     with suppress(ValueError):
         own_json(tail)
         lines.append(tail)  # Only the end of the line was not written.
+        tail = b''
+    lost, doubtful = [], []
+    whole = False
     for line in lines:
-        data = own_json(line)
-        if not isinstance(data, list) or not data:
-            raise ValueError('not a journal')
+        try:
+            data = own_line(line)
+        except ValueError:
+            lost.append(round(until(groups), 2))
+            doubtful.append(line)
+            continue
+        whole = True
+        doubtful.clear()  # Only this program writes here line after line, so what stands before its line was its own too.
         for parts in data:
-            if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
-                    or len({part['utterance_id'] for part in parts}) != 1):
-                raise ValueError('not a journal')
             groups[parts[0]['utterance_id']] = parts
-    torn = bool(tail) and (not lines or lines[-1] is not tail)
+    if tail:
+        lost.append(round(until(groups), 2))
     # Windows may leave zeros instead of the last bytes after a power cut. Alone they prove nothing.
-    if not groups or torn and not own_beginning(tail.rstrip(b'\0') if lines else tail):
+    if not groups or not all(map(own_damage, doubtful)) or tail and not own_beginning(tail.rstrip(b'\0') if whole else tail):
         raise ValueError('not a journal')
-    if not lines:
-        return None, torn
-    ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
-    return merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts]), torn
+    rows = None
+    if whole:
+        ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
+        rows = merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
+    return Unfinished(rows, lost, until(groups))
+
+
+def sound_length(folder):
+    """Seconds of sound by the sizes of the files: after a sudden end their headers are old."""
+    seconds = 0.0
+    for track in TRACKS:
+        with suppress(OSError):
+            seconds = max(seconds, ((folder / f'{track}.wav').stat().st_size - 44) / 2 / RATE)
+    return seconds
+
+
+def was_finished(folder):
+    """Was all the text of the call saved once? Then the silence at its end is only silence."""
+    from recording_info import read_info
+
+    with suppress(OSError, ValueError, TypeError, AttributeError):
+        if read_info(folder, from_file=False).get('length_s') is not None:
+            return True
+    return (folder / 'metrics.json').exists()
+
+
+def read_recovery(folder):
+    """What could not be read in this recording, or None. A damaged note still says that something was lost."""
+    unknown = dict(journals={}, text_until_s=None, sound_s=None, unknown=True)
+
+    def number(value):
+        return type(value) in (int, float) and math.isfinite(value) and value >= 0
+
+    try:
+        data = json.loads((folder / RECOVERY).read_bytes())
+    except FileNotFoundError:
+        return None
+    except (OSError, ValueError, RecursionError):
+        return unknown
+    if (not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('journals'), dict)
+            or not all(isinstance(places, list) and all(map(number, places)) for places in data['journals'].values())
+            or not all(data.get(name) is None or number(data[name]) for name in ('text_until_s', 'sound_s'))):
+        return unknown
+    return dict(journals=data['journals'], text_until_s=data.get('text_until_s'), sound_s=data.get('sound_s'), unknown=data.get('unknown') is True)
+
+
+def note_recovery(folder, found, journal):
+    """Before anything else is changed. The same journal is noted once, however many times recovery starts again."""
+    note = read_recovery(folder) or dict(journals={}, text_until_s=None, sound_s=None, unknown=False)
+    before = json.dumps(note)
+    if found.lost:
+        note['journals'].setdefault(journal, found.lost)  # After a half done recovery the saved text would move the places.
+    sound = sound_length(folder)
+    if not was_finished(folder) and (found.lost or sound - found.until >= SILENT_END_S):
+        note.update(text_until_s=round(found.until, 2), sound_s=round(max(sound, found.until), 2))
+    if json.dumps(note) != before:
+        store_json(folder / RECOVERY, dict(version=1, **note))
+
+
+def store_json(path, data):
+    part = path.with_name(f'{path.name}.{uuid4().hex}.part')
+    try:
+        with part.open('w', encoding='utf-8') as file:
+            json.dump(data, file, ensure_ascii=False)
+            file.flush()
+            os.fsync(file.fileno())
+        part.replace(path)
+    finally:
+        part.unlink(missing_ok=True)
+
+
+def keep_journal(path, name):
+    path.replace(path.with_name(name))
 
 
 def recover_recordings(root):
@@ -699,15 +814,17 @@ def recover_recordings(root):
             if folder is None or not own_file(folder / JOURNAL):
                 continue
             if not own_file(folder / LOCK):
-                unfinished_rows(folder)  # Even the lock file appears only in a folder that is surely ours.
+                unfinished(folder)  # Even the lock file appears only in a folder that is surely ours.
             with recording_lock(folder) as owned:
                 if not owned or not own_file(folder / JOURNAL):
                     continue
-                rows, torn = unfinished_rows(folder)
-                if rows is not None:
-                    write_transcript(folder, rows)
-                if torn:  # The cut off words are not shown, but they are not thrown away either.
-                    (folder / JOURNAL).rename(folder / f'transcript-torn-{uuid4().hex}.jsonl')
+                found = unfinished(folder)
+                kept = f'{KEPT}{hashlib.sha256((folder / JOURNAL).read_bytes()).hexdigest()[:32]}.jsonl'
+                note_recovery(folder, found, kept)
+                if found.rows is not None:
+                    write_transcript(folder, found.rows)
+                if found.lost:  # What was not read is not shown, but it is not thrown away either.
+                    keep_journal(folder / JOURNAL, kept)
                 else:
                     (folder / JOURNAL).unlink()
                 from recording_info import read_info
