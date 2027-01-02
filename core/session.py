@@ -1,5 +1,6 @@
 """Run one recording and emit final utterances for the UI or a future consumer."""
 
+import codecs
 from collections import OrderedDict, deque
 from contextlib import ExitStack, contextmanager, suppress
 from dataclasses import asdict, dataclass
@@ -7,10 +8,13 @@ import errno
 from heapq import merge
 import json
 import logging
+import math
 import os
 from pathlib import Path
 from queue import Empty, SimpleQueue
+import re
 import shutil
+import stat
 import threading
 import time
 from uuid import uuid4
@@ -438,12 +442,46 @@ def load_utterances(path):
 
 
 JOURNAL = 'transcript.jsonl'
+LOCK = '.transcript.lock'
+NAME = re.compile(r'\d{8}-\d{6}-\d{9}', re.ASCII)
+# Every field the program writes to the journal, with the kind of its value. A cut off line is recognised by them.
+WORD = dict(text=str, start=float, end=float, other=(int, str), fixed=str)
+PART = dict(utterance_id=int, track=('mic', 'system'), start=float, end=float, speech_start=float, speech_end=float, text=str,
+            words=[WORD], delay_s=float, status=str, failed_chunks=int, empty_chunks=int, incomplete=bool,
+            speaker=str, speaker_id=int, speaker_confidence=float, speaker_level=str,
+            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=int, fixed=str)
+REQUIRED = {'utterance_id', 'track', 'start', 'end', 'text', 'speaker', 'overlap'}, {'text', 'start', 'end'}  # Of a part, of a word.
+NULLABLE = {'end', 'speaker_id', 'speaker_confidence', 'speaker_level', 'speaker_reason'}
+# A whole value as json.dumps writes it, and one cut off by the end of the text.
+LETTERS = r'"(?:[^"\\\x00-\x1f]|\\(?:["\\nrtbf]|u00[01][0-9a-f]))*'
+SCALARS = {
+    str: (re.compile(LETTERS + '"'), re.compile(LETTERS + r'(?:\\(?:u(?:0(?:0[01]?)?)?)?)?|')),
+    int: (re.compile(r'-?(?:0|[1-9][0-9]*)'), re.compile(r'-?(?:0|[1-9][0-9]*)?')),
+    float: (re.compile(r'-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:e[-+]?[0-9]+)?'),
+            re.compile(r'-?(?:(?:0|[1-9][0-9]*)(?:\.|(?:\.[0-9]+)?(?:e[-+]?[0-9]*)?))?')),
+}
+
+
+def linked(info):
+    return getattr(info, 'st_reparse_tag', 0) in (stat.IO_REPARSE_TAG_SYMLINK, stat.IO_REPARSE_TAG_MOUNT_POINT)
+
+
+def find_call(root, name):
+    """The folder of a call, or None. Only a name made by this program and a real folder, not a link: nothing else is ours."""
+    if not isinstance(name, str) or not NAME.fullmatch(name):
+        return None
+    folder = root / name
+    try:
+        info = folder.lstat()
+    except (FileNotFoundError, NotADirectoryError):
+        return None
+    return folder if stat.S_ISDIR(info.st_mode) and not linked(info) else None
 
 
 @contextmanager
 def recording_lock(folder):
     # Keep the lock file in place so every process locks the same file.
-    with (folder / '.transcript.lock').open('a+b') as handle:
+    with (folder / LOCK).open('a+b') as handle:
         try:
             if os.name == 'nt':
                 import msvcrt
@@ -483,36 +521,195 @@ def merge_lanes(rows):
     return list(merge(*lanes, key=lambda row: (row['start'], row['track'])))
 
 
+def own_file(path):
+    """Is the file there? A link or anything else under its name is an error: it may lead to somebody's data."""
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(info.st_mode) or linked(info):
+        raise ValueError('not a file')
+    return True
+
+
+def own_part(part):
+    """Does it look like a part of an utterance as this program writes it?"""
+    def number(value):
+        return type(value) in (int, float) and math.isfinite(value)
+
+    return (isinstance(part, dict) and type(part.get('utterance_id')) is int and part.get('track') in TRACKS
+            and number(part.get('start')) and 'end' in part and (part['end'] is None or number(part['end']))
+            and all(isinstance(part.get(name), str) for name in ('text', 'speaker')) and type(part.get('overlap')) is bool
+            and isinstance(part.get('words', []), list)
+            and all(isinstance(word, dict) and isinstance(word.get('text'), str) and isinstance(word.get('fixed', ''), str)
+                    for word in part.get('words', [])))
+
+
+class CutOff(Exception):
+    """The text has ended, and everything before its end was right."""
+
+
+def own_beginning(data):
+    """Can these bytes be the beginning of a line of the journal? Everything up to the cut must be as the program writes it."""
+    at, utterance = 0, None
+
+    def token(*choices):
+        nonlocal at
+        for choice in choices:
+            if text.startswith(choice, at):
+                at += len(choice)
+                return choice
+        if any(choice.startswith(text[at:]) for choice in choices):
+            raise CutOff
+        raise ValueError('not a journal')
+
+    def scalar(kind):
+        nonlocal at
+        whole, cut = SCALARS[kind]
+        found = whole.match(text, at)
+        if found and kind is not str and not math.isfinite(float(found[0])):
+            raise ValueError('not a number')
+        if cut.fullmatch(text, at):
+            raise CutOff
+        if not found:
+            raise ValueError('not a journal')
+        at = found.end()
+        return found[0]
+
+    def fields(kind):
+        nonlocal utterance
+        token('{')
+        seen = set()
+        while True:
+            name = token(*(f'"{name}": ' for name in kind if name not in seen))[1:-3]
+            seen.add(name)
+            if name in NULLABLE and text.startswith('n', at):
+                token('null')
+            elif name == 'utterance_id':  # One in the whole group. The next token sees that no digits are left.
+                utterance = scalar(int) if utterance is None else token(utterance)
+            else:
+                value(kind[name])
+            if token(', ', '}') == '}':
+                if not REQUIRED[kind is WORD] <= seen:
+                    raise ValueError('not a journal')
+                return
+
+    def value(kind):
+        nonlocal utterance
+        if isinstance(kind, dict):
+            return fields(kind)
+        if isinstance(kind, list):
+            token('[')
+            if kind[0] is WORD and text.startswith(']', at):
+                return token(']')
+            while True:
+                if kind[0] == [PART]:
+                    utterance = None
+                value(kind[0])
+                if token(', ', ']') == ']':
+                    return
+        if kind in SCALARS:
+            return scalar(kind)
+        if kind is bool:
+            return token('true', 'false')
+        if kind == WORD['other']:
+            token('[')
+            value(int)
+            token(', ')
+            value(str)
+            return token(']')
+        return token(*(f'"{choice}"' for choice in kind))
+
+    try:
+        decoder = codecs.getincrementaldecoder('utf-8')()
+        text = decoder.decode(data)
+        half = decoder.getstate()[0]
+        if half[:1] == b'\xed' and half[1:] >= b'\xa0':  # Python waits for the end of a surrogate, but no text has it.
+            return False
+        if half:
+            text += '\ufffd'  # Half of a letter: right only where a letter may stand.
+        value([[PART]])
+    except CutOff:
+        return True
+    except ValueError:
+        return False
+    return at == len(text)
+
+
+def own_json(text):
+    """A field written twice is not ours, and only the last value would be left of it."""
+    def unique(pairs):
+        if len(dict(pairs)) != len(pairs):
+            raise ValueError('written twice')
+        return dict(pairs)
+
+    return json.loads(text, object_pairs_hook=unique)
+
+
+def unfinished_rows(folder):
+    """What a call that was cut off must have: (its utterances or None when the saved ones are right, is there a torn line).
+
+    Only reads; ValueError when the files do not look like ours.
+    """
+    groups = {}
+    if own_file(folder / 'session.json'):
+        saved = own_json((folder / 'session.json').read_text(encoding='utf-8'))
+        if not isinstance(saved, dict) or not isinstance(saved.get('utterances'), list):
+            raise ValueError('not a transcript')
+        for row in saved['utterances']:
+            row = {**default_speaker(row), **row}
+            if not own_part(row):
+                raise ValueError('not a transcript')
+            groups.setdefault(row['utterance_id'], []).append(row)
+    lines = (folder / JOURNAL).read_bytes().split(b'\n')
+    tail = lines.pop()
+    with suppress(ValueError):
+        own_json(tail)
+        lines.append(tail)  # Only the end of the line was not written.
+    for line in lines:
+        data = own_json(line)
+        if not isinstance(data, list) or not data:
+            raise ValueError('not a journal')
+        for parts in data:
+            if (not isinstance(parts, list) or not parts or not all(map(own_part, parts))
+                    or len({part['utterance_id'] for part in parts}) != 1):
+                raise ValueError('not a journal')
+            groups[parts[0]['utterance_id']] = parts
+    torn = bool(tail) and (not lines or lines[-1] is not tail)
+    # Windows may leave zeros instead of the last bytes after a power cut. Alone they prove nothing.
+    if not groups or torn and not own_beginning(tail.rstrip(b'\0') if lines else tail):
+        raise ValueError('not a journal')
+    if not lines:
+        return None, torn
+    ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
+    return merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts]), torn
+
+
 def recover_recordings(root):
     try:
-        folders = list(root.iterdir())
+        names = os.listdir(root)
     except FileNotFoundError:
         return
     except OSError as error:
         yield 'error', type(error).__name__
         return
-    for folder in folders:
-        journal = folder / JOURNAL
+    for name in names:
         try:
-            if not journal.is_file():
+            folder = find_call(root, name)
+            if folder is None or not own_file(folder / JOURNAL):
                 continue
+            if not own_file(folder / LOCK):
+                unfinished_rows(folder)  # Even the lock file appears only in a folder that is surely ours.
             with recording_lock(folder) as owned:
-                if not owned or not journal.is_file():
+                if not owned or not own_file(folder / JOURNAL):
                     continue
-                groups = {}
-                saved = folder / 'session.json'
-                if saved.is_file():
-                    for row in load_utterances(saved):
-                        groups.setdefault(row['utterance_id'], []).append(row)
-                with journal.open('rb') as file:
-                    for line in file:
-                        if line.endswith(b'\n'):
-                            for parts in json.loads(line):
-                                groups[parts[0]['utterance_id']] = parts
-                ordered = sorted(groups.values(), key=lambda p: (p[0]['start'], p[0]['track'], p[0]['utterance_id']))
-                rows = merge_lanes([{**part, 'speaker_pending': False} for parts in ordered for part in parts])
-                write_transcript(folder, rows)
-                journal.unlink()
+                rows, torn = unfinished_rows(folder)
+                if rows is not None:
+                    write_transcript(folder, rows)
+                if torn:  # The cut off words are not shown, but they are not thrown away either.
+                    (folder / JOURNAL).rename(folder / f'transcript-torn-{uuid4().hex}.jsonl')
+                else:
+                    (folder / JOURNAL).unlink()
                 from recording_info import read_info
                 try:
                     title = read_info(folder)['title']
