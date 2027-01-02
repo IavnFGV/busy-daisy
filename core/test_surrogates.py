@@ -116,6 +116,25 @@ class OutputTests(unittest.TestCase):
         self.assertEqual(got, {1: True, 2: False, 3: False, 4: False, 'half' + HIGH: False, None: False, 5: True})
         self.assertNotIn(SECRET, pipe.data.decode())
 
+    def test_command_whose_answer_is_lost_is_not_run_again(self):
+        ran, pipe = [], Pipe()
+        output = channel.Output(pipe)
+
+        def delete():
+            ran.append('delete')
+            return dict(changed=True, text=SECRET + HIGH)
+
+        def lines():
+            yield json.dumps(dict(id=1, command='delete'))
+            yield json.dumps(dict(id=2, command='good'))
+            end = time.monotonic() + 10
+            while pipe.data.count(b'"reply"') < 2 and time.monotonic() < end:
+                time.sleep(.01)
+        channel.serve(Service(output, dict(delete=delete, good=True)), output, lines())
+        output.close()
+        self.assertEqual(ran, ['delete'])
+        self.assertEqual([(row['id'], row['ok']) for row in pipe.messages() if row['type'] == 'reply'], [(1, False), (2, True)])
+
     def test_closed_channel_ends_the_writing_but_not_the_thread(self):
         for error in (OSError('gone'), ValueError('write to closed file')):
             with self.subTest(error=error), patch.object(threading, 'excepthook') as fell:
@@ -287,6 +306,9 @@ class KeeperTests(unittest.TestCase):
         self.say(0, f'{SECRET} {HIGH}')
         self.wait(lambda: self.notices.get('minutes_log'))
         self.assertIn('UnicodeEncodeError', self.notices['minutes_log'])
+        self.assertNotIn(SECRET, self.notices['minutes_log'])
+        time.sleep(1.5)  # Longer than a turn of the thread: what was accepted is not asked, or paid for, again.
+        self.assertEqual(len(model.asked), 1)
         for error in (RecursionError(SECRET), PermissionError(SECRET)):
             self.told.clear()
             with patch('minutes_keeper.json.dumps', side_effect=error):

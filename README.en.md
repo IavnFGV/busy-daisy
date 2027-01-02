@@ -107,6 +107,7 @@ Files, version 0.10.0, Intel Core Ultra 7 258V, 32 GB of memory: six pieces of l
 - The microphone button was checked on Plantronics Blackwire 3220 only. The program does not switch the microphone without your click.
 - If Windows cannot play a file, only its text can be used. Files that are only in the cloud must be downloaded first.
 - Minutes were checked on invented conversations only. There may be extra items, and Ollama gives only topics and main points.
+- A model may send minutes with a damaged character, such as half of an emoji. “�” stands in its place, the rest of the text is whole. If the answer cannot be read at all, the minutes stay as they were and the program asks again. Recording and transcription go on meanwhile.
 - Speech is not translated: the local models we tried could not do it.
 
 ## For developers

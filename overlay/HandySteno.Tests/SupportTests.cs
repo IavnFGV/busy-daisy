@@ -248,6 +248,17 @@ public sealed class CallSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task MessageTheCoreCouldNotWriteLeavesOnlyTheKindOfTheError()
+    {
+        var only = Assert.Single(await Events(null,
+            """{"type":"outside_log","operation":"core_output","who":"reply","outcome":"UnicodeEncodeError","ms":0,"size":null,"text":"secret"}"""));
+        Assert.Equal(("failed", "core_output"), (only.GetProperty("status").GetString(), only.GetProperty("operation").GetString()));
+        Assert.Equal("UnicodeEncodeError", only.GetProperty("error").GetProperty("type").GetString());
+        Assert.Equal("reply", only.GetProperty("attributes").GetProperty("who").GetString());
+        Assert.DoesNotContain("secret", only.GetRawText());
+    }
+
+    [Fact]
     public async Task CallWithASilentTrackIsNotASuccess()
     {
         const string done = """{"type":"session","session":{"phase":"done"}}""";
