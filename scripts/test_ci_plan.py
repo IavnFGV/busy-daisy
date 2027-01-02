@@ -79,7 +79,11 @@ class Planning(unittest.TestCase):
             step, = [s for s in steps if command in s]
             return re.findall(r'(?m)^ *if: (.*)$', step)
 
-        for command in ['python -B -m unittest', 'scripts/test_watch_models.py', 'dotnet test']:
+        smoke, = [step for step in steps if 'core/main.py' in step]
+        self.assertIn('cd dist/HandySteno', smoke)
+        self.assertIn('runtime/python/python.exe -B core/main.py --core --demo < /dev/null > ../core.jsonl', smoke)
+        self.assertIn("""grep -q '"snapshot"' ../core.jsonl""", smoke)
+        for command in ['pip install', 'python -B -m unittest', 'scripts/test_watch_models.py', 'dotnet test']:
             with self.subTest(command=command):
                 self.assertEqual(condition(command), ["needs.changes.outputs.tests == 'true'"])
         for command in ['./package.ps1', 'core/main.py', '--bar-check', '--header-check', './installer/test.ps1']:

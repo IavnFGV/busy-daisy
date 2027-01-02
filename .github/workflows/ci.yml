@@ -164,7 +164,7 @@ jobs:
         run: |
           cd dist/HandySteno
           test -f app/HandySteno.exe
-          python -B core/main.py --core --demo < /dev/null > ../core.jsonl
+          runtime/python/python.exe -B core/main.py --core --demo < /dev/null > ../core.jsonl
           grep -q '"snapshot"' ../core.jsonl
       # The conversation once laid itself out forever while the window folded (#228). The demo has no sound and no models.
       - name: The call window folds and unfolds without freezing
