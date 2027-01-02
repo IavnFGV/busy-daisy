@@ -18,6 +18,7 @@ import numpy as np
 
 from audio import BLOCK, Clock, EMPTY_PCM, NotChosen, PCM, WaveOutput, WasapiInput, capture, prepare_com
 from recognition import Parakeet
+from diarization import default_speaker
 from segment import DRAFT_WINDOW, LIMIT, RATE, Piece, Segmenter, Word, hear_holes, holes, stitch
 from session import EarlyCancelled, Jobs, ModelStalled, Session, uncovered
 from settings import Recordings, load_settings
@@ -689,6 +690,7 @@ class DetectorFailureTests(unittest.TestCase):
     def finish(self, session, sounds):
         session.worker.join(20)
         self.assertFalse(session.worker.is_alive())
+        self.assertNotIn(b'unfinished', (session.folder / 'session.json').read_bytes())
         for track, sound in sounds.items():
             np.testing.assert_array_equal(wave_data(session.folder / f'{track}.wav'), sound)
         rows = json.loads((session.folder / 'session.json').read_bytes())['utterances']
@@ -868,9 +870,132 @@ class DetectorFailureTests(unittest.TestCase):
         self.assertIn(('recovered', killed.name, None), list(recover_recordings(self.root)))
         rows = json.loads((killed / 'session.json').read_bytes())['utterances']
         self.assertEqual([row['text'] for row in rows], ['с0 с1', ''])
-        self.assertGreaterEqual(rows[1]['end'], 60)
+        self.assertUnheard(rows[1], 4 * self.STEP, 80)
         self.assertEqual(sound_question(killed)['state'], 'partial')
         self.assertFalse(drop_sound(killed, remove=lambda path: self.fail('sound removed')))
+
+    def test_recovery_ends_every_mark_where_its_own_track_ends(self):
+        from archive import drop_sound, sound_question, unread
+        from file_audio import AWAY
+        from session import JOURNAL, own_beginning, recover_recordings, track_length
+
+        def mark(key, track, **fields):
+            return [{**default_speaker(dict(
+                utterance_id=key, track=track, start=10.0, end=30.0, speech_start=10.0, speech_end=30.0, text='', words=[], delay_s=0.0,
+                status='unrecognized', failed_chunks=1, empty_chunks=0, incomplete=True, unfinished=True)), **fields}]
+
+        def wav(seconds):
+            path = self.root / 'sound.wav'
+            output = WaveOutput(path, resume=False)
+            output.open()
+            output.write(bytes(2 * round(seconds * RATE)))
+            output.close()
+            return path.read_bytes()
+
+        words = [dict(text='слово', start=1.0, end=1.5)]
+        phrase = [{**mark(2, 'system')[0], 'text': 'слово', 'words': words, 'start': 1.0, 'end': 1.5, 'speech_start': 1.0, 'speech_end': 2.0,
+                   'status': 'ok', 'failed_chunks': 0, 'incomplete': False}]
+        del phrase[0]['unfinished']
+        gap = [{**mark(3, 'mic')[0], 'start': 3.0, 'end': None, 'speech_start': 3.0, 'speech_end': 4.0}]
+        del gap[0]['unfinished']
+        whole, stale, cut = wav(80), bytearray(wav(80)), wav(80)[:-RATE]
+        WaveOutput.header.pack_into(stale, 0, *WaveOutput.header.unpack(wav(79.8)[:44]))
+        cases = {  # {name: (mic.wav, system.wav, where the marks end, is an end unknown)}
+            'different lengths': (whole, wav(50), (80, 50), False),
+            'the header is older than the sound': (bytes(stale), wav(80), (80, 80), False),
+            'sound shorter than the mark': (whole, wav(20), (80, 30), False),
+            'no file': (None, whole, (30, 80), True),
+            'empty file': (b'', whole, (30, 80), True),
+            'zeros': (bytes(len(whole)), whole, (30, 80), True),
+            'cut off': (cut, whole, (30, 80), True),
+            'another rate': (whole[:24] + (8000).to_bytes(4, 'little') + whole[28:], whole, (30, 80), True),
+            'only in the cloud': (whole, wav(50), (30, 50), True)}
+        for number, (name, (mic, system, ends, unknown)) in enumerate(cases.items()):
+            with self.subTest(name):
+                folder = self.root / f'20200101-120000-{number:09}'
+                folder.mkdir()
+                for track, data in dict(mic=mic, system=system).items():
+                    if data is not None:
+                        (folder / f'{track}.wav').write_bytes(data)
+                line = json.dumps([phrase, gap, mark(0, 'mic'), mark(1, 'system')], ensure_ascii=False).encode() + b'\n'
+                (folder / JOURNAL).write_bytes(line)
+                cloud, lstat, opened = folder / 'mic.wav', Path.lstat, Path.open
+
+                def info(path):
+                    found = lstat(path)
+                    if name != 'only in the cloud' or path != cloud:
+                        return found
+                    return SimpleNamespace(st_mode=found.st_mode, st_size=found.st_size, st_reparse_tag=0, st_file_attributes=AWAY)
+
+                def open_(path, *args, **kwargs):
+                    self.assertFalse(name == 'only in the cloud' and path == cloud, 'The file would be downloaded')
+                    return opened(path, *args, **kwargs)
+
+                with patch.object(Path, 'lstat', info), patch.object(Path, 'open', open_):
+                    self.assertEqual(list(recover_recordings(self.root)), [('recovered', folder.name, None)])
+                rows = {row['utterance_id']: row for row in json.loads((folder / 'session.json').read_bytes())['utterances']}
+                for key, end in enumerate(ends):
+                    self.assertUnheard(rows[key], 10, end)
+                self.assertEqual([key for key in (0, 1) if rows[key].get('unfinished')], [0] if unknown else [])
+                self.assertEqual([rows[2]], phrase)
+                self.assertEqual([rows[3]], gap)
+                self.assertEqual(unread(folder)['state'], 'partial')
+                self.assertEqual(sound_question(folder)['state'], 'partial')
+                self.assertFalse(drop_sound(folder, remove=lambda path: self.fail('sound removed')))
+                shutil.rmtree(folder)
+        for at in range(len(line) - 1):
+            self.assertTrue(own_beginning(line[:at]), line[:at])
+        self.assertFalse(own_beginning(line.replace(b'"unfinished": true', b'"unfinished": "yes"')[:-1]))
+        self.assertIsNone(track_length(self.root))
+
+    def test_an_unknown_end_of_a_mark_is_told_even_when_the_other_track_has_text_to_its_end(self):
+        from archive import unread
+        from session import JOURNAL, recover_recordings
+
+        folder = self.root / '20200101-120000-000000001'
+        folder.mkdir()
+        row = default_speaker(dict(utterance_id=0, track='mic', start=1.0, end=3.0, speech_start=1.0, speech_end=3.0, text='', words=[],
+                                   delay_s=0.0, status='unrecognized', failed_chunks=1, empty_chunks=0, incomplete=True, unfinished=True))
+        line = json.dumps([[row]]).encode() + b'\n'
+        (folder / JOURNAL).write_bytes(line)
+        for _ in range(2):  # The second time as after a failure just before the journal was deleted.
+            self.assertEqual(list(recover_recordings(self.root)), [('recovered', folder.name, None)])
+            self.assertEqual(unread(folder)['state'], 'partial')
+            self.assertEqual(json.loads((folder / 'recovery.json').read_bytes())['marks'], [3.0])
+            (folder / JOURNAL).write_bytes(line)
+        with wave.open(str(folder / 'mic.wav'), 'wb') as wav:
+            wav.setparams((1, 2, RATE, 0, 'NONE', ''))
+            wav.writeframes(bytes(2 * 9 * RATE))
+        for _ in range(2):
+            self.assertEqual(list(recover_recordings(self.root)), [('recovered', folder.name, None)])
+            row, = json.loads((folder / 'session.json').read_bytes())['utterances']
+            self.assertUnheard(row, 1, 9)
+            self.assertEqual(unread(folder)['state'], 'partial')
+            (folder / JOURNAL).write_bytes(line)
+        (folder / JOURNAL).write_bytes(line.replace(b'"unfinished": true', b'"unfinished": 1'))
+        before = (folder / 'session.json').read_bytes()
+        # A line of ours that is damaged (#303, #310): it is not applied and not thrown away.
+        self.assertEqual(list(recover_recordings(self.root)), [('recovered', folder.name, None)])
+        self.assertEqual((folder / 'session.json').read_bytes(), before)
+        self.assertEqual(len(list(folder.glob('transcript-torn-*.jsonl'))), 1)
+
+    def test_the_mark_reaches_the_end_of_the_sound_when_the_detector_thread_stops(self):
+        sounds = self.pair((70, 1))
+        session = self.record(FailingVAD(mic=0), sounds)
+        put = session.jobs.put
+
+        def broken(track, piece):
+            if piece.kind == 'unavailable' and piece.speech_end > 30 * RATE:
+                raise ValueError('private')
+            put(track, piece)
+
+        session.jobs.put = broken
+        session.worker.join(20)
+        self.assertFalse(session.worker.is_alive())
+        rows = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+        mark = next(row for row in rows if row['track'] == 'mic')
+        self.assertUnheard(mark, 0, len(wave_data(session.folder / 'mic.wav')) / RATE)
+        self.assertNotIn('unfinished', mark)
 
     def test_nobody_is_named_for_a_place_that_was_not_heard(self):
         from diarization import Span
