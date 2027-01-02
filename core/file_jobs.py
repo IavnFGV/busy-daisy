@@ -156,8 +156,10 @@ class FileJobs:
         return self.voices.get(folder, {}).get('job') == job
 
     def replaces_text(self, folder):
+        """Will the core put the new text in place? Then the minutes, which point to its words, must rest."""
         with self.lock:
-            return self.voices.get(folder, {}).get('stage') == 'again'
+            voice = self.voices.get(folder, {})
+            return voice.get('stage') == 'again' or voice.get('stage') == 'gaps' and voice.get('call') is not None
 
     def positions(self):
         if self.work:

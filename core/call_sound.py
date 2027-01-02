@@ -15,7 +15,7 @@ from words import say
 HEADER = 44  # Of our own WAV files.
 GONE = 'sound.json'  # Left in place of the sound that was let go by its age.
 SILENCE = 1  # Louder than this is not proven silence: a whisper cannot be told from noise.
-WORD_S = 0.1  # Around a word its sound is explained; a shorter rest is not a word.
+WORD_S = 0.05  # A shorter sound is not a word. It is the only allowance: the edges of known words are not stretched.
 PAUSE_S = 2.0  # A rest at least this long gets a mark of its own, a shorter one belongs to the phrase beside it.
 SLACK_S = 1.0  # A word may end a little later than the sound: models are not exact.
 
@@ -79,6 +79,11 @@ def own_sound(folder, whole):
     return lengths
 
 
+def span(item):
+    """Where a word is known to sound. If the model has not said where it ends, nothing after its start is known."""
+    return item['start'], item['end'] if item['end'] is not None else item['start']
+
+
 def place_of(row):
     """Where the speech of a reply is, in samples."""
     start = row['speech_start'] if row.get('speech_start') is not None else row['start']
@@ -108,12 +113,9 @@ def sounding(sound, first, last, missing):
 
 def unexplained(rows, lo, hi, sound, missing=()):
     """Parts of this place with sound and no words of these rows of its track: (first, last, from and to where it sounds)."""
-    edge, known = round(WORD_S * RATE), []
+    known = []
     for row in rows:
-        for word in row['words']:
-            # The model may not say where the last word ends.
-            end = word['end'] if word['end'] is not None else min(word['start'] + .5, max(word['start'], place_of(row)[1] / RATE))
-            known.append((round(word['start'] * RATE) - edge, round(end * RATE) + edge))
+        known += [(round(a * RATE), round(b * RATE)) for a, b in map(span, row['words'])]
         if not row['words']:
             known.append(place_of(row))
     rests, at = [], lo
@@ -125,7 +127,7 @@ def unexplained(rows, lo, hi, sound, missing=()):
         at = max(at, b)
     if at < hi:
         rests.append((at, hi))
-    return [(*rest, *found) for rest in rests if (found := sounding(sound, *rest, missing)) and found[1] - found[0] >= edge]
+    return [(*rest, *found) for rest in rests if (found := sounding(sound, *rest, missing)) and found[1] - found[0] >= WORD_S * RATE]
 
 
 def still_unclear(rows, places, sound, missing=(), around=()):

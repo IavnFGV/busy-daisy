@@ -259,6 +259,57 @@ def moves(before, after):
     return {old['id']: {name: [places_in(new)[name], ref] for name, ref in places_in(old).items()} for old, new in zip(before, after)}
 
 
+def shifted(old, new):
+    """{(utterance, word): its place now} after words were put between the known ones, whose order is the same."""
+    places = {}
+    for row in numbered(new):
+        for index, item in enumerate(row['words'] or [row]):
+            places.setdefault(row['utterance_id'], []).append((row['word_offset'] + index, (item['start'], item['text']) if row['words'] else None))
+    result, reached = {}, {}
+    for row in numbered(old):
+        key = row['utterance_id']
+        for index, item in enumerate(row['words'] or [row]):
+            at, known = reached.get(key, 0), (item['start'], item['text'])
+            while row['words'] and places[key][at][1] != known:  # IndexError: a known word is gone.
+                at += 1
+            result[key, row['word_offset'] + index] = key, places[key][at][0]
+            reached[key] = at + 1
+    return result
+
+
+def shift_references(items, places):
+    def moved(place):
+        if not place or not place.get('ref'):
+            return place
+        return {**place, 'ref': list(places.get(tuple(place['ref']), place['ref']))}
+    return [{**moved(item), **{name: moved(item[name]) for name in LINKS}} for item in items]
+
+
+def extend(folder, current, rows, places, save_minutes):
+    """The same text with more words in it, and the minutes that point to them: both or neither."""
+    kept = note = None
+    with suppress(OSError, ValueError, RecursionError):
+        kept = (folder / PREVIOUS).read_bytes()
+        note = json.loads(kept)
+    links = note.get('links') if isinstance(note, dict) else None
+    try:
+        if links:  # The way back begins at the new numbers.
+            write_json(folder / PREVIOUS, {**note, 'links': {item: {name: [list(places.get(tuple(now), now)), then] for name, (now, then) in moved.items()}
+                                                            for item, moved in links.items()}})
+        write_transcript(folder, rows)
+        try:
+            save_minutes()
+        except BaseException:
+            write_transcript(folder, current)
+            raise
+    except BaseException:
+        if links:
+            with suppress(OSError):
+                (folder / PREVIOUS).write_bytes(kept)
+        raise
+    (folder / FRESH).unlink(missing_ok=True)
+
+
 def exchange(folder, rows, *, later, move_minutes=lambda old, new, back: (new, None, lambda: None)):
     """Put these rows in place of the present text and keep that one. False when they say the same.
 

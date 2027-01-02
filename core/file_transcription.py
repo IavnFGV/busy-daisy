@@ -26,7 +26,7 @@ from second import checked, second_settings
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, hear_holes, stitch
 from recognition_status import is_incomplete
 from session import load_utterances, merge_lanes, recording_lock, seconds, text, write_transcript
-from text_versions import FRESH, is_heard, loss, write_json
+from text_versions import FRESH, digest, is_heard, loss, write_json
 from words import choose, say
 
 
@@ -580,11 +580,21 @@ def fill_gap(model, row, before, after, sound, origin):
     return []
 
 
-def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None):
+def leave_filled(folder, rows, known):
+    """For the core: it puts the text of a call in place together with the minutes, which point to words by their number."""
+    write_json(folder / FRESH, dict(known=digest(known), utterances=rows))
+
+
+def write_filled(folder, rows, known):
+    if rows is not known:
+        write_transcript(folder, rows)
+
+
+def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=lambda piece: None, save=write_filled):
     """Listens again only to what has not been understood in a ready recording. Nothing is written until all is heard."""
     state = imported(folder)
     if state is None:
-        return fill_call(folder, settings, models, emit)
+        return fill_call(folder, settings, models, emit, save)
     path = folder / 'session.json'
     local_attributes(path, strict=True)
     rows = load_utterances(path)
@@ -635,11 +645,10 @@ def fill_gaps(folder, settings, *, reader=open_sound, models=models_for, emit=la
     return 0
 
 
-def fill_call(folder, settings, models, emit):
+def fill_call(folder, settings, models, emit, save):
     """The same for a call of this program: each track is heard by itself. Here a place without text may last for an hour.
 
-    What was missed inside a phrase is heard too. The words found there make a phrase of their own: nothing known changes,
-    neither words nor their numbers, which corrections and the minutes rely on.
+    What was missed inside a phrase is heard too. The words found there are put where they were said, the known ones stay as they are.
     """
     lengths = own_sound(folder, whole=False)
     rows = load_utterances(folder / 'session.json')
@@ -648,6 +657,7 @@ def fill_call(folder, settings, models, emit):
     for index in sorted({*unheard(rows), *partly}):
         places.setdefault(rows[index]['track'], []).append(index)
     if not places:
+        save(folder, rows, rows)
         return 0
     margin = round(max(GAP_PADS_S) * RATE)
     key = max(row.get('utterance_id', number) for number, row in enumerate(rows))
@@ -672,13 +682,15 @@ def fill_call(folder, settings, models, emit):
         starts = [start for start, _ in spoken]
         missing = not_written(folder, track)
         with open_track(folder, track) as sound:
-            def hear(row, lo, hi, report):
+            def hear(row, lo, hi, report, slack=0):
                 place = bisect_right(starts, lo)
                 before, after = spoken[place - 1][1] if place else 0, starts[place] if place < len(starts) else sound.length + 1
                 if hi - lo > LIMIT or row.get('unfinished'):
                     return hear_place(vad, model, *second, sound=sound, lo=lo, hi=hi, before=before, after=after, report=report)
                 row = {**row, 'speech_start': lo / RATE, 'speech_end': hi / RATE, 'failed_chunks': 0}
-                words = fill_gap(model, row, before, after, sound.read(lo - margin, hi + margin), max(0, lo - margin))
+                # The same word may be timed a little differently beside another sound, so here its middle decides.
+                words = [word for word in fill_gap(model, row, before - slack, after + slack, sound.read(lo - margin, hi + margin), max(0, lo - margin))
+                         if not slack or lo <= (word.start + (word.end or word.start)) / 2 <= hi]
                 return [understood(row, words)] if words else []
 
             for index in sorted(indices, key=lambda index: place_of(rows[index])):
@@ -686,25 +698,44 @@ def fill_call(folder, settings, models, emit):
                 lo, hi = ends(row)
                 if index in partly:
                     others = [other for other in rows if other['track'] == track]
-                    fresh = [part for _, _, first, last in unexplained(others, lo, hi, sound, missing)
-                             for part in hear(row, first, last, lambda at: None)]
-                    if fresh:
-                        fresh.insert(0, {**row, 'status': 'ok', 'failed_chunks': 0, 'empty_chunks': 0, 'incomplete': False})
+                    found = [part for _, _, first, last in unexplained(others, lo, hi, sound, missing)
+                             for part in hear(row, first, last, lambda at: None, slack=margin)]
+                    fresh = put_in(row, found, [word['start'] for other in others if other is not row for word in other['words']])
                 else:
                     fresh = hear(row, lo, hi, lambda at, passed=passed: report(passed + at))
                 if fresh:
                     fresh = [{**row, **part, 'unfinished': False} if not part['words'] else part for part in still_unclear(
                         fresh, [(lo, hi)], sound, missing, [other for other in rows if other is not row and other['track'] == track])]
                     # The minutes may point here: the number stays with the words known before, or with the first found in a mark.
-                    first = next(n for n, part in enumerate(fresh) if index not in partly or part['words'] == row['words'])
+                    first = next(n for n, part in enumerate(fresh) if index not in partly or part.get('known'))
+                    for part in fresh:
+                        part.pop('known', None)
                     filled[index] = [{**part, 'utterance_id': row.get('utterance_id', index) if n == first else (key := key + 1)}
                                      for n, part in enumerate(fresh)]
                 passed += max(0, hi - lo)
                 report(passed)
-    if filled:
-        write_transcript(folder, merge_lanes(sorted(
-            (part for index, row in enumerate(rows) for part in filled.get(index, [row])), key=lambda row: row['start'])))
+    save(folder, merge_lanes(sorted((part for index, row in enumerate(rows) for part in filled.get(index, [row])),
+                                    key=lambda row: row['start'])) if filled else rows, rows)
     return 0
+
+
+def put_in(row, found, others):
+    """This phrase with the words found in it, in the order they were said, and what was found beyond the `others` of its track."""
+    others, known = sorted(others), [word['start'] for word in row['words']]
+    inside, apart = [], []
+    for part in found:
+        # Somebody's phrase between these words and the known ones keeps them apart.
+        near = all(any(bisect_right(others, word['start']) == bisect_right(others, start) for start in known) for word in part['words'])
+        if part['words'] and near:
+            inside += part['words']
+        else:
+            apart.append(part)
+    if not inside and not any(part['words'] for part in apart):
+        return []
+    words = sorted([*row['words'], *inside], key=lambda word: word['start'])
+    return [{**row, 'words': words, 'text': ' '.join(word['text'] for word in words), 'start': min(row['start'], words[0]['start']),
+             'end': max(row['end'] or words[-1]['start'], words[-1]['end'] or words[-1]['start']), 'known': True,
+             'status': 'ok', 'failed_chunks': 0, 'empty_chunks': 0, 'incomplete': False}, *apart]
 
 
 def hear_place(vad, model, second=None, *, sound, lo, hi, before, after, report):
@@ -1103,7 +1134,8 @@ def serve_files(requests, reply, work=transcribe, loaded=None):
                     code = 2
                     if lock.enter_context(recording_lock(folder)):
                         code = 0 if only_voices else only_text(
-                            folder, settings, models=loaded.models, emit=lambda piece, folder=folder: emit(folder, piece)
+                            folder, settings, models=loaded.models, emit=lambda piece, folder=folder: emit(folder, piece),
+                            **({'save': leave_filled} if only_text is fill_gaps else {})
                         ) if only_text else work(folder, settings, models=loaded.models, diarizer=loaded.diarizer,
                                     speech_only=True, locked=True, emit=lambda piece, folder=folder: emit(folder, piece),
                                     **following)

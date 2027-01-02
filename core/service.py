@@ -39,7 +39,8 @@ from media_jobs import MediaJobs
 from work import Work
 from projects import DamagedProjects, Projects, ProjectError, ProjectSession
 from session import SILENT_END_S, load_utterances, recording_lock, recover_recordings
-from text_versions import FRESH, PREVIOUS, exchange, move_references, moves, numbered, previous, read_json, with_marks
+from text_versions import (FRESH, PREVIOUS, digest, exchange, extend, move_references, moves, numbered, previous, read_json, shift_references,
+                           shifted, with_marks)
 import vd_import
 from words import LANGUAGES, choose, has_phrase, joined, say, told
 
@@ -926,7 +927,43 @@ class CallService:
             raise CommandError('busy', say('core.minutes.wait-or-stop'))
 
     def text_ready(self, folder):
-        self.replace_text(folder, read_json(folder / FRESH), later=False)
+        fresh = read_json(folder / FRESH)
+        if isinstance(fresh, dict):
+            self.extend_text(folder, fresh)
+        else:
+            self.replace_text(folder, fresh, later=False)
+
+    def extend_text(self, folder, fresh):
+        """Words found in the unclear places of a call. What the minutes point to moves with its words."""
+        def read():
+            current = load_utterances(folder / 'session.json')
+            if digest(current) != fresh['known']:
+                raise ValueError('another text')
+            return current, shifted(current, fresh['utterances'])
+        current, places = read()
+        if fresh['utterances'] == current:
+            (folder / FRESH).unlink(missing_ok=True)
+            return
+        moves_links = any(now != then for then, now in places.items()) and (folder / 'minutes.json').is_file()
+        if moves_links:
+            self.settle(folder)
+        shown = False
+        try:
+            with self.lock:
+                with recording_lock(folder) as free:
+                    if not free:
+                        raise CommandError('busy', say('core.record.busy-elsewhere'))
+                    if moves_links and self.session is not None and self.session.folder == folder and not self.active:
+                        shown = True
+                        self.leave()  # Its minutes still point to the old numbers.
+                    self.read_sessions.pop(folder, None)
+                    current, places = read()
+                    rows, _, save = self.move_minutes(folder, current, fresh['utterances'], lambda items, old, new: (
+                        new, shift_references(items, places))) if moves_links else (fresh['utterances'], None, lambda: None)
+                    extend(folder, current, rows, places, save)
+        finally:
+            if shown:
+                self.show_call(folder.name)
 
     def restore_text(self, call):
         """Exchange the present text and the one before it."""
@@ -960,8 +997,11 @@ class CallService:
                         shown = True
                         self.leave()  # Nothing may save the old rows over the new ones.
                     self.read_sessions.pop(folder, None)
-                    changed = exchange(folder, rows, later=later,
-                                       move_minutes=lambda old, new, back: self.move_minutes(folder, old, new, back))
+                    def move(items, old, new, back):
+                        new = with_marks(items, old, new, back)
+                        return new, move_references(items, old, new, back)
+                    changed = exchange(folder, rows, later=later, move_minutes=lambda old, new, back: self.move_minutes(
+                        folder, old, new, lambda items, old, new: move(items, old, new, back)))
         finally:
             if shown:
                 self.show_call(folder.name)
@@ -975,8 +1015,8 @@ class CallService:
             self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts']))
         return changed
 
-    def move_minutes(self, folder, old, new, back):
-        """Nothing is written here: the new text with a place for every reference, where they moved, and what saves it."""
+    def move_minutes(self, folder, old, new, move):
+        """`move` gives the rows and the items for them. Nothing is written here: the new text with a place for every reference, where they moved, and what saves it."""
         path = folder / 'minutes.json'
         if not path.is_file():
             return new, None, lambda: None
@@ -993,8 +1033,7 @@ class CallService:
         except Rejected:
             return new, None, lambda: None  # It could not be read before either.
         before = minutes.items
-        new = with_marks(before, old, new, back)
-        minutes.items = move_references(before, old, new, back)
+        new, minutes.items = move(before, old, new)
         def notice(_, message):
             if message:
                 raise OSError(message)
@@ -1022,7 +1061,7 @@ class CallService:
         """Under `lock`."""
         if self.active and self.session.folder == folder:
             raise CommandError('busy', say('core.record.still-going'))
-        if command == 'recognize_again':
+        if command == 'recognize_again' or command == 'find_text' and not has_import(folder):
             self.check_minutes_rest(folder)
 
     def speakers_ready(self, folder):
