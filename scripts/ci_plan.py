@@ -7,7 +7,7 @@ import time
 
 
 def documents(paths):
-    return bool(paths) and all(p == 'README.md' or
+    return bool(paths) and all(p in {'README.md', 'README.en.md', 'AGENTS.md', 'CLAUDE.md'} or
                                (p.startswith('docs/') and p.endswith('.md')) for p in paths)
 
 

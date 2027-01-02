@@ -59,3 +59,36 @@ class Planning(unittest.TestCase):
                                      (delta.replace('100', '099'), False)]:
                 git.side_effect = [change, '0001', '0002', '100644 blob x', '100644 blob x']
                 self.assertEqual(ci_plan.prepared(), expected)
+
+    def test_readmes(self):
+        for paths in [['README.en.md'], ['README.md', 'README.en.md'], ['AGENTS.md', 'CLAUDE.md']]:
+            self.assertEqual(plan('push', docs=documents(paths)), (False, False, False))
+        for path in ['THIRD-PARTY.md', 'LICENSE', 'package.ps1', 'README.ps1']:
+            self.assertFalse(documents(['README.en.md', path]))
+
+    def test_workflow(self):
+        import re
+        from pathlib import Path
+        root = Path(__file__).resolve().parents[1]
+        yaml = (root / '.github/workflows/ci.yml').read_text(encoding='utf8')
+        check = yaml.split('\n  check:\n')[1].split('\n  demo:')[0]
+        self.assertIn("if: needs.changes.outputs.package == 'true'", check.split('steps:')[0])
+        steps = check.split('\n      - ')[1:]
+
+        def condition(command):
+            step, = [s for s in steps if command in s]
+            return re.findall(r'(?m)^ *if: (.*)$', step)
+
+        for command in ['python -B -m unittest', 'scripts/test_watch_models.py', 'dotnet test']:
+            with self.subTest(command=command):
+                self.assertEqual(condition(command), ["needs.changes.outputs.tests == 'true'"])
+        for command in ['./package.ps1', 'core/main.py', '--bar-check', '--header-check', './installer/test.ps1']:
+            self.assertEqual(condition(command), [])
+        self.assertIn("if: needs.changes.outputs.full == 'true'", yaml.split('\n  full-path:')[1])
+        self.assertIn('needs: [changes, tree, new-user, check, demo, full-path]', yaml)
+        self.assertIn('REPORT_HUB_UPLOAD_TOKEN is not set', check)
+        self.assertIn('installer/new-user.ps1', yaml)
+        package = (root / 'package.ps1').read_text(encoding='utf8')
+        publish, = [line for line in package.splitlines() if 'dotnet publish' in line]
+        self.assertNotIn('--no-restore', publish)
+        self.assertNotIn('--no-build', publish)

@@ -121,6 +121,7 @@ jobs:
       - if: needs.changes.outputs.tests == 'true'
         run: python -B scripts/test_watch_models.py
       - name: Client, updates and feedback tests
+        if: needs.changes.outputs.tests == 'true'
         run: dotnet test overlay/HandySteno.Tests -nologo
       # Always package and install the release itself: BUILD and the Report Hub token differ.
       - name: Package
