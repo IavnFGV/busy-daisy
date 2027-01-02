@@ -1,6 +1,6 @@
 name: CI
 
-# Checks master and every pull request, once per change. The release workflow runs the same checks before it publishes.
+# Keep the workflow visible even for documentation-only changes.
 on:
   push:
     branches: [master]
@@ -18,6 +18,7 @@ on:
 
 permissions:
   contents: read
+  actions: read
 
 # A newer push to the same pull request makes the older check pointless.
 concurrency:
@@ -25,13 +26,15 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Repeat on every event: model downloads can break independently of the tree.
   # Must never be skipped or made optional: when it fails, a new user cannot use the program at all (#184).
   new-user:
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/cache/restore@v6
+      - id: libraries
+        uses: actions/cache/restore@v6
         with:
           path: |
             runtime
@@ -43,31 +46,51 @@ jobs:
           ./installer/fetch-python.ps1
           runtime/python/python.exe -X utf8 -B core/setup.py --libraries
           if ($LASTEXITCODE) { throw 'libraries failed' }
+      # PR caches are private to the merge ref. Warm the default branch even when check is reused.
+      - uses: actions/cache/save@v6
+        if: github.event_name == 'push' && steps.libraries.outputs.cache-hit != 'true'
+        with:
+          path: |
+            runtime
+            ~/.nuget/packages
+          key: ${{ steps.libraries.outputs.cache-primary-key }}
       - name: Every file of the models is still at its source
         run: runtime/python/python.exe -X utf8 -B scripts/check_models.py
       - name: Clean computer, download, break, continue, recognize
         run: runtime/python/python.exe -X utf8 -B scripts/new_user_check.py
 
-  # Every day: is there anything in master that the last good daily run has not seen?
+  # Daily after changes: test the current download and update path against the latest release.
   changes:
-    if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 25
     outputs:
-      fresh: ${{ steps.look.outputs.fresh }}
+      tree: ${{ steps.look.outputs.tree }}
+      tests: ${{ steps.look.outputs.tests }}
+      package: ${{ steps.look.outputs.package }}
+      full: ${{ steps.look.outputs.full }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # The planner itself must pass before any expensive job can be omitted.
+      - run: python3 -B -m unittest discover -s scripts -p test_ci_plan.py
       - id: look
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          seen=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow ci.yml --event schedule --status success --limit 1 --json headSha --jq '.[0].headSha // ""')
-          if [ "$seen" = "$GITHUB_SHA" ]; then fresh=false; else fresh=true; fi
-          echo "seen: $seen, now: $GITHUB_SHA, fresh: $fresh"
-          echo "fresh=$fresh" >> "$GITHUB_OUTPUT"
+          RELEASE: ${{ inputs.release }}
+        run: python3 -B scripts/ci_plan.py
+
+  tree:
+    name: tree ${{ needs.changes.outputs.tree }}
+    needs: changes
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "$GITHUB_SHA"
 
   check:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changes.outputs.fresh == 'true') }}
+    if: needs.changes.outputs.package == 'true'
     runs-on: windows-latest
     timeout-minutes: 40
     steps:
@@ -89,13 +112,18 @@ jobs:
             runtime
             ~/.nuget/packages
           key: packaging-${{ hashFiles('requirements.txt', 'installer/fetch-*.ps1', 'overlay/**/*.csproj') }}
-      - run: python -m pip install -r requirements-ci.txt
+      - if: needs.changes.outputs.tests == 'true'
+        run: python -m pip install -r requirements-ci.txt
       - name: Core tests
+        if: needs.changes.outputs.tests == 'true'
         working-directory: core
         run: python -B -m unittest
-      - run: python -B scripts/test_watch_models.py
+      - if: needs.changes.outputs.tests == 'true'
+        run: python -B scripts/test_watch_models.py
       - name: Client, updates and feedback tests
+        if: needs.changes.outputs.tests == 'true'
         run: dotnet test overlay/HandySteno.Tests -nologo
+      # Always package and install the release itself: BUILD and the Report Hub token differ.
       - name: Package
         shell: pwsh
         env:
@@ -174,7 +202,7 @@ jobs:
       - name: Install, refuse while running, update and reopen, uninstall
         run: ./installer/test.ps1
       - uses: actions/upload-artifact@v7
-        if: inputs.release || github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'full-path')
+        if: needs.changes.outputs.full == 'true'
         with:
           name: setup
           path: dist/*-setup.exe
@@ -182,10 +210,10 @@ jobs:
           retention-days: 7
 
   # The list, the player and their windows walk through themselves on invented recordings, in both languages (#244).
-  # Beside the check and not in it: nothing waits for this.
+  # Each language and theme exposes different clipping and contrast errors.
   demo:
     needs: changes
-    if: ${{ !cancelled() && (github.event_name != 'schedule' || needs.changes.outputs.fresh == 'true') }}
+    if: needs.changes.outputs.tests == 'true'
     runs-on: windows-latest
     timeout-minutes: 25
     strategy:
@@ -248,8 +276,8 @@ jobs:
   # Once a day after merges, before every release (nothing is published without it), and in a pull request with the label
   # full-path. Not on every change: it is long.
   full-path:
-    needs: check
-    if: ${{ !cancelled() && needs.check.result == 'success' && (inputs.release || github.event_name == 'schedule' || contains(github.event.pull_request.labels.*.name, 'full-path')) }}
+    needs: [changes, check]
+    if: needs.changes.outputs.full == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -268,3 +296,28 @@ jobs:
       - name: Install, download, recognize, update with the models in place
         shell: powershell
         run: ./installer/new-user.ps1 -SetupPath (Get-Item dist/*-setup.exe).FullName -PreviousSetup (Get-Item dist/previous/*-setup.exe).FullName
+
+
+  # Fail closed even if an upstream job was skipped or the planner failed.
+  required:
+    needs: [changes, tree, new-user, check, demo, full-path]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          RESULTS: ${{ toJSON(needs) }}
+          RELEASE: ${{ inputs.release }}
+        run: |
+          python3 - <<'PY'
+          import json, os
+          jobs = json.loads(os.environ['RESULTS'])
+          flags = jobs['changes']['outputs']
+          expected = {'check': 'package', 'demo': 'tests', 'full-path': 'full'}
+          for job, data in jobs.items():
+              flag = expected.get(job)
+              wanted = 'success' if not flag or flags[flag] == 'true' else 'skipped'
+              if data['result'] != wanted:
+                  raise SystemExit(f'{job}: expected {wanted}, got {data["result"]}')
+          if os.environ['RELEASE'] == 'true' and jobs['full-path']['result'] != 'success':
+              raise SystemExit('Missing release installation')
+          PY
