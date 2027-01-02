@@ -39,7 +39,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Minutes can be written for several recordings at once. A cloud model gets the text only after you agree for these recordings.
 - If the computer cannot keep up with a long call, the missed place is marked “not recognized”, and the sound is saved in full.
 - If the speech detector fails during a call, the sound is still recorded, and the place without text is marked to its end: “not recognized until 12:40”. What was already heard stays.
-- If the speech model or the speech detector stops answering during a call, the window says after half a minute that there will be no more text in this call. The sound is still recorded, and what was missed is marked “not recognized”.
+- If the speech model or the speech detector stops answering during a call, the window says so after half a minute. While the model may still come back, the window says it is waiting. If it does not, there will be no more text in this call. The sound is still recorded, and what was missed is marked “not recognized”.
 - Sound and text are kept on your disk. Old sound can be deleted by age; if not everything in a recording was transcribed, the program asks first.
 
 ![The list of recordings](docs/images/list-light.png)

@@ -1217,6 +1217,82 @@ class SilentModelTests(unittest.TestCase):
             self.assertAlmostEqual(row['speech_end'], end, places=6, msg=track)
         self.assertAlmostEqual(rows['mic'][-1]['speech_start'], 10 * DetectorFailureTests.STEP)
 
+    def early(self):
+        """The decoding before the end of a phrase hangs. The phrase itself is held back until `self.final` is set."""
+        self.final, self.threads = threading.Event(), []
+        put, final = Jobs.put, self.final
+
+        def held(jobs, track, piece):
+            if piece.kind == 'final':
+                final.wait(20)
+            put(jobs, track, piece)
+
+        def decode(pcm, origin):
+            self.threads.append(threading.get_ident())
+            if len(self.threads) == 1:
+                self.silence.hang()
+            return DetectorFailureTests.decode(pcm, origin)
+
+        for change in (patch.object(Jobs, 'put', held), patch('segment.DRAFT_EVERY', 10 ** 9)):
+            change.start()
+            self.addCleanup(change.stop)
+        sounds = self.sounds(((2, 1), (1, 0)), ((3, 0),))
+        session = self.live(sounds, models=(FailingVAD(), SimpleNamespace(decode=decode)))
+        self.addCleanup(final.set)
+        self.assertTrue(self.silence.entered.wait(10))
+        return session, sounds
+
+    def told_of(self, session):
+        self.events += StreamTests.events(session)
+        return [event for event in self.events if event[0] in ('error', 'text_late', 'text_lost')]
+
+    def test_an_early_call_that_hangs_is_told_before_the_phrase_ends_and_taken_back_when_it_returns(self):
+        waiting = 'text_late', say('core.session.model-late')
+        for returns_first in (True, False):
+            with self.subTest(returns_first=returns_first):
+                self.silence, self.events = Silence(), []
+                session, sounds = self.early()
+                self.until(lambda: self.told_of(session), 'nothing is said while the phrase has not ended')
+                self.assertTrue(session.jobs.early_disabled)
+                self.assertFalse(session.clock.target()[1])
+                time.sleep(.5)  # Longer than a call may be silent: nothing new to say, the text may still come.
+                self.assertEqual(self.told_of(session), [waiting])
+                for event in (self.silence.release, self.final) if returns_first else (self.final, self.silence.release):
+                    event.set()
+                    time.sleep(.1)
+                self.until(lambda: session.results, 'no text after the model has come back')
+                self.assertEqual(self.told_of(session), [waiting, ('text_late', None)])
+                self.assertPhrases(self.end(session, sounds)['mic'], ('с0 с1', False))
+                self.assertEqual(self.told_of(session), [waiting, ('text_late', None)])
+                self.assertEqual((len(self.threads), len(set(self.threads))), (2, 1))
+
+    def test_an_early_call_that_never_returns_ends_in_one_final_message(self):
+        for stop in (False, True):
+            with self.subTest(stop=stop):
+                self.silence, self.events = Silence(), []
+                session, sounds = self.early()
+                self.until(lambda: self.told_of(session), 'nothing is said while the phrase has not ended')
+                if stop:
+                    written = session.written['mic']
+                    self.until(lambda: session.written['mic'] > written, 'the sound is not written any more')
+                    session.stop()
+                self.final.set()
+                self.until(lambda: session.results, 'the phrase is not marked')
+                said = [('text_late', say('core.session.model-late')),
+                        ('text_lost', say('core.session.model-silent') if stop else say('core.session.model-silent-live')), ('text_late', None)]
+                self.until(lambda: len(self.told_of(session)) == 3, 'no final message')
+                self.assertEqual(self.told_of(session), said)
+                if stop:
+                    session.worker.join(10)
+                    row, = json.loads((session.folder / 'session.json').read_bytes())['utterances']
+                    self.silence.release.set()
+                    np.testing.assert_array_equal(wave_data(session.folder / 'mic.wav')[:len(sounds['mic'])], sounds['mic'])
+                else:
+                    row, = self.end(session, sounds)['mic']
+                self.assertPhrases([row], ('', True))
+                self.assertEqual(self.told_of(session), said)
+                self.assertEqual(len(self.threads), 1)
+
     def load(self, vad=None, text=None):
         """Loading with real calls and invented models. What is given is called instead of a model."""
         def loading(what, model):
@@ -1290,15 +1366,23 @@ class ModelCallsTests(unittest.TestCase):
             self.calls.call(self.silence.hang)
         self.assertIn(self.looks, (19, 20, 21))
 
-    def test_an_early_call_and_the_phrase_behind_it_share_one_wait(self):
+    def test_the_phrase_behind_a_hung_early_call_waits_once_more_and_no_longer(self):
         with self.assertRaises(ModelStalled):
             self.calls.call(self.silence.hang, speculative=True)
         self.assertFalse(self.calls.closed)
         self.looks = 0
         with self.assertRaises(ModelStalled):
             self.calls.call(lambda: 'late')
-        self.assertLessEqual(self.looks, 2)
+        self.assertIn(self.looks, (19, 20, 21))
         self.assertTrue(self.calls.closed)
+
+    def test_stop_in_an_early_call_keeps_what_is_already_waited(self):
+        self.stop_after = 15
+        with self.assertRaises(EarlyCancelled):
+            self.calls.call(self.silence.hang, speculative=True)
+        with self.assertRaises(ModelStalled):
+            self.calls.call(lambda: 'late')
+        self.assertIn(self.looks, (20, 21, 22))
 
     def test_an_early_call_that_has_come_back_leaves_the_model_working(self):
         with self.assertRaises(ModelStalled):

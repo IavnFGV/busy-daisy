@@ -310,6 +310,10 @@ finally:
             service.session.events.put(event)
         self.assertTrue(self.mirror.wait(lambda m: {'text_lost', 'processing'} <= {n['code'] for n in m.state['notices']}))
         self.assertIn(self.mirror.state['session']['phase'], ('loading', 'live'))
+        service.session.events.put(('text_late', 'Ждём'))
+        self.assertTrue(self.mirror.wait(lambda m: dict(code='text_late', level='info', message='Ждём') in m.state['notices']))
+        service.session.events.put(('text_late', None))
+        self.assertTrue(self.mirror.wait(lambda m: {n['code'] for n in m.state['notices']} == {'text_lost', 'processing'}))
         service.stop()
         self.phase('done')
 

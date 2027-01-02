@@ -305,6 +305,14 @@ public sealed class CallSupportTests : IDisposable
     }
 
     [Fact]
+    public async Task AModelThatAnsweredLateIsNotAFailure()
+    {
+        var late = Notices("text_late", "Модель распознавания пока не отвечает. Ждём её, звук записывается.").Replace("\"error\"", "\"info\"");
+        var events = await Events(null, late, """{"type":"notices","notices":[]}""", """{"type":"session","session":{"phase":"done"}}""");
+        Assert.Equal("succeeded", Assert.Single(events).GetProperty("status").GetString());
+    }
+
+    [Fact]
     public async Task BrokenMessageIsJournaledAndTheRestIsStillRead()
     {
         var events = await Events(null, "{}", "not json", """{"type":"session","session":{"phase":"done"}}""");

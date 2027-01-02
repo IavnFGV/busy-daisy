@@ -168,13 +168,17 @@ class EarlyCancelled(Exception):
 class ModelCalls:
     """One thread for the calls of a model. A model that gives no sign of life for too long is left behind for good."""
 
-    def __init__(self, clock, idle=None):
+    def __init__(self, clock, idle=None, late=lambda waiting: None):
+        """`late` is told True when an early call is silent for too long, and False when the thread is free again."""
         self.clock = clock
+        self.late = late
+        self.waiting = False
+        self.lock = threading.Lock()  # An answer and the end of the wait may come at the same moment.
         self.idle = MODEL_IDLE_S if idle is None else idle
         self.requests = SimpleQueue()
         self.closed = False
         self.beats = self.seen = 0
-        self.quiet = 0  # Since the last sign of life, also over several calls: behind a hung one they all wait in the same queue.
+        self.quiet = 0  # Since the last sign of life, also over several calls: behind a hung one they all stand in one queue.
         threading.Thread(target=self.run, name='model-calls', daemon=True).start()
 
     def progress(self):
@@ -192,8 +196,10 @@ class ModelCalls:
             except BaseException as error:
                 result.append((False, error))
             finally:
-                self.beats += 1
-                done.set()
+                with self.lock:
+                    self.beats += 1
+                    done.set()
+                    self.wait(False)
             del request, fn, args, kwargs, done, result
 
     def call(self, fn, *args, speculative=False, **kwargs):
@@ -210,14 +216,26 @@ class ModelCalls:
                 continue
             # Polls are counted, not time: a sleeping or busy computer holds them back together with the model.
             self.quiet += MODEL_POLL_S
-            if self.quiet >= self.idle:
-                if not speculative:
+            if self.quiet < self.idle:
+                continue
+            with self.lock:
+                if self.seen != self.beats:
+                    continue
+                if speculative:  # The phrase itself is still to come. It waits once more, in the same thread.
+                    self.quiet = 0
+                    self.wait(True)
+                else:
                     self.close()
                 raise ModelStalled()
         ok, value = result[0]
         if not ok:
             raise value
         return value
+
+    def wait(self, waiting):
+        if not self.closed and self.waiting != waiting:
+            self.waiting = waiting
+            self.late(waiting)
 
     def close(self):
         if not self.closed:
@@ -1476,12 +1494,14 @@ class Session:
                     self.jobs.put(track, Piece('unavailable', start, EMPTY_PCM, start, tails[track], None))
 
     def decode(self, model):
-        calls = ModelCalls(self.clock) if model is not None else None
+        calls = ModelCalls(self.clock, late=self.text_late) if model is not None else None
         try:
             self.decode_jobs(model, calls)
         finally:
             if calls is not None:
-                calls.close()
+                with calls.lock:
+                    calls.wait(False)  # Nothing is left that the model has not heard.
+                    calls.close()
 
     def decode_jobs(self, model, calls):
         previous = {track: [] for track in TRACKS}
@@ -1565,7 +1585,7 @@ class Session:
                         if not current and (piece.seam is None or piece.speech_end > piece.seam):
                             empty[track] += 1
                 except ModelStalled:
-                    self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
+                    self.model_lost(calls)
                     model = None
                     failed[track] += piece.kind != 'draft'
                     current = []
@@ -1735,7 +1755,7 @@ class Session:
         try:
             return *hear_holes(lambda sound, origin: calls.call(model.decode, sound, origin, **kwargs), piece, words), model
         except ModelStalled:
-            self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
+            self.model_lost(calls)
             return words, 1, None
         except Exception as error:
             log.warning('Second hearing failed: %s', type(error).__name__)
@@ -1762,6 +1782,15 @@ class Session:
         if key in self.checking:
             parts = [{**part, 'checking': True} for part in parts]
         self.events.put((kind, parts[0] if kind == 'final' else (key, parts)))
+
+    def text_late(self, waiting):
+        """The model is silent, but the text may still come: nothing is missed yet."""
+        self.events.put(('text_late', say('core.session.model-late') if waiting else None))
+
+    def model_lost(self, calls):
+        self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
+        if calls.waiting:
+            self.text_late(False)
 
     def text_lost(self, during, after):
         """A model is silent, during the call or after it. Its own notice: later errors must not hide it."""

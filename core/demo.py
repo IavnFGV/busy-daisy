@@ -235,8 +235,12 @@ class DemoSession(Session):
                     break
                 continue
             self.speaking = track
+            if self.demo_errors and index == 4:
+                self.text_late(True)
+                self.pause(3)  # Long enough to read it.
             if self.demo_errors and index == 5:
                 self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
+                self.text_late(False)
             if self.demo_errors and index >= 5:
                 phrase = ''  # Somebody speaks, and nobody writes it down.
             words = phrase.split()

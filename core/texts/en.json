@@ -239,6 +239,7 @@
   "core.session.detector-thread-stopped": "The speech detector thread stopped",
   "core.session.journal-not-saved": "Could not write to the transcript journal",
   "core.session.metrics-not-saved": "Could not save the metrics of the session",
+  "core.session.model-late": "The speech model is not answering yet. Waiting for it, the sound is still recorded.",
   "core.session.model-not-loaded": "the model is not loaded",
   "core.session.model-silent": "The speech model stopped answering. The rest of the recording is marked as not recognized.",
   "core.session.model-silent-live": "The speech model stopped answering. There will be no more text in this call, the sound is still recorded.",

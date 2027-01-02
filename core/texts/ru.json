@@ -239,6 +239,7 @@
   "core.session.detector-thread-stopped": "Поток VAD остановился",
   "core.session.journal-not-saved": "Не удалось дописать журнал расшифровки",
   "core.session.metrics-not-saved": "Не удалось сохранить метрики сессии",
+  "core.session.model-late": "Модель распознавания пока не отвечает. Ждём её, звук записывается.",
   "core.session.model-not-loaded": "модель не загружена",
   "core.session.model-silent": "Модель распознавания перестала отвечать. Остаток записи отмечен как нераспознанный.",
   "core.session.model-silent-live": "Модель распознавания перестала отвечать. Текста до конца звонка не будет, звук записывается.",
