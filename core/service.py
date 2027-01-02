@@ -17,7 +17,7 @@ from uuid import uuid4
 
 import psutil
 
-from archive import Busy, PastSession, choose_sound, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled, sound_question, unread
+from archive import Busy, PastSession, answer_sounds, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled, sound_mark, sound_question, unread
 from audio import TRACKS, shown
 from corrections import is_fixed, shown_text
 from export import KINDS, clock, export
@@ -156,6 +156,8 @@ class CallService:
         self.publish = publish
         self.work = Work(self.send)
         self.lock = threading.RLock()
+        self.asking = threading.RLock()  # The question about old sound, its folder and term. Taken before `lock`, never after.
+        self.asked, self.sweep = None, 0
         self.connections = connections or Connections()
         self.desk = Desk(self.lock)
         self.keeper = None
@@ -185,7 +187,7 @@ class CallService:
                    for error in sorted(recovery_errors)]
         recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices, recovered=recovered, sound_waiting=[], recordings=recordings and recordings.state(),
+                          session=None, notices=notices, recovered=recovered, sound_waiting=None, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), file_job=None, file_jobs=[], minutes_queue=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
@@ -479,7 +481,10 @@ class CallService:
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', say('core.vd.moving'))  # Its recordings would be left in the folder before.
         try:
-            self.recordings.choose(Path(folder).resolve() if folder is not None else None)
+            with self.asking:
+                self.recordings.choose(Path(folder).resolve() if folder is not None else None)
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.folder.not-writable', error=type(error).__name__)) from error
@@ -534,7 +539,10 @@ class CallService:
         if days is not None and (type(days) is not int or not 1 <= days <= 3650):
             raise CommandError('bad_arguments', say('core.storage.need-days'))
         try:
-            self.recordings.keep_sound(days)
+            with self.asking:
+                self.recordings.keep_sound(days)
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.storage.not-saved', error=type(error).__name__)) from error
@@ -562,29 +570,38 @@ class CallService:
         """Throw away the sound that is too old. False when a call is going on: not now."""
         failed, waiting = None, []
         try:
-            days = self.recordings.sound_days
-            for folder in old_calls(self.recordings.folder, days) if days else ():
-                try:
-                    why = None if self.active else sound_question(folder)  # Reads the text, so not under `lock`.
-                except OSError as error:
-                    failed = error
-                    continue
-                with self.lock:  # So the call cannot be opened in the middle.
-                    if self.closing.is_set() or self.active:
-                        return self.closing.is_set()
-                    if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
-                        if why is None:
-                            continue  # It may be playing now.
-                    if why is not None:  # The only copy of some words: a person is asked first.
-                        waiting.append(self.about_sound(folder, why))
-                        continue
+            with self.asking:
+                root, days, sweep = self.recordings.folder, self.recordings.sound_days, self.sweep
+            for folder in old_calls(root, days) if days else ():
+                with self.asking:  # So neither the folder nor the term changes, and no answer is in the middle.
+                    if sweep != self.sweep or not self.asks_now(root, days):
+                        break
                     try:
-                        drop_sound(folder, self.remove)
+                        item = None if self.active else self.sound_item(folder)  # Reads the text, so not under `lock`.
                     except OSError as error:
                         failed = error
+                        continue
+                    with self.lock:  # So the call cannot be opened in the middle.
+                        if self.closing.is_set() or self.active:
+                            return self.closing.is_set()
+                        if sweep != self.sweep:
+                            break
+                        if item is not None:  # The only copy of some words: a person is asked first.
+                            waiting.append(item)
+                            continue
+                        if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
+                            continue  # It may be playing now.
+                        try:
+                            drop_sound(folder, self.remove)
+                        except OSError as error:
+                            failed = error
+            with self.asking:
+                if sweep != self.sweep or not self.asks_now(root, days):
+                    self.check_question()
+                    return False  # Once more, with what is true now.
+                self.ask_sound(root, days, waiting)
         except (OSError, ValueError) as error:
             failed = error
-        self.publish_waiting(waiting)
         self.notice('old_sound', failed and say('core.storage.not-cleaned', error=type(failed).__name__))
         return True
 
@@ -594,38 +611,65 @@ class CallService:
             title = read_info(folder)['title']
         except (*FILE_STORAGE, ValueError, KeyError, TypeError, AttributeError):
             title = None
-        return dict(id=folder.name, title=title, why=why)
+        return dict(call=folder.name, title=title, why=why)
 
-    def publish_waiting(self, waiting):
+    def asks_now(self, root, days):
+        """Are the folder and the term still these? Another copy of the program may have changed them."""
+        return self.recordings.folder == root and self.recordings.sound_days == days
+
+    def ask_sound(self, root, days, found):
+        """Under `asking`. Another folder, term, set of recordings or reason is another question with another id."""
+        about = (root, days, [(folder, item['why'], mark) for folder, item, mark in found])
+        if not found:
+            self.asked, question = None, None
+        else:
+            if self.asked is None or self.asked['about'] != about:
+                self.asked = dict(id=uuid4().hex, about=about)
+            question = dict(id=self.asked['id'], items=[item for _, item, _ in found])
         with self.lock:
-            if waiting != self.state['sound_waiting']:
-                self.state['sound_waiting'] = waiting
-                self.send(type='sound_waiting', sound_waiting=waiting)
+            if question != self.state['sound_waiting']:
+                self.state['sound_waiting'] = question
+                self.send(type='sound_waiting', sound_waiting=question)
 
-    def choose_sound(self, calls, keep):
-        """The answer about old sound that is the only copy of some words: keep it, or let it go by its age."""
-        if not isinstance(calls, list) or not calls or not all(isinstance(call, str) for call in calls) or not isinstance(keep, bool):
+    def check_question(self):
+        """Under `asking`. What was asked may be over: the question goes, or another one comes in its place."""
+        if self.asked is None:
+            return
+        root, days, shown = self.asked['about']
+        found = []
+        if self.asks_now(root, days):
+            for folder, _, _ in shown:
+                with suppress(OSError):
+                    if find_call(root, folder.name) and (item := self.sound_item(folder)):
+                        found.append(item)
+        self.ask_sound(root, days, found)
+
+    def sound_item(self, folder):
+        mark = sound_mark(folder)  # First: what changes after it makes the answer stale.
+        why = sound_question(folder)
+        return why and (folder, self.about_sound(folder, why), mark)
+
+    def choose_sound(self, question, keep):
+        """The answer to this very question about old sound that is the only copy of some words: keep it, or let it go by its age."""
+        if not isinstance(question, str) or not isinstance(keep, bool):
             raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
-        with self.lock:
-            shown = {item['id']: item['why'] for item in self.state['sound_waiting']}
-        root, answered, failed = self.recordings.folder if self.recordings else None, set(), None
-        for call in calls:
-            if call not in shown:
-                continue
-            folder = find_call(root, call)
-            try:
-                if folder is None or choose_sound(folder, keep, shown[call]):
-                    answered.add(call)
-            except Busy:
-                failed = CommandError('busy', say('core.record.written-elsewhere'))
-            except OSError as error:
-                failed = CommandError('storage', say('core.settings.not-saved', error=type(error).__name__))
-        with self.lock:
-            self.publish_waiting([item for item in self.state['sound_waiting'] if item['id'] not in answered])
+        try:
+            with self.asking:
+                taken = False
+                if self.asked is not None and self.asked['id'] == question:
+                    root, days, shown = self.asked['about']
+                    taken = (self.asks_now(root, days) and all(find_call(root, folder.name) for folder, _, _ in shown)
+                             and answer_sounds(shown, keep))
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
+        except Busy:  # Then, and after a failure of the disk, the question stays as it is: the person may answer again.
+            raise CommandError('busy', say('core.record.written-elsewhere')) from None
+        except OSError as error:
+            raise CommandError('storage', say('core.settings.not-saved', error=type(error).__name__)) from error
         self.tidying.set()
-        if failed is not None:
-            raise failed
-        return bool(answered)
+        if not taken:
+            raise CommandError('stale', say('core.sound.changed'))
+        return True
 
     def start(self, mic=None, system=None, minutes=None):
         if self.active:
@@ -1050,9 +1094,10 @@ class CallService:
                 grouped, damaged = calls, True  # Every recording by itself.
         self.calls_have_phrases = has_phrase(grouped)
         self.send(type='calls', calls=grouped, projects_damaged=damaged)
-        found = {call['id'] for call in calls}
-        with self.lock:
-            self.publish_waiting([item for item in self.state['sound_waiting'] if item['id'] in found])
+        with self.asking:
+            if self.asked is not None and not {folder.name for folder, _, _ in self.asked['about'][2]} <= {call['id'] for call in calls}:
+                self.check_question()
+                self.tidying.set()
         return True
 
     # Video Descriptor: its records are moved once into our own format, its folder is never changed.

@@ -1,6 +1,6 @@
 """Calls already saved: the list, opening one again, throwing one away, and old sound."""
 
-from contextlib import suppress
+from contextlib import ExitStack, suppress
 import ctypes
 from ctypes import wintypes
 import json
@@ -167,18 +167,44 @@ def sound_question(folder):
     return waits(folder, info)[1] if any(name in info for name in SOUND) else None
 
 
-def choose_sound(folder, keep, shown=None):
-    """The answer. Sound that may go goes by its age, as any other, and only for the reason that was `shown`.
+def sound_mark(folder):
+    """Which sound and which text the question is about: another recording may take the same name, or another sound the same reason."""
+    place, info = os.stat(folder), files(folder)
+    return (place.st_dev, place.st_ino, *((name, info[name].st_size, info[name].st_mtime_ns)
+                                          for name in (*SOUND, 'session.json', JOURNAL, RECOVERY) if name in info))
 
-    False when the reason is another one by now: the person must be asked again.
+
+def answer_sounds(shown, keep):
+    """One answer about every (folder, why, mark) that was shown, or about none of them.
+
+    Sound that may go goes by its age, as any other. False, and nothing is written, when something is not as it was shown.
     """
-    with recording_lock(folder) as free:
-        if not free:
-            raise Busy
-        about = only_copy(folder, files(folder), owned=True)
-        if shown is not None and not keep and about != shown:
-            return False
-        store_json(folder / CHOICE, dict(version=1, keep=keep, about=about))
+    with ExitStack() as locks:
+        for folder, _, _ in shown:
+            try:
+                if not locks.enter_context(recording_lock(folder)):
+                    raise Busy
+            except FileNotFoundError:
+                return False
+        before = []
+        for folder, why, mark in shown:
+            info = files(folder)
+            if why is None or sound_mark(folder) != mark or waits(folder, info, owned=True)[1] != why:
+                return False
+            before.append(choice_of(folder, info))
+        written = []
+        try:
+            for (folder, why, _), old in zip(shown, before):
+                store_json(folder / CHOICE, dict(version=1, keep=keep, about=why))
+                written.append((folder / CHOICE, old))
+        except OSError:
+            for path, old in written:
+                with suppress(OSError):
+                    if old is None:
+                        path.unlink()
+                    else:
+                        store_json(path, old)
+            raise
         return True
 
 

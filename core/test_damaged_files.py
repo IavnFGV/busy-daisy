@@ -7,9 +7,9 @@ import unittest
 from unittest.mock import patch
 from uuid import UUID
 
-from archive import choose_sound, describe, drop_sound, erase, list_calls, no_speech, old_calls, sound_question, unread
+from archive import answer_sounds, describe, drop_sound, erase, list_calls, no_speech, old_calls, sound_mark, sound_question, unread
 from segment import RATE
-from session import JOURNAL, load_utterances, recording_lock, recover_recordings
+from session import JOURNAL, load_utterances, recording_lock, recover_recordings, store_json
 from settings import Recordings, load_settings
 from service import CallService, CommandError
 from test_foreign_folders import line, phrase, picture
@@ -22,6 +22,11 @@ PLAIN = '20200101-120001-000000002'
 CUT = b'[[{"utterance_id": 1, "track": "mi'
 DAMAGED = {'empty': b'', 'zeros': bytes(64), 'cut off': b'{"recordings": "D:/ca', 'not an object': b'[]', 'null': b'null',
            'number': b'7', 'not text': b'\xff\xfe\x00', 'deep': b'[' * 200_000}
+
+
+def choose_sound(folder, keep):
+    """The answer to the question that is right now."""
+    return answer_sounds([(folder, sound_question(folder), sound_mark(folder))], keep)
 
 
 class Damaged(unittest.TestCase):
@@ -277,7 +282,7 @@ class SoundTests(Damaged):
                           ('recovery.json', lambda folder: self.recover())):
             for taken in (f'{name}.part', f'{name}.{known.hex}.part'):
                 with self.subTest(taken=taken):
-                    folder = self.call(seconds=1, session=dict(utterances=[phrase()]))
+                    folder = self.call(seconds=1, session=dict(utterances=[phrase(0, '' if name == 'sound-choice.json' else 'Привет')]))
                     if name == 'recovery.json':
                         (folder / JOURNAL).write_bytes(line([phrase()]) + CUT)
                     os.link(notes, folder / taken)
@@ -418,7 +423,12 @@ class ServiceTests(Damaged):
         super().setUp()
         self.personal = self.folder / 'personal.json'
 
-    def start(self):
+    def start(self, background=False):
+        """Sweeps are made by the tests themselves, unless `background`."""
+        if not background:
+            quiet = patch.object(CallService, 'tidy_loop', lambda service: None)
+            quiet.start()
+            self.addCleanup(quiet.stop)
         mirror = Mirror()
         service = CallService(open_session=None, list_devices=None, publish=mirror, remove=self.remove,
                               recordings=Recordings(self.root, self.personal))
@@ -442,9 +452,9 @@ class ServiceTests(Damaged):
         for start in range(2):
             service, mirror = self.start()
             self.assertTrue(service.tidy())
-            self.assertEqual([item['id'] for item in mirror.state['sound_waiting']], [OLD, partial, missed])
-            self.assertEqual([item['why']['state'] for item in mirror.state['sound_waiting']], ['unread', 'partial', 'phrases'])
-            self.assertEqual(mirror.state['sound_waiting'][2]['title'], 'Обед')
+            self.assertEqual([item['call'] for item in mirror.state['sound_waiting']['items']], [OLD, partial, missed])
+            self.assertEqual([item['why']['state'] for item in mirror.state['sound_waiting']['items']], ['unread', 'partial', 'phrases'])
+            self.assertEqual(mirror.state['sound_waiting']['items'][2]['title'], 'Обед')
             self.assertEqual([(call, name) for call, name, _ in self.bin], [(PLAIN, 'mic.wav')])
             if not start:
                 service.close()
@@ -452,26 +462,205 @@ class ServiceTests(Damaged):
         self.assertEqual({key: value and value['state'] for key, value in calls.items()},
                          {OLD: 'unread', partial: 'partial', missed: None, PLAIN: None})
 
-        for bad in (dict(calls=[], keep=True), dict(calls=OLD, keep=True), dict(calls=[1], keep=True), dict(calls=[OLD], keep=1)):
+        question = mirror.state['sound_waiting']['id']
+        for bad in (dict(question=None, keep=True), dict(question=question, keep=1), dict(calls=[OLD], keep=False)):
             with self.assertRaises(CommandError):
                 service.command('choose_sound', bad)
-        self.assertFalse(service.command('choose_sound', dict(calls=[PLAIN, '../notes'], keep=False)))  # Nobody asked about them.
-        self.assertTrue(service.command('choose_sound', dict(calls=[partial], keep=True)))
-        self.assertTrue(service.command('choose_sound', dict(calls=[OLD], keep=False)))
+        self.assertEqual(list(self.root.glob('*/sound-choice.json')), [])
+        self.assertTrue(service.command('choose_sound', dict(question=question, keep=False)))
         self.assertTrue(service.tidy())
-        self.assertEqual([item['id'] for item in mirror.state['sound_waiting']], [missed])
-        self.assertEqual([(call, name) for call, name, _ in self.bin], [(PLAIN, 'mic.wav'), (OLD, 'mic.wav')])
-        self.assertTrue((self.root / partial / 'mic.wav').is_file())
+        self.assertIsNone(mirror.state['sound_waiting'])
+        self.assertEqual(sorted(call for call, _, _ in self.bin), sorted([PLAIN, OLD, partial, missed]))
+        self.refused(service, question)  # Answered once.
 
-        # The reason has changed since it was shown: the answer is not taken.
-        (self.root / missed / 'session.json').write_text(json.dumps(dict(utterances=[phrase(0, ''), phrase(1, '')])), encoding='utf-8')
-        self.assertFalse(service.command('choose_sound', dict(calls=[missed], keep=False)))
+    def refused(self, service, question, keep=False):
+        """The answer is not taken: every sound and every decision is as before."""
+        before = {path: path.read_bytes() for path in self.folder.rglob('*') if path.name in ('mic.wav', 'sound-choice.json')}
+        with self.assertRaises(CommandError) as error:
+            service.command('choose_sound', dict(question=question, keep=keep))
+        self.assertEqual(error.exception.code, 'stale')
+        self.assertEqual({path: path.read_bytes() for path in self.folder.rglob('*') if path.name in ('mic.wav', 'sound-choice.json')}, before)
+
+    def asked(self, days=30, **names):
+        """A program that has asked about one call."""
+        self.personal.write_text(json.dumps(dict(keep_sound_days=days)), encoding='utf-8')
+        self.call(OLD, **(names or dict(journal=CUT)))
+        service, mirror = self.start()
         self.assertTrue(service.tidy())
-        self.assertEqual(mirror.state['sound_waiting'][0]['why']['phrases'], 2)
-        self.assertTrue((self.root / missed / 'mic.wav').is_file())
-        service.command('keep_sound', {})
+        return service, mirror, mirror.state['sound_waiting']['id']
+
+    def twin(self, name='other'):
+        """Another folder of recordings with a call of the same id and the same reason."""
+        first, self.root = self.root, self.folder / name
+        self.root.mkdir()
+        self.call(OLD, journal=CUT)
+        second, self.root = self.root, first
+        return second
+
+    def ask_again(self, service, mirror, old):
+        """The question of now is there, is another one, and its answer works."""
         self.assertTrue(service.tidy())
-        self.assertEqual(mirror.state['sound_waiting'], [])  # Without a term nothing goes, so there is nothing to ask.
+        now = mirror.state['sound_waiting']['id']
+        self.assertNotEqual(now, old)
+        self.refused(service, old)
+        self.assertEqual(mirror.state['sound_waiting']['id'], now)
+        self.assertTrue(service.command('choose_sound', dict(question=now, keep=True)))
+        self.assertTrue(service.tidy())
+        self.assertIsNone(mirror.state['sound_waiting'])
+
+    def test_an_answer_does_not_go_to_another_folder(self):
+        for tidied in (False, True):
+            with self.subTest(tidied=tidied):
+                service, mirror, old = self.asked()
+                other = self.twin(f'other-{tidied}')
+                service.command('set_recordings', dict(folder=str(other)))
+                if tidied:
+                    self.assertTrue(service.tidy())
+                self.refused(service, old)
+                self.assertTrue(service.tidy())
+                self.assertTrue((other / OLD / 'mic.wav').is_file())
+                self.ask_again(service, mirror, old)
+                self.assertFalse((self.root / OLD / 'sound-choice.json').exists())
+                service.close()
+        self.assertEqual(self.bin, [])
+
+    def test_the_question_goes_at_once_with_its_folder_or_term(self):
+        service, mirror, old = self.asked()
+        service.command('keep_sound', dict(days=7))
+        self.assertIsNotNone(old)
+        self.assertIsNone(mirror.state['sound_waiting'])
+        self.refused(service, old)
+        self.ask_again(service, mirror, old)
+
+    def test_another_copy_of_the_program_changes_the_folder_or_the_term(self):
+        other = self.twin()
+        for changed in (dict(keep_sound_days=30, recordings=str(other)), dict(keep_sound_days=7), dict()):
+            with self.subTest(changed=changed):
+                service, mirror, old = self.asked()
+                self.personal.write_text(json.dumps(changed), encoding='utf-8')
+                self.refused(service, old)
+                service.tidy()
+                self.assertEqual(mirror.state['sound_waiting'] is None, not changed)
+                service.close()
+        self.assertEqual(self.bin, [])
+
+    def test_another_set_of_recordings_is_another_question(self):
+        service, mirror, old = self.asked()
+        self.call(PLAIN, journal=CUT)
+        self.assertTrue(service.tidy())
+        self.assertEqual([item['call'] for item in mirror.state['sound_waiting']['items']], [OLD, PLAIN])
+        self.refused(service, old)
+        both = mirror.state['sound_waiting']['id']
+        erase(self.root / PLAIN)
+        self.refused(service, both)  # Gone, and nobody has swept yet.
+        service.command('list_calls', {})
+        self.assertEqual([item['call'] for item in mirror.state['sound_waiting']['items']], [OLD])
+        self.ask_again(service, mirror, both)
+
+    def test_another_reason_or_another_recording_under_the_same_name_is_another_question(self):
+        missed = dict(session=dict(utterances=[phrase(0, '')]))
+
+        def reason():
+            (self.root / OLD / 'session.json').write_text(json.dumps(dict(utterances=[phrase(0, ''), phrase(1, '')])), encoding='utf-8')
+
+        def replaced():
+            self.root.rename(self.folder / 'moved')  # The same path, id and reason, but not the same recording.
+            self.root.mkdir()
+            self.call(OLD, **missed)
+
+        def sound():
+            (self.root / OLD / 'mic.wav').unlink()
+            (self.root / OLD / 'system.wav').write_bytes(bytes(44 + 2 * RATE))
+
+        for change in (reason, sound, replaced):
+            with self.subTest(change=change.__name__):
+                service, mirror, old = self.asked(**missed)
+                change()
+                self.refused(service, old)
+                self.assertNotEqual(mirror.state['sound_waiting']['id'], old)  # The question of now is there at once.
+                self.ask_again(service, mirror, old)
+                service.close()
+                erase(self.root / OLD)
+        self.assertEqual(self.bin, [])
+
+    def test_a_question_that_has_not_changed_stays_the_same(self):
+        service, mirror, old = self.asked()
+        for _ in range(2):
+            self.assertTrue(service.tidy())
+            self.assertEqual(mirror.state['sound_waiting']['id'], old)
+        self.assertTrue(service.command('choose_sound', dict(question=old, keep=False)))
+        self.assertTrue(service.tidy())
+        self.assertEqual([call for call, _, _ in self.bin], [OLD])
+
+    def test_all_the_recordings_are_answered_or_none(self):
+        service, mirror, _ = self.asked()
+        self.call(PLAIN, journal=CUT)
+        service.tidy()
+        now = mirror.state['sound_waiting']['id']
+        real, calls = store_json, []
+
+        def fails(path, data):
+            calls.append(path)
+            if len(calls) == 2:
+                raise PermissionError
+            real(path, data)
+
+        with patch('archive.store_json', fails), self.assertRaises(CommandError) as error:
+            service.command('choose_sound', dict(question=now, keep=False))
+        self.assertEqual(error.exception.code, 'storage')
+        with recording_lock(self.root / PLAIN), self.assertRaises(CommandError) as error:
+            service.command('choose_sound', dict(question=now, keep=False))
+        self.assertEqual(error.exception.code, 'busy')
+        self.assertEqual(list(self.root.glob('*/sound-choice.json')), [])
+        self.assertEqual(mirror.state['sound_waiting']['id'], now)
+        self.assertTrue(service.tidy())
+        self.assertEqual((mirror.state['sound_waiting']['id'], self.bin), (now, []))
+        self.assertTrue(service.command('choose_sound', dict(question=now, keep=False)))
+
+    def test_the_sweep_in_the_background_asks_about_the_new_folder(self):
+        self.personal.write_text('{"keep_sound_days": 30}', encoding='utf-8')
+        self.call(OLD, journal=CUT)
+        other = self.twin()
+        service, mirror = self.start(background=True)
+        self.assertTrue(mirror.wait(lambda m: m.state['sound_waiting']))
+        old = mirror.state['sound_waiting']['id']
+        service.command('set_recordings', dict(folder=str(other)))
+        self.refused(service, old)
+        self.assertTrue(mirror.wait(lambda m: m.state['sound_waiting']))
+        now = mirror.state['sound_waiting']['id']
+        self.refused(service, old)
+        self.assertTrue(service.command('choose_sound', dict(question=now, keep=False)))
+        self.assertTrue(mirror.wait(lambda m: self.bin))
+        service.close()
+        self.assertEqual(((self.root / OLD / 'mic.wav').is_file(), (other / OLD / 'mic.wav').exists()), (True, False))
+
+    def test_a_sweep_that_began_before_a_change_neither_asks_nor_removes(self):
+        plain = dict(session=dict(utterances=[phrase()]))
+        for change in ('folder', 'term'):
+            with self.subTest(change=change):
+                self.personal.write_text('{}', encoding='utf-8')
+                self.call(OLD, journal=CUT)
+                self.call(PLAIN, **plain)
+                service, mirror = self.start()
+                other = self.twin(f'other-{change}')
+                self.personal.write_text('{"keep_sound_days": 30}', encoding='utf-8')
+                real, done = sound_question, []
+
+                def ask(folder):
+                    found = real(folder)
+                    if not done:  # The person decides while the sweep is at work.
+                        done.append(folder)
+                        if change == 'folder':
+                            service.command('set_recordings', dict(folder=str(other)))
+                        else:
+                            service.command('keep_sound', {})
+                    return found
+
+                with patch('service.sound_question', ask):
+                    self.assertFalse(service.tidy())
+                self.assertIsNone(mirror.state['sound_waiting'])
+                self.assertEqual(self.bin, [])
+                service.close()
 
     def test_one_folder_that_cannot_be_read_does_not_stop_the_others(self):
         self.call(OLD, session=dict(utterances=[phrase()]))

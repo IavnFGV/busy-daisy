@@ -48,8 +48,7 @@ public partial class MinutesWindow : Window
     // Where the open record unrolled from, so it can roll back into its row (transition 19).
     private (string Call, Point Center, double Radius)? unrolledFrom;
     private string? hintTold, searchTold, recoveredTold, readOnlyTold, careTold;
-    private Care? care;
-    private IReadOnlyList<string> careCalls = [];
+    private Care? care, carePressed;
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
@@ -460,11 +459,10 @@ public partial class MinutesWindow : Window
 
     private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
 
-    // Transitions 94-96: a plain line and buttons, no animation. The answer is about what was shown, not what has come since.
+    // Transitions 94-96: a plain line and buttons, no animation. A press that began on one question never answers the next one.
     private void DrawCare(bool calls)
     {
         care = calls && !client.Detached ? Care.Next(client) : null;
-        careCalls = care?.Kind == CareKind.Sound ? [.. client.SoundWaiting.Select(item => item.Id)] : [];
         Show(CareNote, care != null);
         if (care != null)
         {
@@ -478,8 +476,25 @@ public partial class MinutesWindow : Window
         Announce.Changed(CareText, care?.Text ?? "", ref careTold);
     }
 
+    private void PressCare(object sender, MouseButtonEventArgs e) => carePressed = care;
+
+    private void PressCareKey(object sender, KeyEventArgs e)
+    {
+        if (e.Key is not (Key.Space or Key.Enter)) return;
+        if (e.IsRepeat) e.Handled = true;
+        else carePressed = care;
+    }
+
+    private bool CareChanged()
+    {
+        var pressed = carePressed ?? care;
+        carePressed = null;
+        return pressed != care;
+    }
+
     private void AnswerCareYes(object sender, RoutedEventArgs e)
     {
+        if (CareChanged()) return;
         if (care?.Kind == CareKind.Sound) AnswerSound(keep: true);
         if (care?.Kind != CareKind.Settings) return;
         var dialog = new OpenFolderDialog { Title = Speech.Text("settings.recordings-folder") };
@@ -488,6 +503,7 @@ public partial class MinutesWindow : Window
 
     private void AnswerCareNo(object sender, RoutedEventArgs e)
     {
+        if (CareChanged()) return;
         switch (care?.Kind)
         {
             case CareKind.Settings: Run(client.AcceptSettingsAsync); break;
@@ -498,8 +514,7 @@ public partial class MinutesWindow : Window
 
     private void AnswerSound(bool keep)
     {
-        var calls = careCalls;
-        Run(() => client.ChooseSoundAsync(calls, keep));
+        if (care?.Question is { } question) Run(() => client.ChooseSoundAsync(question, keep));
     }
 
     private string RecordTitle() => client.Title is { Length: > 0 } title ? title

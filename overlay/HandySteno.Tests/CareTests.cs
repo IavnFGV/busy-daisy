@@ -16,8 +16,8 @@ public sealed class CareTests
         "\"recordings\":{\"folder\":\"D:/calls\",\"default\":true,\"cloud\":false,\"sound_days\":30" + (damaged ? ",\"damaged\":true}" : "}");
 
     private const string Waiting = """
-        "sound_waiting":[{"id":"a","title":"Обед","why":{"state":"phrases","lost_after_s":[],"text_until_s":null,"sound_s":null,"phrases":2}},
-        {"id":"b","title":null,"why":{"state":"partial","lost_after_s":[1.0],"text_until_s":3.0,"sound_s":60.0,"phrases":0}}]
+        "sound_waiting":{"id":"q1","items":[{"call":"a","title":"Обед","why":{"state":"phrases","lost_after_s":[],"text_until_s":null,"sound_s":null,"phrases":2}},
+        {"call":"b","title":null,"why":{"state":"partial","lost_after_s":[1.0],"text_until_s":3.0,"sound_s":60.0,"phrases":0}}]}
         """;
 
     private static async Task With(string[] lines, Func<CallClient, Mute, Task> check)
@@ -41,7 +41,7 @@ public sealed class CareTests
     [Fact]
     public Task AnOlderCoreAsksNothing() => With([Snapshot(Folder())], (client, _) =>
     {
-        Assert.Empty(client.SoundWaiting);
+        Assert.Null(client.SoundWaiting);
         Assert.Null(Care.Next(client));
         return Task.CompletedTask;
     });
@@ -61,20 +61,37 @@ public sealed class CareTests
         Assert.Equal(CareKind.Sound, sound.Kind);
         Assert.Equal("Срок хранения звука прошёл, но в 2 записях распознано не всё. Звук – единственная копия этих слов.\nОбед; Звонок", sound.Text);
         Assert.Equal("Обед\nЗвонок", sound.Details);
-        channel.Lines.Writer.TryWrite("""{"type":"sound_waiting","sound_waiting":[]}""");
-        for (var i = 0; i < 300 && client.SoundWaiting.Count > 0; i++) await Task.Delay(10);
+        channel.Lines.Writer.TryWrite("""{"type":"sound_waiting","sound_waiting":null}""");
+        for (var i = 0; i < 300 && client.SoundWaiting != null; i++) await Task.Delay(10);
         Assert.Null(Care.Next(client));
     });
 
     [Fact]
-    public Task TheAnswerNamesTheRecordings() => With([Snapshot(Waiting)], async (client, channel) =>
+    public Task TheAnswerNamesTheQuestion() => With([Snapshot(Waiting)], async (client, channel) =>
     {
-        var answer = client.ChooseSoundAsync(["a"], keep: false);
+        Assert.Equal("q1", Care.Next(client)!.Question);
+        var answer = client.ChooseSoundAsync(Care.Next(client)!.Question!, keep: false);
         var sent = await channel.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Contains("\"command\":\"choose_sound\"", sent);
-        Assert.Contains("\"calls\":[\"a\"],\"keep\":false", sent);
+        Assert.Contains("\"question\":\"q1\",\"keep\":false", sent);
         channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":true,"changed":true}""");
         Assert.True(await answer.WaitAsync(TimeSpan.FromSeconds(10)));
+    });
+
+    [Fact]
+    public Task AnAnswerToAnOldQuestionIsRefusedAndTheNewOneIsShown() => With([Snapshot(Waiting)], async (client, channel) =>
+    {
+        var shown = Care.Next(client)!;
+        // The same recordings and the same words, but another folder: only the id tells them apart.
+        channel.Lines.Writer.TryWrite("{\"type\":\"sound_waiting\"," + Waiting.ReplaceLineEndings("").Replace("q1", "q2") + "}");
+        for (var i = 0; i < 300 && client.SoundWaiting!.Id == "q1"; i++) await Task.Delay(10);
+        Assert.Equal(shown.Text, Care.Next(client)!.Text);
+        Assert.NotEqual(shown, Care.Next(client));
+        var answer = client.ChooseSoundAsync(shown.Question!, keep: false);
+        Assert.Contains("\"question\":\"q1\"", await channel.Sent.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
+        channel.Lines.Writer.TryWrite("""{"type":"reply","id":1,"ok":false,"error":{"code":"stale","message":"Ответ не принят"}}""");
+        Assert.Equal("Ответ не принят", (await Assert.ThrowsAnyAsync<Exception>(() => answer.WaitAsync(TimeSpan.FromSeconds(10)))).Message);
+        Assert.Equal("q2", Care.Next(client)!.Question);
     });
 
     [Fact]

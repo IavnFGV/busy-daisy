@@ -94,7 +94,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
     /// <summary>Calls finished from the journal on this start of the core, until the user hides them.</summary>
     public IReadOnlyList<RecoveredCall> Recovered { get; private set; } = [];
-    public IReadOnlyList<WaitingSound> SoundWaiting { get; private set; } = [];
+    public SoundQuestion? SoundWaiting { get; private set; }
     /// <summary>The list of projects cannot be read: every recording is shown by itself, and projects cannot be changed.</summary>
     public bool ProjectsDamaged { get; private set; }
     /// <summary>Null when this core does not let the folder be chosen.</summary>
@@ -206,7 +206,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     /// <summary>Puts away the line about calls finished after a crash.</summary>
     public Task<bool> DismissRecoveredAsync() => Command("dismiss_recovered", new { });
     /// <summary>Answers <see cref="SoundWaiting"/>: keep the sound, or let it go by its age to the recycle bin.</summary>
-    public Task<bool> ChooseSoundAsync(IReadOnlyList<string> calls, bool keep) => Command("choose_sound", new { calls, keep });
+    public Task<bool> ChooseSoundAsync(string question, bool keep) => Command("choose_sound", new { question, keep });
     /// <summary>The person stays with the usual settings instead of the damaged ones.</summary>
     public Task<bool> AcceptSettingsAsync() => Command("accept_settings", new { });
     /// <summary>Puts the damaged list of projects aside and begins a new one.</summary>
@@ -458,7 +458,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 ReadDevices(state.GetProperty("devices"));
                 Notices = Read<Notice[]>(state, "notices");
                 Recovered = state.TryGetProperty("recovered", out var recovered) ? recovered.Deserialize<RecoveredCall[]>(Json) ?? [] : [];
-                SoundWaiting = state.TryGetProperty("sound_waiting", out var sounds) ? sounds.Deserialize<WaitingSound[]>(Json) ?? [] : [];
+                SoundWaiting = state.TryGetProperty("sound_waiting", out var sounds) ? sounds.Deserialize<SoundQuestion?>(Json) : null;
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
@@ -493,7 +493,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recovered": Recovered = Read<RecoveredCall[]>(message, "recovered"); break;
-            case "sound_waiting": SoundWaiting = Read<WaitingSound[]>(message, "sound_waiting"); break;
+            case "sound_waiting": SoundWaiting = message.GetProperty("sound_waiting").Deserialize<SoundQuestion?>(Json); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "vd_import": VdImport = message.GetProperty("vd_import").Deserialize<VdImport?>(Json); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;

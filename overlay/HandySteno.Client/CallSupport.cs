@@ -121,7 +121,7 @@ public sealed partial class CallSupport
         }
         Log.State("core",
             ("speech_model", client.Recordings?.SpeechModel), ("sound_days", client.Recordings?.SoundDays), ("folder", client.Recordings is { } folder ? folder.Default ? "usual" : "own" : null),
-            ("cloud_folder", client.Recordings?.Cloud), ("settings_damaged", client.Recordings?.Damaged), ("projects_damaged", client.ProjectsDamaged), ("sound_waiting", client.SoundWaiting.Count), ("minutes_every_s", client.MinutesOptions?.EveryS), ("minutes_detail", client.MinutesOptions?.Detail),
+            ("cloud_folder", client.Recordings?.Cloud), ("settings_damaged", client.Recordings?.Damaged), ("projects_damaged", client.ProjectsDamaged), ("sound_waiting", client.SoundWaiting?.Items.Count ?? 0), ("minutes_every_s", client.MinutesOptions?.EveryS), ("minutes_detail", client.MinutesOptions?.Detail),
             ("spending_limit", client.MinutesOptions is { } options ? options.LimitUsd != null : null),
             ("connections", string.Join(' ', client.MinutesModels.Where(model => model.Ready).Select(model => model.Id))),
             ("microphones", client.Microphones.Count), ("outputs", client.Outputs.Count));

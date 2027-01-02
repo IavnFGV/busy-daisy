@@ -106,7 +106,7 @@
                     Margin="18,4,18,4" Padding="14,6,6,6" Visibility="Collapsed">
                 <StackPanel>
                     <TextBlock x:Name="CareText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Polite"/>
-                    <WrapPanel HorizontalAlignment="Right" Margin="0,4,0,0">
+                    <WrapPanel HorizontalAlignment="Right" Margin="0,4,0,0" PreviewMouseLeftButtonDown="PressCare" PreviewKeyDown="PressCareKey">
                         <Button x:Name="CareYes" Click="AnswerCareYes" Style="{StaticResource Quiet}" Foreground="{DynamicResource AccentText}"
                                 FontWeight="SemiBold" Padding="8,0"/>
                         <Button x:Name="CareNo" Click="AnswerCareNo" Style="{StaticResource Quiet}" Margin="8,0,0,0" Padding="8,0"/>

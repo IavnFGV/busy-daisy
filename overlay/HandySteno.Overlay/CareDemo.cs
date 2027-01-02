@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls.Primitives;
+using System.Windows.Input;
 using HandySteno.Client;
 
 namespace HandySteno.Overlay;
@@ -14,7 +15,9 @@ internal sealed partial class RecordingsDemo
     private bool settingsDamaged = careCheck, projectsDamaged = careCheck;
     private readonly List<string> waitingSound = careCheck ? [Lone, Torn] : [];
 
-    private object[] Waiting() => [.. waitingSound.Select(id => new { id, title = (string?)null, why = new { state = id == Torn ? "partial" : "unread", lost_after_s = new[] { 31.0 }, text_until_s = 62.0, sound_s = 94.0, phrases = 0 } })];
+    private int soundQuestion = 1;
+
+    private object? Waiting() => waitingSound.Count == 0 ? null : new { id = $"question-{soundQuestion}", items = waitingSound.Select(call => new { call, title = (string?)null, why = new { state = call == Torn ? "partial" : "unread", lost_after_s = new[] { 31.0 }, text_until_s = 62.0, sound_s = 94.0, phrases = 0 } }) };
 
     private bool CareCommand(string name, JsonElement args, int id, Action<object> say)
     {
@@ -30,8 +33,12 @@ internal sealed partial class RecordingsDemo
                 break;
             case "choose_sound":
                 commands.Add(args.GetRawText());
-                var answered = args.GetProperty("calls").EnumerateArray().Select(call => call.GetString()).ToHashSet();
-                waitingSound.RemoveAll(call => answered.Contains(call));
+                if (args.GetProperty("question").GetString() != $"question-{soundQuestion}")
+                {
+                    say(new { type = "reply", id, ok = false, error = new { code = "stale", message = "stale" } });
+                    return true;
+                }
+                waitingSound.Clear();
                 say(new { type = "sound_waiting", sound_waiting = Waiting() });
                 break;
             default: return false;
@@ -71,8 +78,18 @@ internal sealed partial class RecordingsDemo
         bool Inside(FrameworkElement element) => element.TranslatePoint(new Point(element.ActualWidth, 0), window.CareNote).X <= window.CareNote.ActualWidth + .5;
         CheckReading(Inside(window.CareYes) && Inside(window.CareNo) && Inside(window.CareText), $"Вопрос помещается в самом узком окне, {window.ActualWidth}");
         Shot("sound-narrow");
+        void Press() => window.CareNo.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, 0, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent });
+        Press();
+        soundQuestion++;
+        waitingSound.Remove(Lone);
+        core.Say(new { type = "sound_waiting", sound_waiting = Waiting() });
+        await Until(() => client.SoundWaiting?.Items.Count == 1);
+        Click(window.CareNo);
+        await Task.Delay(200);
+        CheckReading(commands.All(line => !line.Contains("question-")) && window.CareNote.IsVisible, "Вопрос сменился под нажатой кнопкой: ответа нет, новый вопрос виден");
+        Press();
         Click(window.CareYes);
         await Until(() => !window.CareNote.IsVisible);
-        CheckReading(!window.CareNote.IsVisible && commands.Any(line => line.Contains(Torn) && line.Contains("true")), "Ответ дан про показанные записи, вопроса больше нет");
+        CheckReading(!window.CareNote.IsVisible && commands.Any(line => line.Contains("question-2") && line.Contains("true")), "Ответ дан на показанный вопрос, вопроса больше нет");
     }
 }

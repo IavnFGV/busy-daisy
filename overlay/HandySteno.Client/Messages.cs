@@ -16,7 +16,9 @@ public sealed record RecoveredCall(string Id, string? Title);
 /// <summary>What is missing from a text. State: partial, unread, or in a question also phrases, damaged and away.</summary>
 public sealed record Lacks(string State, IReadOnlyList<double>? LostAfterS = null, double? TextUntilS = null, double? SoundS = null, int Phrases = 0);
 /// <summary>Old sound that is the only copy of some words: it waits for the answer of a person.</summary>
-public sealed record WaitingSound(string Id, string? Title, Lacks Why);
+public sealed record WaitingSound(string Call, string? Title, Lacks Why);
+/// <summary>One question about all of them. Another folder, term, set or reason is another Id, and an answer to the old one is refused.</summary>
+public sealed record SoundQuestion(string Id, IReadOnlyList<WaitingSound> Items);
 public sealed record Speaker(int Id, string Name, int Count)
 {
     public string Name { get => NameOnWire.Shown(field)!; init; } = Name;

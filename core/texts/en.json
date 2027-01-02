@@ -279,6 +279,7 @@
   "core.setup.tool-not-downloaded": "The tool for the speaker model was not downloaded. Try again.",
   "core.setup.try-again": "{reason} Try again, the download goes on from the same place.",
   "core.setup.wrong-file": "The file was downloaded with an error. Try again.",
+  "core.sound.changed": "The recordings, the folder or the time limit have changed, so the answer was not taken. The sound is still there.",
   "core.speaker.finish-first": "Finish transcribing the file first. For now the text is read-only.",
   "core.speaker.gone": "This speaker no longer exists.",
   "core.speaker.me-only-in-file": "“Me” can be set by hand only for a recording from a file.",
