@@ -431,6 +431,62 @@ class SessionTests(unittest.TestCase):
         self.assertEqual([row.get('unchecked') for row in rows], [True] * 4)
         self.assertEqual(self.unchecked(events), [(False, True)] * 4)
 
+    def test_a_comparison_that_fails_leaves_no_phrase_looking_checked(self):
+        replace = Session.replace_words
+
+        def broken(session, row, heard):
+            replace(session, row, heard)
+            raise RuntimeError('replacement')
+
+        for said, what in (('abc', patch.object(session_module, 'variants', side_effect=RuntimeError('comparison'))),
+                           ('привіт її', patch.object(Session, 'replace_words', broken))):
+            with self.subTest(said), what:
+                rows, events = self.long_call(lambda progress: SimpleNamespace(
+                    decode=lambda sound, origin: [Word(word, origin, origin + 100) for word in said.split()]))
+                self.assertEqual([row.get('unchecked') for row in rows], [True] * 4)
+                self.assertEqual(self.unchecked(events), [(False, True)] * 4)
+                self.assertEqual([[word['text'] for word in row['words']] for row in rows], [['слово']] * 4)
+
+    def test_a_phrase_is_as_it_was_after_a_failed_comparison(self):
+        heard = dict(words=[Word(word, 0, 100) for word in ('привіт', 'її')], variant=[Word('слова', 0, 100)])
+        for track in ('mic', 'system'):
+            for name, target in (('words', 'shown_parts'), ('variant', 'shown_parts'), ('words', 'partition')):
+                if (track, target) == ('mic', 'partition'):
+                    continue
+                with self.subTest(track=track, name=name, target=target), workspace_temp() as folder, patch.object(Session, 'run'):
+                    session = Session(dict(recordings=folder), {})
+                    session.worker.join()
+                    row = dict(track=track, start=1.0, end=1.5, speech_start=1.0, speech_end=1.5, text='слово',
+                               words=[dict(text='слово', start=1.0, end=1.5)], delay_s=0.0, status='ok', failed_chunks=0,
+                               empty_chunks=0, incomplete=False, utterance_id=0)
+                    session.results.append(row)
+                    session.checking.add(0)
+                    if track == 'system':
+                        session.diar_state = 'done'
+                        session.labels[0] = [default_speaker(row)]
+                    session.emit_utterance('final', 0, session.shown_parts(0))
+                    before = json.dumps([session.results, session.labels, session.part_ends, session.shown_parts(0)])
+                    with patch.object(session.timeline if target == 'partition' else session, target, side_effect=RuntimeError), \
+                            self.assertRaises(RuntimeError):
+                        session.compare(0, heard[name])
+                    self.assertEqual(session.checking, {0})
+                    self.assertEqual(json.dumps([session.results, session.labels, session.part_ends, session.shown_parts(0)]), before)
+                    session.stop_checking()
+                    self.assertEqual((session.checking, session.unchecked), (set(), {0}))
+                    self.assertEqual([(part['text'], part['unchecked']) for part in session.shown_parts(0)], [('слово', True)])
+
+    def test_a_failed_load_is_never_followed_by_a_start(self):
+        class AtOnce(SecondListener):
+            def __init__(self, *args):
+                super().__init__(*args)
+                self.thread.join(5)  # The load has failed before anybody goes on.
+
+        with patch.object(session_module, 'SecondListener', AtOnce):
+            (row,), events = self.call('abc', None)
+        states = [item for kind, item in events if kind == 'second_model']
+        self.assertEqual((states[0], set(states[1:])), (True, {False}))
+        self.assertTrue(row['unchecked'])
+
     def test_a_failure_in_the_middle_of_the_call_keeps_what_was_checked(self):
         calls = []
 

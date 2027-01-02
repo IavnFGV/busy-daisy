@@ -1715,9 +1715,9 @@ class Session:
     def start_second(self):
         """Another model checks the words of the first one, when there is one and the memory allows it."""
         if settings := second_settings(self.settings):
+            self.events.put(('second_model', True))  # Before its thread: the load may fail at once.
             self.second = SecondListener(lambda progress: load_recognizer(settings, progress), self.compare,
                                          self.miss, self.stop_checking, SECOND_BACKLOG_S * RATE)
-            self.events.put(('second_model', True))
 
     def watch_second(self, waited):
         if self.second is not None:
@@ -1727,16 +1727,34 @@ class Session:
         with self.lock:
             if self.text_finalized or key not in self.checking:
                 return
-            self.checking.remove(key)
             row = next(row for row in reversed(self.results) if row['utterance_id'] == key)
-            touched = key in self.assignments or key in self.pins or key in self.fixes
-            if ukrainian([word.text for word in heard]) and not touched:
-                self.replace_words(row, heard)
-            else:
-                found = variants([word['text'] for word in row['words']], [word.text for word in heard])
-                for index, other in found.items():  # The parts of the phrase share these words.
-                    row['words'][index]['other'] = list(other)
-            self.emit_utterance('speaker_update', key, self.shown_parts(key))
+            before, words = row.copy(), row['words']
+            labels, ends = self.labels.get(key), self.part_ends.get(key, {}).copy()
+            self.checking.remove(key)
+            try:
+                self.take_check(row, heard)
+                self.emit_utterance('speaker_update', key, self.shown_parts(key))
+            except BaseException:  # A phrase whose check has failed is as it was, and still without a check.
+                self.checking.add(key)
+                row.update(before)
+                for word in words:
+                    word.pop('other', None)
+                for kept, value in ((self.labels, labels), (self.part_ends, ends)):
+                    if value:
+                        kept[key] = value
+                    else:
+                        kept.pop(key, None)
+                raise
+
+    def take_check(self, row, heard):
+        key = row['utterance_id']
+        touched = key in self.assignments or key in self.pins or key in self.fixes
+        if ukrainian([word.text for word in heard]) and not touched:
+            self.replace_words(row, heard)
+        else:
+            found = variants([word['text'] for word in row['words']], [word.text for word in heard])
+            for index, other in found.items():  # The parts of the phrase share these words.
+                row['words'][index]['other'] = list(other)
 
     def stop_checking(self):
         with self.lock:
