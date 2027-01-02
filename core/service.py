@@ -17,10 +17,10 @@ from uuid import uuid4
 
 import psutil
 
-from archive import Busy, PastSession, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled
+from archive import Busy, PastSession, answer_sounds, files, is_away, discard, drop_sound, file_details, file_view, find_call, list_calls, no_speech, old_calls, recycle, restore_all_recycled, restore_recycled, sound_mark, sound_question, unread
 from audio import TRACKS, shown
 from corrections import is_fixed, shown_text
-from export import KINDS, export
+from export import KINDS, clock, export
 from file_audio import MediaError
 from file_jobs import FileJobs, STORAGE as FILE_STORAGE
 from file_transcription import DATABASE, has_import
@@ -37,8 +37,8 @@ from recording_info import read_info, write_info
 from recording_media import read_media, refresh_parts
 from media_jobs import MediaJobs
 from work import Work
-from projects import Projects, ProjectError, ProjectSession
-from session import load_utterances, recording_lock, recover_recordings
+from projects import DamagedProjects, Projects, ProjectError, ProjectSession
+from session import SILENT_END_S, load_utterances, recording_lock, recover_recordings
 from text_versions import FRESH, PREVIOUS, exchange, move_references, numbered, previous, read_json
 import vd_import
 from words import LANGUAGES, choose, has_phrase, joined, say, told
@@ -102,6 +102,22 @@ class Hearing:
         return not self.settled and waited >= 0
 
 
+def missing(lacks, folder=None):
+    """What a person is told about a recording whose text is not whole."""
+    sound = folder is None or any((folder / f'{track}.wav').is_file() for track in TRACKS)
+    if lacks['state'] == 'unread':
+        return say('core.recovery.no-text' if sound else 'core.recovery.no-text-no-sound')
+    parts = [say('core.recovery.partial')]
+    if lost := lacks['lost_after_s']:
+        places = ', '.join(dict.fromkeys(map(clock, lost[:MISSING_MAX]))) + ('…' if len(lost) > MISSING_MAX else '')
+        parts += [' ', say('core.recovery.lost-lines', count=len(lost), places=places)]
+    if lacks['text_until_s'] is not None and lacks['sound_s'] - lacks['text_until_s'] >= SILENT_END_S:
+        parts += [' ', say('core.recovery.sound-only' if sound else 'core.recovery.end-without-text',
+                           begin=clock(lacks['text_until_s']), end=clock(lacks['sound_s']))]
+    return joined(*parts)
+
+
+MISSING_MAX = 5  # Places named one by one.
 PLACES = ('local', 'network', 'cloud')  # From the nearest to the farthest.
 
 
@@ -140,6 +156,8 @@ class CallService:
         self.publish = publish
         self.work = Work(self.send)
         self.lock = threading.RLock()
+        self.asking = threading.RLock()  # The question about old sound, its folder and term. Taken before `lock`, never after.
+        self.asked, self.sweep = None, 0
         self.connections = connections or Connections()
         self.desk = Desk(self.lock)
         self.keeper = None
@@ -169,13 +187,14 @@ class CallService:
                    for error in sorted(recovery_errors)]
         recovered.sort(key=lambda item: item['id'])
         self.state = dict(protocol=PROTOCOL, processing=processing, devices={track: [] for track in TRACKS},
-                          session=None, notices=notices, recovered=recovered, recordings=recordings and recordings.state(),
+                          session=None, notices=notices, recovered=recovered, sound_waiting=None, recordings=recordings and recordings.state(),
                           minutes_models=self.connections.state(), file_job=None, file_jobs=[], minutes_queue=[],
                           minutes_options=self.connections.options.state(),
                           microphone=microphone and {**microphone.state(), **self.mic_check.state()},
                           vd_import=self.vd_state())
         self.commands = dict(language=self.language, work_snapshot=self.work_snapshot, start=self.start, set_recordings=self.set_recordings,
-                             keep_sound=self.keep_sound, dismiss_recovered=self.dismiss_recovered, choose_model=self.choose_model,
+                             keep_sound=self.keep_sound, choose_sound=self.choose_sound, accept_settings=self.accept_settings,
+                             dismiss_recovered=self.dismiss_recovered, choose_model=self.choose_model,
                              stop=self.stop, retry_save=self.retry_save, refresh_devices=self.refresh_devices,
                              rename_speaker=self.rename_speaker, merge_speakers=self.merge_speakers,
                              assign_speaker=self.assign_speaker, undo_speaker=self.undo_speaker,
@@ -194,6 +213,7 @@ class CallService:
                              rename_call=self.rename_call, mark_call=self.mark_call, pause_file=self.pause_file,
                              resume_file=self.resume_file, find_speakers=self.find_speakers, find_text=self.find_text,
                              recognize_again=self.recognize_again, restore_text=self.restore_text, relink_file=self.relink_file, mark_file_me=self.mark_file_me,
+                             reset_projects=self.reset_projects,
                              create_project=self.create_project, rename_project=self.rename_project,
                              add_to_project=self.add_to_project, remove_from_project=self.remove_from_project,
                              move_in_project=self.move_in_project, dissolve_project=self.dissolve_project,
@@ -461,7 +481,10 @@ class CallService:
         if not self.importing.acquire(blocking=False):
             raise CommandError('busy', say('core.vd.moving'))  # Its recordings would be left in the folder before.
         try:
-            self.recordings.choose(Path(folder).resolve() if folder is not None else None)
+            with self.asking:
+                self.recordings.choose(Path(folder).resolve() if folder is not None else None)
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.folder.not-writable', error=type(error).__name__)) from error
@@ -473,6 +496,23 @@ class CallService:
             self.send(type='recordings', recordings=state)
         if changed:
             self.enqueue_missing_media()  # Reads every recording: under `lock` the end of a call would wait for it.
+        self.tidying.set()  # The questions about old sound belong to the folder.
+        return changed
+
+    def accept_settings(self):
+        """The person knows that the settings were damaged and stays with the usual ones."""
+        if self.recordings is None:
+            raise CommandError('unavailable', say('core.storage.not-changed-here'))
+        try:
+            changed = self.recordings.damaged
+            if changed:
+                self.recordings.accept_damage()
+            state = self.recordings.state()
+        except (OSError, ValueError) as error:
+            raise CommandError('storage', say('core.settings.not-saved', error=type(error).__name__)) from error
+        with self.lock:
+            self.state['recordings'] = state
+            self.send(type='recordings', recordings=state)
         return changed
 
     def choose_model(self, model=None):
@@ -499,7 +539,10 @@ class CallService:
         if days is not None and (type(days) is not int or not 1 <= days <= 3650):
             raise CommandError('bad_arguments', say('core.storage.need-days'))
         try:
-            self.recordings.keep_sound(days)
+            with self.asking:
+                self.recordings.keep_sound(days)
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
             state = self.recordings.state()
         except (OSError, ValueError) as error:
             raise CommandError('storage', say('core.storage.not-saved', error=type(error).__name__)) from error
@@ -525,22 +568,107 @@ class CallService:
 
     def tidy(self):
         """Throw away the sound that is too old. False when a call is going on: not now."""
-        failed = None
+        failed, waiting = None, []
         try:
-            days = self.recordings.sound_days
-            for folder in old_calls(self.recordings.folder, days) if days else ():
-                with self.lock:  # So the call cannot be opened in the middle.
-                    if self.closing.is_set() or self.active:
-                        return self.closing.is_set()
-                    if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
-                        continue  # It may be playing now.
+            with self.asking:
+                root, days, sweep = self.recordings.folder, self.recordings.sound_days, self.sweep
+            for folder in old_calls(root, days) if days else ():
+                with self.asking:  # So neither the folder nor the term changes, and no answer is in the middle.
+                    if sweep != self.sweep or not self.asks_now(root, days):
+                        break
                     try:
-                        drop_sound(folder, self.remove)
+                        item = None if self.active else self.sound_item(folder)  # Reads the text, so not under `lock`.
                     except OSError as error:
                         failed = error
+                        continue
+                    with self.lock:  # So the call cannot be opened in the middle.
+                        if self.closing.is_set() or self.active:
+                            return self.closing.is_set()
+                        if sweep != self.sweep:
+                            break
+                        if item is not None:  # The only copy of some words: a person is asked first.
+                            waiting.append(item)
+                            continue
+                        if folder in self.reading_calls or self.session is not None and self.session.folder == folder:
+                            continue  # It may be playing now.
+                        try:
+                            drop_sound(folder, self.remove)
+                        except OSError as error:
+                            failed = error
+            with self.asking:
+                if sweep != self.sweep or not self.asks_now(root, days):
+                    self.check_question()
+                    return False  # Once more, with what is true now.
+                self.ask_sound(root, days, waiting)
         except (OSError, ValueError) as error:
             failed = error
         self.notice('old_sound', failed and say('core.storage.not-cleaned', error=type(failed).__name__))
+        return True
+
+    @staticmethod
+    def about_sound(folder, why):
+        try:
+            title = read_info(folder)['title']
+        except (*FILE_STORAGE, ValueError, KeyError, TypeError, AttributeError):
+            title = None
+        return dict(call=folder.name, title=title, why=why)
+
+    def asks_now(self, root, days):
+        """Are the folder and the term still these? Another copy of the program may have changed them."""
+        return self.recordings.folder == root and self.recordings.sound_days == days
+
+    def ask_sound(self, root, days, found):
+        """Under `asking`. Another folder, term, set of recordings or reason is another question with another id."""
+        about = (root, days, [(folder, item['why'], mark) for folder, item, mark in found])
+        if not found:
+            self.asked, question = None, None
+        else:
+            if self.asked is None or self.asked['about'] != about:
+                self.asked = dict(id=uuid4().hex, about=about)
+            question = dict(id=self.asked['id'], items=[item for _, item, _ in found])
+        with self.lock:
+            if question != self.state['sound_waiting']:
+                self.state['sound_waiting'] = question
+                self.send(type='sound_waiting', sound_waiting=question)
+
+    def check_question(self):
+        """Under `asking`. What was asked may be over: the question goes, or another one comes in its place."""
+        if self.asked is None:
+            return
+        root, days, shown = self.asked['about']
+        found = []
+        if self.asks_now(root, days):
+            for folder, _, _ in shown:
+                with suppress(OSError):
+                    if find_call(root, folder.name) and (item := self.sound_item(folder)):
+                        found.append(item)
+        self.ask_sound(root, days, found)
+
+    def sound_item(self, folder):
+        mark = sound_mark(folder)  # First: what changes after it makes the answer stale.
+        why = sound_question(folder)
+        return why and (folder, self.about_sound(folder, why), mark)
+
+    def choose_sound(self, question, keep):
+        """The answer to this very question about old sound that is the only copy of some words: keep it, or let it go by its age."""
+        if not isinstance(question, str) or not isinstance(keep, bool):
+            raise CommandError('bad_arguments', say('core.command.wrong-arguments'))
+        try:
+            with self.asking:
+                taken = False
+                if self.asked is not None and self.asked['id'] == question:
+                    root, days, shown = self.asked['about']
+                    taken = (self.asks_now(root, days) and all(find_call(root, folder.name) for folder, _, _ in shown)
+                             and answer_sounds(shown, keep))
+                self.sweep += 1  # A sweep that is at work now has seen the old state.
+                self.check_question()
+        except Busy:  # Then, and after a failure of the disk, the question stays as it is: the person may answer again.
+            raise CommandError('busy', say('core.record.written-elsewhere')) from None
+        except OSError as error:
+            raise CommandError('storage', say('core.settings.not-saved', error=type(error).__name__)) from error
+        self.tidying.set()
+        if not taken:
+            raise CommandError('stale', say('core.sound.changed'))
         return True
 
     def start(self, mic=None, system=None, minutes=None):
@@ -958,10 +1086,18 @@ class CallService:
                 for call in calls:
                     if call['id'] == job['call'] and call.get('file'):
                         call['file'].update({key: value for key, value in job.items() if key not in ('call', 'name')})
+        calls, damaged = [call for call in calls if call['id'] != running], False
         with self.project_storage() as projects:
-            grouped = projects.grouped([call for call in calls if call['id'] != running])
+            try:
+                grouped = projects.grouped(calls)
+            except DamagedProjects:
+                grouped, damaged = calls, True  # Every recording by itself.
         self.calls_have_phrases = has_phrase(grouped)
-        self.send(type='calls', calls=grouped)
+        self.send(type='calls', calls=grouped, projects_damaged=damaged)
+        with self.asking:
+            if self.asked is not None and not {folder.name for folder, _, _ in self.asked['about'][2]} <= {call['id'] for call in calls}:
+                self.check_question()
+                self.tidying.set()
         return True
 
     # Video Descriptor: its records are moved once into our own format, its folder is never changed.
@@ -1046,10 +1182,19 @@ class CallService:
                 yield Projects(self.recordings.folder)
         except ProjectError as error:
             raise CommandError(error.code, str(error)) from error
+        except DamagedProjects as error:
+            raise CommandError('storage', str(error)) from error
         except Busy:
             raise CommandError('busy', say('core.project.busy-elsewhere')) from None
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:
             raise CommandError('storage', say('core.project.data-failed', error=type(error).__name__)) from error
+
+    def reset_projects(self):
+        """Only by the word of a person: the damaged list is put aside, and a new one begins."""
+        with self.project_storage() as projects:
+            changed = projects.set_aside()
+        self.list_calls()
+        return changed
 
     def project_changed(self, project):
         shown = self.session
@@ -1266,6 +1411,9 @@ class CallService:
                 data['previous_text'] = previous(folder)
                 notices = [dict(code=code, message=message, level='error')
                            for code, message in self.gap_notices(data.get('audio_gaps', {}))]
+                data['unread'] = unread(folder)
+                if data['unread'] is not None:
+                    notices.append(dict(code='unread', message=missing(data['unread'], folder), level='info'))
                 if (folder / 'minutes.json').is_file():
                     protocol = Minutes({item['id']: item for item in utterances})
                     try:
@@ -1394,6 +1542,7 @@ class CallService:
                 self.settle(folder)
                 session = PastSession(folder)
                 session_info = read_info(folder)
+                lacks = unread(folder)
                 minutes = None
                 if (folder / 'minutes.json').is_file():
                     minutes = json.loads((folder / 'minutes.json').read_text(encoding='utf-8'))
@@ -1427,9 +1576,12 @@ class CallService:
                 self.state['session']['file'] = session.file
             self.state['session']['no_speech'] = no_speech(folder, media=self.state['session'])
             self.state['session']['previous_text'] = previous(folder)
+            self.state['session']['unread'] = lacks
             self.send(type='notices', notices=[])
             self.send(type='session_started', session={**self.state['session'], 'utterances': list(self.utterances.values())})
             self.publish_gaps(session_info.get('audio_gaps', {}))
+            if lacks is not None:
+                self.notice('unread', missing(lacks, folder), level='info')
             if minutes is not None:
                 self.keep(session)
                 try:
@@ -2206,7 +2358,8 @@ class CallService:
                 raise CommandError('busy', say('core.record.finish-first'))
         try:
             title = read_info(folder).get('title') or time.strftime('%d.%m.%Y %H:%M', time.strptime(folder.name[:15], '%Y%m%d-%H%M%S'))
-            return dict(changed=False, text=export(load_utterances(folder / 'session.json'), kind, title))
+            lacks = unread(folder)
+            return dict(changed=False, text=export(load_utterances(folder / 'session.json'), kind, title, lacks and missing(lacks)))
         except FileNotFoundError as error:
             raise CommandError('unavailable', say('core.export.not-ready')) from error
         except (*FILE_STORAGE, ValueError, KeyError, TypeError) as error:

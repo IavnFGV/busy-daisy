@@ -26,6 +26,13 @@ class ProjectError(Exception):
         self.code = code
 
 
+class DamagedProjects(ValueError):
+    """The list of projects cannot be read. It is not changed until a person has decided."""
+
+    def __init__(self):
+        super().__init__(say('core.project.damaged'))
+
+
 def title_of(value):
     if not isinstance(value, str) or not value.strip() or len(value) > 500:
         raise ProjectError('bad_title', say('core.project.need-title'))
@@ -54,10 +61,27 @@ class Projects:
         self.root = root
 
     def read(self):
-        path = self.root / FILE
-        local_attributes(path)
+        local_attributes(self.root / FILE)
         try:
-            data = json.loads(path.read_text(encoding='utf-8'))
+            return self.checked()
+        except (ValueError, TypeError, RecursionError) as error:
+            raise DamagedProjects() from error
+
+    def set_aside(self):
+        """A person has decided to begin the list anew. The damaged file stays beside under another name."""
+        with recording_lock(self.root) as free:
+            if not free:
+                raise Busy
+            try:
+                self.read()
+            except DamagedProjects:
+                (self.root / FILE).rename(self.root / f'projects-damaged-{uuid4().hex}.json')
+                return True
+            return False
+
+    def checked(self):
+        try:
+            data = json.loads((self.root / FILE).read_text(encoding='utf-8'))
         except FileNotFoundError:
             return []
         if not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('projects'), list):

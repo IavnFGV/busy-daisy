@@ -15,6 +15,7 @@ public sealed partial class CallSupport
     public Journal Journal => Log.Journal;
     public RunLog Log { get; }
     private readonly HashSet<string> seen = [];
+    private readonly HashSet<string> unrestored = []; // Once in a run, whatever calls follow.
     private readonly Dictionary<string, (string State, long Since)> stages = [], files = [];
     private readonly long began = Stopwatch.GetTimestamp();
     private Phase phase;
@@ -99,7 +100,11 @@ public sealed partial class CallSupport
             if (seen.Add(notice.Code)) Add("failed", "sound", Describe(notice));
         foreach (var notice in client.Notices)
             // An unplugged device is not a fault of the program.
-            if (notice is { Level: "error", Code: "processing" or "devices" } && seen.Add(notice.Code + notice.Message))
+            if (notice.Code.StartsWith("recovery_", StringComparison.Ordinal))
+            {
+                if (unrestored.Add(notice.Code)) Add("failed", "recovery", Describe(notice));
+            }
+            else if (notice is { Level: "error", Code: "processing" or "devices" } && seen.Add(notice.Code + notice.Message))
             {
                 seen.Add(notice.Code);
                 Add("failed", "call", Describe(notice));
@@ -116,7 +121,7 @@ public sealed partial class CallSupport
         }
         Log.State("core",
             ("speech_model", client.Recordings?.SpeechModel), ("sound_days", client.Recordings?.SoundDays), ("folder", client.Recordings is { } folder ? folder.Default ? "usual" : "own" : null),
-            ("cloud_folder", client.Recordings?.Cloud), ("minutes_every_s", client.MinutesOptions?.EveryS), ("minutes_detail", client.MinutesOptions?.Detail),
+            ("cloud_folder", client.Recordings?.Cloud), ("settings_damaged", client.Recordings?.Damaged), ("projects_damaged", client.ProjectsDamaged), ("sound_waiting", client.SoundWaiting?.Items.Count ?? 0), ("minutes_every_s", client.MinutesOptions?.EveryS), ("minutes_detail", client.MinutesOptions?.Detail),
             ("spending_limit", client.MinutesOptions is { } options ? options.LimitUsd != null : null),
             ("connections", string.Join(' ', client.MinutesModels.Where(model => model.Ready).Select(model => model.Id))),
             ("microphones", client.Microphones.Count), ("outputs", client.Outputs.Count));

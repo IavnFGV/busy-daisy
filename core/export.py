@@ -92,11 +92,14 @@ def clock(seconds):
     return f'{seconds // 3600}:{seconds // 60 % 60:02}:{seconds % 60:02}' if seconds >= 3600 else f'{seconds // 60}:{seconds % 60:02}'
 
 
-def export(rows, kind, title):
+def export(rows, kind, title, lacks=None):
+    """`lacks` is what is known to be missing from the whole text."""
     rows = [{**default_speaker(row), **row} for row in rows]
     several = len({row['speaker'] for row in rows}) > 1
     if kind == 'md':
         lines = [f'# {title}', '']
+        if lacks:
+            lines += [f'*{lacks}*', '']
         for number, row in enumerate(rows):
             if not number or rows[number - 1]['speaker'] != row['speaker']:
                 lines += [f"**{row['speaker']}** · {clock(row['start'])}", '']

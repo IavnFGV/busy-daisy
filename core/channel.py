@@ -26,7 +26,7 @@ KEPT = frozenset(('rename_call', 'mark_call', 'rename_speaker', 'merge_speakers'
 
 # What the core sends. Only these names go to the journal: any other may be damaged itself, or hold words of a call.
 TYPES = frozenset(('snapshot', 'session_started', 'session', 'session_closed', 'calls', 'call_updated', 'file_job', 'file_jobs', 'file_linked',
-                   'vd_import', 'utterance', 'draft', 'meter', 'devices', 'recordings', 'recovered', 'microphone', 'microphone_log',
+                   'vd_import', 'utterance', 'draft', 'meter', 'devices', 'recordings', 'recovered', 'sound_waiting', 'microphone', 'microphone_log',
                    'outside_log', 'notices', 'minutes_models', 'minutes_options', 'minutes_queue', 'work', 'reply'))
 
 

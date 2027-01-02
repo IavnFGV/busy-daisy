@@ -94,6 +94,9 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public IReadOnlyList<Notice> Notices { get; private set; } = [];
     /// <summary>Calls finished from the journal on this start of the core, until the user hides them.</summary>
     public IReadOnlyList<RecoveredCall> Recovered { get; private set; } = [];
+    public SoundQuestion? SoundWaiting { get; private set; }
+    /// <summary>The list of projects cannot be read: every recording is shown by itself, and projects cannot be changed.</summary>
+    public bool ProjectsDamaged { get; private set; }
     /// <summary>Null when this core does not let the folder be chosen.</summary>
     public RecordingsFolder? Recordings { get; private set; }
     /// <summary>Video Descriptor is on this computer. Null when it is not or the core does not say.</summary>
@@ -202,6 +205,12 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
     public Task<bool> KeepSoundAsync(int? days) => Command("keep_sound", new { days });
     /// <summary>Puts away the line about calls finished after a crash.</summary>
     public Task<bool> DismissRecoveredAsync() => Command("dismiss_recovered", new { });
+    /// <summary>Answers <see cref="SoundWaiting"/>: keep the sound, or let it go by its age to the recycle bin.</summary>
+    public Task<bool> ChooseSoundAsync(string question, bool keep) => Command("choose_sound", new { question, keep });
+    /// <summary>The person stays with the usual settings instead of the damaged ones.</summary>
+    public Task<bool> AcceptSettingsAsync() => Command("accept_settings", new { });
+    /// <summary>Puts the damaged list of projects aside and begins a new one.</summary>
+    public Task<bool> ResetProjectsAsync() => Command("reset_projects", new { });
     /// <summary>Switches the microphone of the call in Windows, so for every program.</summary>
     public Task<bool> MuteAsync(bool muted) => Command("mute_mic", new { muted });
     /// <summary>Answers <see cref="Microphone.Ask"/>: the microphone is on. Changes the icon, not the microphone.</summary>
@@ -449,6 +458,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 ReadDevices(state.GetProperty("devices"));
                 Notices = Read<Notice[]>(state, "notices");
                 Recovered = state.TryGetProperty("recovered", out var recovered) ? recovered.Deserialize<RecoveredCall[]>(Json) ?? [] : [];
+                SoundWaiting = state.TryGetProperty("sound_waiting", out var sounds) ? sounds.Deserialize<SoundQuestion?>(Json) : null;
                 Recordings = state.TryGetProperty("recordings", out var recordings) ? recordings.Deserialize<RecordingsFolder?>(Json) : null;
                 Microphone = state.TryGetProperty("microphone", out var microphone) ? microphone.Deserialize<Microphone?>(Json) : null;
                 VdImport = state.TryGetProperty("vd_import", out var vd) ? vd.Deserialize<VdImport?>(Json) : null;
@@ -468,7 +478,10 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
                 break;
             case "session_started": Open(message.GetProperty("session")); break;
             case "session_closed": Leave(); break;
-            case "calls": Calls = Read<SavedCall[]>(message, "calls"); break;
+            case "calls":
+                Calls = Read<SavedCall[]>(message, "calls");
+                ProjectsDamaged = message.TryGetProperty("projects_damaged", out var broken) && broken.ValueKind == JsonValueKind.True;
+                break;
             case "session": ReadSession(message.GetProperty("session")); break;
             case "utterance":
                 FeedChanging?.Invoke();
@@ -480,6 +493,7 @@ public sealed class CallClient(ICoreChannel channel) : INotifyPropertyChanged
             case "devices": ReadDevices(message.GetProperty("devices")); break;
             case "notices": Notices = Read<Notice[]>(message, "notices"); break;
             case "recovered": Recovered = Read<RecoveredCall[]>(message, "recovered"); break;
+            case "sound_waiting": SoundWaiting = message.GetProperty("sound_waiting").Deserialize<SoundQuestion?>(Json); break;
             case "recordings": Recordings = Read<RecordingsFolder>(message, "recordings"); break;
             case "vd_import": VdImport = message.GetProperty("vd_import").Deserialize<VdImport?>(Json); break;
             case "microphone": Microphone = Read<Microphone>(message, "microphone"); break;

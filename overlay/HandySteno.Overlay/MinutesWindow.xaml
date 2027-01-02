@@ -102,6 +102,17 @@
                                Text="{garden:Text minutes.transcribing-is-still-going}"/>
                 </DockPanel>
             </Border>
+            <Border x:Name="CareNote" DockPanel.Dock="Top" Background="{DynamicResource WarningTint}" CornerRadius="9"
+                    Margin="18,4,18,4" Padding="14,6,6,6" Visibility="Collapsed">
+                <StackPanel>
+                    <TextBlock x:Name="CareText" TextWrapping="Wrap" Foreground="{DynamicResource Warning}" AutomationProperties.LiveSetting="Polite"/>
+                    <WrapPanel HorizontalAlignment="Right" Margin="0,4,0,0" PreviewMouseLeftButtonDown="PressCare" PreviewKeyDown="PressCareKey">
+                        <Button x:Name="CareYes" Click="AnswerCareYes" Style="{StaticResource Quiet}" Foreground="{DynamicResource AccentText}"
+                                FontWeight="SemiBold" Padding="8,0"/>
+                        <Button x:Name="CareNo" Click="AnswerCareNo" Style="{StaticResource Quiet}" Margin="8,0,0,0" Padding="8,0"/>
+                    </WrapPanel>
+                </StackPanel>
+            </Border>
             <Border x:Name="RecoveredNote" DockPanel.Dock="Top" Background="{DynamicResource Tint}" CornerRadius="9"
                     Margin="18,4,18,4" Padding="14,4,4,4" Visibility="Collapsed">
                 <DockPanel>

@@ -38,7 +38,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Several recordings can form a project, for example a lecture in parts. They are read and played one after another, each has its own minutes.
 - Minutes can be written for several recordings at once. A cloud model gets the text only after you agree for these recordings.
 - If the computer cannot keep up with a long call, the missed place is marked “not recognized”, and the sound is saved in full.
-- Sound and text are kept on your disk. Old sound can be deleted by age.
+- Sound and text are kept on your disk. Old sound can be deleted by age; if not everything in a recording was transcribed, the program asks first.
 
 ![The list of recordings](docs/images/list-light.png)
 
@@ -61,7 +61,7 @@ Windows 10 or 11 (64-bit), 16 GB of memory and 7 GB of disk while it prepares, a
 ## Update
 The program asks GitHub whether there is a new version once a day and when you open Settings → “Update”. The installed version and the new one stand there side by side. The daily check can be turned off. It downloads and installs only when you press the button, and a broken download can be continued. If a call, a transcription or minutes are in progress, the program asks to restart after they are finished. Versions before 0.8.0 are updated once with the installer from the releases page. While the new version is being installed, a daisy grows on the screen and shows the percents. If the installation fails, the previous version opens and offers to send a report. Recordings stay. When you remove the program, it asks only about the models.
 
-If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved. Other folders that lie beside the recordings are not touched.
+If Busy Daisy fails, a window opens where you can update it and write to the developer. If it does not answer, start it again, and you see the same window. What was recorded before the failure is saved. Other folders that lie beside the recordings are not touched. If a part of a file is damaged, the rest still opens, the gap is marked, and the damaged file is kept.
 
 ## What goes to the network
 - GitHub: a question about a new version once a day and when you open “Update”; the installer when you press the button. Nothing about you or your recordings is sent.

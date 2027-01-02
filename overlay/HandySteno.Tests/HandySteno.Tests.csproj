@@ -67,6 +67,7 @@
     <Compile Include="..\HandySteno.Overlay\ArchiveAnchor.cs" Link="ArchiveAnchor.cs" />
     <Compile Include="..\HandySteno.Overlay\Shelf.cs" Link="Shelf.cs" />
     <Compile Include="..\HandySteno.Overlay\NoSpeech.cs" Link="NoSpeech.cs" />
+    <Compile Include="..\HandySteno.Overlay\Care.cs" Link="Care.cs" />
     <Compile Include="..\HandySteno.Overlay\VdText.cs" Link="VdText.cs" />
     <Compile Include="..\HandySteno.Overlay\ProjectSelection.cs" Link="ProjectSelection.cs" />
     <Compile Include="..\HandySteno.Overlay\BulkDelete.cs" Link="BulkDelete.cs" />

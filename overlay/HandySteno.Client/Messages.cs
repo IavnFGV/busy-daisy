@@ -13,6 +13,12 @@ public sealed record Device(string Id, string Name)
 public sealed record Notice(string Code, string Level, string Message);
 /// <summary>A call the core finished from its journal after a crash. Title is null when the user never named it.</summary>
 public sealed record RecoveredCall(string Id, string? Title);
+/// <summary>What is missing from a text. State: partial, unread, or in a question also phrases, damaged and away.</summary>
+public sealed record Lacks(string State, IReadOnlyList<double>? LostAfterS = null, double? TextUntilS = null, double? SoundS = null, int Phrases = 0);
+/// <summary>Old sound that is the only copy of some words: it waits for the answer of a person.</summary>
+public sealed record WaitingSound(string Call, string? Title, Lacks Why);
+/// <summary>One question about all of them. Another folder, term, set or reason is another Id, and an answer to the old one is refused.</summary>
+public sealed record SoundQuestion(string Id, IReadOnlyList<WaitingSound> Items);
 public sealed record Speaker(int Id, string Name, int Count)
 {
     public string Name { get => NameOnWire.Shown(field)!; init; } = Name;
@@ -22,8 +28,8 @@ public sealed record Stage(string Id, string State, int Done, int Total);
 
 /// <summary>Bytes of RAM: the core, everything in use on its computer, and all there is.</summary>
 public sealed record Memory(long Core, long Used, long Total);
-/// <summary>Where new calls are saved. Cloud: the folder is synchronised by OneDrive. SoundDays: older sound is thrown away, null is never.</summary>
-public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null, string SpeechModel = "parakeet");
+/// <summary>Where new calls are saved. Damaged: the settings could not be read, so the folder may be another one. Cloud: the folder is synchronised by OneDrive. SoundDays: older sound is thrown away, null is never.</summary>
+public sealed record RecordingsFolder(string Folder, bool Default, bool Cloud, int? SoundDays = null, string SpeechModel = "parakeet", bool Damaged = false);
 /// <summary>Muted: the microphone of the call is off in Windows, null when there is none. LeftOff: one no longer used is still off.</summary>
 /// <param name="Doubt">The icon was wrong: "heard" while the user can be heard, otherwise "unknown". Null when there is no doubt.</param>
 /// <param name="Unreliable">It went wrong again and again, so the core does not ask any more.</param>
@@ -120,7 +126,7 @@ public sealed record SavedCall(
     [property: JsonConverter(typeof(RecordingSharesConverter))] IReadOnlyList<SpeakerShare>? Parts = null, IReadOnlyList<RecordingFrame>? Frames = null,
     IReadOnlyList<SavedCall>? Items = null, double? DurationS = null, string? Project = null, int Index = 0,
     double StartS = 0, double EndS = 0, bool Missing = false, string? Folder = null, FileError? Error = null,
-    string? NoSpeech = null)
+    string? NoSpeech = null, Lacks? Unread = null)
 {
     public bool Imported => FromFile || File != null;
 

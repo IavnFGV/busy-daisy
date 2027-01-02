@@ -398,7 +398,7 @@ class ProjectTests(unittest.TestCase):
         path = self.recordings.folder / 'projects.json'
         path.write_text('{broken', encoding='utf-8')
         self.refuse('storage', 'create_project', calls=[one])
-        self.refuse('storage', 'list_calls')
+        self.assertTrue(self.service.command('list_calls', {}))  # Every recording by itself (#303).
         self.refuse('storage', 'delete_call', call=one)
         self.assertEqual(path.read_text(encoding='utf-8'), '{broken')
         self.assertTrue((self.recordings.folder / one).exists())
