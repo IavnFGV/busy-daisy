@@ -38,6 +38,7 @@ Busy Daisy (Ромашка in Russian) turns calls, audio and video into text an
 - Several recordings can form a project, for example a lecture in parts. They are read and played one after another, each has its own minutes.
 - Minutes can be written for several recordings at once. A cloud model gets the text only after you agree for these recordings.
 - If the computer cannot keep up with a long call, the missed place is marked “not recognized”, and the sound is saved in full.
+- If the speech detector fails during a call, the sound is still recorded, and the place without text is marked to its end: “not recognized until 12:40”. What was already heard stays.
 - Sound and text are kept on your disk. Old sound can be deleted by age; if not everything in a recording was transcribed, the program asks first.
 
 ![The list of recordings](docs/images/list-light.png)

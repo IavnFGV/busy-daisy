@@ -16,6 +16,7 @@ from queue import Empty, SimpleQueue
 import re
 import shutil
 import stat
+import struct
 import threading
 import time
 from uuid import uuid4
@@ -28,6 +29,7 @@ from audio import BLOCK, Clock, EMPTY_PCM, TRACKS, WaveOutput, capture, shown
 from corrections import applied, corrections, shown_text
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker
 from diarization_models import DiarizationModels
+from file_audio import AWAY
 from recognition import GigaVAD, Recognizer, load_recognizer
 from second import SecondListener, second_settings, ukrainian, variants
 from segment import OVERLAP, RATE, Piece, Segmenter, hear_holes, stitch
@@ -38,6 +40,7 @@ MODEL_IDLE_S = 30
 MODEL_LOAD_S = 600  # The first compilation for an NPU is silent and may take minutes.
 MODEL_POLL_S = 0.05
 RECOGNITION_BACKLOG_S = 120
+MARK_EVERY = 30 * RATE  # How often the mark of sound nobody listens to grows.
 SILENT_END_S = 1  # A shorter end of the sound without text is not worth a word.
 
 log = logging.getLogger(__name__)
@@ -455,7 +458,8 @@ WORD = dict(text=str, start=float, end=float, other=(int, str), fixed=str)
 PART = dict(utterance_id=int, track=('mic', 'system'), start=float, end=float, speech_start=float, speech_end=float, text=str,
             words=[WORD], delay_s=float, status=str, failed_chunks=int, empty_chunks=int, incomplete=bool,
             speaker=str, speaker_id=int, speaker_confidence=float, speaker_level=str,
-            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=int, fixed=str)
+            speaker_reason=str, speaker_manual=bool, overlap=bool, speaker_pending=bool, word_offset=int, fixed=str,
+            unfinished=bool)  # A mark of sound nobody listens to: the call still goes on.
 REQUIRED = {'utterance_id', 'track', 'start', 'end', 'text', 'speaker', 'overlap'}, {'text', 'start', 'end'}  # Of a part, of a word.
 NULLABLE = {'end', 'speaker_id', 'speaker_confidence', 'speaker_level', 'speaker_reason'}
 # A whole value as json.dumps writes it, and one cut off by the end of the text.
@@ -546,6 +550,7 @@ def own_part(part):
     return (isinstance(part, dict) and type(part.get('utterance_id')) is int and part.get('track') in TRACKS
             and number(part.get('start')) and 'end' in part and (part['end'] is None or number(part['end']))
             and all(isinstance(part.get(name), str) for name in ('text', 'speaker')) and type(part.get('overlap')) is bool
+            and type(part.get('unfinished', False)) is bool and (not part.get('unfinished') or number(part.get('speech_end')))
             and isinstance(part.get('words', []), list)
             and all(isinstance(word, dict) and isinstance(word.get('text'), str) and isinstance(word.get('fixed', ''), str)
                     for word in part.get('words', [])))
@@ -741,6 +746,43 @@ def sound_length(folder):
     return seconds
 
 
+def track_length(path):
+    """Seconds of a track as this program writes it, or None: no file, only in the cloud, or damaged. Nothing is downloaded."""
+    header = WaveOutput.header
+    try:
+        info = path.lstat()
+        if not own_file(path) or getattr(info, 'st_file_attributes', 0) & AWAY:
+            return None
+        with path.open('rb') as file:
+            riff, _, kind, fmt, fmt_size, pcm, channels, rate, _, _, bits, chunk, length = header.unpack(file.read(header.size))
+            payload = os.fstat(file.fileno()).st_size - header.size
+    except (OSError, ValueError, struct.error):
+        return None
+    ours = (riff, kind, fmt, fmt_size, pcm, channels, rate, bits, chunk) == (b'RIFF', b'WAVE', b'fmt ', 16, 1, 1, RATE, 16, b'data')
+    # The header is written after the sound, so it may say less than there is, never more.
+    return payload // 2 / RATE if ours and length <= payload else None
+
+
+def finish_marks(folder, rows):
+    """A mark of the failed detector goes on to the end of its own track. Returns where the marks end whose track cannot tell it.
+
+    Words, their times and ordinary gaps are left alone.
+    """
+    open_ends = []
+    for row in rows:
+        if not row.get('unfinished'):
+            continue
+        length = track_length(folder / f"{row['track']}.wav")
+        if length is None:
+            open_ends.append(round(row['speech_end'], 2))
+            continue
+        del row['unfinished']
+        row['speech_end'] = max(row['speech_end'], length)
+        if not row.get('words') and not row['text']:
+            row['end'] = row['speech_end']
+    return open_ends
+
+
 def was_finished(folder):
     """Was all the text of the call saved once? Then the silence at its end is only silence."""
     from recording_info import read_info
@@ -766,15 +808,19 @@ def read_recovery(folder):
         return unknown
     if (not isinstance(data, dict) or data.get('version') != 1 or not isinstance(data.get('journals'), dict)
             or not all(isinstance(places, list) and all(map(number, places)) for places in data['journals'].values())
-            or not all(data.get(name) is None or number(data[name]) for name in ('text_until_s', 'sound_s'))):
+            or not all(data.get(name) is None or number(data[name]) for name in ('text_until_s', 'sound_s'))
+            or not isinstance(data.get('marks', []), list) or not all(map(number, data.get('marks', [])))):
         return unknown
-    return dict(journals=data['journals'], text_until_s=data.get('text_until_s'), sound_s=data.get('sound_s'), unknown=data.get('unknown') is True)
+    return dict(journals=data['journals'], text_until_s=data.get('text_until_s'), sound_s=data.get('sound_s'), unknown=data.get('unknown') is True,
+                **({'marks': data['marks']} if data.get('marks') else {}))
 
 
-def note_recovery(folder, found, journal):
+def note_recovery(folder, found, journal, open_ends):
     """Before anything else is changed. The same journal is noted once, however many times recovery starts again."""
     note = read_recovery(folder) or dict(journals={}, text_until_s=None, sound_s=None, unknown=False)
     before = json.dumps(note)
+    if open_ends:
+        note['marks'] = open_ends  # Nobody knows where these places end: the recording is not whole.
     if found.lost:
         note['journals'].setdefault(journal, found.lost)  # After a half done recovery the saved text would move the places.
     sound = sound_length(folder)
@@ -827,7 +873,8 @@ def recover_recordings(root):
                     continue
                 found = unfinished(folder)
                 kept = f'{KEPT}{hashlib.sha256((folder / JOURNAL).read_bytes()).hexdigest()[:32]}.jsonl'
-                note_recovery(folder, found, kept)
+                open_ends = finish_marks(folder, found.rows or [])
+                note_recovery(folder, found, kept, open_ends)
                 if found.rows is not None:
                     write_transcript(folder, found.rows)
                 if found.lost:  # What was not read is not shown, but it is not thrown away either.
@@ -912,6 +959,7 @@ class Session:
         self.stats = {}
         self.progress = dict.fromkeys(TRACKS, 0)
         self.results = []
+        self.unheard = {}  # {track: the row of the sound the detector has not listened to}
         self.diar_factory = diar_factory
         self.reference = reference
         self.diar_state = 'pending' if diar_factory or settings.get('diarization_models') else 'off'
@@ -1017,7 +1065,8 @@ class Session:
     def apply_revision(self, spans, final=False):
         self.timeline.replace(spans)
         for row in self.results:
-            if row['track'] == 'system' and row['utterance_id'] not in self.pending_labels:
+            # Nobody can say who speaks where nobody has listened.
+            if row['track'] == 'system' and row['utterance_id'] not in self.pending_labels and (row['words'] or row is not self.unheard.get('system')):
                 self.revise(row)
         self.publish_labels(final=final)
 
@@ -1346,6 +1395,7 @@ class Session:
             current = {key: self.labels[key] for key in automatic}
             self.restore_speakers(state)
             self.labels.update(automatic)
+            self.extend_labels()
             try:
                 self.commit_speakers(before, previous)
             except OSError:
@@ -1369,7 +1419,22 @@ class Session:
                     for track in TRACKS} if vad else {}
         finished = set()
         tails = dict.fromkeys(TRACKS, 0)
-        unavailable = dict.fromkeys(TRACKS, (0, None)) if self.vad_stalled else {}
+        unavailable = {} if vad else dict.fromkeys(TRACKS, (0, None))  # {track: (where nobody listens from, seam)}
+        marked = {}
+
+        def lose(track, error):
+            segment = segments.pop(track)
+            if isinstance(error, ModelStalled):
+                if not self.vad_stalled:
+                    self.events.put(('error', say('core.session.detector-silent')))
+                self.vad_stalled = True
+                start = segment.speech_start if segment.speech_start is not None else segment.edge
+                unavailable[track] = start, segment.seam
+            else:
+                unavailable[track] = segment.give_up(), None
+                self.failure(say('core.session.track-detector-stopped', track=shown(track)), error)
+            self.jobs.offer(track, None)
+
         while len(finished) < len(TRACKS):
             track, samples = self.audio.get()
             if isinstance(samples, Gap):
@@ -1383,20 +1448,8 @@ class Session:
                         self.progress[track] = segment.edge
                         self.jobs.put(track, Piece('gap', gap.start, EMPTY_PCM, gap.start, gap.end, None))
                         self.jobs.offer(track, None)
-                    except ModelStalled:
-                        if not unavailable:
-                            self.events.put(('error', say('core.session.detector-silent')))
-                        start = segment.speech_start if segment.speech_start is not None else segment.edge
-                        unavailable[track] = (start, segment.seam)
-                        self.vad_stalled = True
-                        self.jobs.offer(track, None)
-                        del segments[track]
                     except Exception as error:
-                        start = segment.speech_start if segment.speech_start is not None else segment.edge
-                        unavailable[track] = (start, segment.seam)
-                        self.jobs.offer(track, None)
-                        del segments[track]
-                        self.failure(say('core.session.track-detector-stopped', track=shown(track)), error)
+                        lose(track, error)
                 elif track not in unavailable:
                     self.jobs.put(track, Piece('gap', gap.start, EMPTY_PCM, gap.start, gap.end, None))
                 continue
@@ -1411,21 +1464,15 @@ class Session:
                     self.progress[track] = segment.edge
                     if not self.jobs.early_disabled:
                         self.jobs.offer(track, segment.candidate() if samples is not None else None)
-                except ModelStalled:
-                    if not unavailable:
-                        self.events.put(('error', say('core.session.detector-silent')))
-                    start = segment.speech_start if segment.speech_start is not None else segment.edge
-                    unavailable[track] = (start, segment.seam)
-                    self.vad_stalled = True
-                    self.jobs.offer(track, None)
-                    del segments[track]
                 except Exception as error:
-                    self.jobs.offer(track, None)
-                    del segments[track]
-                    self.failure(say('core.session.track-detector-stopped', track=shown(track)), error)
-            if samples is None and track in unavailable:
+                    lose(track, error)
+            if track in unavailable:
+                self.progress[track] = tails[track]  # Nothing is late: this sound waits for nobody.
                 start, seam = unavailable[track]
-                if start < tails[track]:
+                before = marked.get(track, start)
+                # The mark is in the journal at once and grows: the program may not live to the end of the call.
+                if before < tails[track] and (samples is None or track not in marked or tails[track] - before >= MARK_EVERY):
+                    marked[track] = tails[track]
                     self.jobs.put(track, Piece('unavailable', start, EMPTY_PCM, start, tails[track], seam))
 
     def decode(self, model):
@@ -1489,6 +1536,11 @@ class Session:
                 pending.appendleft((track, piece, owns_job, queued, candidate))
                 pending.appendleft((track, Piece('flush', 0, EMPTY_PCM, start, end, None),
                                     False, time.perf_counter(), None))
+                continue
+            if piece.kind == 'unavailable' and track in self.unheard:
+                with self.lock:
+                    self.extend_unheard(track, piece.speech_end / RATE)
+                self.jobs.done()
                 continue
             gap = piece.kind == 'gap'
             flush = piece.kind == 'flush'
@@ -1564,6 +1616,9 @@ class Session:
                              delay_s=max(0.0, time.perf_counter() - self.clock.started - piece.speech_end / RATE),
                              status='ok' if combined else 'unrecognized', failed_chunks=row_failed,
                              empty_chunks=row_empty, incomplete=row_incomplete)
+                unheard = piece.kind == 'unavailable'
+                if unheard and not combined:
+                    final['end'] = final['speech_end']  # Not a phrase of unknown length: all of this place is without text.
                 delay = final['delay_s']
                 confirmed = piece.confirmed_at if piece.confirmed_at is not None else queued
                 waiting = min(delay, max(0, confirmed - self.clock.started - piece.speech_end / RATE))
@@ -1580,7 +1635,10 @@ class Session:
                     key = len(self.results)
                     final['utterance_id'] = key
                     self.results.append(final)
-                    use_diarization = track == 'system' and self.diar_state in ('pending', 'refining', 'done')
+                    if unheard:
+                        self.unheard[track] = final
+                        final['unfinished'] = True
+                    use_diarization = track == 'system' and (combined or not unheard) and self.diar_state in ('pending', 'refining', 'done')
                     initial = default_speaker(final, use_diarization)
                     if track == 'system':
                         self.labels[key] = [initial]
@@ -1605,6 +1663,30 @@ class Session:
                 silent[track] = 0
             if owns_job:
                 self.jobs.done()
+
+    def extend_unheard(self, track, end):
+        """The place nobody has listened to is longer now. What a person has changed in its row stays."""
+        row = self.unheard[track]
+        row['speech_end'] = end
+        if not row['words']:
+            row['end'] = end
+        self.extend_labels()
+        self.emit_utterance('speaker_update', row['utterance_id'], self.shown_parts(row['utterance_id']))
+
+    def extend_labels(self):
+        for row in self.unheard.values():
+            for part in self.labels.get(row['utterance_id'], ()):
+                part['speech_end'] = row['speech_end']
+                if not row['words']:
+                    part['end'] = row['end']
+                if 'unfinished' not in row:
+                    part.pop('unfinished', None)
+
+    def finish_unheard(self):
+        """The call is over: the marks end where the sound of their tracks does."""
+        for track, row in self.unheard.items():
+            del row['unfinished']
+            self.extend_unheard(track, max(row['speech_end'], self.stats.get(track, {}).get('samples', 0) / RATE))
 
     def start_second(self):
         """Another model checks the words of the first one, when there is one and the memory allows it."""
@@ -1789,6 +1871,8 @@ class Session:
             self.stop()
             for worker in started:
                 worker.join()
+            with self.lock:
+                self.finish_unheard()
             if diar is not None and diar.ident is not None:
                 if diar.is_alive():
                     with self.lock:

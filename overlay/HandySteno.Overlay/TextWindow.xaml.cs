@@ -87,7 +87,7 @@ public partial class TextWindow : BusyGardenWindow
         acts.Children.Add(Act(Speech.Text("text.show"), Speech.Text("text.show-the-place", time), () => show(gap.Row)));
         row.Children.Add(acts);
         row.Children.Add(new TextBlock { Text = time, FontWeight = FontWeights.SemiBold, VerticalAlignment = VerticalAlignment.Center });
-        var length = new TextBlock { Text = gap.Partly ? Speech.Text("text.part") : gap.Length is { } seconds ? TextPlan.Seconds(seconds) : "", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }.Sized("NoteSize");
+        var length = new TextBlock { Text = gap.Partly ? Speech.Text("text.part") : gap.Length is { } seconds ? gap.Row.Unheard ? MinutesText.Time(seconds) : TextPlan.Seconds(seconds) : "", Margin = new(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center }.Sized("NoteSize");
         if (gap.Partly) length.ToolTip = Speech.Text("text.part-of-this-phrase");
         length.SetResourceReference(TextBlock.ForegroundProperty, "Muted");
         row.Children.Add(length);

@@ -10,6 +10,7 @@ namespace HandySteno.Overlay;
 internal sealed partial class RecordingsDemo
 {
     private bool? gaps;
+    private bool longGap;
     private string? previousText;
     private readonly Dictionary<int, string> fixes = [];
 
@@ -152,11 +153,13 @@ internal sealed partial class RecordingsDemo
                 using var file = File.Create(Path.Combine(shots!, $"{name}-field.png"));
                 png.Save(file);
             }
-            gaps = true;
+            gaps = longGap = true;
             core.Say(new { type = "session_started", session = Session(Unsplit) });
             await Until(() => Row(1).Part.Text == "");
             feed.ShowRow(Row(0));
             await Task.Delay(400);
+            CheckReading(Row(1).Unheard && All<TextBlock>(feed).Any(block => block.IsVisible && block.Text == MinutesText.Unheard(Row(1))), "Длинное место без текста говорит, докуда оно");
+            ShotFix("unheard");
             var heard = Row(0).Part.Text;
             FrameworkElement Bubble() => (FrameworkElement)feed.FeedList.ItemContainerGenerator.ContainerFromItem(Row(0));
             var menu = feed.RowMenu(Bubble(), Row(0), keyboard: true);

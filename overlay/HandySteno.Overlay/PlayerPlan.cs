@@ -114,7 +114,7 @@ internal static class PlayerPlan
         count == 1 ? Speech.Text("player.only-this-phrase") : Speech.Many("player.these", count);
 
     public static WorkSpeakerPiece[] GardenSpeakers(IReadOnlyList<FeedRow> feed, double length) => feed
-        .Where(row => row.Utterance >= 0)
+        .Where(row => row.Utterance >= 0 && !row.Unheard)
         .Select(row =>
         {
             int? speaker = row.Mine ? 0 : row.Part.Speaker;
@@ -129,8 +129,10 @@ internal static class PlayerPlan
     /// <summary>The speaker whose color the sign takes: whoever is heard now. Null for me or nobody known.</summary>
     public static int? Voice(IReadOnlyList<FeedRow> feed, double position) =>
         Heard(feed, position) is var i and >= 0 && feed[i] is var row && (row.End is not { } end || position <= end + 1)
-            ? row.Mine ? 0 : row.Part.Speaker
+            ? Who(row)
             : null;
+
+    private static int? Who(FeedRow row) => row.Unheard ? null : row.Mine ? 0 : row.Part.Speaker;
 
     /// <summary>The same answer for a feed that does not change: a picture asks it for every blade of grass.</summary>
     public static Func<double, int?> VoiceOf(IReadOnlyList<FeedRow> feed)
@@ -149,7 +151,7 @@ internal static class PlayerPlan
             }
             if (low == 0) return null;
             var row = feed[order[low - 1]];
-            return row.End is { } end && position > end + 1 ? null : row.Mine ? 0 : row.Part.Speaker;
+            return row.End is { } end && position > end + 1 ? null : Who(row);
         };
     }
 }

@@ -173,6 +173,14 @@ class Segmenter:
         self.speech_start = self.low = self.seam = None
         self.speech = []
 
+    def give_up(self):
+        """The detector has failed. What it has heard goes on as a phrase. Returns where the sound nobody has listened to begins."""
+        if self.speech_start is None:
+            return self.edge
+        start, end = self.speech_start, self.low if self.low is not None else self.edge
+        self.finish(end, self.offset + len(self.audio))
+        return self.edge if end - start >= MIN_SPEECH else start
+
     def slice(self, begin, end):
         return self.audio[begin - self.offset:end - self.offset]
 
