@@ -1,8 +1,6 @@
 """One damaged file hides nothing else, and sound that is the only copy of the words waits for a person (#303)."""
 
 import json
-import math
-import time
 import unittest
 from unittest.mock import patch
 
@@ -10,7 +8,9 @@ from archive import choose_sound, describe, drop_sound, erase, list_calls, no_sp
 from segment import RATE
 from session import JOURNAL, load_utterances, recording_lock, recover_recordings
 from settings import Recordings, load_settings
+from service import CallService, CommandError
 from test_foreign_folders import line, phrase, picture
+from test_service import Mirror
 from test_session import workspace_temp
 
 
@@ -343,6 +343,150 @@ class SettingsTests(Damaged):
             load_settings(self.program, self.personal)
         self.assertIn('JSONDecodeError', logged.output[0])
         self.assertNotIn('secret', ''.join(logged.output))
+
+
+class ServiceTests(Damaged):
+    """The same as a person meets it: a start of the program, the list, the questions and the answers."""
+
+    def setUp(self):
+        super().setUp()
+        self.personal = self.folder / 'personal.json'
+
+    def start(self):
+        mirror = Mirror()
+        service = CallService(open_session=None, list_devices=None, publish=mirror, remove=self.remove,
+                              recordings=Recordings(self.root, self.personal))
+        self.addCleanup(service.close)
+        service.snapshot()
+        return service, mirror
+
+    def listed(self, service):
+        sent = []
+        with patch.object(service, 'publish', lambda message: sent.append(message)):
+            service.command('list_calls', {})
+        return next(message for message in sent if message['type'] == 'calls')
+
+    def test_the_whole_way_with_restarts_and_answers(self):
+        self.personal.write_text('{"keep_sound_days": 30}', encoding='utf-8')
+        partial, missed = '20200101-120002-000000003', '20200101-120003-000000004'
+        self.call(OLD, journal=CUT)
+        self.call(partial, journal=line([phrase(0, 'Раз')]) + b'{broken\n' + line([phrase(2, 'Три')]))
+        self.call(missed, session=dict(utterances=[phrase(0, '')]), recording=dict(title='Обед'))
+        self.call(PLAIN, session=dict(utterances=[phrase()]))
+        for start in range(2):
+            service, mirror = self.start()
+            self.assertTrue(service.tidy())
+            self.assertEqual([item['id'] for item in mirror.state['sound_waiting']], [OLD, partial, missed])
+            self.assertEqual([item['why']['state'] for item in mirror.state['sound_waiting']], ['unread', 'partial', 'phrases'])
+            self.assertEqual(mirror.state['sound_waiting'][2]['title'], 'Обед')
+            self.assertEqual([(call, name) for call, name, _ in self.bin], [(PLAIN, 'mic.wav')])
+            if not start:
+                service.close()
+        calls = {call['id']: call['unread'] for call in self.listed(service)['calls']}
+        self.assertEqual({key: value and value['state'] for key, value in calls.items()},
+                         {OLD: 'unread', partial: 'partial', missed: None, PLAIN: None})
+
+        for bad in (dict(calls=[], keep=True), dict(calls=OLD, keep=True), dict(calls=[1], keep=True), dict(calls=[OLD], keep=1)):
+            with self.assertRaises(CommandError):
+                service.command('choose_sound', bad)
+        self.assertFalse(service.command('choose_sound', dict(calls=[PLAIN, '../notes'], keep=False)))  # Nobody asked about them.
+        self.assertTrue(service.command('choose_sound', dict(calls=[partial], keep=True)))
+        self.assertTrue(service.command('choose_sound', dict(calls=[OLD], keep=False)))
+        self.assertTrue(service.tidy())
+        self.assertEqual([item['id'] for item in mirror.state['sound_waiting']], [missed])
+        self.assertEqual([(call, name) for call, name, _ in self.bin], [(PLAIN, 'mic.wav'), (OLD, 'mic.wav')])
+        self.assertTrue((self.root / partial / 'mic.wav').is_file())
+
+        # The reason has changed since it was shown: the answer is not taken.
+        (self.root / missed / 'session.json').write_text(json.dumps(dict(utterances=[phrase(0, ''), phrase(1, '')])), encoding='utf-8')
+        self.assertFalse(service.command('choose_sound', dict(calls=[missed], keep=False)))
+        self.assertTrue(service.tidy())
+        self.assertEqual(mirror.state['sound_waiting'][0]['why']['phrases'], 2)
+        self.assertTrue((self.root / missed / 'mic.wav').is_file())
+        service.command('keep_sound', {})
+        self.assertTrue(service.tidy())
+        self.assertEqual(mirror.state['sound_waiting'], [])  # Without a term nothing goes, so there is nothing to ask.
+
+    def test_one_folder_that_cannot_be_read_does_not_stop_the_others(self):
+        self.call(OLD, session=dict(utterances=[phrase()]))
+        self.call(PLAIN, session=dict(utterances=[phrase()]))
+        self.personal.write_text('{"keep_sound_days": 30}', encoding='utf-8')
+        real = sound_question
+
+        def ask(folder):
+            if folder.name == OLD:
+                raise PermissionError
+            return real(folder)
+        with patch('service.sound_question', ask):
+            service, mirror = self.start()
+            self.assertTrue(service.tidy())
+            self.assertIn('old_sound', [notice['code'] for notice in mirror.state['notices']])
+        self.assertEqual([call for call, _, _ in self.bin], [PLAIN])
+
+    def test_an_opened_call_says_what_is_missing(self):
+        folder = self.call(journal=line([phrase(0, 'Раз')]) + CUT + b'\n' + line([phrase(2, 'Три')]))
+        service, mirror = self.start()
+        self.assertEqual([item['id'] for item in mirror.state['recovered']], [OLD])
+        words = 'Восстановлено не всё. Не прочитано строк расшифровки: 1 (после 0:01). Повреждённый файл сохранён в папке записи. ' \
+                'С 0:03 до 1:00 текста нет, остался только звук.'
+        read = service.command('read_call', dict(call=OLD))
+        self.assertEqual([(notice['code'], notice['message']) for notice in read['notices']], [('unread', words)])
+        self.assertEqual((read['session']['unread']['state'], read['session']['no_speech']), ('partial', None))
+        service.command('close_read_call', dict(call=OLD))
+        self.assertTrue(service.command('open_call', dict(call=OLD)))
+        self.assertEqual([notice['message'] for notice in mirror.state['notices'] if notice['code'] == 'unread'], [words])
+        self.assertIn(f'*{words}*', service.command('export_text', dict(call=OLD, kind='md'))['text'])
+        self.assertEqual(self.texts(folder), ['Раз', 'Три'])
+
+    def test_a_call_without_any_text_opens_too(self):
+        self.call(journal=CUT)
+        service, mirror = self.start()
+        self.assertTrue(service.command('open_call', dict(call=OLD)))
+        self.assertIn('Текст этой записи не восстановлен, остался только звук.', [notice['message'] for notice in mirror.state['notices']])
+
+    def test_damaged_projects_leave_every_recording_in_the_list(self):
+        self.call(OLD, session=dict(utterances=[phrase()]))
+        self.call(PLAIN, session=dict(utterances=[phrase()]))
+        path = self.root / 'projects.json'
+        for name, data in DAMAGED.items():
+            with self.subTest(projects=name):
+                path.write_bytes(data)
+                service, _ = self.start()
+                message = self.listed(service)
+                self.assertEqual([call['id'] for call in message['calls']], [PLAIN, OLD])
+                self.assertTrue(message['projects_damaged'])
+                for command, arguments in (('create_project', dict(calls=[OLD])), ('delete_call', dict(call=OLD))):
+                    with self.assertRaises(CommandError) as refused:
+                        service.command(command, arguments)
+                    self.assertEqual(refused.exception.code, 'storage')
+                self.assertEqual(path.read_bytes(), data)
+                self.assertTrue(service.command('open_call', dict(call=OLD)))
+
+                self.assertTrue(service.command('reset_projects', {}))  # The word of a person.
+                asides = list(self.root.glob('projects-damaged-*.json'))
+                self.assertEqual([aside.read_bytes() for aside in asides], [data])
+                self.assertFalse(self.listed(service)['projects_damaged'])
+                service.command('create_project', dict(calls=[OLD], title='Курс'))
+                self.assertFalse(service.command('reset_projects', {}))  # A whole list is never put aside.
+                self.assertEqual([call['kind'] for call in self.listed(service)['calls']], ['call', 'project'])
+                service.close()
+                path.unlink()
+                asides[0].unlink()
+
+    def test_damaged_settings_are_told_and_answered(self):
+        for name, data in DAMAGED.items():
+            with self.subTest(settings=name):
+                self.personal.write_bytes(data)
+                service, mirror = self.start()
+                self.assertTrue(mirror.state['recordings']['damaged'])
+                self.assertEqual(self.personal.read_bytes(), data)
+                self.assertTrue(service.command('accept_settings', {}))
+                self.assertNotIn('damaged', mirror.state['recordings'])
+                self.assertFalse(service.command('accept_settings', {}))
+                asides = list(self.folder.glob('personal-damaged-*.json'))
+                self.assertEqual([aside.read_bytes() for aside in asides], [data])
+                asides[0].unlink()
+                service.close()
 
 
 if __name__ == '__main__':

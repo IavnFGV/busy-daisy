@@ -167,12 +167,19 @@ def sound_question(folder):
     return waits(folder, info)[1] if any(name in info for name in SOUND) else None
 
 
-def choose_sound(folder, keep):
-    """The answer. Sound that may go goes by its age, as any other, and only for the reason that was shown."""
+def choose_sound(folder, keep, shown=None):
+    """The answer. Sound that may go goes by its age, as any other, and only for the reason that was `shown`.
+
+    False when the reason is another one by now: the person must be asked again.
+    """
     with recording_lock(folder) as free:
         if not free:
             raise Busy
-        store_json(folder / CHOICE, dict(version=1, keep=keep, about=only_copy(folder, files(folder), owned=True)))
+        about = only_copy(folder, files(folder), owned=True)
+        if shown is not None and not keep and about != shown:
+            return False
+        store_json(folder / CHOICE, dict(version=1, keep=keep, about=about))
+        return True
 
 
 def no_speech(folder, info=None, *, media=None, ready=None):
