@@ -125,7 +125,14 @@ class VdImportTests(unittest.TestCase):
             match(dict(path='C:\\a.mp4', size=4, mtime_ns=7), found)
 
     def test_failed_write_leaves_no_half_record(self):
-        with patch('vd_import.write_transcript', side_effect=OSError('disk')):
+        real = vd_import.write_new
+
+        def fail(path, data):
+            if path.name == 'session.json':
+                raise OSError('disk')
+            real(path, data)
+
+        with patch('vd_import.write_new', fail):
             report = vd_import.run(self.vd, self.recordings)
         self.assertEqual(report['moved'], 0)
         self.assertEqual(list_calls(self.recordings), [])
@@ -154,7 +161,7 @@ class VdImportTests(unittest.TestCase):
     def test_service_offers_once_imports_and_opens(self):
         service, mirror = self.service()
         self.assertEqual(mirror.state['vd_import'], {'found': True, 'offered': False})
-        result = service.import_vd()
+        result = service.import_vd().result(30)
         self.assertTrue(result['changed'])
         self.assertEqual(result['report']['moved'], 2)
         self.assertEqual(mirror.state['vd_import'], {'found': True, 'offered': True})
@@ -173,7 +180,7 @@ class VdImportTests(unittest.TestCase):
             service, mirror = self.service()
         jobs = service.media_jobs
         with jobs.live_start():
-            result = service.import_vd()
+            result = service.import_vd().result(30)
             self.assertEqual(result['report']['moved'], 2)
             expected = set(vd_import.read_ledger(self.recordings)['records'].values())
             skipped = {item['call'] for item in mirror.work_updates
@@ -184,7 +191,7 @@ class VdImportTests(unittest.TestCase):
             jobs.tick()
             self.assertIsNone(jobs.process)
             self.assertEqual(len(jobs.pending), 1)
-            service.import_vd()
+            service.import_vd().result(30)
             self.assertEqual(len(jobs.pending), 1)
 
     def test_decline_and_no_vd(self):

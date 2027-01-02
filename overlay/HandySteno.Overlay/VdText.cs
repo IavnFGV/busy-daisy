@@ -7,7 +7,13 @@ internal static class VdText
 {
     public static string Offer => Speech.Text("vd.there-are-video-descriptor-recordings") +
                                 Speech.Text("vd.will-move-to-busy-daisy");
-    public static string Working => Speech.Text("vd.moving-the-video-descriptor-recordings");
+    /// <summary>"Переносим записи Video Descriptor: 12 из 100". Without numbers until they are counted.</summary>
+    public static string Working(CallClient client) => client.VdImport?.Progress is { Total: > 0 and var total, Done: var done }
+        ? Speech.Text("vd.moving-the-recordings-count", done, total)
+        : Speech.Text("vd.moving-the-video-descriptor-recordings");
+
+    /// <summary>It may have been started in the other window. A lost core moves nothing.</summary>
+    public static bool Moving(CallClient client) => client.VdImport?.Progress != null && !client.CoreLost;
 
     public static bool Offered(CallClient client) => client.VdImport is { Found: true, Offered: false } && client.Recordings != null;
 

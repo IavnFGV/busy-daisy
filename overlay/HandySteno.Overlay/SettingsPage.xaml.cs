@@ -151,8 +151,9 @@ public partial class SettingsPage : UserControl
         MicProblem.Text = micFailure;
         MicProblem.Visibility = micFailure != "" ? Visibility.Visible : Visibility.Collapsed;
         VdPanel.Visibility = client.VdImport is { Found: true } && folder != null ? Visibility.Visible : Visibility.Collapsed;
-        VdButton.IsEnabled = !importing && !client.CoreLost;
-        VdResult.Text = importing ? VdText.Working : vdResult;
+        var moving = importing || VdText.Moving(client);
+        VdButton.IsEnabled = !moving && !client.CoreLost;
+        VdResult.Text = moving ? VdText.Working(client) : vdResult;
         VdResult.Visibility = VdResult.Text != "" ? Visibility.Visible : Visibility.Collapsed;
     }
 

@@ -40,6 +40,41 @@ public sealed class VdImportTests
         Assert.False(VdText.Offered(older));
     }
 
+    [Theory]
+    [InlineData("""{"done":0,"total":null}""", "Переносим записи Video Descriptor…")]
+    [InlineData("""{"done":0,"total":0}""", "Переносим записи Video Descriptor…")]
+    [InlineData("""{"done":0,"total":100}""", "Переносим записи Video Descriptor: 0 из 100")]
+    [InlineData("""{"done":12,"total":100}""", "Переносим записи Video Descriptor: 12 из 100")]
+    public async Task CounterFollowsTheMove(string progress, string words)
+    {
+        var line = """{"type":"vd_import","vd_import":{"found":true,"offered":true,"progress":""" + progress + "}}";
+        var client = await After(Snapshot, line);
+        Assert.NotNull(client.VdImport!.Progress);
+        Assert.Equal(words, VdText.Working(client));
+        Assert.False(VdText.Offered(client));
+        // The end takes the numbers away. An offer after a broken move comes back.
+        var ended = await After(Snapshot, line, """{"type":"vd_import","vd_import":{"found":true,"offered":false}}""");
+        Assert.Null(ended.VdImport!.Progress);
+        Assert.False(VdText.Moving(ended));
+        Assert.True(VdText.Offered(ended));
+        Assert.Equal("Переносим записи Video Descriptor…", VdText.Working(ended));
+    }
+
+    [Fact]
+    public async Task LostCoreMovesNothing()
+    {
+        var core = new MinutesTests.Core();
+        var client = new CallClient(core);
+        var running = client.RunAsync();
+        core.Say(Snapshot.ReplaceLineEndings("").Replace("\"offered\":false", "\"offered\":true,\"progress\":{\"done\":1,\"total\":3}"));
+        while (!client.Connected) await Task.Delay(5);
+        Assert.True(VdText.Moving(client)); // A window opened in the middle knows it from the snapshot.
+        core.End();
+        await running;
+        Assert.True(client.CoreLost);
+        Assert.False(VdText.Moving(client));
+    }
+
     [Fact]
     public async Task ImportReadsTheReport()
     {
