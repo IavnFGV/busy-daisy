@@ -30,6 +30,7 @@ from minutes_keeper import Desk, Keeper
 from minutes_models import Connections, Request, own_address
 from minutes_options import DETAILS, EVERY, LIMIT_MAX, amount
 from outside import told as watched
+from recognition_status import is_incomplete
 from second import marks
 from segment import RATE
 from recording_info import read_info, write_info
@@ -67,7 +68,7 @@ def wire_part(row):
                 speaker=row['speaker_id'], label=row['speaker'], certainty=row['speaker_level'],
                 reason=row['speaker_reason'] or (say('core.voice.overlap') if row['overlap'] else None),
                 overlap=row['overlap'], manual=row['speaker_manual'], pending=row['speaker_pending'],
-                incomplete=bool(row.get('incomplete') or row['failed_chunks'] or row['empty_chunks']))
+                incomplete=is_incomplete(row))
 
 
 def whole(value):

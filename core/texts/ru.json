@@ -36,6 +36,7 @@
   "core.disk.no-access": "нет доступа к папке записи",
   "core.disk.no-space": "нет места на диске",
   "core.export.not-ready": "Текст этой записи ещё не готов.",
+  "core.export.incomplete": "[часть не распознана]",
   "core.export.unheard": "[не распознано]",
   "core.file.already-in-call": "Этот файл уже в папке сохранённого звонка. Выберите исходный файл вне неё.",
   "core.file.busy-elsewhere": "Этот файл обрабатывает другая копия программы.",
