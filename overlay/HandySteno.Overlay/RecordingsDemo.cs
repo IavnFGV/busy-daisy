@@ -58,7 +58,8 @@ internal sealed partial class RecordingsDemo
             state = new
             {
                 processing = "local", devices = new { mic = new[] { new { id = "demo-mic", name = "Демо-микрофон" } }, system = new[] { new { id = "demo-system", name = "Демо-звук" } } }, notices = Array.Empty<object>(),
-                recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)null },
+                recordings = new { folder = Recordings, @default = true, cloud = false, sound_days = (int?)(careCheck ? 30 : null), damaged = settingsDamaged },
+                sound_waiting = Waiting(),
                 minutes_models = new object[]
                 {
                     new { id = "ollama", name = "Ollama", place = "local", address = "http://localhost:11434", model = "demo", key = (string?)null },
@@ -95,6 +96,7 @@ internal sealed partial class RecordingsDemo
             else if (Environment.GetCommandLineArgs().Contains("--new-file-check")) await CheckNewFile();
             else if (Environment.GetCommandLineArgs().Contains("--text-check")) await CheckText();
             else if (Environment.GetCommandLineArgs().Contains("--overview-check")) await CheckOverview();
+            else if (careCheck) await CheckCare();
             else await Shoot();
         }
         catch (Exception error) { log.AppendLine("Сбой: " + error); Environment.ExitCode = 1; }
@@ -762,11 +764,12 @@ internal sealed partial class RecordingsDemo
             var args = request.GetProperty("args");
             object reply = new { type = "reply", id, ok = true, changed = true };
             if (demo.ProjectCommand(request.GetProperty("command").GetString()!, args, id, Say)
+                || demo.CareCommand(request.GetProperty("command").GetString()!, args, id, Say)
                 || demo.DeleteCommand(request.GetProperty("command").GetString()!, args, id, Say)) return Task.CompletedTask;
             switch (request.GetProperty("command").GetString())
             {
                 case "list_calls":
-                    Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.Library() });
+                    Say(new { type = "calls", calls = demo.empty ? Array.Empty<object>() : demo.Library(), projects_damaged = demo.projectsDamaged });
                     break;
                 case "delete_call":
                     deleted = demo.Find(args.GetProperty("call").GetString()!);

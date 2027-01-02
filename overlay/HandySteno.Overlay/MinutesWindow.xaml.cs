@@ -11,6 +11,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using HandySteno.Client;
+using Microsoft.Win32;
 
 namespace HandySteno.Overlay;
 
@@ -46,7 +47,9 @@ public partial class MinutesWindow : Window
     private (string Call, Point Center, double Radius, RaySignState State)? flying;
     // Where the open record unrolled from, so it can roll back into its row (transition 19).
     private (string Call, Point Center, double Radius)? unrolledFrom;
-    private string? hintTold, searchTold, recoveredTold, readOnlyTold;
+    private string? hintTold, searchTold, recoveredTold, readOnlyTold, careTold;
+    private Care? care;
+    private IReadOnlyList<string> careCalls = [];
 
     internal MinutesWindow(CallClient client, Listening listening, FileDesk files, Action<Button> connect, Func<bool> starting)
     {
@@ -457,6 +460,48 @@ public partial class MinutesWindow : Window
 
     private void DismissRecovered(object sender, RoutedEventArgs e) => Run(client.DismissRecoveredAsync);
 
+    // Transitions 94-96: a plain line and buttons, no animation. The answer is about what was shown, not what has come since.
+    private void DrawCare(bool calls)
+    {
+        care = calls && !client.Detached ? Care.Next(client) : null;
+        careCalls = care?.Kind == CareKind.Sound ? [.. client.SoundWaiting.Select(item => item.Id)] : [];
+        Show(CareNote, care != null);
+        if (care != null)
+        {
+            CareText.Text = care.Text;
+            CareText.ToolTip = care.Details;
+            CareYes.Content = care.Yes;
+            Show(CareYes, care.Yes != null);
+            CareNo.Content = care.No;
+            CareNo.ToolTip = care.NoTip;
+        }
+        Announce.Changed(CareText, care?.Text ?? "", ref careTold);
+    }
+
+    private void AnswerCareYes(object sender, RoutedEventArgs e)
+    {
+        if (care?.Kind == CareKind.Sound) AnswerSound(keep: true);
+        if (care?.Kind != CareKind.Settings) return;
+        var dialog = new OpenFolderDialog { Title = Speech.Text("settings.recordings-folder") };
+        if (dialog.ShowDialog(this) == true) Run(async () => { await client.SetRecordingsAsync(dialog.FolderName); await client.ListCallsAsync(); });
+    }
+
+    private void AnswerCareNo(object sender, RoutedEventArgs e)
+    {
+        switch (care?.Kind)
+        {
+            case CareKind.Settings: Run(client.AcceptSettingsAsync); break;
+            case CareKind.Projects: Run(client.ResetProjectsAsync); break;
+            case CareKind.Sound: AnswerSound(keep: false); break;
+        }
+    }
+
+    private void AnswerSound(bool keep)
+    {
+        var calls = careCalls;
+        Run(() => client.ChooseSoundAsync(calls, keep));
+    }
+
     private string RecordTitle() => client.Title is { Length: > 0 } title ? title
         : client.File != null ? System.IO.Path.GetFileNameWithoutExtension(client.File.Source?.Name) is { Length: > 0 } name ? name : Speech.Text("common.recording-from-a-file")
         : client.Started is { } started ? Speech.Text("minutes.call") + CallsText.Lower(CallsText.Title(started, DateTime.Now)) : Speech.Text("common.call");
@@ -664,6 +709,7 @@ public partial class MinutesWindow : Window
         if (intake) Intake.Draw();
         Show(ReadOnlyNote, !calls && !intake && partial && !processingFile);
         Announce.Changed(ReadOnlyText, ReadOnlyNote.Visibility == Visibility.Visible ? ReadOnlyText.Text : "", ref readOnlyTold);
+        DrawCare(calls);
         var recovered = calls ? client.Recovered.FirstOrDefault() : null;
         Show(RecoveredNote, recovered != null);
         if (recovered != null)

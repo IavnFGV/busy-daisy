@@ -167,6 +167,7 @@ internal static class Shelf
         var text = State(work, busy, place);
         if (text != "" || call.Sort == Kinds.Project || call.Missing || call.Error is not null) return text;
         // A ready call without speech says so in its row.
+        if (Care.Row(call) is { } missing) return missing;
         return call.NoSpeech is { } reason ? NoSpeech.Row(reason) ?? text : text;
     }
 
