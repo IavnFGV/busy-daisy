@@ -4194,7 +4194,7 @@ window.MOTION = {
      "cause": {
       "kind": "U",
       "event": "unfold",
-      "text": "развернуть; пропало устройство — two-windows-plan.md §6 №11"
+      "text": "развернуть; пропало устройство или замолчала модель (#301) — two-windows-plan.md §6 №11, 52"
      },
      "time": "bar",
      "off": "сразу",

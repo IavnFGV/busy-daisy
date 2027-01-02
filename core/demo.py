@@ -14,6 +14,7 @@ from minutes_keeper import STEP, STORY
 from minutes_models import CHECK, Connections, Stopped
 from segment import RATE
 from session import Session
+from words import say
 
 
 DEVICES = {'mic': [dict(index=1, name='Учебный микрофон')], 'system': [dict(index=2, name='Учебный динамик')]}
@@ -234,8 +235,18 @@ class DemoSession(Session):
                     break
                 continue
             self.speaking = track
+            if self.demo_errors and index == 4:
+                self.text_late(True)
+                self.pause(3)  # Long enough to read it.
+            if self.demo_errors and index == 5:
+                self.text_lost(say('core.session.model-silent-live'), say('core.session.model-silent'))
+                self.text_late(False)
+            if self.demo_errors and index >= 5:
+                phrase = ''  # Somebody speaks, and nobody writes it down.
             words = phrase.split()
             begin = self.clock.position() / RATE
+            if not words:
+                self.pause(1.5)
             for count in range(2, len(words), 3):
                 self.events.put(('draft', (track, ' '.join(words[:count]))))
                 if self.pause(0.5):
@@ -288,12 +299,13 @@ class DemoSession(Session):
     def say(self, speaker, phrase, track, begin):
         end = max(begin + 0.2, self.clock.position() / RATE)
         words = phrase.split()
-        step = (end - begin) / len(words)
+        step = (end - begin) / max(1, len(words))
         timed = [dict(text=word, start=begin + i * step, end=begin + (i + 1) * step) for i, word in enumerate(words)]
         with self.lock:
             key = len(self.results)
             row = dict(utterance_id=key, track=track, start=begin, end=end, speech_start=begin, speech_end=end,
-                       words=timed, text=phrase, failed_chunks=0, empty_chunks=0, delay_s=0.0)
+                       words=timed, text=phrase, failed_chunks=int(not words), empty_chunks=0, delay_s=0.0,
+                       status='ok' if words else 'unrecognized', incomplete=not words)
             self.results.append(row)
             first = default_speaker(row, track == 'system')
             if track == 'system':

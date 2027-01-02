@@ -150,7 +150,7 @@ def main():
     modes.add_argument('--list-devices', action='store_true')
     modes.add_argument('--core', action='store_true', help='ядро для оверлея: команды и события через stdin/stdout')
     parser.add_argument('--demo', action='store_true', help='с --core: выдуманный звонок без звука и моделей')
-    parser.add_argument('--demo-errors', action='store_true', help='с --demo: потеря устройства и ошибка сохранения')
+    parser.add_argument('--demo-errors', action='store_true', help='с --demo: потеря устройства, замолчавшая модель и ошибка сохранения')
     parser.add_argument('--real-minutes', action='store_true',
                         help='с --demo: разговор выдуманный, а протокол ведёт настоящая модель. Текст уходит в сеть')
     parser.add_argument('--mic-trouble', choices=('field', 'presses', 'nothing'),
