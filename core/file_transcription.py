@@ -16,7 +16,7 @@ import time
 import numpy as np
 
 from audio import EMPTY_PCM
-from call_sound import open_track, own_sound
+from call_sound import not_written, open_track, own_sound, place_of, still_unclear
 from diarization import OnlineDiarization, SpeakerTimeline, default_speaker, reason_text
 from diarization_models import DiarizationModels
 from file_audio import BLOCK, MediaError, hold_source, identify, local_attributes, match, open_sound
@@ -24,8 +24,9 @@ from pipes import private_stdin, private_stdout, write_all
 from recognition import GigaVAD, load_recognizer
 from second import checked, second_settings
 from segment import LIMIT, OVERLAP, RATE, SHIFT, Segmenter, Word, hear_holes, stitch
+from recognition_status import is_incomplete
 from session import load_utterances, merge_lanes, recording_lock, seconds, text, write_transcript
-from text_versions import FRESH, write_json
+from text_versions import FRESH, is_heard, loss, write_json
 from words import choose, say
 
 
@@ -554,13 +555,6 @@ def unheard(rows):
     return [index for index, row in enumerate(rows) if not row['text'] and not row['words'] and not row.get('fixed')]
 
 
-def place_of(row):
-    """Where the speech of a reply is, in samples."""
-    start = row['speech_start'] if row.get('speech_start') is not None else row['start']
-    end = row['speech_end'] if row.get('speech_end') is not None else row['end']
-    return round(start * RATE), round((end if end is not None else start) * RATE)
-
-
 def understood(row, words):
     """The reply that had no words, with these."""
     last = words[-1]
@@ -671,6 +665,7 @@ def fill_call(folder, settings, models, emit):
         spoken = sorted((round(word['start'] * RATE), round((word['end'] or word['start']) * RATE))
                         for row in rows if row['track'] == track for word in row['words'])
         starts = [start for start, _ in spoken]
+        missing = not_written(folder, track)
         with open_track(folder, track) as sound:
             for index in sorted(indices, key=lambda index: place_of(rows[index])):
                 row = rows[index]
@@ -684,6 +679,8 @@ def fill_call(folder, settings, models, emit):
                     fresh = hear_place(vad, model, *second, sound=sound, lo=lo, hi=hi, before=before, after=after,
                                        report=lambda at, passed=passed: report(passed + at))
                 if fresh:
+                    fresh = [{**row, **part, 'unfinished': False} if not part['words'] else part for part in still_unclear(
+                        fresh, [(lo, hi)], sound, missing, [other for other in rows if other is not row and other['track'] == track])]
                     # The minutes may point to the mark, so its number stays with the first words found there.
                     filled[index] = [{**part, 'utterance_id': row.get('utterance_id', index) if not n else (key := key + 1)}
                                      for n, part in enumerate(fresh)]
@@ -737,6 +734,7 @@ def hear_again(folder, settings, *, reader=open_sound, models=models_for, emit=l
 def hear_call(folder, settings, models, emit):
     """Both tracks of a call, one after the other: what the microphone heard is said by the user."""
     lengths = {track: length for track, length in own_sound(folder, whole=True).items() if length}
+    places = unclear_before(folder, lengths)
     duration = max(lengths.values())
     emit(dict(job='text', at_s=0, duration_s=duration))
     loaded = models(settings)
@@ -747,10 +745,31 @@ def hear_call(folder, settings, models, emit):
             recognize(db, {**state_of(db), 'stage': 'speech', 'total': duration}, sound.blocks(), *loaded, track=track,
                       emit=lambda piece, number=number: emit(dict(
                           job='text', at_s=(number * duration + min(duration, piece['at_s'])) / len(lengths), duration_s=duration)))
-            rows += rows_of(db)
+            rows += still_unclear(rows_of(db), places[track], sound, not_written(folder, track))
     rows.sort(key=lambda row: (row['start'], row['track']))
     write_json(folder / FRESH, [{**row, 'utterance_id': key} for key, row in enumerate(rows)])
     return 0
+
+
+def unclear_before(folder, lengths):
+    """{track: places} that the present text does not wholly tell about, in samples, in order and without overlaps."""
+    path = folder / 'session.json'
+    if not path.exists() or loss(folder) and not is_heard(folder):  # Nobody knows where the lost words were.
+        return {track: [(0, round(length * RATE))] for track, length in lengths.items()}
+    result = {track: [] for track in lengths}
+    for row in load_utterances(path):
+        if row['track'] in result and (is_incomplete(row) or not row['text'].strip()):
+            lo, hi = place_of(row)
+            result[row['track']].append((lo, round(lengths[row['track']] * RATE) if row.get('unfinished') else hi))
+    for track, places in result.items():
+        merged = []
+        for lo, hi in sorted(places):
+            if merged and lo <= merged[-1][1]:
+                merged[-1] = merged[-1][0], max(hi, merged[-1][1])
+            else:
+                merged.append((lo, hi))
+        result[track] = merged
+    return result
 
 
 def waiting_stages():

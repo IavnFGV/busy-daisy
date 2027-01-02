@@ -39,7 +39,7 @@ from media_jobs import MediaJobs
 from work import Work
 from projects import DamagedProjects, Projects, ProjectError, ProjectSession
 from session import SILENT_END_S, load_utterances, recording_lock, recover_recordings
-from text_versions import FRESH, PREVIOUS, exchange, move_references, numbered, previous, read_json
+from text_versions import FRESH, PREVIOUS, exchange, move_references, moves, numbered, previous, read_json, with_marks
 import vd_import
 from words import LANGUAGES, choose, has_phrase, joined, say, told
 
@@ -961,7 +961,7 @@ class CallService:
                         self.leave()  # Nothing may save the old rows over the new ones.
                     self.read_sessions.pop(folder, None)
                     changed = exchange(folder, rows, later=later,
-                                       move_minutes=lambda old, new: self.move_minutes(folder, old, new))
+                                       move_minutes=lambda old, new, back: self.move_minutes(folder, old, new, back))
         finally:
             if shown:
                 self.show_call(folder.name)
@@ -975,10 +975,11 @@ class CallService:
             self.send(type='call_updated', call_updated=dict(call=folder.name, parts=data['parts']))
         return changed
 
-    def move_minutes(self, folder, old, new):
+    def move_minutes(self, folder, old, new, back):
+        """Nothing is written here: the new text with a place for every reference, where they moved, and what saves it."""
         path = folder / 'minutes.json'
         if not path.is_file():
-            return
+            return new, None, lambda: None
         def turns(rows):
             result = {}
             for row in numbered(rows):
@@ -990,8 +991,10 @@ class CallService:
         try:
             minutes.restore(data)
         except Rejected:
-            return  # It could not be read before either.
-        minutes.items = move_references(minutes.items, old, new)
+            return new, None, lambda: None  # It could not be read before either.
+        before = minutes.items
+        new = with_marks(before, old, new, back)
+        minutes.items = move_references(before, old, new, back)
         def notice(_, message):
             if message:
                 raise OSError(message)
@@ -1000,7 +1003,7 @@ class CallService:
             keeper = Keeper(turns(new), lambda: 0, lambda *_: None, notice, folder, desk)
             keeper.reopen({**data, 'source': minutes.stored()})
             keeper.refresh()
-        keeper.save()
+        return new, moves(before, minutes.items), keeper.save
 
     def find_speakers(self, call):
         return self.repeat_file('find_speakers', call)

@@ -364,6 +364,108 @@ class CarryTests(unittest.TestCase):
         self.assertEqual(move_references([item], old, fresh)[0]['ref'], [1, 0])
 
 
+class LinkTests(CallAgain):
+    """The minutes point to the same moment of the same track, or to a mark there, and never to what the others said."""
+
+    def item(self, ref, number=1, **more):
+        return {**dict(id=f'D{number}', kind='decision', text='Решили', heard='Решили', ref=ref, owner=None, due=None, answer=None,
+                       cancelled=None, edited=[], deleted=False), **more}
+
+    def nested(self, one, other):
+        return [self.item(one, 1, answer=dict(text='да', ref=other), cancelled=dict(ref=one), owner=dict(ref=other)),
+                self.item(other, 2, answer=dict(text='да', ref=one), cancelled=dict(ref=other), owner=dict(ref=one))]
+
+    def refs(self, items):
+        return [[item['ref'], *(item[name]['ref'] for name in ('answer', 'cancelled', 'owner'))] for item in items]
+
+    def test_a_mark_of_the_same_track_is_better_than_words_of_the_other(self):
+        for mine, other in (('mic', 'system'), ('system', 'mic')):
+            with self.subTest(lost=mine):
+                old = [row(7, mine, 1, 1.3, [('mine', 1)]), row(8, other, 1, 1.3, [('other', 1)])]
+                new = [row(0, other, 1, 1.3, [('other', 1)]), row(1, mine, 1, 1.3)]
+                self.assertEqual(self.refs(move_references(self.nested([7, 0], [8, 0]), old, new)),
+                                 [[[1, 0], [0, 0], [1, 0], [0, 0]], [[0, 0], [1, 0], [0, 0], [1, 0]]])
+
+    def with_links(self, old, items):
+        folder = self.call(old, name=f'20200101-12000{len(list(self.root.iterdir()))}-000000001')
+        path = folder / 'minutes.json'
+        path.write_text(json.dumps(dict(version=1, complete=True, items=[], source=dict(
+            items=items, counts=dict(topic=0, question=0, decision=len(items), action=0)))), 'utf-8')
+        return folder, lambda: self.refs(json.loads(path.read_text('utf-8'))['source']['items'])
+
+    def places(self, folder, refs):
+        """(track, second, words) of every reference."""
+        rows = {x['utterance_id']: x for x in self.rows(folder)}
+        return [[(rows[key]['track'], rows[key]['start'], rows[key]['text']) for key, _ in item] for item in refs]
+
+    def test_a_track_without_a_single_row_in_the_new_text(self):
+        for mine, other in (('mic', 'system'), ('system', 'mic')):
+            with self.subTest(lost=mine):
+                old = [row(7, mine, 1, 1.3, [('mine', 1)]), row(8, other, 1, 1.3, [('other', 1)]), row(9, mine, 40, 40.3, [('tail', 40)])]
+                folder, refs = self.with_links(old, self.nested([7, 0], [8, 0]))
+                before, service = self.rows(folder), self.service()[0]
+                new = [row(0, other, 1, 1.3, [('another', 1)])]
+                self.assertTrue(service.replace_text(folder, new, later=False))
+                self.assertEqual(self.places(folder, refs()), [
+                    [(mine, 1, ''), (other, 1, 'another'), (mine, 1, ''), (other, 1, 'another')],
+                    [(other, 1, 'another'), (mine, 1, ''), (other, 1, 'another'), (mine, 1, '')]])
+                after, moved = self.rows(folder), refs()
+                mark = next(x for x in after if x['track'] == mine)
+                self.assertEqual((mark['status'], mark['words'], mark['incomplete'], mark['end']), ('unrecognized', [], True, 1.3))
+                self.assertEqual(len(after), 2)  # Only what is pointed to needs a mark.
+                # Heard again with the same result, the earlier text is still the first one.
+                self.assertFalse(service.replace_text(folder, new, later=False))
+                for rows, links in ((before, [[[7, 0], [8, 0], [7, 0], [8, 0]], [[8, 0], [7, 0], [8, 0], [7, 0]]]), (after, moved)) * 2:
+                    self.assertTrue(service.command('restore_text', dict(call=folder.name)))
+                    self.assertEqual((self.rows(folder), refs()), (rows, links))
+
+    def test_a_phrase_that_is_gone_does_not_become_another_phrase(self):
+        """The same track has words, but they were said later, or by somebody else just after."""
+        old = [row(0, 'system', 1, 1.3, [('да', 1)], speaker='Вера', speaker_id=1),
+               row(1, 'system', 1.5, 1.8, [('нет', 1.5)], speaker='Глеб', speaker_id=2), row(2, 'mic', 5, 5.3, [('я', 5)]), row(3, 'mic', 50, 50.3, [('пока', 50)])]
+        folder, refs = self.with_links(old, self.nested([0, 0], [2, 0]))
+        service, before = self.service()[0], self.rows(folder)
+        service.replace_text(folder, [row(0, 'system', 1.5, 1.8, [('нет', 1.5)]), row(1, 'mic', 50, 50.3, [('пока', 50)])], later=False)
+        gone, mine = ('system', 1, ''), ('mic', 5, '')
+        self.assertEqual(self.places(folder, refs()), [[gone, mine, gone, mine], [mine, gone, mine, gone]])
+        self.assertEqual([x['speaker'] for x in self.rows(folder)], ['Вера', 'Глеб', 'Я', 'Я'])
+        self.assertTrue(service.command('restore_text', dict(call=folder.name)))
+        self.assertEqual((self.rows(folder), refs()[0]), (before, [[0, 0], [2, 0], [0, 0], [2, 0]]))
+
+    def test_the_way_back_through_a_long_mark_is_exact(self):
+        words = [(f'слово{n}', 20 + 4 * n) for n in range(10)]
+        folder, refs = self.with_links([row(0, 'mic', 20, 56.3, words), row(1, 'system', 1, 1.3, [('да', 1)])], self.nested([0, 1], [0, 8]))
+        service, links = self.service()[0], refs()
+        service.replace_text(folder, [row(0, 'system', 1, 1.3, [('да', 1)]), row(1, 'mic', 20, 60)], later=False)
+        self.assertEqual(refs(), [[[1, 0]] * 4] * 2)
+        moved = refs()
+        for expected in (links, moved, links):
+            service.command('restore_text', dict(call=folder.name))
+            self.assertEqual(refs(), expected)
+
+    def test_minutes_made_for_the_new_text_survive_the_earlier_one(self):
+        folder, refs = self.with_links([row(0, 'mic', 1, 1.3, [('я', 1)])], [])
+        service = self.service()[0]
+        service.replace_text(folder, [row(0, 'mic', 1, 1.3, [('я', 1)]), row(1, 'system', 30, 30.3, [('да', 30)])], later=False)
+        path = folder / 'minutes.json'
+        path.write_text(json.dumps(dict(version=1, complete=True, items=[], source=dict(
+            items=self.nested([0, 0], [1, 0]), counts=dict(topic=0, question=0, decision=2, action=0)))), 'utf-8')
+        service.command('restore_text', dict(call=folder.name))
+        mine, other = ('mic', 1, 'я'), ('system', 30, '')
+        self.assertEqual(self.places(folder, refs()), [[mine, other, mine, other], [other, mine, other, mine]])
+
+    def test_minutes_that_cannot_be_saved_leave_everything(self):
+        old = [row(7, 'mic', 1, 1.3, [('mine', 1)]), row(8, 'system', 1, 1.3, [('other', 1)])]
+        folder, _ = self.with_links(old, self.nested([7, 0], [8, 0]))
+        service = self.service()[0]
+        names = ('session.json', 'minutes.json')
+        before = [(folder / name).read_bytes() for name in names]
+        with patch('service.Keeper.save', side_effect=OSError), self.assertRaises(OSError):
+            service.replace_text(folder, [row(0, 'system', 1, 1.3, [('another', 1)])], later=False)
+        self.assertEqual([(folder / name).read_bytes() for name in names], before)
+        self.assertIsNone(previous(folder))
+
+
 class QueueTests(CallAgain):
     def test_stop_and_failure_leave_the_text(self):
         for command in ('find_text', 'recognize_again'):
@@ -566,6 +668,123 @@ class TermTests(CallAgain):
         self.assertTrue(service.tidying.is_set())  # The question is looked at again at once, not in a day.
         service.tidy()
         self.assertIsNone(self.events.state['sound_waiting'])
+        self.assertEqual([name for _, name in self.bin], ['mic.wav', 'system.wav'])
+
+    def hear(self, service, jobs, folder, command, deaf=(), ears=None):
+        """One run; the detector of speech does not notice the `deaf` words. The sound is as it was."""
+        levels = [100 * (1 + SAID.index(word)) for word in deaf]
+        notice = Speech.probabilities
+
+        def probabilities(speech, samples):
+            samples = samples.copy()
+            samples[np.isin(samples, levels)] = 0
+            return notice(speech, samples)
+        self.process.kill.reset_mock()
+        with patch.object(Speech, 'probabilities', probabilities):
+            self.assertEqual(self.run_job(service, jobs, folder, command, ears)['state'], 'done')
+        service.tidy()
+
+    def assertWaits(self, folder):
+        self.assertIn(folder.name, [item['call'] for item in (self.events.state['sound_waiting'] or {}).get('items', [])])
+        self.assertEqual(self.bin, [])
+
+    def missed(self, folder):
+        return [(x['track'], round(x['speech_start'], 1), round(x['speech_end'], 1), x['text']) for x in self.rows(folder) if x['incomplete']]
+
+    def test_one_word_found_is_not_the_whole_place(self):
+        for command in ('find_text', 'recognize_again'):
+            with self.subTest(command=command):
+                folder = self.lost_call(name=f'20200101-120000-00000000{2 + (command == "find_text")}')
+                service, jobs = self.start()
+                rows = self.rows(folder)
+                rows[0]['words'][0]['fixed'] = 'Здравствуй'
+                write_transcript(folder, rows)
+                WholeTests.minutes(self, folder, 0, 3)
+                before = self.rows(folder)
+                service.tidy()
+                self.assertWaits(folder)
+                self.hear(service, jobs, folder, command, ['пять'])
+                self.assertEqual(self.missed(folder), [('system', 45, 45.3, '')])
+                self.assertIn('договорились завтра', [x['text'] for x in self.rows(folder)])
+                self.assertWaits(folder)
+                if command == 'recognize_again':
+                    after = self.rows(folder)
+                    self.hear(service, jobs, folder, command, ['пять'])  # The same again is not a proof either.
+                    self.assertEqual(self.rows(folder), after)
+                    self.assertWaits(folder)
+                    for expected in (before, after):
+                        service.command('restore_text', dict(call=folder.name))
+                        service.tidy()
+                        self.assertEqual(self.rows(folder), expected)
+                        self.assertWaits(folder)
+                self.hear(service, jobs, folder, command)
+                self.assertEqual(self.missed(folder), [])
+                self.assertEqual(self.rows(folder)[0]['words'][0]['fixed'], 'Здравствуй')
+                items = json.loads((folder / 'minutes.json').read_text('utf-8'))['source']['items']
+                tracks = {x['utterance_id']: x['track'] for x in self.rows(folder)}
+                self.assertEqual([tracks[item['ref'][0]] for item in items], ['mic', 'system'])
+                self.assertIsNone(self.events.state['sound_waiting'])
+                self.assertEqual([name for _, name in self.bin], ['mic.wav', 'system.wav'])
+                self.bin.clear()
+
+    def test_a_short_place_understood_in_part(self):
+        for command in ('find_text', 'recognize_again'):
+            with self.subTest(command=command):
+                folder = self.call([row(0, 'mic', 1, 2.3), row(1, 'system', 1.2, 2, SYSTEM[:2])], mic=MIC[:3], system=SYSTEM[:2],
+                                   name=f'20200101-120000-00000000{2 + (command == "find_text")}')
+                service, jobs = self.start()
+                for _ in range(2):
+                    self.hear(service, jobs, folder, command, ears=Ears(deaf=['это', 'я']))
+                    self.assertEqual([(track, text) for track, _, _, text in self.missed(folder)], [('mic', 'привет')])
+                    self.assertWaits(folder)
+                self.hear(service, jobs, folder, 'recognize_again')
+                self.assertEqual((self.missed(folder), self.events.state['sound_waiting']), ([], None))
+                self.bin.clear()
+
+    def test_noise_is_not_taken_for_silence(self):
+        """Nobody can tell a whisper from noise here, so the place stays marked and no words are invented."""
+        for command in ('find_text', 'recognize_again'):
+            with self.subTest(command=command):
+                folder = self.lost_call(name=f'20200101-120000-00000000{2 + (command == "find_text")}')
+                pcm = sound(60, SYSTEM)
+                pcm[pcm == 0] = 3
+                self.track(folder, 'system', pcm)
+                service, jobs = self.start()
+                notice = Speech.probabilities
+                ears = Ears()
+                ears.decode = lambda samples, origin, heard=ears.decode: heard(np.where(samples == 3, 0, samples), origin)
+                with patch.object(Speech, 'probabilities', lambda speech, samples: notice(speech, np.where(samples == 3, 0, samples))):
+                    self.hear(service, jobs, folder, command, ears=ears)
+                marks = [x for x in self.missed(folder) if not x[3]]
+                self.assertEqual([(round(a), round(b)) for _, a, b, _ in marks], [(20, 25), (26, 45), (45, 60)])
+                self.assertEqual({word['text'] for x in self.rows(folder) for word in x['words']}, {word for word, _ in MIC + SYSTEM}
+                                 - ({'пока'} if command == 'find_text' else set()))
+                self.assertWaits(folder)
+
+    def test_sound_the_disk_did_not_take_is_not_silence(self):
+        folder = self.lost_call(audio_gaps=dict(system=dict(disk_ranges_s=[[50, 55]])), system=SYSTEM)
+        service, jobs = self.start()
+        for command in ('find_text', 'recognize_again'):
+            self.hear(service, jobs, folder, command)
+            self.assertEqual(self.missed(folder), [('system', 50, 55, '')])
+            self.assertWaits(folder)
+
+    def test_a_call_without_text_and_a_torn_one_are_not_whole_by_one_word(self):
+        bare = self.call(None, name='20200101-120000-000000002')
+        torn = self.call([row(0, 'mic', 1, 2.3, MIC[:3])], name='20200101-120000-000000003')
+        store_json(torn / 'recovery.json', dict(version=1, journals={'transcript-torn-1.jsonl': [2.3]}, text_until_s=2.3, sound_s=60))
+        for folder in (bare, torn):
+            service, jobs = self.start()
+            self.hear(service, jobs, folder, 'recognize_again', ['пять'])
+            self.assertEqual(self.missed(folder), [('system', 45, 45.3, '')])
+            self.assertIsNotNone(sound_question(folder))
+            self.assertEqual(self.bin, [])
+
+    def test_the_term_of_a_call_without_known_gaps_is_as_before(self):
+        folder = self.call([row(0, 'mic', 1, 2.3, MIC[:3]), row(1, 'system', 1.2, 2, SYSTEM[:2])])
+        service, jobs = self.start()
+        self.hear(service, jobs, folder, 'recognize_again', ['пять'])
+        self.assertEqual((self.missed(folder), self.events.state['sound_waiting']), ([], None))
         self.assertEqual([name for _, name in self.bin], ['mic.wav', 'system.wav'])
 
     def test_a_call_restored_in_part_is_whole_after_all_of_it_is_heard(self):

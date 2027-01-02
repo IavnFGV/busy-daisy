@@ -14,6 +14,9 @@ from words import say
 
 HEADER = 44  # Of our own WAV files.
 GONE = 'sound.json'  # Left in place of the sound that was let go by its age.
+SILENCE = 1  # Louder than this is not proven silence: a whisper cannot be told from noise.
+WORD_S = 0.1  # Around a word its sound is explained; a shorter rest is not a word.
+PAUSE_S = 2.0  # A rest at least this long gets a mark of its own, a shorter one belongs to the phrase beside it.
 SLACK_S = 1.0  # A word may end a little later than the sound: models are not exact.
 
 
@@ -67,13 +70,83 @@ def own_sound(folder, whole):
                 or any(length + SLACK_S < about.get('length_s', 0) for length in lengths.values())
                 or any(lengths[row['track']] + SLACK_S < until(row) for row in rows)):
             raise MediaError('incomplete', say('core.sound.incomplete'))
-        if whole and any(unwritten(about.get('audio_gaps', {}).get(row['track'], {}), word) for row in rows for word in row['words'] or [row]):
+        if whole and any(unwritten(about.get('audio_gaps', {}).get(row['track'], {}), word) for row in rows for word in row['words'] or ([row] if row.get('fixed') else [])):
             raise MediaError('incomplete', say('core.sound.not-written'))
     except (ValueError, KeyError, TypeError, AttributeError) as error:
         raise MediaError('unreadable', say('core.record.unreadable-this')) from error
     if not any(lengths.values()):
         raise MediaError('no_audio', say('core.sound.none'))
     return lengths
+
+
+def place_of(row):
+    """Where the speech of a reply is, in samples."""
+    start = row['speech_start'] if row.get('speech_start') is not None else row['start']
+    end = row['speech_end'] if row.get('speech_end') is not None else row['end']
+    return round(start * RATE), round((end if end is not None else start) * RATE)
+
+
+def not_written(folder, track):
+    """Where the disk did not take the sound of a track, in samples. There is silence in the file."""
+    from recording_info import read_info
+
+    gaps = read_info(folder, from_file=False).get('audio_gaps', {}).get(track, {})
+    return [(round(a * RATE), round(b * RATE)) for a, b in gaps.get('disk_ranges_s') or ()]
+
+
+def sounding(sound, first, last, missing):
+    """From where to where there is anything but silence, or None."""
+    found = [(max(first, a), min(last, b)) for a, b in missing if a < last and first < b]
+    at = first
+    for block in sound.blocks(first, last):
+        loud = np.flatnonzero(np.abs(block.astype(np.int32)) > SILENCE)
+        if len(loud):
+            found.append((at + int(loud[0]), at + int(loud[-1]) + 1))
+        at += len(block)
+    return (min(a for a, _ in found), max(b for _, b in found)) if found else None
+
+
+def still_unclear(rows, places, sound, missing=(), around=()):
+    """These rows of one track, with what is still not understood in the places that were not understood before.
+
+    Words found there do not prove that there were no others, and neither does the detector of speech: only silence does.
+    `around`: other rows of the track, whose words are known too.
+    """
+    edge, known = round(WORD_S * RATE), []
+    for row in (*rows, *around):
+        for word in row['words']:
+            # The model may not say where the last word ends.
+            end = word['end'] if word['end'] is not None else min(word['start'] + .5, max(word['start'], place_of(row)[1] / RATE))
+            known.append((round(word['start'] * RATE) - edge, round(end * RATE) + edge))
+        if not row['words']:
+            known.append(place_of(row))
+    known.sort()
+    rows, marks = list(rows), []
+    spans = [(round(row['words'][0]['start'] * RATE), round((row['words'][-1]['end'] or row['words'][-1]['start']) * RATE)) if row['words'] else None
+             for row in rows]
+    for lo, hi in places:
+        rests, at = [], lo
+        for a, b in known:
+            if a >= hi:
+                break
+            if a > at:
+                rests.append((at, a))
+            at = max(at, b)
+        if at < hi:
+            rests.append((at, hi))
+        beside = [index for index, span in enumerate(spans) if span and span[0] < hi and lo < span[1]]
+        for first, last in rests:
+            found = sounding(sound, first, last, missing)
+            if not found or found[1] - found[0] < edge:
+                continue
+            near = min(beside, default=None, key=lambda index: max(spans[index][0] - last, first - spans[index][1], 0))
+            if last - first < PAUSE_S * RATE and near is not None:
+                rows[near] = {**rows[near], 'incomplete': True}
+            else:
+                start, end = found[0] / RATE, found[1] / RATE
+                marks.append(dict(track=sound.name, start=start, end=end, speech_start=start, speech_end=end, text='', words=[],
+                                  delay_s=0, status='unrecognized', failed_chunks=1, empty_chunks=0, incomplete=True))
+    return sorted([*rows, *marks], key=lambda row: row['start'])
 
 
 def readable(folder):

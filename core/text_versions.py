@@ -172,47 +172,124 @@ def with_corrections(rows, known):
     return rows, lost
 
 
-def move_references(items, old, new):
-    """Minutes point to utterances. Point them to what sounds at the same time in the new text."""
-    spoken = [(row['track'], (*span(word), [row['utterance_id'], row['word_offset']])) for row in numbered(new) for word in row['words']]
-    places = {track: Moments([place for name, place in spoken if name == track]) for track in {name for name, _ in spoken}}
-    anywhere = Moments([place for _, place in spoken])
-    moments = {}
-    for row in numbered(old):
-        for index, item in enumerate(row['words'] or [row]):
-            moments[row['utterance_id'], row['word_offset'] + index] = places.get(row['track'], anywhere), middle(item)
-
-    def moved(place):
-        if not place or not place.get('ref'):
-            return place
-        key, offset = place['ref']
-        track, moment = moments.get((key, offset), moments.get((key, 0), (None, None)))
-        ref = track.nearest(moment) if track is not None else None
-        return {**place, 'ref': list(ref)} if ref else place
-
-    return [{**moved(item), **{name: moved(item[name]) for name in ('answer', 'cancelled', 'owner')}} for item in items]
+LINKS = ('answer', 'cancelled', 'owner')  # Parts of an item of the minutes that point to an utterance too.
 
 
-def exchange(folder, rows, *, later, move_minutes=lambda old, new: None):
-    """Put these rows in place of the present text and keep that one. False when they say the same."""
+def places_in(item):
+    """Every place an item points to, by its name."""
+    return {name: place['ref'] for name, place in (('item', item), *((name, item[name]) for name in LINKS)) if place and place.get('ref')}
+
+
+class Links:
+    """Where the minutes of one text point to in another: to the same phrase of the same track, and nowhere else."""
+
+    def __init__(self, old, new):
+        self.old, lanes = {}, {}
+        for row in numbered(old):
+            for index, item in enumerate(row['words'] or [row]):
+                self.old[row['utterance_id'], row['word_offset'] + index] = row, middle(item)
+        self.keys = {(row['utterance_id'], row['word_offset'] + index) for row in numbered(new) for index in range(max(1, len(row['words'])))}
+        for row in numbered(new):
+            for index, item in enumerate(row['words'] or [row]):
+                place = (*span(item), (*span(item), [row['utterance_id'], row['word_offset'] if row['words'] else row['word_offset'] + index]))
+                for lane in ((row['track'],), (row['track'], row['speaker_id'])):
+                    lanes.setdefault(lane, []).append(place)
+        self.lanes = {lane: Moments(places) for lane, places in lanes.items()}
+
+    def phrase(self, ref):
+        """(the row of the old text, the moment)."""
+        return self.old.get(tuple(ref)) or self.old[ref[0], 0]
+
+    def find(self, ref):
+        """None when nothing is heard now where this was said."""
+        row, moment = self.phrase(ref)
+        first, last = span(row)
+        for lane, near in (((row['track'], row['speaker_id']), FIX_NEAR_S), ((row['track'],), 0)):
+            found = self.lanes[lane].nearest(moment) if lane in self.lanes else None
+            # Words of somebody else only when they are the same sound.
+            if found and (found[0] <= last + near and first - near <= found[1] if near else found[0] < last and first < found[1]):
+                return found[2]
+        return None
+
+    def move(self, item, back=None):
+        """`back`: where the same item pointed to in this text when it was exchanged for the old one."""
+        result = {}
+        for name, ref in places_in(item).items():
+            now, then = (back or {}).get(item.get('id'), {}).get(name, (None, None))
+            result[name] = then if now == ref and tuple(then) in self.keys else self.find(ref)
+        return result
+
+
+def with_marks(items, old, new, back=None):
+    """The new text, with a mark "not recognized" for each phrase the minutes point to and nobody hears any more.
+
+    So nothing said on one track is ever taken for the other, and the place can still be found.
+    """
+    links, marks = Links(old, new), {}
+    key = max((row.get('utterance_id', number) for number, row in enumerate(new)), default=-1)
+    for item in items:
+        for name, ref in links.move(item, back).items():
+            if ref is None:
+                row, _ = links.phrase(places_in(item)[name])
+                marks.setdefault((row['utterance_id'], row['word_offset']), row)
+    rows = []
+    for row in marks.values():
+        key += 1
+        start, end = span(row)
+        rows.append({**{name: value for name, value in row.items() if name not in ('word_offset', 'fixed', 'unfinished')},
+                     'utterance_id': key, 'start': start, 'end': end, 'speech_start': start, 'speech_end': end,
+                     'text': '', 'words': [], 'status': 'unrecognized', 'failed_chunks': 1, 'incomplete': True})
+    return merge_lanes(sorted([*new, *rows], key=lambda row: row['start'])) if rows else new
+
+
+def move_references(items, old, new, back=None):
+    """Minutes point to utterances. Point them to what sounds at the same time on the same track of the new text."""
+    links, result = Links(old, new), []
+    for item in items:
+        moved = links.move(item, back)
+        if None in moved.values():
+            raise LookupError('no place for a reference')  # `with_marks` makes one.
+        result.append({**item, **{name: {**item[name], 'ref': list(ref)} for name, ref in moved.items() if name != 'item'},
+                       **({'ref': list(moved['item'])} if 'item' in moved else {})})
+    return result
+
+
+def moves(before, after):
+    """{item: {name: [where it points to now, where it did]}}, for the way back."""
+    return {old['id']: {name: [places_in(new)[name], ref] for name, ref in places_in(old).items()} for old, new in zip(before, after)}
+
+
+def exchange(folder, rows, *, later, move_minutes=lambda old, new, back: (new, None, lambda: None)):
+    """Put these rows in place of the present text and keep that one. False when they say the same.
+
+    `move_minutes` gives the rows with a place for every reference, the moves of references and what saves them.
+    """
     current = load_utterances(folder / 'session.json') if (folder / 'session.json').exists() else []
-    kept = None
+    kept = was = None
     with suppress(OSError):
         kept = (folder / PREVIOUS).read_bytes()
+    with suppress(ValueError, RecursionError):
+        was = json.loads(kept) if kept is not None else None
+    was = was if isinstance(was, dict) else {}
     if said(rows) == said(current):
         (folder / FRESH).unlink(missing_ok=True)
         return False
     if not later and (not rows or not any(row['words'] for row in rows) and any(row['words'] for row in current)):
         raise ValueError('no words')
     # If nobody has touched the speakers since, the earlier text returns exactly as it was.
-    untouched = later and kept is not None and json.loads(kept).get('after') == digest(current)
+    untouched = later and was.get('after') == digest(current)
     fresh = rows if untouched else with_speakers(rows, current)
+    fresh, links, save_minutes = move_minutes(current, fresh, was.get('links') if rows == was.get('utterances') else None)
+    if said(fresh) == said(current):  # Only what people have added was not heard again.
+        (folder / FRESH).unlink(missing_ok=True)
+        return False
     write_json(folder / FRESH, rows)  # Whatever happens below, both texts are on the disk.
+    note = dict(version=1, later=later, after=digest(fresh), utterances=current, **({'links': links} if links else {}))
     try:
-        write_json(folder / PREVIOUS, dict(version=1, later=later, after=digest(fresh), utterances=current))
+        write_json(folder / PREVIOUS, note)
         write_transcript(folder, fresh)
         try:
-            move_minutes(current, fresh)
+            save_minutes()
         except BaseException:
             write_transcript(folder, current)
             raise
@@ -224,7 +301,7 @@ def exchange(folder, rows, *, later, move_minutes=lambda old, new: None):
                 (folder / PREVIOUS).write_bytes(kept)
         raise
     if not later:
-        settle_recovery(folder, dict(version=1, later=later, after=digest(fresh), utterances=current), unread=not current)
+        settle_recovery(folder, note, unread=not current)
     (folder / FRESH).unlink(missing_ok=True)
     return True
 
