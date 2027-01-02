@@ -203,8 +203,20 @@ def post(request, url, body, headers, timeout, place='cloud'):
         timer.cancel()
 
 
+def whole(value):
+    """What a model wrote, without halves of characters: JSON may carry one, as "\\ud83d", but no file and no channel can.
+    Two halves that meet are one character again."""
+    if isinstance(value, str):
+        return value if value.isascii() else value.encode('utf-16-le', 'surrogatepass').decode('utf-16-le', 'replace')
+    if isinstance(value, list):
+        return [whole(item) for item in value]
+    if isinstance(value, dict):
+        return {whole(name): whole(item) for name, item in value.items()}
+    return value
+
+
 def bad_answer(tokens=(0, 0), raw=None):
-    return ModelError('bad_answer', say('core.model.bad-answer'), tokens=tokens, raw=raw)
+    return ModelError('bad_answer', say('core.model.bad-answer'), tokens=tokens, raw=whole(raw))
 
 
 def bare(text):
@@ -215,9 +227,10 @@ def bare(text):
 
 
 def answer_json(text, tokens):
+    """The one way in for the answer of every model, so here it is cleaned, once."""
     try:
-        data = json.loads(text)
-    except (TypeError, ValueError):
+        data = whole(json.loads(text))
+    except (TypeError, ValueError, RecursionError):
         raise bad_answer(tokens, text) from None
     if not isinstance(data, dict):
         raise bad_answer(tokens, text)
